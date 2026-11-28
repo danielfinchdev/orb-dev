@@ -181,8 +181,18 @@ test('retention keeps the manual copies apart from the daily ones, up to the las
   const list = [];
   for (let i = 0; i < 13; i++) list.push({ file: `m${i}`, kind: 'manual', created: at(-i) });
   for (let i = 0; i < 7; i++) list.push({ file: `d${i}`, kind: 'daily', created: at(-i * 24 + 5) });
-  assert.deepEqual(K.toPrune(list).sort(), ['m10', 'm11', 'm12'], 'only the oldest manual ones, and no daily one');
+  // d1 gives its day to the later manual copy of that day.
+  assert.deepEqual(K.toPrune(list).sort(), ['d1', 'm10', 'm11', 'm12']);
   assert.ok(!K.toPrune(list, { manual: 0 }).includes('m0'), 'the newest manual copy is never deleted');
+});
+
+test('retention keeps an older manual copy that is the newest of its day, week or month', () => {
+  // The daily copy off: 12 recent manual ones and one in each of the three months before.
+  const at = (days) => new Date(Date.parse('2026-11-04T12:00:00Z') - days * 86_400_000).toISOString();
+  const list = [];
+  for (let i = 0; i < 12; i++) list.push({ file: `r${i}`, kind: 'manual', created: new Date(Date.parse(at(0)) - i * 60_000).toISOString() });
+  for (const days of [40, 70, 100]) list.push({ file: `old${days}`, kind: 'manual', created: at(days) });
+  assert.deepEqual(K.toPrune(list).sort(), ['r10', 'r11'], 'beyond the 10 newest and holding no slot');
 });
 
 test('engine: backup.now, list, verify, recovery code and restore staged for the next start', async () => {
