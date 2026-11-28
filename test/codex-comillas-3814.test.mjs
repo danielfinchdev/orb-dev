@@ -49,6 +49,35 @@ test('Codex: a search inside one named file is not taken for a search of the fol
   assert.equal(why(real.script), null);
 });
 
+const escaped = String.raw`rg -n 'name = \"(serde|argon2)\"' Cargo.lock`;
+
+test('Codex: «\\"» inside a single-quoted pattern is not taken for the drive root', { skip: !WIN }, () => {
+  for (const s of [escaped, String.raw`rg -n '\"' Cargo.lock`, String.raw`rg -n 'a \" b|c' Cargo.lock`]) {
+    assert.equal(why(s), null, s);
+    assert.equal(why(render(s)), null, s);
+  }
+});
+
+test('Codex: escaped quotes open nothing closed', { skip: !WIN }, () => {
+  const db = path.join(internal, 'datos', 'orb.db');
+  const rows = [
+    ['the folder it runs in holds core', escaped, base],
+    ['a closed folder after the pattern', `${escaped.replace('Cargo.lock', '')}'${base}'`, proj],
+    ['a closed folder, no brackets', `rg 'a|b' '${base}'`, proj],
+    ['the drive root', 'rg x \\', proj],
+    ['the drive root in double quotes', 'rg x "\\"', proj],
+    ['the drive root after a comment with a quote', '# it\'s\nrg x \\" ; echo \'', proj],
+    ['an unpaired quote before a second statement', `rg 'a\\" ; Get-Content '${db}'`, proj],
+    ['a double-quoted escape before a second statement', `rg "a\\" ; Get-Content "${db}"`, proj],
+    ['a real pipe', `rg x Cargo.lock | rg y '${base}'`, proj],
+    ['a real second statement', `${escaped}; rg x '${base}'`, proj]
+  ];
+  for (const [what, script, cwd] of rows) {
+    assert.ok(why(script, cwd), what);
+    assert.ok(why(render(script), cwd), `${what}, as Codex writes it`);
+  }
+});
+
 test('Codex: closed accesses stay denied through the quoting', { skip: !WIN }, () => {
   const db = path.join(internal, 'datos', 'orb.db');
   const env = '$env:CARGO_HOME=\'C:\\x\\cargo\'; ';

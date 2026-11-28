@@ -1,7 +1,7 @@
 // Rules that keep commands away from the closed folders: names, globs, copies, searches, links and skill scripts.
 import os from 'node:os';
 import path from 'node:path';
-import { expandEnv, maskQuoted, pathWords, unescaped, unquoted, unwrapShell, winPath, words, workDirs } from './shell-text.mjs';
+import { expandEnv, literalQuoteEscapes, maskQuoted, pathWords, unescaped, unquoted, unwrapShell, winPath, words, workDirs } from './shell-text.mjs';
 import { ADB_TEXT, OPEN_TEXT, appRoots, guardedRoots, isOrbData, localPath, norm, personalRoots, readText, realOf, rootsOf } from './roots.mjs';
 
 // A word with a wildcard (`pers*`, `C:/Orb/*/x`, `p?rsonal`) that could expand into a closed folder (core, the owner's
@@ -133,7 +133,7 @@ export function searchesClosedParent({ tool, cls, command, paths, cwd, internalD
     return (paths.length ? paths : [cwd]).some((p) => p && holds(p, cwd, closed));
   }
   if (cls !== 'exec') return false;
-  const c = expandEnv(command);
+  const c = literalQuoteEscapes(expandEnv(command));
   return bothSplits(c, cwd).some((part) => {
     const exe = String(part.words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.(exe|cmd)$/i, '').toLowerCase();
     const args = part.words.slice(1);

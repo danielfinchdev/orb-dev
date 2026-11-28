@@ -81,6 +81,14 @@ export const unescaped = (c) => unquoted(c).replace(/(?<=[A-Za-z0-9_.-])\\(?=[A-
 // The same command with the separators inside quotes hidden, so a quoted pattern («a|b», «(x)») does not cut a
 // command off from the folders it names. Used next to the plain split, never instead of it.
 export const maskQuoted = (c) => String(c ?? '').replace(/"(?:[^"\x60]|\x60[\s\S])*"|'[^']*'/g, (q) => q.replace(/[;&|(){}\r\n]/g, '_'));
+// In a single-quoted PowerShell string «\"» is literal text, a quote for the program's pattern. Cut at a bracket or a
+// pipe, one standing alone was read as the path «\», the drive root. Only touched when the quoting is plain to read (no
+// comments, backticks, here-strings, typographic or unpaired quotes) and only where it is a whole word of the split.
+export function literalQuoteEscapes(command) {
+  const c = String(command ?? ''); const strings = /"[^"]*"|'[^']*'/g;
+  if (/[#\x60\u2018-\u201f]|@["']/.test(c) || /["']/.test(c.replace(strings, ''))) return c;
+  return c.replace(strings, (q) => (q[0] === "'" ? q.replace(/(?<=[\s;&|(){}'])\\"(?=[\s;&|(){}'])/g, '"') : q));
+}
 export const unq = (w) => String(w ?? '').replace(/^(["'])([\s\S]*)\1$/, '$2');
 // the last name as Windows opens it (`.env.`, `.env `, `.env::$DATA` and `id_rsa:x` are the file).
 export const lastName = (p) => String(p ?? '').replace(/["']/g, '').replace(/[\\/]+$/, '')
