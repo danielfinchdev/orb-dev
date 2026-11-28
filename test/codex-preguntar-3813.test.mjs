@@ -156,6 +156,39 @@ test('Codex: an older Codex without hooks also makes the conversation say so', a
   assert.equal(events.filter((e) => e.kind === 'status' && /AVISO.*Codex/.test(e.body)).length, 1);
 });
 
+// A command the guard denies, as the hook leaves it (with its no-op) and as an unhooked Codex would send it.
+const closedCmd = (marker = MARKERS.powershell) => `"powershell.exe" -Command '${marker}Get-Content "~/.ssh/id_rsa"'`;
+const guarded = (env = {}) => open({ permission: 'auto', internalDir: path.join(dir, 'core'), askGraceMs: 300 }, { FAKE_HOOKS: '1', FAKE_CMD: closedCmd(), ...env });
+const interrupts = (log) => log().filter((m) => m.method === 'turn/interrupt').length;
+
+test('Codex: a denied command that is about to be asked is only declined, and the turn goes on', async () => {
+  const { live, events, log } = guarded();
+  const r = await live.send({ text: 'NEGADA' });
+  assert.equal(r.stopReason, 'completed');
+  assert.match(r.final, /negada: decline/);
+  assert.equal(interrupts(log), 0);
+  assert.ok(!events.some((e) => e.stop));
+  assert.ok(log().some((m) => m.method === 'turn/steer'), 'the agent is told why');
+});
+
+for (const [what, text] of [['writes output', 'SINPREGUNTA SALIDA'], ['ends', 'SINPREGUNTA FIN'], ['is never asked about', 'SINPREGUNTA MUDA'], ['is still unasked when the turn ends', 'SINPREGUNTA TURNO'], ['runs although it was declined', 'NEGADACORRE']]) {
+  test(`Codex: a denied command that ${what} stops the turn`, async () => {
+    const { live, events, log } = guarded();
+    const r = await live.send({ text });
+    assert.ok(events.some((e) => e.stop?.cause === 'guard'), text);
+    if (!/TURNO/.test(text)) { assert.equal(interrupts(log), 1); assert.equal(r.stopReason, 'interrupted'); }
+  });
+}
+
+test('Codex: without the hook, or without its no-op, a denied command stops the turn at once', async () => {
+  for (const env of [{ FAKE_HOOKS: 'otro' }, { FAKE_CMD: closedCmd('') }]) {
+    const { live, events, log } = guarded(env);
+    await live.send({ text: 'NEGADA' });
+    assert.ok(events.some((e) => e.stop?.cause === 'guard'));
+    assert.equal(interrupts(log), 1);
+  }
+});
+
 test('Codex: if Orb\'s hook fails to run, the turn stops', async () => {
   const { live, events } = open();
   const r = await live.send({ text: 'GANCHOFALLA' });

@@ -233,6 +233,15 @@ export function createLive(o) {
   let child = null; let peer = null; let threadId = null; let turn = null; let turnId = null; let started = null; let closed = false; let compacting = null;
   const live = { sessionId: o.resumeId ?? null, caps, pid: null, get busy() { return Boolean(turn && !turn.done); } };
   const gate = createGate({ log, decide: (event) => hookOutput(event, { check: mayView, cwd: o.cwd }) });
+  let hookTrusted = false;
+  // Commands the guard denies that Codex announced and still has to ask about (itemId → { why, asked, timer }).
+  const held = new Map();
+  const askGraceMs = o.askGraceMs ?? 5000;
+  const release = (id) => { clearTimeout(held.get(id)?.timer); held.delete(id); };
+  const releaseAll = () => { for (const id of [...held.keys()]) release(id); };
+  // `stop` only tells why the turn ended; the interrupt is what ends it.
+  const tellStopped = (why) => onEvent({ type: 'item', role: 'system', kind: 'status', body: tr('msg.sessions.autoStopped', { why }), stop: { cause: 'guard', why } });
+  const stopTurn = (why) => { releaseAll(); tellStopped(why); live.interrupt?.(); };
 
   // judged: what the guard reads, when it is not the text shown (codexScript).
   const guardAsk = async ({ itemId, command, judged = command, paths = [], tool, kind }) => {
@@ -258,8 +267,12 @@ export function createLive(o) {
 
   const onRequest = async (method, p) => {
     if (method === 'item/commandExecution/requestApproval') {
+      // A sub-command's approval (its own id) is not an answer about the item.
+      const waiting = !p.approvalId || p.approvalId === p.itemId ? held.get(p.itemId) : undefined;
+      if (waiting) { waiting.asked = true; clearTimeout(waiting.timer); }
       const script = codexScript(p.command);
       const d = await guardAsk({ itemId: p.approvalId || p.itemId, command: unmark(p.command), ...(script == null ? {} : { judged: unmark(script) }), tool: 'Bash', kind: 'execute' });
+      if (waiting && d !== 'deny') release(p.itemId);
       return { decision: d === 'deny' ? 'decline' : d === 'always' ? 'acceptForSession' : 'accept' };
     }
     if (method === 'item/fileChange/requestApproval') {
@@ -290,9 +303,7 @@ export function createLive(o) {
     // Codex goes ahead when a hook fails to run: if it is Orb's, the turn stops. Checked before the thread filter, so a
     // subagent's thread counts too.
     if (method === 'hook/completed' && p.run?.source === 'sessionFlags' && p.run.status === 'failed' && turn && !turn.done) {
-      const why = tr('sys.agents.codexHookFailed');
-      onEvent({ type: 'item', role: 'system', kind: 'status', body: tr('msg.sessions.autoStopped', { why }), stop: { cause: 'guard', why } });
-      live.interrupt?.();
+      stopTurn(tr('sys.agents.codexHookFailed'));
       return;
     }
     if (p.threadId && threadId && p.threadId !== threadId) return; // a subagent's own thread: its steps arrive as items of ours
@@ -302,9 +313,19 @@ export function createLive(o) {
       // Last line of defence, should a command ever run without asking (codex-gate.mjs not in place). One the guard would deny (reading core, the owner's keys, another project's .env) stops the
       // turn at once, before a next step can send what it read out (in «Auto» Codex has the network).
       const why = p.item?.type === 'commandExecution' ? deniedRun(p.item.command, o) : null;
-      // `stop` only tells the conversation why the turn ended; it changes nothing about when the turn is stopped.
-      if (why) { onEvent({ type: 'item', role: 'system', kind: 'status', body: tr('msg.sessions.autoStopped', { why }), stop: { cause: 'guard', why } }); live.interrupt?.(); }
+      if (!why) return;
+      // With Orb's hook trusted and its no-op in the command, Codex is about to ask: declining that request is enough.
+      // The turn still stops if the command shows any sign of running unasked, or the question does not come.
+      if (hookTrusted && unmark(p.item.command) !== p.item.command) {
+        const timer = setTimeout(() => stopTurn(why), askGraceMs); timer.unref?.();
+        held.set(p.item.id, { why, asked: false, timer });
+      } else stopTurn(why);
       return;
+    }
+    if (method === 'item/commandExecution/outputDelta' && held.has(p.itemId)) { stopTurn(held.get(p.itemId).why); return; }
+    if (method === 'item/completed' && held.has(p.item?.id)) {
+      const { why } = held.get(p.item.id); release(p.item.id);
+      if (p.item.status !== 'declined') stopTurn(why);
     }
     // the end of a compaction (thread/compact/start): the item of the summary or the thread's own notice. The
     // compaction runs as a turn of its own; when the server says so (turn/started), it ends with that turn's
@@ -378,6 +399,10 @@ export function createLive(o) {
       const isError = t.status === 'failed';
       const errInfo = JSON.stringify(t.error?.codexErrorInfo ?? '');
       if (/usageLimitExceeded|rateLimitExceeded/.test(errInfo) && turn) turn.limit = turn.limit ?? { resetAt: null };
+      // the turn ended and a denied command was never asked about: told as a stop, so it does not pass as finished.
+      const unasked = [...held.values()].find((h) => !h.asked);
+      releaseAll();
+      if (unasked) tellStopped(unasked.why);
       if (turn?.usage) onEvent({ type: 'item', role: 'system', kind: 'usage', body: turn.usage });
       turn?.finish({ isError, stopReason: t.status, final: isError ? (t.error?.message ?? turn.text) : turn.text });
       turnId = null;
@@ -392,7 +417,7 @@ export function createLive(o) {
     peer = new JsonRpcPeer(child, { onNotification, onRequest, log });
     child.on('exit', () => { closed = true; }); // nothing more can be sent, though its last lines may still arrive
     onProcessEnd(child, (code) => {
-      closed = true; approvals.clear(); peer.close(); gate.close();
+      closed = true; releaseAll(); approvals.clear(); peer.close(); gate.close();
       onEvent({ type: 'exit', code, stderr: child.stderrText() });
       if (turn && !turn.done) turn.finish({ isError: true, final: turn.text || tr('sys.agents.exitedCode', { name: 'Codex', code, detail: child.stderrText().trim().split('\n').slice(-2).join(' ') }).trim() });
     });
@@ -404,6 +429,7 @@ export function createLive(o) {
     if (o.skills?.list?.length) await peer.request('skills/extraRoots/set', { extraRoots: [o.skills.root] }, { timeoutMs: 15000 }).catch((error) => log(`skills: ${error?.message ?? error}`));
     // An older Codex without hooks answers an error: it works as before, with only the last line of defence above.
     const trusted = await gate.trust(peer, o.cwd).then((config) => { if (!config) hookOff(); return config; }, (error) => { log(`codex hook: ${error?.message ?? error}`); hookOff(); return null; });
+    hookTrusted = Boolean(trusted);
     const common = { cwd: o.cwd, model, ...policy(permission), config: { model_reasoning_effort: effort(o.reasoning), service_tier: 'default', ...sandboxConfig(permission), ...(trusted ?? {}) } };
     let res;
     if (o.resumeId && o.forkSession) res = await peer.request('thread/fork', { threadId: o.resumeId, ...common }, { timeoutMs: 60000 });
@@ -474,7 +500,7 @@ export function createLive(o) {
   live.respond = (requestId, decision) => approvals.respond(requestId, decision);
   live.setModel = (m) => { model = m || null; }; // applied on the next turn/start
   live.setPermission = (p) => { permission = p; };
-  live.close = () => { gate.close(); if (closed && !child) return; closed = true; approvals.clear(); peer?.close(); killTree(child); };
+  live.close = () => { releaseAll(); gate.close(); if (closed && !child) return; closed = true; approvals.clear(); peer?.close(); killTree(child); };
   // the plan's windows now (the usage panel's «Recargar»), handled as if Codex had sent them.
   live.refreshUsage = async () => {
     if (closed || !peer) return false;

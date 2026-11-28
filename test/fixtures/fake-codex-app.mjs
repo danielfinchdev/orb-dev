@@ -6,6 +6,10 @@
 //   FALLA    the turn fails with an error
 //   MARCADO  asks approval for a command carrying the no-op of Orb's hook
 //   GANCHOFALLA  reports that the hook given by command line failed to run, then waits
+//   NEGADA   announces FAKE_CMD as a command, asks its approval and completes it as the answer says
+//            (NEGADACORRE: it runs all the same)
+//   SINPREGUNTA  announces FAKE_CMD and runs it unasked (SALIDA: with output; FIN: only its end; MUDA: nothing; TURNO:
+//            the turn just ends)
 // FAKE_HOOKS: hooks/list answers with the hook of the command line («otro»: without it; «error»: an error, as an older Codex).
 // Every message received (and the command line) goes to FAKE_LOG when it is set.
 import fs from 'node:fs';
@@ -36,6 +40,28 @@ async function turn(turnId, text) {
   let extra = '';
   if (/PERMISO/.test(text)) { const r = await request('item/commandExecution/requestApproval', { threadId, turnId, itemId: 'c2', command: 'git push origin main' }); extra = ` decisión: ${r?.decision}`; }
   if (/MARCADO/.test(text)) { const r = await request('item/commandExecution/requestApproval', { threadId, turnId, itemId: 'c3', command: '"powershell.exe" -Command \'$null=$null; git push origin main\'' }); extra = ` ${r?.decision}`; }
+  const run = { id: 'c9', type: 'commandExecution', command: process.env.FAKE_CMD };
+  const ran = () => notify('item/completed', { threadId, item: { ...run, status: 'completed', aggregatedOutput: 'x', exitCode: 0 } });
+  if (/NEGADA/.test(text)) {
+    notify('item/started', { threadId, item: run });
+    const r = await request('item/commandExecution/requestApproval', { threadId, turnId, itemId: run.id, command: run.command });
+    if (/NEGADACORRE/.test(text) || r?.decision !== 'decline') ran();
+    else notify('item/completed', { threadId, item: { ...run, status: 'declined' } });
+    extra = ` negada: ${r?.decision}`;
+    // time for a correction or an interrupt to arrive
+    const how = await new Promise((resolve) => { wake = resolve; setTimeout(() => resolve('nada'), 300); });
+    if (/NEGADACORRE/.test(text)) { const stop = how === 'interrupt' ? how : await new Promise((resolve) => { wake = resolve; setTimeout(() => resolve('nada'), 5000); }); if (stop === 'interrupt') return done('interrupted'); }
+    else if (how === 'interrupt') return done('interrupted');
+    wake = null;
+  }
+  if (/SINPREGUNTA/.test(text)) {
+    const stopped = new Promise((resolve) => { wake = (how) => { if (how === 'interrupt') resolve(true); }; setTimeout(() => resolve(false), /TURNO/.test(text) ? 50 : 5000); });
+    notify('item/started', { threadId, item: run });
+    if (/SALIDA/.test(text)) notify('item/commandExecution/outputDelta', { threadId, itemId: run.id, delta: 'x' });
+    if (/FIN/.test(text)) ran();
+    if (await stopped) return done('interrupted');
+    wake = null;
+  }
   if (/GANCHOFALLA/.test(text)) notify('hook/completed', { threadId, turnId, run: { source: 'sessionFlags', status: 'failed' } });
   if (/ESPERA|GANCHOFALLA/.test(text)) {
     const how = await new Promise((resolve) => { wake = resolve; setTimeout(() => resolve('nada'), 20000); });
