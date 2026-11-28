@@ -62,6 +62,15 @@ Part of [How Orb works](../ARCHITECTURE.md).
   (`hidingEnvValues` in `live.mjs`). Residual: an agent that kills its own launcher can redeem that ticket from its shell and read
   that connector's keys (the connector is one the user enabled for that agent). In coordinator mode Codex uses
   `untrusted` + `read-only`, so every command goes through the guard, which denies it in `leer`.
+- **Codex asks before every command (`codex-gate.mjs`, `codex-hook.mjs`):** an `allow` rule in the user's
+  `$CODEX_HOME/rules` runs a command with no approval request and outside the sandbox, and `view_image` never asks.
+  Each live session adds a `PreToolUse` hook through `-c` (nothing written to disk), trusted by its hash in that
+  thread's config only. It talks to the engine over a per-session pipe: it puts a no-op in front of each command so no
+  rule matches and Codex asks as `untrusted` says (Orb removes it before judging or showing the command), and asks the
+  guard before `view_image`. TTY sessions are off (`features.unified_exec_tty=false`): input typed into one is never
+  asked about. The hook denies on any error of its own; Codex goes ahead if the hook cannot run or times out, so Orb
+  then stops the turn, and warns in the chat if the hook cannot be trusted. Residual: Codex versions or managed
+  settings without hooks, and tools outside the matcher (image generation's referenced files, the user's MCP tools).
 - **Pending assistant notices:** `orchestrator_pending` stores the engine notices not yet answered
   (`keep`/`resume` in `orchestrator.mjs`); when the app closes, the one in progress is repeated when it is reopened, and
   "New chat" does not discard them.
