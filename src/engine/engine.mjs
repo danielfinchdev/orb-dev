@@ -274,7 +274,7 @@ async function open({ home, version, repair = null }) {
   const board = new Board();
   const { unfinished } = await import('../domain/data/legacy/migrate-38.mjs');
   if (repair?.restored) log(`core: faltaba ${repair.missing.join(', ')}; restaurado de la copia ${repair.restored.from} (${repair.restored.units.join(', ')})`);
-  if (unfinished(board.db)) return blocked(board, { home, version, restored, repair });
+  if (unfinished(board.db)) return blocked(board, { home, version, restored, restoreFailed, repair });
   return run(board, { home, version, restored, restoreFailed, repair });
 }
 
@@ -325,6 +325,9 @@ function coreBlocked({ home, version, repair }) {
   return { home, name: PRODUCT.assistant, core };
 }
 
+// A blocked start may have published it already, in the same database.
+const noticeOnce = (board, text) => { if (!board.one("SELECT 1 FROM chat WHERE role = 'notice' AND body = ?", text)) board.notice(text, 'warning'); };
+
 // While the data could not be updated: only the window's calls about it (and core is whole). → what start() returns.
 let migration = null; // { failed: true, reason, backup, data, committed }
 // meanwhile a linked phone is told the PC needs attention (remote.mjs › startAttention) instead
@@ -335,8 +338,11 @@ const stopAttention = async () => { const a = attention; attention = null; await
 async function blocked(board, info) {
   const { migrationFailure, unfinished, isLegacy } = await import('../domain/data/legacy/migrate-38.mjs');
   const f = migrationFailure();
-  migration = { failed: true, reason: f?.reason ?? tr('data.migration38.blocked'), backup: f?.backup ?? null, data: ctx.paths.db, committed: f?.committed ?? !isLegacy(board.db) };
+  // a restore that failed is said now too: on the window's screen and as the same notice run() publishes
+  const reason = [f?.reason ?? tr('data.migration38.blocked'), info.restoreFailed].filter(Boolean).join(' ');
+  migration = { failed: true, reason, backup: f?.backup ?? null, data: ctx.paths.db, committed: f?.committed ?? !isLegacy(board.db) };
   log(`3.8: la migración no se pudo hacer; Orb no arranca sobre los datos de 3.7: ${migration.reason}`);
+  if (info.restoreFailed) { try { noticeOnce(board, info.restoreFailed); } catch (error) { log(`restaurar: aviso: ${error.message}`); } }
   attention ??= import('./transport/remote.mjs').then(({ startAttention }) => startAttention({ log })).catch((error) => { log(`móvil (atención): ${error.message}`); return null; });
   let retrying = null;
   const retry = async () => {
@@ -506,7 +512,7 @@ async function run(board, { home, version, restored, restoreFailed = null, repai
   // what a run of «Desinstalar» / «Restablecer» that was cut could not finish (domain/data/uninstall.mjs › resumeAndReport)
   if (ctx.userData) { try { const r = (await import('../domain/data/uninstall.mjs')).takeReport(ctx.userData); if (r && !r.untrusted && !r.stopped) board.notice(tr('uninstall.cut', { done: r.done, left: r.failed + r.skipped }), 'warning'); } catch (error) { log(`desinstalar: ${error.message}`); } }
   // a restore that failed is told to the person: it says whether anything is left to be put back by hand
-  if (restoreFailed) { log(restoreFailed); board.notice(restoreFailed, 'warning'); }
+  if (restoreFailed) { log(restoreFailed); noticeOnce(board, restoreFailed); }
   if (restored) { log(`copia restaurada: ${restored.from} (lo anterior está en ${restored.aside})`); board.notice(tr('data.backup.restored', { created: String(restored.header?.created ?? '').slice(0, 16).replace('T', ' ') }), 'success'); }
   // a data folder of 3.5–3.7 was moved to 3.8 when its database opened (src/domain/data/legacy/migrate-38.mjs): said once.
   {

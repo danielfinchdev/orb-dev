@@ -14,6 +14,7 @@ import { openDb } from '../src/domain/data/db.mjs';
 import { Board } from '../src/domain/tasks/board.mjs';
 import { marks } from '../src/domain/conversations/inbox.mjs';
 import { ARCHIVE_DIR, PRE_COPY, MARK, DROPPED_TABLES, ORIGINAL_CONFIG, LOCK_FILE, WORK_DIR, SCRUB_AFTER_MS, takeNotice, migrationFailure, isLegacy, unfinished, insideData, bridgeDir, scrub, scrubPreCopies, legacyData, deleteLegacyData } from '../src/domain/data/legacy/migrate-38.mjs';
+import { pendingDir } from '../src/domain/data/backup.mjs';
 import { syncProjects } from '../src/domain/projects/projects.mjs';
 import { IGNORED_PROJECTS } from '../src/platform/state.mjs';
 import { migrationView, folderOf } from '../src/ui/lib/migration.js';
@@ -252,10 +253,18 @@ test('M2: si la migración falla, Orb no funciona sobre los datos de 3.7 (ni mó
   const { ids } = build37(dbFile(u), C.newKeyPair(), { home: u.home });
   breakTransaction(u);
   raw37(u, (db) => db.prepare("UPDATE tasks SET status = 'queued' WHERE id = ?").run(ids.tAna));
+  // a restore waiting to be applied that cannot be (a file stands where its folder goes)
+  const ready = pendingDir(u.home);
+  fs.mkdirSync(path.join(ready, 'zz', 'pizarra'), { recursive: true });
+  fs.writeFileSync(path.join(ready, 'zz', 'pizarra', 'p.excalidraw'), 'x');
+  fs.writeFileSync(path.join(ready, 'listo.json'), JSON.stringify({ from: 'copia.orbbak', header: {} }));
+  fs.writeFileSync(path.join(u.home, 'zz'), 'x');
+  const restoreNotices = () => raw37(u, (db) => db.prepare("SELECT COUNT(*) AS n FROM chat WHERE role = 'notice' AND body LIKE 'No se ha podido restaurar%'").get().n);
   const engine = await startEngine(u.home, { env: { ORB_REMOTE_BIND: '127.0.0.1' } });
   try {
     const m = await engine.call('app.migrationState');
-    assert.equal(m.failed, true); assert.ok(m.reason);
+    assert.equal(m.failed, true); assert.match(m.reason, /No se ha podido restaurar/);
+    assert.equal(restoreNotices(), 1);
     assert.equal(m.backup, path.join(datosOf(u), PRE_COPY));
     await assert.rejects(engine.call('app.state'), /Orb no funciona hasta actualizar tus datos/);
     // F5b (A2): the window's first questions, as main.jsx asks them, reach the screen «No se pudieron actualizar…».
@@ -286,6 +295,7 @@ test('M2: si la migración falla, Orb no funciona sobre los datos de 3.7 (ni mó
     fixTransaction(u);
     assert.deepEqual(await engine.call('app.migrationRetry'), { failed: false });
     assert.deepEqual(await engine.call('app.migrationState'), { failed: false });
+    assert.equal(restoreNotices(), 1, 'said once');
     assert.ok(!(await engine.call('conversations.list')).some((c) => c.title === 'Secreto de Ana'));
     await until(async () => (await engine.call('remote.status')).running, 'el móvil, ya con los datos de 3.8');
   } finally { await engine.stop(); }
