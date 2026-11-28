@@ -8,6 +8,7 @@ export default {
   'msg.edit.noGit': 'The folder is not in a git repository: there is no photo to go back to',
   'msg.edit.noPhoto': 'There is no photo of the folder before this message (a chat from before this version, an archived chat, or a turn without a photo such as «Read only»)',
   'msg.edit.rewindFailed': 'The files could not be put back and nothing was changed: {message}',
+  'msg.edit.notSent': 'The edited message was not sent and the chat is as it was. {message}',
   'msg.edit.undoFailed': 'The rewind could not be undone: {message}',
   'msg.edit.noRewind': 'That rewind does not exist in this chat',
   'msg.edit.alreadyUndone': 'That rewind was already undone',

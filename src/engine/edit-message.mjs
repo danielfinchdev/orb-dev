@@ -7,6 +7,7 @@ import { AGENT_LABELS } from '../platform/config-file.mjs';
 import { permissionOfAutonomy, globalAutonomy } from '../domain/security/guard.mjs';
 import { photoBefore, photoMoved } from '../domain/conversations/turns.mjs';
 import { rewindFiles, undoRewindFiles } from '../domain/conversations/rewind.mjs';
+import { accountProblemText } from '../domain/usage/budget.mjs';
 import { buildHandoff, HANDOFF_LOOKBACK } from './handoff.mjs';
 import { isGitRepoAsync, repoRootAsync } from '../platform/git.mjs';
 
@@ -32,6 +33,7 @@ function lock(sessions, s) {
     },
     release(keys = held) { for (const k of keys.splice(0)) sessions.editing.delete(k); },
     releaseChat() { for (const k of keysOf(s)) { sessions.editing.delete(k); const i = held.indexOf(k); if (i >= 0) held.splice(i, 1); } },
+    takeChat() { for (const k of keysOf(s)) if (!held.includes(k)) { sessions.editing.add(k); held.push(k); } },
   };
 }
 
@@ -87,6 +89,47 @@ async function inspect(sessions, s, itemId) {
   return info;
 }
 
+// What sessions.send would refuse is asked before anything moves: a refused message must not cost a rewind or a copy.
+function assertCanSend(sessions, s) {
+  if (sessions.moving.has(s.id)) fail('msg.edit.notSent', { message: tr('msg.copy.working') });
+  if (s.project && sessions.board.isDeleting(s.project)) fail('msg.edit.notSent', { message: tr('msg.projects.deleting', { name: s.project }) });
+  // as send() will see the chat: a waiting account change applied, and without the agent's conversation the edit drops
+  const res = sessions.accountFor({ ...s, ...(sessions.board.settingJson(`pending_account:${s.id}`) ?? {}), cli_session: null });
+  if (res.problem) fail('msg.edit.notSent', { message: accountProblemText(res.problem) });
+  if (!res.acc) fail('msg.edit.notSent', { message: tr('msg.sessions.accountGone', { account: s.account }) });
+}
+
+// Everything the move and a failed send() can change in the chat. → a function that puts it all back.
+const CHAT_SETTINGS = ['fork_summary', 'fork_pending', 'goal', 'handoff_summary', 'folder_note', 'pending_account', 'account_problem'];
+function remember(sessions, id, mark) {
+  const board = sessions.board;
+  const insert = (table, row) => board.run(`INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`, ...Object.values(row));
+  const items = board.all('SELECT * FROM session_items WHERE session_id = ? AND id >= ? ORDER BY id', id, mark);
+  const row = board.one('SELECT * FROM sessions WHERE id = ?', id);
+  const settings = CHAT_SETTINGS.map((k) => [`${k}:${id}`, board.setting(`${k}:${id}`)]);
+  const queued = Number(board.one('SELECT COALESCE(MAX(id), 0) AS n FROM session_queue').n);
+  const memory = [sessions.asked, sessions.holds].map((map) => ({ map, had: map.has(id), value: map.get(id) }));
+  return (copy) => {
+    // all or nothing: if any of it fails, the copy (which holds the whole conversation) stays
+    board.transaction(() => {
+      // the copy goes first: nothing may be lost between the two, and both are in this transaction
+      if (copy) { board.run('DELETE FROM session_items WHERE session_id = ?', copy.id); board.run('DELETE FROM sessions WHERE id = ?', copy.id); }
+      board.run('DELETE FROM session_items WHERE session_id = ? AND id >= ?', id, mark);
+      // with their own ids: the folder photos of each message are named after them
+      for (const it of items) insert('session_items', it);
+      const columns = Object.keys(row).filter((k) => k !== 'id');
+      board.run(`UPDATE sessions SET ${columns.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...columns.map((k) => row[k]), id);
+      for (const [key, value] of settings) { if (value === undefined) board.settingJson(key, null); else board.setting(key, value); }
+      board.run('DELETE FROM session_queue WHERE session_id = ? AND id > ?', id, queued);
+    });
+    for (const { map, had, value } of memory) { if (had) map.set(id, value); else map.delete(id); }
+    if (copy) sessions.emit('session:removed', { id: copy.id });
+    sessions.emit('session:update', sessions.get(id));
+    sessions.emit('session:goal', { id, goal: board.settingJson(`goal:${id}`) });
+    sessions.emit('session:queue', { id, queue: sessions.queue(id) });
+  };
+}
+
 export async function editMessage(sessions, id, itemId, text, { rewind = false } = {}) {
   const s = sessions.must(id);
   const lk = lock(sessions, s);
@@ -97,6 +140,7 @@ export async function editMessage(sessions, id, itemId, text, { rewind = false }
     const clean = String(text ?? '').trim();
     if (!clean) fail('msg.sessions.writeMessage');
     if (rewind && !info.canRewind) throw new Error(info.rewindWhy);
+    assertCanSend(sessions, s);
     const mark = Number(itemId);
     // the pictures of the message go again with the edited text (only those still on disk: a missing one must not fail the edit)
     const keptImages = [].concat(userItem(sessions, s, mark)?.body?.images ?? []).filter((f) => typeof f === 'string' && isFile(f));
@@ -114,7 +158,7 @@ export async function editMessage(sessions, id, itemId, text, { rewind = false }
       sessions.addItem(id, 'system', 'rewind', { rescue: rewound.rescue, target: rewound.target, ref: rewound.ref, restored: rewound.restored, removed: rewound.removed,
         skipped: rewound.skipped, kept: rewound.kept, files: rewound.files, undone: false, at: new Date().toISOString() });
     };
-    let copy = null; let moved = false;
+    let copy = null; let moved = false; let putBack = null;
     try {
       const board = sessions.board;
       const label = AGENT_LABELS[s.agent] ?? s.agent;
@@ -128,6 +172,7 @@ export async function editMessage(sessions, id, itemId, text, { rewind = false }
         project: s.project, cwd: s.cwd, title: tr('msg.edit.copyTitle', { title: s.title }), parentId: s.id });
       // parseRow turned context into an object; the raw column is what goes into the copy
       const raw = board.one('SELECT cli_session, context FROM sessions WHERE id = ?', s.id);
+      const undo = remember(sessions, s.id, mark);
       board.transaction(() => {
         board.run('UPDATE sessions SET titled = 1 WHERE id = ?', copy.id);
         const all = board.all('SELECT role, kind, body, at, id FROM session_items WHERE session_id = ? ORDER BY id', s.id);
@@ -139,7 +184,7 @@ export async function editMessage(sessions, id, itemId, text, { rewind = false }
         // the native conversation holds everything that was said, so the copy can be continued from there
         board.run('UPDATE sessions SET cli_session = ?, context = ? WHERE id = ?', raw?.cli_session ?? null, raw?.context ?? null, copy.id);
       });
-      moved = true;
+      moved = true; putBack = undo;
       sessions.addItem(copy.id, 'system', 'status', tr('msg.edit.copyNote', { title: s.title }));
 
       sessions.asked.delete(id);
@@ -153,9 +198,22 @@ export async function editMessage(sessions, id, itemId, text, { rewind = false }
       sessions.emit('session:reset', { id }); // the window reloads this chat's list: items left it
 
       lk.releaseChat(); // the files are done; the edited message itself must be allowed through
-      sessions.send(id, clean, { images: keptImages });
+      // send() also fails without throwing (the agent cannot start, or the message is left waiting): no turn, no edit
+      if (!sessions.send(id, clean, { images: keptImages })) {
+        const said = board.one("SELECT body FROM session_items WHERE session_id = ? AND id >= ? AND (role = 'error' OR kind = 'status') ORDER BY id DESC LIMIT 1", id, mark);
+        throw new Error(said?.body ?? tr('msg.sessions.stillWorking'));
+      }
       return { ok: true, copy: copy.id, rewound: Boolean(rewound) };
     } catch (error) {
+      let failure = error;
+      // The turn never started: the chat goes back to how it was, and the files with it. A turn already running keeps the edit.
+      if (putBack && !sessions.running.has(id)) {
+        try {
+          putBack(copy); moved = false; copy = null; noted = false;
+          lk.takeChat(); // no message may land while the files go back
+          failure = new Error(tr('msg.edit.notSent', { message: error.message }));
+        } catch (undoError) { sessions.log(`editar ${id}: no se pudo recolocar el chat: ${undoError.message}`); }
+      }
       if (copy && !moved) {
         // the copy never got the conversation: take it away again
         try { sessions.board.run('DELETE FROM session_items WHERE session_id = ?', copy.id); sessions.board.run('DELETE FROM sessions WHERE id = ?', copy.id); sessions.emit('session:removed', { id: copy.id }); } catch { /* best effort */ }
@@ -165,7 +223,7 @@ export async function editMessage(sessions, id, itemId, text, { rewind = false }
         try { const back = await undoRewindFiles(s.cwd, rewound); if (back.skipped === 0) rewound = null; } catch { /* the undo line below lets the user do it */ }
       }
       try { note(); sessions.emit('session:reset', { id }); } catch { /* the original error is the one to report */ }
-      throw error;
+      throw failure;
     }
   } finally { lk.release(); }
 }

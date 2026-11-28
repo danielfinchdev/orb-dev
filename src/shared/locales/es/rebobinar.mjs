@@ -8,6 +8,7 @@ export default {
   'msg.edit.noGit': 'La carpeta no está en un repositorio de git: no hay foto a la que volver',
   'msg.edit.noPhoto': 'No hay foto de la carpeta antes de este mensaje (chat anterior a esta versión, chat archivado o turno sin foto como «Solo lectura»)',
   'msg.edit.rewindFailed': 'No se pudieron volver los archivos atrás y no se ha cambiado nada: {message}',
+  'msg.edit.notSent': 'El mensaje editado no se ha enviado y el chat sigue como estaba. {message}',
   'msg.edit.undoFailed': 'No se pudo deshacer el rebobinado: {message}',
   'msg.edit.noRewind': 'Ese rebobinado no existe en este chat',
   'msg.edit.alreadyUndone': 'Ese rebobinado ya se deshizo',
