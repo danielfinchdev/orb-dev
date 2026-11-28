@@ -173,6 +173,18 @@ test('retention keeps 7 daily, 4 weekly, 6 monthly and the last copies before up
   assert.ok(Math.max(...daily.map((f) => Number(f.slice(1)))) < 190); // nothing older than ~6 months
 });
 
+test('retention keeps the manual copies apart from the daily ones, up to the last 10', () => {
+  const at = (h) => new Date(Date.parse('2026-11-04T00:00:00Z') + h * 3_600_000).toISOString();
+  // A manual copy and a later daily one on the same day: both stay.
+  const sameDay = [{ file: 'm', kind: 'manual', created: at(1) }, { file: 'd', kind: 'daily', created: at(3) }];
+  assert.deepEqual(K.toPrune(sameDay), []);
+  const list = [];
+  for (let i = 0; i < 13; i++) list.push({ file: `m${i}`, kind: 'manual', created: at(-i) });
+  for (let i = 0; i < 7; i++) list.push({ file: `d${i}`, kind: 'daily', created: at(-i * 24 + 5) });
+  assert.deepEqual(K.toPrune(list).sort(), ['m10', 'm11', 'm12'], 'only the oldest manual ones, and no daily one');
+  assert.ok(!K.toPrune(list, { manual: 0 }).includes('m0'), 'the newest manual copy is never deleted');
+});
+
 test('engine: backup.now, list, verify, recovery code and restore staged for the next start', async () => {
   const { home, cleanup } = tempHome();
   const e = await startEngine(home);

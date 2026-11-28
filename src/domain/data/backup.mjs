@@ -551,16 +551,17 @@ export async function listBackups(dir) {
   return out.sort((a, b) => String(b.created ?? '').localeCompare(String(a.created ?? '')));
 }
 
-// What to keep: the newest copy of each of the last 7 days, of the last 4 weeks and of the last 6 months (daily and
-// manual copies); the last 3 made before an update or a migration. Moves are never deleted here. → files to delete.
-export function toPrune(list, { daily = 7, weekly = 4, monthly = 6, special = 3 } = {}) {
+// What to keep: the newest daily copy of each of the last 7 days, of the last 4 weeks and of the last 6 months; the last
+// 10 made by hand, counted apart so the daily one of the same day never replaces them; the last 3 made before an update
+// or a migration. Moves are never deleted here. → files to delete.
+export function toPrune(list, { daily = 7, weekly = 4, monthly = 6, manual = 10, special = 3 } = {}) {
   const keep = new Set();
-  const regular = list.filter((b) => ['daily', 'manual'].includes(b.kind) && b.created).sort((a, b) => b.created.localeCompare(a.created));
+  const regular = list.filter((b) => b.kind === 'daily' && b.created).sort((a, b) => b.created.localeCompare(a.created));
   const bucket = (key, n) => { const seen = []; for (const b of regular) { const k = key(new Date(b.created)); if (seen.includes(k)) continue; if (seen.length >= n) break; seen.push(k); keep.add(b.file); } };
   bucket((d) => d.toISOString().slice(0, 10), daily);
   bucket((d) => { const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())); const day = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - day); return t.toISOString().slice(0, 10); }, weekly);
   bucket((d) => d.toISOString().slice(0, 7), monthly);
-  for (const kind of ['preupdate', 'premigration']) list.filter((b) => b.kind === kind).sort((a, b) => String(b.created).localeCompare(String(a.created))).slice(0, special).forEach((b) => keep.add(b.file));
+  for (const [kind, n] of [['manual', Math.max(1, manual)], ['preupdate', special], ['premigration', special]]) list.filter((b) => b.kind === kind).sort((a, b) => String(b.created).localeCompare(String(a.created))).slice(0, n).forEach((b) => keep.add(b.file));
   return list.filter((b) => !keep.has(b.file) && !b.move && !b.damaged && b.kind !== 'move').map((b) => b.file);
 }
 export async function pruneBackups(dir, opts) {
