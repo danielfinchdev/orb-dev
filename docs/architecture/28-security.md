@@ -39,8 +39,9 @@ Part of [How Orb works](../ARCHITECTURE.md).
   the additional data. `K_a` is bound to the one-use token made right after the password check and is spent by that one
   save or use; the generic `get` / `set` / `ids` refuse or hide these entries. Windows Hello, a phone's approval and the
   recovery code do not open them. A password change (or a new data key made with the password) seals them again, with
-  the old box kept beside the new one (`prev`) until the next right password: a crash before `maestra.json` is written
-  loses nothing, and until that check the old password still opens the kept box. A new
+  the old box kept beside the new one (`prev`) only until the new `maestra.json` is written: a crash before that loses
+  nothing, and after a successful change the old password opens none of them (if the app stops between that write and
+  the removal of `prev`, the next right password removes it). A new
   password made without the old one (forgotten, rebuilt with the phone, reset) drops them and Orb names them. Plain
   entries of earlier versions are sealed at the next right password and are never served as they were. Without a master
   password nothing is saved.

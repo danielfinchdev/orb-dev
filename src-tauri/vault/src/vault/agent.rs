@@ -5,7 +5,8 @@
 //   items["agent/<NAME>"] = { v: 1, tag: maestra.json's check, box: seal(K_a, value, additional data naming <NAME>),
 //                            prev?: { v, tag, box } }
 // `prev` is the entry under the password being replaced: the entries are written before maestra.json, so a crash in
-// between leaves the old password in force. It goes at the next right password.
+// between leaves the old password in force. It goes once the new maestra.json is on disk (or, after such an
+// interruption, at the next right password).
 // K_a exists only right after a password check: bound to the one-use token made for it, spent by the one operation that
 // token is for, gone when the vault locks. `tag` says which wrap of the password an entry belongs to: another one
 // (a password forgotten, a maestra.json from elsewhere) makes the entry count as not saved.
@@ -163,7 +164,8 @@ impl Vault {
       *entry = next;
     }
   }
-  /// The new wrap is on disk: plain entries are sealed under it and those that could not follow go. → their names.
+  /// The new wrap is on disk: plain entries are sealed under it, the boxes of the replaced password go (it must open
+  /// nothing from now on) and so do the entries that could not follow. → their names.
   pub(super) fn drop_unfollowed(items: &mut Map<String, Value>, new: &AgentKey) -> Vec<String> {
     let ids: Vec<String> = items.keys().filter(|id| id.starts_with(PREFIX)).cloned().collect();
     let mut lost = Vec::new();
@@ -177,6 +179,9 @@ impl Vault {
           items.insert(id, sealed);
         }
         other if str_of(other, "tag") == Some(new.tag.as_str()) => {
+          if let Some(mut before) = entry.as_object_mut().and_then(|map| map.remove("prev")) {
+            wipe_value(&mut before);
+          }
           items.insert(id, entry);
         }
         _ => {
