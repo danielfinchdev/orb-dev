@@ -28,6 +28,8 @@
 //   TABLA_MARKDOWN     answers in GFM: a table, a task list and strikethrough
 //   STREAM_LARGO       (3.8.3) streams a long Markdown answer for ~5 s, starting with «ZORRO»
 //   CIERRA_Y_CUELGA    closes its task (orb_update_task done) and then never ends its turn
+//   PARADA_GUARDIA     reports that Orb stopped the turn and ends it interrupted (with CERRADA: after closing its task);
+//                      INTERRUMPIDA: ends interrupted, saying nothing
 //   MANDA_MENSAJE <agente> <texto>   sends a message to another agent through Orb (orb_send_message)
 //   CREA_PAREJA <p>    (3.8, the coordinator) creates two read-only tasks in <p>: «Escucha» (claude, ESPERA_CORRECCION)
 //                      and «Avisa» (codex, AVISA_HERMANA)
@@ -244,6 +246,13 @@ function createFakeLive(agent, label, caps, o) {
     // 3.1: closes its own task through the MCP and then never ends its turn (a CLI that stays open after answering).
     const hang = /CIERRA_Y_CUELGA/.test(scan) && text.match(/Tarea #(\d+)/);
     if (hang) { await mcpCall(orb, 'orb_update_task', { id: Number(hang[1]), status: 'done', result: 'hecho, y el programa se queda abierto' }); await sleep(60_000); if (current.done) return; }
+    const halt = /PARADA_GUARDIA|INTERRUMPIDA/.exec(scan);
+    if (halt) {
+      const mine = /CERRADA/.test(scan) && text.match(/Tarea #(\d+)/);
+      if (mine) await mcpCall(orb, 'orb_update_task', { id: Number(mine[1]), status: 'done', result: 'hecho, decía el agente' });
+      if (halt[0] === 'PARADA_GUARDIA') onEvent({ type: 'item', role: 'system', kind: 'status', body: 'Orb ha parado el turno', stop: { cause: 'guard', why: 'motivo de prueba' } });
+      return current.finish({ stopReason: 'interrupted' });
+    }
     // 3.1: a message to another agent through Orb (orb_send_message), as a worker would send it.
     const say = scan.match(/MANDA_MENSAJE (\w+) (.+)/);
     if (say) notes.push(`mensaje: ${await mcpCall(orb, 'orb_send_message', { to: say[1], body: say[2].trim() })}`);

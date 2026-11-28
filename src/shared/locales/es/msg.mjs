@@ -617,6 +617,7 @@ export default {
   "msg.scheduler.modelLimitChat": "{account} se ha quedado sin uso del modelo {model} hasta las {when}. La tarea #{id} «{title}» sigue con el modelo predeterminado; el resto de la cuenta funciona con normalidad.",
   "msg.scheduler.modelLimitBlocked": "{account} se ha quedado sin uso del modelo {model} hasta las {when}. La tarea #{id} «{title}» espera a que elijas otro modelo con «Reasignar» en Tareas.",
   "msg.scheduler.modelLimitResult": "{account} no tiene uso del modelo {model} hasta las {when}. Elige otro modelo con «Reasignar» o espera a esa hora.",
+  "msg.scheduler.haltedResult": "El trabajo se detuvo antes de terminar{why}, así que la tarea no se da por hecha. Revisa lo que dejó y repítela o pídele que continúe. {result}",
   "msg.scheduler.resumedNoResult": "La tarea se reanudó tras cerrarse {name} y terminó sin un resultado nuevo. Revisa la carpeta y repítela si hace falta.",
   "msg.scheduler.alreadyUndone": "La tarea #{id} ya está deshecha",
   "msg.scheduler.undoneRestored.one": "1 archivo restaurado",

@@ -617,6 +617,7 @@ export default {
   "msg.scheduler.modelLimitChat": "{account} has run out of usage for the model {model} until {when}. Task #{id} “{title}” continues with the default model; the rest of the account works as usual.",
   "msg.scheduler.modelLimitBlocked": "{account} has run out of usage for the model {model} until {when}. Task #{id} “{title}” waits for you to choose another model with “Reassign” in Tasks.",
   "msg.scheduler.modelLimitResult": "{account} has no usage left for the model {model} until {when}. Choose another model with “Reassign” or wait until then.",
+  "msg.scheduler.haltedResult": "The work was stopped before it finished{why}, so the task does not count as done. Check what it left, then run it again or ask it to continue. {result}",
   "msg.scheduler.resumedNoResult": "The task resumed after {name} closed and ended without a new result. Check the folder and run it again if needed.",
   "msg.scheduler.alreadyUndone": "Task #{id} has already been undone",
   "msg.scheduler.undoneRestored.one": "1 file restored",

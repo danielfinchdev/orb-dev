@@ -91,7 +91,7 @@ export class FinishPart {
     return commit.status === 0 ? '' : tr('sys.scheduler.commitFailed', { error: oneLine(commit.stderr, 200), dir: task.workdir });
   }
 
-  async finishNow(taskId, { code, state, stderr, stopped, timedOut, limit }, release = () => {}) {
+  async finishNow(taskId, { code, state, stderr, stopped, timedOut, limit, halted }, release = () => {}) {
     const { board } = this;
     let task = board.task(taskId);
     const project = board.project(task.project);
@@ -121,8 +121,13 @@ export class FinishPart {
     const output = `${errorFinal}\n${stderr ?? ''}`;
     const resumed = board.setting(`resumed_run:${taskId}`) === '1';
     if (resumed) board.setting(`resumed_run:${taskId}`, '');
-    if (task.status === 'running') {
-      const summary = (state?.final || state?.text || stderr || '').trim();
+    const summary = (state?.final || state?.text || stderr || '').trim();
+    // A halted turn never finishes its task, also when the agent had closed it as done during that turn: it waits for
+    // review, and what depends on it keeps waiting.
+    if (halted && ['running', 'done'].includes(task.status)) {
+      const why = halted.why ? ` (${halted.why})` : '';
+      task = board.patch(taskId, { status: 'blocked', result: redactSecrets(tr('msg.scheduler.haltedResult', { why, result: task.result ?? summary })).trim().slice(0, 4000), pid: null }, 'orb', 'task.finished');
+    } else if (task.status === 'running') {
       // A stopped turn is never "done" (Codex and the ACP agents report an interrupted turn without error). One that
       // ran out of time is not "failed" either: its work stays in the folder and it waits for review (the assistant looks
       // at it like any blocked task).
