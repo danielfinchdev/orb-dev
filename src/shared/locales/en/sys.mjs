@@ -60,6 +60,7 @@ export default {
   'sys.browser.badKey': 'key not allowed: {key}. Valid keys: {list}',
   'sys.browser.noBack': 'there is no previous page',
   'sys.browser.waitTimeout': '"{text}" did not appear in time',
+  'sys.browser.notAwake': 'the page could not be woken: try again',
   'sys.browser.hung': 'the page stopped responding and has been closed; open it again if you need it',
   'sys.browser.noPage': 'no page is open: start with orb_browser_open',
   'sys.browser.badAction': 'invalid action',

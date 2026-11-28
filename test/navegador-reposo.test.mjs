@@ -76,11 +76,11 @@ async function connect(pipe, token, who) {
 
 async function harness(options = {}) {
   const approvals = new Set(); const log = []; let state = 'shown'; let focus = false; const asleepWith = []; const asleepCalls = []; const hiddenCalls = [];
-  let listener = () => {};
+  let listener = () => {}; const fail = { wake: false };
   const SNAPSHOT = { title: 'T', url: 'http://127.0.0.1/', text: '', elements: [], scroll: { y: 0, height: 800, view: 800 }, challenge: null };
   const call = async (method, params = {}) => {
     if (method === 'host.browser.open') { state = 'shown'; return { page: 1 }; }
-    if (method === 'host.browser.rest') { state = params.state; log.push(params.state); if (state === 'asleep') asleepWith.push(focus); return true; }
+    if (method === 'host.browser.rest') { if (fail.wake && params.state === 'shown') throw new Error('Resume failed'); state = params.state; log.push(params.state); if (state === 'asleep') asleepWith.push(focus); return true; }
     if (method !== 'host.browser.cdp') return true;
     const m = params.method;
     if (m === 'Emulation.setFocusEmulationEnabled') { focus = params.params.enabled; return {}; }
@@ -99,7 +99,7 @@ async function harness(options = {}) {
   const hb = createHostBrowser({ call, restGraceMs: GRACE, waiting: (session) => approvals.has(session), ...options });
   await hb.ready;
   return {
-    hb, log, casts, asleepWith, asleepCalls, hiddenCalls,
+    hb, log, casts, asleepWith, asleepCalls, hiddenCalls, fail,
     state: () => state, focus: () => focus,
     ask(session) { approvals.add(session); hb.attention(); },
     answer(session) { approvals.delete(session); hb.attention(); },
@@ -130,6 +130,24 @@ test('navegador del motor: sin nadie mirando, la página se oculta tras cada uso
     c.end();
     await until(() => h.state() === 'asleep', 'no connection holds it: suspended');
     assert.equal(h.asleepWith.at(-1), false, 'focus emulation keeps a page running: off before suspending');
+  } finally { h.hb.shutdown(); }
+});
+
+test('navegador del motor: si no se puede despertar, la acción falla al momento sin pedir nada a la página', async () => {
+  const h = await harness();
+  try {
+    const c = await h.connect();
+    h.hb.pip('pildora');
+    assert.equal((await c.act('open', { url: 'http://127.0.0.1/' })).ok, true);
+    await until(() => h.state() === 'hidden', 'hidden after the action');
+    h.fail.wake = true;
+    const shot = await c.act('screenshot');
+    assert.equal(shot.ok, false);
+    assert.match(shot.error, /no se pudo despertar/);
+    assert.deepEqual(h.hiddenCalls, []);
+    h.fail.wake = false;
+    assert.equal((await c.act('screenshot')).ok, true, 'the next use tries again');
+    c.end();
   } finally { h.hb.shutdown(); }
 });
 

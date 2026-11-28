@@ -337,8 +337,9 @@ export function servePipe({ token, T, log = () => {}, pages, actions, before = (
         if (pending >= MAX_PENDING) { send({ id: reqId, ok: false, error: T('sys.browser.busy') }); continue; }
         pending++;
         const next = (queues.get(key) ?? Promise.resolve()).then(async () => {
+          let tab;
           try {
-            let tab = pages.get(key);
+            tab = pages.get(key);
             if (!tab || pages.dead(tab)) {
               const why = tab ? pages.why?.(tab) : null;
               if (tab) pages.close(tab);
@@ -348,7 +349,11 @@ export function servePipe({ token, T, log = () => {}, pages, actions, before = (
             grab(tab);
             await before(tab, action, args, who);
             send({ id: reqId, ok: true, result: await actions.run(tab, action, args) });
-          } catch (error) { send({ id: reqId, ok: false, error: String(error?.message ?? error).slice(0, 500) }); }
+          } catch (error) {
+            // a page the app closed under this action: why it did, not the error of the call it cut short
+            const why = tab ? pages.why?.(tab) : null;
+            send({ id: reqId, ok: false, error: String(why || (error?.message ?? error)).slice(0, 500) });
+          }
           finally { pending--; }
         });
         queues.set(key, next);

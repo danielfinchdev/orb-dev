@@ -62,6 +62,7 @@ export default {
   'sys.browser.badKey': 'tecla no permitida: {key}. Válidas: {list}',
   'sys.browser.noBack': 'no hay ninguna página anterior',
   'sys.browser.waitTimeout': '«{text}» no apareció a tiempo',
+  'sys.browser.notAwake': 'no se pudo despertar la página: vuelve a intentarlo',
   'sys.browser.hung': 'la página no responde y se ha cerrado; ábrela de nuevo si la necesitas',
   'sys.browser.noPage': 'no hay ninguna página abierta: empieza con orb_browser_open',
   'sys.browser.badAction': 'acción no válida',

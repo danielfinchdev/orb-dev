@@ -80,7 +80,12 @@ export function createHostBrowser({ waiting = () => false, restGraceMs, overAfte
         // Every DevTools call is a use: the page is awake and drawn before it gets there.
         async send(method, params = {}) {
           const done = rest.hold();
-          try { await rest.ready(); return await raw(method, params); } finally { done(); }
+          try {
+            await rest.ready();
+            // a wake that failed leaves the view invisible, where a call may hang until its timeout
+            if (rest.level !== 'shown') throw new Error(translate(language() === 'en' ? 'en' : 'es', 'sys.browser.notAwake'));
+            return await raw(method, params);
+          } finally { done(); }
         },
         hold: () => rest.hold(),
         on(method, fn) {
