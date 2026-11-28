@@ -6,7 +6,7 @@
 //   FALLA    the turn fails with an error
 //   MARCADO  asks approval for a command carrying the no-op of Orb's hook
 //   GANCHOFALLA  reports that the hook given by command line failed to run, then waits
-// FAKE_HOOKS: hooks/list answers with the hook of the command line («otro»: without it).
+// FAKE_HOOKS: hooks/list answers with the hook of the command line («otro»: without it; «error»: an error, as an older Codex).
 // Every message received (and the command line) goes to FAKE_LOG when it is set.
 import fs from 'node:fs';
 import readline from 'node:readline';
@@ -60,6 +60,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, method, params = {} } = m;
   if (method === 'initialize') return write({ id, result: { userAgent: 'codex-falso/0.0' } });
   if (method === 'initialized') return;
+  if (method === 'hooks/list' && process.env.FAKE_HOOKS === 'error') return write({ id, error: { code: -32601, message: 'method not found: hooks/list' } });
   if (method === 'hooks/list' && process.env.FAKE_HOOKS) {
     const command = JSON.parse(/command=("(?:[^"\\]|\\.)*")/.exec(process.argv.find((a) => a.startsWith('hooks.PreToolUse=')))[1]);
     const hooks = process.env.FAKE_HOOKS === 'otro' ? [] : [{ key: 'sesion:pre_tool_use:0:0', source: 'sessionFlags', command, currentHash: 'sha256:falso' }];

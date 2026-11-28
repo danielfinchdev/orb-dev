@@ -5,7 +5,9 @@
 // line (nothing is written to disk) which:
 //   - puts a no-op in front of each command: no rule matches it any more, so Codex asks Orb as «untrusted» says;
 //   - asks Orb's guard before view_image.
-// The hook (codex-hook.mjs) talks to this process through a local pipe of its own.
+// The hook (codex-hook.mjs) talks to this process through a local pipe of its own. The pipe's name is visible in
+// Codex's command line and another program of the same user can answer on it, so each answer is signed: the command line
+// carries the public key only, there is no secret to read.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -54,6 +56,9 @@ export function shellOfCall(file, callId) {
   return null;
 }
 
+// Codex takes a patch sent through the shell as a file change (asked on its own) only when it comes first.
+export const APPLY_PATCH = /^\s*apply_?patch\s*<</;
+
 const preToolUse = (decision) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...decision } });
 export const denyOutput = (reason) => preToolUse({ permissionDecision: 'deny', permissionDecisionReason: reason || 'Orb: not allowed.' });
 
@@ -68,23 +73,23 @@ export async function hookOutput(event, { check, cwd, win = IS_WIN }) {
   if (event?.tool_name !== 'Bash') return null;
   const command = input.command;
   if (typeof command !== 'string') return denyOutput('Orb: unreadable command.');
-  // Codex takes a patch sent through the shell as a file change (asked on its own) only when it comes first.
-  if (/^\s*apply_?patch\s*<</.test(command)) return null;
+  if (APPLY_PATCH.test(command)) return null;
   const marker = MARKERS[shellFamily(shellOfCall(event.transcript_path, event.tool_use_id), win)];
   return preToolUse({ permissionDecision: 'allow', updatedInput: { ...input, command: `${marker}${command}` } });
 }
 
 // Quoted for the shell Codex runs hooks with: PowerShell on Windows, a POSIX shell elsewhere.
-export function hookCommand(pipe, { win = IS_WIN, node = process.execPath, script = SCRIPT } = {}) {
+export function hookCommand(pipe, { key, win = IS_WIN, node = process.execPath, script = SCRIPT } = {}) {
   const q = win ? (s) => `'${String(s).replaceAll("'", "''")}'` : (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
-  return `${win ? '& ' : ''}${q(node)} ${q(script)} ${q(pipe)}`;
+  return `${win ? '& ' : ''}${q(node)} ${q(script)} ${q(pipe)}${key ? ` ${q(key)}` : ''}`;
 }
 
 // One per live session. decide(event) → the hook's output (null: no objection); anything it throws is a «deny».
 export function createGate({ decide, log = () => {} }) {
   const tag = `orb-codex-${crypto.randomBytes(12).toString('hex')}`;
   const pipe = IS_WIN ? `\\\\.\\pipe\\${tag}` : path.join(os.tmpdir(), `${tag}.sock`);
-  const command = hookCommand(pipe);
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const command = hookCommand(pipe, { key: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') });
   const sockets = new Set();
   const server = net.createServer((socket) => {
     sockets.add(socket); socket.on('close', () => sockets.delete(socket)); socket.on('error', () => {});
@@ -96,9 +101,13 @@ export function createGate({ decide, log = () => {} }) {
       if (text.length > 8_000_000) return socket.destroy();
       const end = text.indexOf('\n'); if (end < 0) return;
       got = true;
+      const request = text.slice(0, end);
       let output;
-      try { output = await decide(JSON.parse(text.slice(0, end))); } catch (error) { log(`codex hook: ${error?.message ?? error}`); output = denyOutput('Orb could not check this action.'); }
-      if (!socket.destroyed) socket.end(JSON.stringify({ output: output ?? null }));
+      try { output = await decide(JSON.parse(request).event); } catch (error) { log(`codex hook: ${error?.message ?? error}`); output = denyOutput('Orb could not check this action.'); }
+      // Signed together with the request (its nonce included): the answer holds for this one question only.
+      const body = JSON.stringify(output ?? null);
+      const sig = crypto.sign(null, Buffer.from(`${request}\n${body}`), privateKey).toString('base64url');
+      if (!socket.destroyed) socket.end(`{"output":${body},"sig":"${sig}"}`);
     });
   });
   server.on('error', (error) => log(`codex hook: ${error.message}`));

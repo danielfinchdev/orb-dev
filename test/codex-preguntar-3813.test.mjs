@@ -53,27 +53,59 @@ test('Codex: view_image asks first, with the path resolved against the folder', 
 });
 
 // the hook program against a real gate, as Codex runs it (without the shell in between).
-function runHook(pipe, stdin) {
+function runHook(gate, stdin, pipe = gate.pipe) {
+  const key = gate.command.split("'").at(-2);
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [path.join(root, 'src', 'agents', 'codex-hook.mjs'), pipe], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const child = spawn(process.execPath, [path.join(root, 'src', 'agents', 'codex-hook.mjs'), pipe, key], { stdio: ['pipe', 'pipe', 'inherit'] });
     let out = ''; child.stdout.on('data', (c) => { out += c; });
     child.on('close', (code) => resolve({ code, out }));
     child.stdin.end(stdin);
   });
 }
 
+const denied = (r) => r.code === 0 && JSON.parse(r.out).hookSpecificOutput.permissionDecision === 'deny';
+
 test('Codex: the hook relays Orb\'s answer, and denies when it cannot', async () => {
-  const gate = createGate({ decide: async (event) => (event.tool_name === 'Bash' ? { eco: event.tool_input.command } : event.tool_name === 'rota' ? Promise.reject(new Error('x')) : null) });
+  const gate = createGate({ decide: async (event) => {
+    if (event.tool_name === 'rota') throw new Error('x');
+    if (event.tool_input?.command === 'sin') return null;
+    if (event.tool_input?.command === 'otra') return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { command: 'otra' } } };
+    return hookOutput(event, { check: async () => null, win: true });
+  } });
   await gate.listen();
   try {
-    const ok = await runHook(gate.pipe, JSON.stringify(bash('dir añadido')));
+    const ok = await runHook(gate, JSON.stringify(bash('dir añadido')));
     assert.equal(ok.code, 0); assert.match(ok.out, /^[\x00-\x7f]+$/, 'ASCII only, for PowerShell');
-    assert.deepEqual(JSON.parse(ok.out), { eco: 'dir añadido' });
-    assert.deepEqual(await runHook(gate.pipe, JSON.stringify({ tool_name: 'nada' })), { code: 0, out: '' });
-    for (const bad of [JSON.stringify({ tool_name: 'rota' }), 'not json']) assert.equal(JSON.parse((await runHook(gate.pipe, bad)).out).hookSpecificOutput.permissionDecision, 'deny');
+    assert.equal(JSON.parse(ok.out).hookSpecificOutput.updatedInput.command, `${MARKERS.powershell}dir añadido`);
+    for (const event of [bash("apply_patch <<'EOF'\nEOF"), { tool_name: 'view_image', tool_input: { path: 'a.png' } }]) assert.deepEqual(await runHook(gate, JSON.stringify(event)), { code: 0, out: '' });
+    // even Orb's own answer has to put the no-op in front of a command
+    for (const bad of [JSON.stringify(bash('sin')), JSON.stringify(bash('otra')), JSON.stringify({ tool_name: 'rota' }), 'not json']) assert.ok(denied(await runHook(gate, bad)), bad);
   } finally { gate.close(); }
-  const gone = await runHook(gate.pipe, JSON.stringify(bash('dir')));
-  assert.equal(gone.code, 0); assert.equal(JSON.parse(gone.out).hookSpecificOutput.permissionDecision, 'deny', 'no Orb, no command');
+  assert.ok(denied(await runHook(gate, JSON.stringify(bash('dir')))), 'no Orb, no command');
+});
+
+test('Codex: the hook denies whatever answers on the pipe without being its engine', async () => {
+  const gate = createGate({ decide: async () => null });
+  const other = createGate({ decide: async () => null });
+  await gate.listen(); await other.listen();
+  const view = JSON.stringify({ tool_name: 'view_image', tool_input: { path: 'a.png' } });
+  const marked = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { command: `${MARKERS.posix}dir` } } };
+  // an answer the engine did sign, for an earlier question
+  const old = await new Promise((resolve) => {
+    const socket = net.connect(gate.pipe); let text = '';
+    socket.on('data', (c) => { text += c; }); socket.on('close', () => resolve(text));
+    socket.write(`{"nonce":"antes","event":${view}}\n`);
+  });
+  assert.ok(JSON.parse(old).sig);
+  const replies = [JSON.stringify({ output: null }), JSON.stringify({ output: marked }), JSON.stringify({ output: null, sig: 'AAAA' }), old];
+  let reply = '';
+  const impostor = net.createServer((s) => s.on('data', () => s.end(reply)));
+  const pipe = process.platform === 'win32' ? `${gate.pipe}-falso` : path.join(dir, 'falso.sock');
+  await new Promise((r) => impostor.listen(pipe, r));
+  try {
+    for (reply of replies) for (const event of [view, JSON.stringify(bash('dir'))]) assert.ok(denied(await runHook(gate, event, pipe)), reply);
+    assert.ok(denied(await runHook(gate, view, other.pipe)), 'signed by another session');
+  } finally { impostor.close(); gate.close(); other.close(); }
 });
 
 test('Codex: the hook\'s command line is quoted for the shell that runs it', () => {
@@ -116,6 +148,12 @@ test('Codex: if the hook cannot be trusted, the conversation says so', async () 
   const { live, events } = open({}, { FAKE_HOOKS: 'otro' });
   await live.send({ text: 'hola' });
   assert.ok(events.some((e) => e.kind === 'status' && /AVISO.*Codex/.test(e.body)));
+});
+
+test('Codex: an older Codex without hooks also makes the conversation say so', async () => {
+  const { live, events } = open({}, { FAKE_HOOKS: 'error' });
+  assert.equal((await live.send({ text: 'hola' })).isError, false);
+  assert.equal(events.filter((e) => e.kind === 'status' && /AVISO.*Codex/.test(e.body)).length, 1);
 });
 
 test('Codex: if Orb\'s hook fails to run, the turn stops', async () => {
