@@ -3,7 +3,8 @@
 // driver (src/engine/browser/browser-cdp.mjs).
 //
 // Where the pages come from is the app's business (windows):
-//   open(key) → a page: { id, send(method, params) → result, on(method, fn) → off, close() }
+//   open(key) → a page: { id, send(method, params) → result, on(method, fn) → off, close(), hold()? → release }
+//     hold(): the page is in use until release is called (it may rest between uses: browser-rest.mjs).
 //     Tauri: a hidden WebView2 of the agents' own browser environment, driven by Rust with CallDevToolsProtocolMethod
 //     over the engine's stdio channel (src/engine/browser/host-browser.mjs): no DevTools port anywhere. The tests: a page of a
 //     headless Edge. Besides the DevTools events, a page sends Orb's own:
@@ -53,8 +54,13 @@ export function createCdpBrowser({ windows, language = () => 'es', log = () => {
   // What the agent is doing, for the little window (in the language of the settings).
   const DESCRIBE = { open: (a) => T('sys.browser.do.open', { url: a.url }), click: (a) => (a.ref !== undefined ? T('sys.browser.do.clickRef', { ref: a.ref }) : T('sys.browser.do.clickAt', { x: a.x, y: a.y })), type: (a) => T('sys.browser.do.type', { text: String(a.text ?? '').slice(0, 40) }), press: (a) => T('sys.browser.do.press', { key: a.key }), scroll: (a) => T(a.direction === 'up' ? 'sys.browser.do.scrollUp' : 'sys.browser.do.scrollDown'), back: () => T('sys.browser.do.back'), wait: () => T('sys.browser.do.wait'), snapshot: () => T('sys.browser.do.snapshot'), screenshot: () => T('sys.browser.do.screenshot'), dialog: (a) => T(a.accept === false ? 'sys.browser.do.dialogCancel' : 'sys.browser.do.dialogAccept'), console: () => T('sys.browser.do.console') };
 
+  // A whole action is one use of the page, its pauses between DevTools calls included.
+  const run = async (tab, action, args) => {
+    const done = tab.page?.hold?.();
+    try { return await actions.run(tab, action, args); } finally { done?.(); }
+  };
   const served = servePipe({
-    token, T, log, actions,
+    token, T, log, actions: { ...actions, run },
     pages: { get: (key) => tabs.get(key), dead: (tab) => Boolean(tab.crashed || tab.page?.gone), why: (tab) => tab.stopped, create: (key, who) => newTab(key, who), close: (tab) => { closeTab(tab); } },
     grabbed: (tab) => { tab.dismissed = false; }, // a new turn shows the little window again
     before(tab, action, args) { tab.used = Date.now(); tab.action = DESCRIBE[action]?.(args) ?? action; hooks.activity(tab, action); },

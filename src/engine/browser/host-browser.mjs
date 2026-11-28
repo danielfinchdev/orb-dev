@@ -2,7 +2,8 @@
 // environment of their own (another data folder, so another browser process: Orb's window is never in it) and drives
 // with CallDevToolsProtocolMethod. Nothing listens on a port: the engine reaches a page only through its own stdio
 // channel with the app (src-tauri/src/browser.rs):
-//   engine → app  host.browser.open → { page }, host.browser.cdp { page, method, params } → result, host.browser.close
+//   engine → app  host.browser.open → { page }, host.browser.cdp { page, method, params } → result, host.browser.close,
+//                 host.browser.rest { page, state }: shown, hidden or asleep (browser-rest.mjs decides which)
 //   app → engine  { type: 'browserEvent', page, method, params }   the page's DevTools events and Orb.* (agent-browser.mjs)
 // Rust itself enforces the limits a page cannot get past whatever the engine asks: only http(s) addresses, no other app's
 // protocol, no new windows (refused before they exist), no permissions, no downloads, no HTTP sign-in prompts, sound off,
@@ -13,9 +14,13 @@
 // frames unacknowledged, and the engine acknowledges them only once the app has taken a picture (the newest): one frame
 // at a time towards the window, at most two from the page, so a slow app slows the pictures down instead of
 // piling them up in the pipes (src/engine/transport/stdio.mjs).
+//
+// A page is drawn only while a tool or the user is using it, the little window shows it or it is being recorded;
+// otherwise it is hidden, and suspended when no turn holds it or its conversation waits for a permission.
 import { hostCall, ownPorts } from '../host/host.mjs';
 import { createCdpBrowser } from './agent-browser.mjs';
 import { cdpDriver } from './browser-cdp.mjs';
+import { createRest } from './browser-rest.mjs';
 import { pointAt } from './browser-point.mjs';
 import { RECORD_FPS, RECORD_MAX_MS, RECORD_MAX_BYTES, resample, mjpegAvi } from './browser-record.mjs';
 import { translate } from '../../shared/i18n.mjs';
@@ -23,6 +28,9 @@ import { translate } from '../../shared/i18n.mjs';
 const FRAME_MS = 250;
 const MODES = ['normal', 'grande', 'pildora'];
 const HIDE_AFTER_MS = 20_000; // after a turn ends the little window keeps its last picture this long
+const PAINT_MS = 1000;
+// Answers once the page has drawn again: a capture just after a hidden page is shown could get an old or empty picture.
+const PAINTED = 'new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r(true))); setTimeout(() => r(false), 500); })';
 
 // the little window also points at an element of the page (onPointed({ session, selector, tag, text,
 // url, png })) and records what the agent does (saveRecording(session, avi) when it stops: at most 3 minutes). The
@@ -31,25 +39,56 @@ const sessionOf = (tab) => String(tab?.key ?? '').split(':').pop();
 
 // call: hostCall (the tests pass their own). pipEnabled(), label(agent), language(), skin(): from the settings.
 // project(session): the project of the conversation a page belongs to (null when it has none), only for the little window.
-export function createHostBrowser({ call = hostCall, language = () => 'es', skin = () => 'orb', label = (a) => a, project = () => null, pipEnabled = () => true, log = () => {}, idleMs, onPointed = () => {}, saveRecording = async () => null, now = () => Date.now() } = {}) {
-  const pages = new Map(); // page id -> listeners (method -> Set)
+// waiting(session): that conversation waits for the user's permission (attention() says it may have changed).
+export function createHostBrowser({ waiting = () => false, restGraceMs, call = hostCall, language = () => 'es', skin = () => 'orb', label = (a) => a, project = () => null, pipEnabled = () => true, log = () => {}, idleMs, onPointed = () => {}, saveRecording = async () => null, now = () => Date.now() } = {}) {
+  const pages = new Map(); // page id -> { listeners: method -> Set, rest }
+  const tabOf = (id) => browser.tabs().find((t) => t.page?.id === id);
+  // A call of the waking and sleeping itself: a page that does not answer never holds up the use that follows.
+  async function brief(call) {
+    let timer;
+    try {
+      await Promise.race([call, new Promise((r) => { timer = setTimeout(r, PAINT_MS); })]);
+    } catch { /* the use that woke it says what is wrong */ } finally { clearTimeout(timer); }
+  }
+  // Focus emulation keeps a page running even when suspended, so it goes off before sleeping. A page merely hidden
+  // keeps it: between two actions of a turn the page must not see itself lose the focus (open menus would close).
+  async function applyRest(id, level, raw) {
+    const focus = (enabled) => brief(raw('Emulation.setFocusEmulationEnabled', { enabled }));
+    if (level === 'asleep') await focus(false);
+    await call('host.browser.rest', { page: id, state: level }, 10_000);
+    if (level === 'asleep') return;
+    await focus(true);
+    if (level === 'shown') await brief(raw('Runtime.evaluate', { expression: PAINTED, returnByValue: true, awaitPromise: true }));
+  }
   const windows = {
     async open() {
       const { page: id } = await call('host.browser.open', { blockPorts: [...ownPorts] }, 30_000);
       const listeners = new Map();
-      pages.set(id, listeners);
+      const raw = (method, params = {}) => call('host.browser.cdp', { page: id, method, params }, 45_000);
+      const rest = createRest({
+        apply: (level) => applyRest(id, level, raw), graceMs: restGraceMs, log,
+        needed: () => { const t = tabOf(id); return Boolean(t) && ((recording?.tab === t && !t.crashed) || watched(t)); },
+        suspendable: () => { const t = tabOf(id); return Boolean(t) && (t.users <= 0 || waiting(sessionOf(t))); }
+      });
+      pages.set(id, { listeners, rest });
       return {
         id,
-        send: (method, params = {}) => call('host.browser.cdp', { page: id, method, params }, 45_000),
+        // Every DevTools call is a use: the page is awake and drawn before it gets there.
+        async send(method, params = {}) {
+          const done = rest.hold();
+          try { await rest.ready(); return await raw(method, params); } finally { done(); }
+        },
+        hold: () => rest.hold(),
         on(method, fn) {
           if (!listeners.has(method)) listeners.set(method, new Set());
           listeners.get(method).add(fn);
           return () => listeners.get(method)?.delete(fn);
         },
-        close: () => { pages.delete(id); return call('host.browser.close', { page: id }, 10_000).catch(() => {}); }
+        close: () => { rest.dispose(); pages.delete(id); return call('host.browser.close', { page: id }, 10_000).catch(() => {}); }
       };
     }
   };
+  const settleRest = () => { for (const p of pages.values()) p.rest.update(); };
 
   // ---- the little window
   let mode = 'normal'; let pipTab = null; let shown = false; let castTab = null;
@@ -74,8 +113,12 @@ export function createHostBrowser({ call = hostCall, language = () => 'es', skin
   }
   // The picture goes to the little window only while it shows that page; a recording keeps the screencast on without it.
   const onShow = (tab) => shown && mode !== 'pildora' && pipTab === tab;
-  function casting() {
-    const want = recording && !recording.tab.crashed ? recording.tab : shown && mode !== 'pildora' && pipTab && !pipTab.crashed ? pipTab : null;
+  // Somebody is looking at its pictures: not while its conversation waits for a permission (the last one stays).
+  const watched = (tab) => Boolean(tab) && !tab.crashed && onShow(tab) && !waiting(sessionOf(tab));
+  // Called after every change of what is shown or recorded: the screencast follows it, then each page's rest.
+  function casting() { recast(); settleRest(); }
+  function recast() {
+    const want = recording && !recording.tab.crashed ? recording.tab : watched(pipTab) ? pipTab : null;
     if (want === castTab) return;
     if (castTab) { castTab.page?.send('Page.stopScreencast').catch(() => {}); castTab.offFrame?.(); castTab.offFrame = null; }
     castTab = want; latest = null;
@@ -146,7 +189,7 @@ export function createHostBrowser({ call = hostCall, language = () => 'es', skin
     onActivity(tab, action) { if (action === 'open') { tab.dismissed = false; show(tab, { force: true }); } else show(tab); },
     onUpdate(tab) { if (tab === pipTab) sendState(); },
     // The agent's turn ended: the little window keeps its last picture for a moment and hides.
-    onRelease(tab) { clearTimeout(tab.hideTimer); tab.hideTimer = setTimeout(() => { if (tab.users <= 0 && tab === pipTab) hide(); }, HIDE_AFTER_MS); tab.hideTimer.unref?.(); },
+    onRelease(tab) { settleRest(); clearTimeout(tab.hideTimer); tab.hideTimer = setTimeout(() => { if (tab.users <= 0 && tab === pipTab) hide(); }, HIDE_AFTER_MS); tab.hideTimer.unref?.(); },
     onClose(tab) {
       clearTimeout(tab.hideTimer);
       if (recording?.tab === tab) stopRecording();
@@ -163,9 +206,11 @@ export function createHostBrowser({ call = hostCall, language = () => 'es', skin
     state: () => ({ ...browser.state(), pip: shown }),
     // An event of one of the pages (from the app).
     event(msg) {
-      const listeners = pages.get(msg?.page); if (!listeners) return;
+      const listeners = pages.get(msg?.page)?.listeners; if (!listeners) return;
       for (const fn of listeners.get(String(msg.method ?? '')) ?? []) { try { fn(msg.params ?? {}); } catch (error) { log(`navegador del agente: ${msg.method}: ${error.message}`); } }
     },
+    // A permission was asked or answered in some conversation.
+    attention: () => casting(),
     // The little window's buttons, and Ajustes › «Ver el navegador» (show): answers with the state. Point (x, y:
     // fractions of the picture, checked by the app too), grabar / parar.
     pip(action, args = {}) {

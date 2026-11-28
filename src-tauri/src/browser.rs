@@ -23,10 +23,12 @@
 //     (engine.notify); a page past the flood limits (events, console lines or bytes a second) is closed at once (its
 //     renderer process goes with it) and the agent is told;
 //   - the browser process gone (a crash, Windows short of memory): its pages are closed and the environment made
-//     again with the next page; a page that never finishes opening frees its place after OPEN_TIMEOUT.
+//     again with the next page; a page that never finishes opening frees its place after OPEN_TIMEOUT;
+//   - drawing costs the same whether anybody looks or not, so the engine hides a page nobody needs and suspends one
+//     that has nothing to do (host.browser.rest: src/engine/browser/browser-rest.mjs).
 // The environment (its browser process, some 300 MB) exists only while a page is open: the engine closes idle pages after
 // 10 minutes, and the last page closing ends it.
-use crate::browser_rules::{self, BrowserRequest};
+use crate::browser_rules::{self, BrowserRequest, Rest};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -88,6 +90,7 @@ async fn handle_inner(app: &AppHandle, req: BrowserRequest) -> Reply {
       Ok(json!({ "page": id }))
     }
     BrowserRequest::Close(id) => on_thread(Duration::from_secs(10), move |done| done(imp::close(id).map(|_| json!(true)))).await,
+    BrowserRequest::Rest { page, state } => on_thread(Duration::from_secs(8), move |done| done(imp::rest(page, state).map(|_| json!(true)))).await,
     BrowserRequest::Cdp { page, method, params } => on_thread(Duration::from_secs(45), move |done| imp::cdp(page, method, params, done)).await,
     other => crate::pip::handle(app, other).await,
   }
@@ -114,6 +117,7 @@ mod imp {
     CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler, DevToolsProtocolEventReceivedEventHandler,
     DocumentTitleChangedEventHandler, DownloadStartingEventHandler, LaunchingExternalUriSchemeEventHandler, NavigationStartingEventHandler,
     NewWindowRequestedEventHandler, PermissionRequestedEventHandler, WebResourceRequestedEventHandler, ProcessFailedEventHandler, ScreenCaptureStartingEventHandler, ScriptDialogOpeningEventHandler,
+    TrySuspendCompletedHandler,
   };
   use windows::core::{w, Interface, HSTRING, PCWSTR, PWSTR};
   use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -522,7 +526,8 @@ mod imp {
     let gated = Gated { id, emit: page_emit.clone(), gate: Rc::new(RefCell::new(browser_rules::EventGate::new(std::time::Instant::now()))) };
     unsafe {
       controller.SetBounds(RECT { left: 0, top: 0, right: WIDTH, bottom: HEIGHT })?;
-      // Drawn although its window is never shown: captures and the little window's pictures need it.
+      // Drawn although its window is never shown (captures and the little window's pictures need it), until the engine
+      // says nobody needs it (rest).
       controller.SetIsVisible(true)?;
       let core = controller.CoreWebView2()?;
       let s = core.Settings()?;
@@ -757,6 +762,43 @@ mod imp {
     }
   }
 
+  /// Shows, hides or suspends a page. A hidden view draws nothing (and never answers a capture); suspending also stops
+  /// its scripts and lets Windows take its memory back. Suspending is best effort: WebView2 may refuse (a download, a
+  /// page doing something it will not interrupt), and then the page just stays hidden.
+  pub fn rest(id: u32, state: Rest) -> Result<(), String> {
+    let Some((controller, core)) = PAGES.with(|p| p.borrow().get(&id).map(|pg| (pg.controller.clone(), pg.core.clone()))) else {
+      return Err("página cerrada".into());
+    };
+    let memory = |level: COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL| {
+      if let Ok(c19) = core.cast::<ICoreWebView2_19>() {
+        // SAFETY: a live WebView of this thread.
+        let _ = unsafe { c19.SetMemoryUsageTargetLevel(level) };
+      }
+    };
+    let c3 = core.cast::<ICoreWebView2_3>().ok();
+    if state != Rest::Asleep {
+      if let Some(c3) = &c3 {
+        // SAFETY: a live WebView of this thread.
+        unsafe { c3.Resume() }.map_err(|e| e.to_string())?;
+      }
+      memory(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+    }
+    // SAFETY: a live view of this thread.
+    unsafe { controller.SetIsVisible(state == Rest::Shown) }.map_err(|e| e.to_string())?;
+    if state == Rest::Asleep {
+      memory(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+      if let Some(c3) = &c3 {
+        let handler = TrySuspendCompletedHandler::create(Box::new(move |hr, suspended| {
+          crate::trace::mark("browser.suspend", json!({ "page": id, "ok": hr.is_ok() && suspended }));
+          Ok(())
+        }));
+        // SAFETY: a live WebView of this thread, invisible.
+        let _ = unsafe { c3.TrySuspend(&handler) };
+      }
+    }
+    Ok(())
+  }
+
   /// A DevTools method on a page: its result, or the protocol's error message.
   pub fn cdp(id: u32, method: String, params: String, done: Box<dyn FnOnce(Reply) + Send>) {
     let Some(core) = PAGES.with(|p| p.borrow().get(&id).map(|pg| pg.core.clone())) else {
@@ -842,6 +884,9 @@ mod imp {
     done(Err("solo en Windows".into()))
   }
   pub fn close(_: u32) -> Result<(), String> {
+    Ok(())
+  }
+  pub fn rest(_: u32, _: Rest) -> Result<(), String> {
     Ok(())
   }
   pub fn cdp(_: u32, _: String, _: String, done: Box<dyn FnOnce(Reply) + Send>) {

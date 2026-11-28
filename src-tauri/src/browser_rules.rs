@@ -327,10 +327,20 @@ fn check_params(method: &str, p: &Value) -> Result<(), String> {
   }
 }
 
+/// How much of a page runs (the engine decides: src/engine/browser/browser-rest.mjs). Shown: drawn; Hidden: not drawn,
+/// its scripts still run; Asleep: suspended.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Rest {
+  Shown,
+  Hidden,
+  Asleep,
+}
+
 #[derive(Debug, PartialEq)]
 pub enum BrowserRequest {
   Open,
   Close(u32),
+  Rest { page: u32, state: Rest },
   Cdp { page: u32, method: String, params: String },
   PipShow(String),
   PipHide,
@@ -351,6 +361,15 @@ pub fn check_browser(method: &str, params: &Value) -> Option<Result<BrowserReque
       Ok(BrowserRequest::Open)
     }
     "host.browser.close" => page(params).map(BrowserRequest::Close),
+    "host.browser.rest" => page(params).and_then(|page| {
+      let state = match params.get("state").and_then(Value::as_str) {
+        Some("shown") => Rest::Shown,
+        Some("hidden") => Rest::Hidden,
+        Some("asleep") => Rest::Asleep,
+        _ => return Err("estado no válido".into()),
+      };
+      Ok(BrowserRequest::Rest { page, state })
+    }),
     "host.browser.cdp" => (|| {
       let page = page(params)?;
       let m = params.get("method").and_then(Value::as_str).unwrap_or("");
@@ -470,6 +489,17 @@ mod tests {
     assert!(check_browser("host.browser.cdp", &json!({ "method": "Page.enable" })).unwrap().is_err());
     assert_eq!(check_browser("host.browser.close", &json!({ "page": 3 })), Some(Ok(BrowserRequest::Close(3))));
     assert_eq!(check_browser("host.openUrl", &json!({})), None);
+  }
+
+  #[test]
+  fn a_page_rests_only_in_known_states() {
+    let rest = |p: Value| check_browser("host.browser.rest", &p).unwrap();
+    for (name, state) in [("shown", Rest::Shown), ("hidden", Rest::Hidden), ("asleep", Rest::Asleep)] {
+      assert_eq!(rest(json!({ "page": 2, "state": name })), Ok(BrowserRequest::Rest { page: 2, state }));
+    }
+    for bad in [json!({ "page": 2 }), json!({ "page": 2, "state": "closed" }), json!({ "page": 0, "state": "shown" }), json!({ "state": "shown" })] {
+      assert!(rest(bad.clone()).is_err(), "{bad}");
+    }
   }
 
   #[test]

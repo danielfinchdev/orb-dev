@@ -152,6 +152,7 @@ async function hostHarness({ frameMs = 0, ...opts } = {}) {
       return { page: id };
     }
     if (method === 'host.browser.cdp') return pages.get(params.page).cdp.send(params.method, params.params);
+    if (method === 'host.browser.rest') return true; // a headless page has no window to hide
     if (method === 'host.browser.close') { const p = pages.get(params.page); pages.delete(params.page); await p?.page.close().catch(() => {}); return true; }
     if (method === 'host.pip.frame') {
       frames.inFlight++; frames.maxInFlight = Math.max(frames.maxInFlight, frames.inFlight);

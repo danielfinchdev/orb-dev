@@ -49,6 +49,8 @@ const toWindow = (event, payload) => { try { transport.send({ type: 'event', eve
 const emit = (event, payload) => {
   // the agents' browser lives here: a task that ended closes its pages.
   if (event === 'agentBrowser:closeTask' && hostBrowser) { try { hostBrowser.closeTask(payload?.task); } catch { /* going away */ } return; }
+  // The agents' browser suspends the page of a conversation while it waits for a permission.
+  if (event === 'approval:changed') { try { hostBrowser?.attention(); } catch (error) { log(`navegador del agente: ${error.message}`); } }
   toWindow(event, payload);
   try { remote?.broadcast(event, payload); } catch (error) { log(`móvil: ${event}: ${error.message}`); }
   try { devControl?.broadcast(event, payload); } catch (error) { log(`control: ${event}: ${error.message}`); }
@@ -166,6 +168,7 @@ async function start(home, version, secret, browser, keep = null, userData = nul
       log: (line) => log(line), language: () => ctx.config?.language ?? 'es', skin: () => ctx.config?.ui?.skin ?? 'predeterminado',
       pipEnabled: () => ctx.config?.ui?.pip !== false && ctx.config?.browser?.enabled !== false,
       project: (session) => { try { return sessionsOpen?.get(session)?.project || null; } catch { return null; } },
+      waiting: (session) => { try { return Boolean(sessionsOpen?.pendingApprovals(session).length); } catch { return false; } },
       label: (agent) => (agent === 'orb' ? ctx.config?.assistantName ?? PRODUCT.assistant : AGENTS[agent] ?? agent),
       onPointed: (p) => { browserFiles?.pointed(p).catch((error) => log(`navegador del agente: señalar: ${error.message}`)); },
       saveRecording: (session, avi) => browserFiles?.saveRecording(session, avi) ?? null

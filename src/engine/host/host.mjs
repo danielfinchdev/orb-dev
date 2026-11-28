@@ -13,7 +13,7 @@
 import path from 'node:path';
 import { EDITOR_IDS } from './editors.mjs';
 
-const BROWSER_METHODS = Object.freeze(['host.browser.open', 'host.browser.cdp', 'host.browser.close', 'host.pip.show', 'host.pip.hide', 'host.pip.state', 'host.pip.frame']);
+const BROWSER_METHODS = Object.freeze(['host.browser.open', 'host.browser.cdp', 'host.browser.close', 'host.browser.rest', 'host.pip.show', 'host.pip.hide', 'host.pip.state', 'host.pip.frame']);
 // Orb's and git's own folders are never opened by the app (also checked in src-tauri/src/protocol.rs › relative_file)
 const RESERVED = new Set(['.git', '.orb', '.orb-adjuntos']);
 export const HOST_METHODS = Object.freeze(['host.openUrl', 'host.openPath', 'host.openTerminal', 'host.openEditor', 'host.runAction', 'host.screenshot', 'host.trashFolder', 'host.uninstallCheck', ...BROWSER_METHODS]);
