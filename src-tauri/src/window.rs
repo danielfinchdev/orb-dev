@@ -97,6 +97,7 @@ pub fn create_main(app: &AppHandle, user_data: &std::path::Path, webview_data: P
   // WebView2's own settings (permissions denied, no autofill, files' paths) and Windows' lock / sleep → master.lock.
   crate::webview::setup(&window);
   crate::power::watch(&window);
+  normal_shadow(&window);
   let (r, g, b) = if window.theme().ok() == Some(Theme::Dark) { DARK } else { LIGHT };
   let _ = window.set_background_color(Some(tauri::window::Color(r, g, b, 255)));
   // Shown anyway if the page never says it is ready (a broken page must not leave Orb invisible).
@@ -125,6 +126,70 @@ pub fn create_main(app: &AppHandle, user_data: &std::path::Path, webview_data: P
     _ => {}
   });
   Ok(())
+}
+
+// The thin frame of a window under Windows' dark theme (COLORREF, 0x00BBGGRR) and Windows' own choice otherwise.
+#[cfg(windows)]
+const DARK_BORDER: u32 = 0x003a_3a3a;
+#[cfg(windows)]
+const DEFAULT_BORDER: u32 = 0xffff_ffff; // DWMWA_COLOR_DEFAULT
+
+/// Windows 11 draws a much heavier shadow around a window marked as dark, and tao marks it whenever Windows' theme is
+/// dark. The mark only styles a title bar and a frame, and these windows have no title bar: it is cleared, and the frame
+/// gets its dark colour back. tao sets the mark again on WM_SETTINGCHANGE, so a subclass clears it after tao has run.
+pub fn normal_shadow(w: &WebviewWindow) {
+  #[cfg(windows)]
+  if let Ok(hwnd) = w.hwnd() {
+    let hwnd = windows::Win32::Foundation::HWND(hwnd.0);
+    let dark = w.theme().ok() == Some(Theme::Dark);
+    // SAFETY: the window is alive; Windows removes the subclass when it is destroyed.
+    unsafe {
+      let _ = windows::Win32::UI::Shell::SetWindowSubclass(hwnd, Some(shadow_subclass), 0x4f52_4232, 0);
+      clear_dark_mark(hwnd, dark);
+    }
+  }
+  #[cfg(not(windows))]
+  let _ = w;
+}
+
+/// Windows 10 rejects the frame colour and that call is ignored.
+#[cfg(windows)]
+unsafe fn clear_dark_mark(hwnd: windows::Win32::Foundation::HWND, dark: bool) {
+  use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE};
+  let mark = 0i32; // a Win32 BOOL: false
+  let border = if dark { DARK_BORDER } else { DEFAULT_BORDER };
+  let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &mark as *const _ as *const core::ffi::c_void, 4);
+  let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border as *const _ as *const core::ffi::c_void, 4);
+}
+
+/// Whether tao has marked the window as dark, read from Windows (it remembers what was last set).
+#[cfg(windows)]
+unsafe fn is_marked_dark(hwnd: windows::Win32::Foundation::HWND) -> bool {
+  use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+  let mut mark = 0i32;
+  DwmGetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &mut mark as *mut _ as *mut core::ffi::c_void, 4).is_ok() && mark != 0
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn shadow_subclass(
+  hwnd: windows::Win32::Foundation::HWND,
+  msg: u32,
+  wparam: windows::Win32::Foundation::WPARAM,
+  lparam: windows::Win32::Foundation::LPARAM,
+  _id: usize,
+  _data: usize,
+) -> windows::Win32::Foundation::LRESULT {
+  const WM_SETTINGCHANGE: u32 = 0x001A;
+  // SAFETY: the next procedure in the chain, as Windows expects; tao's runs inside it.
+  let out = unsafe { windows::Win32::UI::Shell::DefSubclassProc(hwnd, msg, wparam, lparam) };
+  if msg == WM_SETTINGCHANGE {
+    // SAFETY: the window receiving the message is alive. The mark tao has just set says whether the theme is dark.
+    unsafe {
+      let dark = is_marked_dark(hwnd);
+      clear_dark_mark(hwnd, dark);
+    }
+  }
+  out
 }
 
 /// One of Orb's own pages: exactly http://tauri.localhost/ (its default port; another port of *.localhost is loopback,

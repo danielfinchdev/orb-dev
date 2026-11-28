@@ -81,6 +81,7 @@ fn window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     .build()?;
   crate::webview::setup(&window);
   round_corners(&window);
+  crate::window::normal_shadow(&window);
   if let Some((pos, _)) = corner(app, w, h) {
     let _ = window.set_position(pos);
   }
