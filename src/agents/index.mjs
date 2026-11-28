@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import * as claude from './claude.mjs';
 import * as codex from './codex.mjs';
+import { onProcessEnd } from './live.mjs';
 import * as cursor from './cursor.mjs';
 import * as pi from './pi.mjs';
 import * as antigravity from './antigravity.mjs';
@@ -53,7 +54,7 @@ export function quickRun(cmd, args, { timeoutMs = 15000, env, maxOut = 2000 } = 
     child.stdout.on('data', (c) => { out += c; }); child.stderr.on('data', (c) => { out += c; });
     const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } finish(false); }, timeoutMs);
     child.on('error', (error) => { clearTimeout(timer); out += error.message; finish(false); });
-    child.on('exit', (code) => { clearTimeout(timer); finish(code === 0); });
+    onProcessEnd(child, (code) => { clearTimeout(timer); finish(code === 0); });
   });
 }
 

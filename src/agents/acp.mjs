@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { IS_WIN, firstFile, inPath, npmPrefixes, userHome, readOutput, discoverDir, nodeRuntime } from '../platform/proc.mjs';
 import { clip } from './common.mjs';
-import { Turn, Approvals, JsonRpcPeer, spawnAgent, killTree, hidingEnvValues, maskingValues } from './live.mjs';
+import { Turn, Approvals, JsonRpcPeer, spawnAgent, killTree, hidingEnvValues, maskingValues, onProcessEnd } from './live.mjs';
 import { decide } from '../domain/security/guard.mjs';
 import { tr } from '../platform/context.mjs';
 import { AGENT_KEY_NAMES } from '../domain/security/agent-keys.mjs';
@@ -179,7 +179,7 @@ export function acpAgent(id, spec) {
       const p = new JsonRpcPeer(proc, { onNotification, onRequest, log });
       child = proc; peer = p; // known at once: close() during the start stops this process too
       const quit = new Promise((resolve) => {
-        proc.once('exit', (code) => resolve(new Error(tr('sys.agents.exitedAtStart', { name: spec.label, code, detail: mask(proc.stderrText()).trim().split('\n').slice(-2).join(' ') }).trim())));
+        onProcessEnd(proc, (code) => resolve(new Error(tr('sys.agents.exitedAtStart', { name: spec.label, code, detail: mask(proc.stderrText()).trim().split('\n').slice(-2).join(' ') }).trim())));
         proc.once('error', resolve);
       });
       const hello = p.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'orb-dev', title: 'Orb', version: '2.5.0' } }, { timeoutMs: 60000 });
@@ -196,7 +196,8 @@ export function acpAgent(id, spec) {
       gone();
       child = c.proc; peer = c.p; const init = c.init;
       live.pid = child.pid;
-      child.on('exit', (code) => {
+      child.on('exit', () => { closed = true; }); // nothing more can be sent, though its last lines may still arrive
+      onProcessEnd(child, (code) => {
         closed = true; approvals.clear(); peer.close();
         onEvent({ type: 'exit', code, stderr: mask(child.stderrText()) });
         if (turn && !turn.done) { flush(); turn.finish({ isError: true, final: turn.text || tr('sys.agents.exitedCode', { name: spec.label, code, detail: mask(child.stderrText()).trim().split('\n').slice(-2).join(' ') }).trim() }); }
@@ -269,7 +270,7 @@ export function acpAgent(id, spec) {
     const attempt = async (args) => {
       const proc = spawnAgent(exe.cmd, [...exe.pre, ...args], { cwd: discoverDir(), env });
       const p = new JsonRpcPeer(proc, { onRequest: async () => ({ outcome: { outcome: 'cancelled' } }) });
-      proc.on('exit', () => p.close()); proc.on('error', () => p.close());
+      onProcessEnd(proc, () => p.close()); proc.on('error', () => p.close());
       try {
         await p.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'orb-dev', title: 'Orb', version: '2.6.0' } }, { timeoutMs: 45000 });
         return acpModels(await p.request('session/new', { cwd: discoverDir(), mcpServers: [] }, { timeoutMs: 45000 }));

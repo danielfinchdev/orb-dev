@@ -132,6 +132,20 @@ export function spawnAgent(cmd, args, { cwd, env = {}, log = () => {} } = {}) {
   return child;
 }
 
+// A process is over once its pipes are closed too ('close'): at 'exit' its last output (a usage-limit notice) may
+// still be on the way. A grandchild that inherited the pipes can hold them open for good, so after 'exit' they only get
+// a short grace and are then dropped. A program that never started has no 'exit' and is left to its 'error' handler.
+export const PIPE_GRACE_MS = 2000;
+export function onProcessEnd(child, done, { graceMs = PIPE_GRACE_MS } = {}) {
+  let exited = false; let ended = false; let timer = null;
+  const end = (code) => { if (ended) return; ended = true; clearTimeout(timer); done(code); };
+  child.once('exit', (code) => {
+    exited = true;
+    timer = setTimeout(() => { child.stdout?.destroy?.(); child.stderr?.destroy?.(); end(code); }, graceMs);
+  });
+  child.once('close', (code) => { if (exited) end(code); });
+}
+
 // Pending approval requests of one live session: the adapter registers each request with how to answer it; respond()
 // resolves it. Requests are cleared (denied) when the turn is interrupted or the process ends.
 export class Approvals {

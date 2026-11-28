@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { IS_WIN, firstFile, inPath, appDataDirs, userHome, readOutput } from '../platform/proc.mjs';
 import { clip, describeInput, mcpEnvByRef } from './common.mjs';
-import { Turn, spawnAgent, killTree } from './live.mjs';
+import { Turn, spawnAgent, killTree, onProcessEnd } from './live.mjs';
 import { tr } from '../platform/context.mjs';
 import { isModelLimitText, parseReset, untilText } from '../domain/usage/budget.mjs';
 import { guardedRootsNow, appRootsNow, personalRootsNow } from '../domain/security/guard.mjs';
@@ -329,7 +329,7 @@ export function createLive(o) {
       while ((nl = buffer.indexOf('\n')) >= 0) { const line = buffer.slice(0, nl).trim(); buffer = buffer.slice(nl + 1); if (line) handle(line); }
       if (buffer.length > 8 * 1024 * 1024) buffer = '';
     });
-    child.on('exit', (code) => {
+    onProcessEnd(child, (code) => {
       if (buffer.trim()) handle(buffer.trim());
       if (streamed.trim()) { onEvent({ type: 'item', role: 'assistant', kind: 'text', body: streamed }); current.addText(streamed); }
       const stderr = child.stderrText();

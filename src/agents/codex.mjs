@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { IS_WIN, firstFile, inPath, npmPrefixes, appDataDirs, userHome, discoverDir } from '../platform/proc.mjs';
 import { clip } from './common.mjs';
-import { Turn, Approvals, JsonRpcPeer, spawnAgent, killTree, hidingEnvValues } from './live.mjs';
+import { Turn, Approvals, JsonRpcPeer, spawnAgent, killTree, hidingEnvValues, onProcessEnd } from './live.mjs';
 import { decide } from '../domain/security/guard.mjs';
 import { identityFromCodex } from './identity.mjs';
 import { createGate, hookOutput, unmark } from './codex-gate.mjs';
@@ -162,7 +162,7 @@ export async function discoverModels(exe, cfg = {}, env = {}) {
   const child = spawnAgent(exe.cmd, [...exe.pre, 'app-server'], { cwd: discoverDir(), env });
   const peer = new JsonRpcPeer(child, { onRequest: async () => { throw new Error('no'); } });
   child.on('error', () => peer.close());
-  child.on('exit', () => peer.close());
+  onProcessEnd(child, () => peer.close());
   try {
     await peer.request('initialize', { clientInfo: CLIENT, capabilities: { experimentalApi: true, requestAttestation: false } }, { timeoutMs: 30000 });
     peer.notify('initialized', {});
@@ -356,7 +356,8 @@ export function createLive(o) {
     child = spawnAgent(o.exe.cmd, args, { cwd: o.cwd, env: { ...(o.env ?? {}), ...mcpSecrets(o.mcpServers) }, log });
     live.pid = child.pid;
     peer = new JsonRpcPeer(child, { onNotification, onRequest, log });
-    child.on('exit', (code) => {
+    child.on('exit', () => { closed = true; }); // nothing more can be sent, though its last lines may still arrive
+    onProcessEnd(child, (code) => {
       closed = true; approvals.clear(); peer.close(); gate.close();
       onEvent({ type: 'exit', code, stderr: child.stderrText() });
       if (turn && !turn.done) turn.finish({ isError: true, final: turn.text || tr('sys.agents.exitedCode', { name: 'Codex', code, detail: child.stderrText().trim().split('\n').slice(-2).join(' ') }).trim() });

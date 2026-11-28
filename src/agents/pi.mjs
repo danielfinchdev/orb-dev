@@ -7,7 +7,7 @@
 import path from 'node:path';
 import { IS_WIN, firstFile, inPath, userHome } from '../platform/proc.mjs';
 import { clip } from './common.mjs';
-import { Turn, spawnAgent, killTree, hidingEnvValues, maskingValues } from './live.mjs';
+import { Turn, spawnAgent, killTree, hidingEnvValues, maskingValues, onProcessEnd } from './live.mjs';
 import { tr } from '../platform/context.mjs';
 import { requireLevel, UNGUARDED_LEVELS } from './unguarded.mjs';
 import { npmBin } from './acp.mjs';
@@ -72,7 +72,8 @@ export function createLive(o) {
       if (buffer.length > 16 * 1024 * 1024) buffer = '';
     });
     child.stdin.on('error', () => {});
-    child.on('exit', (code) => {
+    child.on('exit', () => { closed = true; }); // nothing more can be sent, though its last lines may still arrive
+    onProcessEnd(child, (code) => {
       closed = true;
       onEvent({ type: 'exit', code, stderr: mask(child.stderrText()) });
       if (turn && !turn.done) { flush(); turn.finish({ isError: true, final: turn.text || tr('sys.agents.exitedCode', { name: label, code, detail: mask(child.stderrText()).trim().split('\n').slice(-2).join(' ') }).trim() }); }
