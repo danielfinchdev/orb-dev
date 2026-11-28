@@ -38,7 +38,9 @@ Part of [How Orb works](../ARCHITECTURE.md).
   undo, so each value is sealed again under `K_a = HKDF(password KEK, "orb-agent-secrets:v1" + key id)`, with the name in
   the additional data. `K_a` is bound to the one-use token made right after the password check and is spent by that one
   save or use; the generic `get` / `set` / `ids` refuse or hide these entries. Windows Hello, a phone's approval and the
-  recovery code do not open them. A password change (or a new data key made with the password) seals them again; a new
+  recovery code do not open them. A password change (or a new data key made with the password) seals them again, with
+  the old box kept beside the new one (`prev`) until the next right password: a crash before `maestra.json` is written
+  loses nothing, and until that check the old password still opens the kept box. A new
   password made without the old one (forgotten, rebuilt with the phone, reset) drops them and Orb names them. Plain
   entries of earlier versions are sealed at the next right password and are never served as they were. Without a master
   password nothing is saved.
@@ -65,7 +67,9 @@ Part of [How Orb works](../ARCHITECTURE.md).
 - **Codex asks before every command (`codex-gate.mjs`, `codex-hook.mjs`):** an `allow` rule in the user's
   `$CODEX_HOME/rules` runs a command with no approval request and outside the sandbox, and `view_image` never asks.
   Each live session adds a `PreToolUse` hook through `-c` (nothing written to disk), trusted by its hash in that
-  thread's config only. It talks to the engine over a per-session pipe: it puts a no-op in front of each command so no
+  thread's config only. It talks to the engine over a per-session pipe whose answers the engine signs with a per-session
+  Ed25519 key (the command line carries the public half only): the hook denies anything unsigned, signed for another
+  question, or a command without the no-op. Through that pipe it puts a no-op in front of each command so no
   rule matches and Codex asks as `untrusted` says (Orb removes it before judging or showing the command), and asks the
   guard before `view_image`. TTY sessions are off (`features.unified_exec_tty=false`): input typed into one is never
   asked about. The hook denies on any error of its own; Codex goes ahead if the hook cannot run or times out, so Orb
