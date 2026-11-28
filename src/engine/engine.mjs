@@ -246,8 +246,8 @@ async function open({ home, version, repair = null }) {
   // a backup restored from Ajustes › Datos replaces the data now, before the database
   // opens (what was there goes to core/antes-de-restaurar-<fecha>). This PC's secret stays (never in a backup).
   const { applyPendingRestore } = await import('../domain/data/backup.mjs');
-  let restored = null;
-  try { restored = applyPendingRestore(home); } catch (error) { console.error(`restaurar: ${error.message}`); }
+  let restored = null; let restoreFailed = null;
+  try { restored = applyPendingRestore(home); } catch (error) { restoreFailed = error.message; console.error(`restaurar: ${error.message}`); }
   if (restored) useHome(home);
   logFile = path.join(ctx.paths.runs, 'motor.log');
   fs.mkdirSync(ctx.paths.runs, { recursive: true });
@@ -268,7 +268,7 @@ async function open({ home, version, repair = null }) {
   const { unfinished } = await import('../domain/data/legacy/migrate-38.mjs');
   if (repair?.restored) log(`core: faltaba ${repair.missing.join(', ')}; restaurado de la copia ${repair.restored.from} (${repair.restored.units.join(', ')})`);
   if (unfinished(board.db)) return blocked(board, { home, version, restored, repair });
-  return run(board, { home, version, restored, repair });
+  return run(board, { home, version, restored, restoreFailed, repair });
 }
 
 // core is gone (or its settings) and Orb could not put it back by itself: only the window's calls about it.
@@ -357,7 +357,7 @@ async function blocked(board, info) {
   return { home: info.home, name: ctx.config.assistantName, migration };
 }
 
-async function run(board, { home, version, restored, repair }) {
+async function run(board, { home, version, restored, restoreFailed = null, repair }) {
   const { Sessions, adoptAuto } = await import('./sessions.mjs');
   const { Orchestrator } = await import('./orchestrator.mjs');
   const { Scheduler } = await import('./scheduler/index.mjs');
@@ -498,6 +498,8 @@ async function run(board, { home, version, restored, repair }) {
   for (const key of keyNotices.splice(0)) board.notice(tr(key, { name: PRODUCT.name }), 'warning');
   // what a run of «Desinstalar» / «Restablecer» that was cut could not finish (domain/data/uninstall.mjs › resumeAndReport)
   if (ctx.userData) { try { const r = (await import('../domain/data/uninstall.mjs')).takeReport(ctx.userData); if (r && !r.untrusted && !r.stopped) board.notice(tr('uninstall.cut', { done: r.done, left: r.failed + r.skipped }), 'warning'); } catch (error) { log(`desinstalar: ${error.message}`); } }
+  // a restore that failed is told to the person: it says whether anything is left to be put back by hand
+  if (restoreFailed) { log(restoreFailed); board.notice(restoreFailed, 'warning'); }
   if (restored) { log(`copia restaurada: ${restored.from} (lo anterior está en ${restored.aside})`); board.notice(tr('data.backup.restored', { created: String(restored.header?.created ?? '').slice(0, 16).replace('T', ' ') }), 'success'); }
   // a data folder of 3.5–3.7 was moved to 3.8 when its database opened (src/domain/data/legacy/migrate-38.mjs): said once.
   {

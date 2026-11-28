@@ -654,48 +654,77 @@ function unitOf(name) {
   return i > 0 ? s.slice(0, i + 1).join('/') : s.slice(0, Math.min(2, s.length - 1)).join('/');
 }
 
+// A move that happens whole or not at all: a rename, else a copy followed by a delete. A delete that stops halfway gets
+// back what it took. Throws; error.stranded: the only complete copy, when the source could not be made whole again.
+function moveWhole(io, from, to) {
+  io.mkdirSync(path.dirname(to), { recursive: true });
+  try { io.renameSync(from, to); return; } catch (error) { if (io.existsSync(to)) throw error; /* never merged into what is there */ }
+  const drop = (p) => io.rmSync(p, { recursive: true, force: true });
+  try { io.cpSync(from, to, { recursive: true }); } catch (error) { try { drop(to); } catch { /* a partial copy: the source is whole */ } throw error; }
+  try { drop(from); } catch (error) {
+    // only what is missing is copied back: what could not be deleted is still there, and a locked file stays untouched
+    try { io.cpSync(to, from, { recursive: true, force: false }); } catch { error.stranded = to; throw error; }
+    try { drop(to); } catch { /* a spare copy */ }
+    throw error;
+  }
+}
+
 // Called by the engine before the database is opened: a restore that is ready replaces what it holds;
 // what was there before goes to core/antes-de-restaurar-<fecha>. → null, or { from, header, aside, units }.
 // onlyMissing (a core deleted or damaged: repairCore): only what is not there any more is put back; what is still
 // there (a newer database, the logs) stays as it is. This PC's sealed secret is never part of a backup: the one
-// on disk stays.
-export function applyPendingRestore(home, { onlyMissing = false } = {}) {
+// on disk stays. io: the file system (the tests make it fail).
+export function applyPendingRestore(home, { onlyMissing = false, io = fs } = {}) {
   const ready = pendingDir(home);
-  let info; try { info = JSON.parse(fs.readFileSync(path.join(ready, 'listo.json'), 'utf8')); } catch { return null; }
+  const note = path.join(ready, 'listo.json');
+  let info; try { info = JSON.parse(fs.readFileSync(note, 'utf8')); } catch { return null; }
   const aside = path.join(paths(home).internal, `antes-de-restaurar-${stamp()}`);
   const units = new Set();
   for (const f of walkFiles(ready)) units.add(unitOf(rel(ready, f)));
+  units.delete('listo.json'); // the restore's own note, not part of the copy
   // A unit inside another one (a whiteboard inside a whole project) travels with it.
   for (const u of [...units]) if ([...units].some((o) => o !== u && u.startsWith(`${o}/`))) units.delete(u);
   // Only core: a project or a whiteboard the user deleted stays deleted.
   if (onlyMissing) for (const u of [...units]) if (!u.startsWith(`${INTERNAL_DIR}/`) || fs.existsSync(homePath(home, u))) units.delete(u);
-  const move = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true }); try { fs.renameSync(from, to); } catch { fs.cpSync(from, to, { recursive: true }); fs.rmSync(from, { recursive: true, force: true }); } };
-  // The database's journal files go with the old database.
-  for (const extra of units.has(`${INTERNAL_DIR}/datos/orb.db`) || !onlyMissing ? ['orb.db-wal', 'orb.db-shm'] : []) {
-    const f = path.join(paths(home).data, extra); if (fs.existsSync(f)) move(f, path.join(aside, INTERNAL_DIR, 'datos', extra));
-  }
-  // whole or not at all. A unit that cannot be moved (a file locked by another program) puts back what
-  // was moved so far, keeps the copy for a later try and leaves core as it was; before, core stayed half replaced and
-  // the restore was silently forgotten.
-  const done = [];
+  const database = `${INTERNAL_DIR}/datos/orb.db`;
+  // The database's journal files go with the old database: they are the first to leave and the last to come back.
+  const journals = units.has(database) ? [`${database}-wal`, `${database}-shm`].filter((u) => !units.has(u) && fs.existsSync(homePath(home, u))) : [];
+  const swaps = [...journals.map((u) => ({ u, incoming: false })), ...[...units].sort().map((u) => ({ u, incoming: true }))]
+    .map((s) => ({ ...s, target: homePath(home, s.u), source: path.join(ready, ...s.u.split('/')), kept: path.join(aside, ...s.u.split('/')) }));
+  // Whole or not at all. A unit that cannot be moved (a file locked by another program) puts back what was moved so
+  // far, journals included, and keeps the copy; what truly cannot go back is named in the error with where it is.
+  const done = []; const lost = new Set(); const extra = new Set();
   try {
-    for (const u of [...units].sort()) {
-      const target = homePath(home, u);
-      const had = fs.existsSync(target);
-      if (had) move(target, path.join(aside, ...u.split('/')));
-      done.push({ u, target, had });
-      move(path.join(ready, ...u.split('/')), target);
+    for (const s of swaps) {
+      const had = io.existsSync(s.target);
+      if (had) { try { moveWhole(io, s.target, s.kept); } catch (error) { if (error.stranded) lost.add(s.u); throw error; } }
+      const step = { ...s, had, placed: false };
+      done.push(step);
+      if (s.incoming) { moveWhole(io, s.source, s.target); step.placed = true; }
     }
   } catch (error) {
-    for (const { u, target, had } of done.reverse()) {
-      try { if (fs.existsSync(target)) move(target, path.join(ready, ...u.split('/'))); if (had) move(path.join(aside, ...u.split('/')), target); } catch { /* best effort */ }
+    for (const s of done.reverse()) {
+      try {
+        if (s.placed) moveWhole(io, s.target, s.source);
+        else if (s.incoming) io.rmSync(s.target, { recursive: true, force: true }); // what a move cut short left there
+      } catch { extra.add(s.u); if (s.had) lost.add(s.u); continue; }
+      if (!s.had) continue;
+      // an old journal beside any other database would damage it: it stays aside with the old one
+      if (!s.incoming && lost.has(database)) { lost.add(s.u); continue; }
+      try { moveWhole(io, s.kept, s.target); } catch { lost.add(s.u); }
     }
-    try { fs.renameSync(path.join(ready, 'listo.json'), path.join(ready, 'listo.fallido.json')); } catch { /* left for the user */ }
-    throw new Error(`restaurar: ${error.message} (la copia sigue en ${ready}; core como estaba)`);
+    try { io.renameSync(note, path.join(ready, 'listo.fallido.json')); } catch { /* left for the user */ }
+    const whole = !lost.size && !extra.size;
+    const said = [tr(whole ? 'msg.restore.undone' : 'msg.restore.partly', { error: error.message, copy: ready })];
+    if (lost.size) said.push(tr('msg.restore.lost', { files: [...lost].join(', '), folder: aside }));
+    if (extra.size) said.push(tr('msg.restore.extra', { files: [...extra].join(', ') }));
+    throw new Error(said.join(' '));
   }
-  fs.rmSync(ready, { recursive: true, force: true });
+  // the note goes first: a folder that cannot be emptied must not be applied again at the next start
+  fs.rmSync(note, { force: true });
+  try { fs.rmSync(ready, { recursive: true, force: true }); } catch { /* the next restore replaces it */ }
   // a database of 3.7 restored now is migrated again with an archive and a copy of its own.
-  if (units.has(`${INTERNAL_DIR}/datos/orb.db`)) forgetRun(home);
+  if (units.has(database)) forgetRun(home);
   // A copy made by 3.7: the paths of its orb.json and database point into core.
   if (info.legacy) rewritePaths(home);
   return { from: info.from, header: info.header, aside, units: [...units], recoveryOther: info.recoveryOther === true };
