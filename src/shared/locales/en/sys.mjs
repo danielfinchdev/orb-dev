@@ -228,6 +228,8 @@ export default {
   'sys.agents.morePermissions': '{name} is requesting more permissions',
   'sys.agents.morePermissionsWhy': 'it wants to leave its folder or use the network',
   'sys.agents.deniedHint': 'NOTICE FROM ORB: «{title}» was not allowed{reason}. Do not retry it another way: find another path or explain what you need.',
+  'sys.agents.codexHookOff': 'NOTICE: this Codex version or configuration does not let Orb check every command before it runs: the allow rules of your Codex may run commands without asking.',
+  'sys.agents.codexHookFailed': 'Orb’s check inside Codex failed',
   'sys.agents.tool.read': 'Read',
   'sys.agents.tool.edit': 'Edit',
   'sys.agents.tool.delete': 'Delete',

@@ -4,6 +4,9 @@
 //   ESPERA   works until turn/interrupt or turn/steer arrives
 //   LIMITE   the account hits its usage limit (rate limits + failed turn with usageLimitExceeded)
 //   FALLA    the turn fails with an error
+//   MARCADO  asks approval for a command carrying the no-op of Orb's hook
+//   GANCHOFALLA  reports that the hook given by command line failed to run, then waits
+// FAKE_HOOKS: hooks/list answers with the hook of the command line («otro»: without it).
 // Every message received (and the command line) goes to FAKE_LOG when it is set.
 import fs from 'node:fs';
 import readline from 'node:readline';
@@ -32,7 +35,9 @@ async function turn(turnId, text) {
   notify('account/rateLimits/updated', { rateLimits: { primary: { usedPercent: 42, resetsAt: 2_000_000_000, windowDurationMins: 300 } } });
   let extra = '';
   if (/PERMISO/.test(text)) { const r = await request('item/commandExecution/requestApproval', { threadId, turnId, itemId: 'c2', command: 'git push origin main' }); extra = ` decisión: ${r?.decision}`; }
-  if (/ESPERA/.test(text)) {
+  if (/MARCADO/.test(text)) { const r = await request('item/commandExecution/requestApproval', { threadId, turnId, itemId: 'c3', command: '"powershell.exe" -Command \'$null=$null; git push origin main\'' }); extra = ` ${r?.decision}`; }
+  if (/GANCHOFALLA/.test(text)) notify('hook/completed', { threadId, turnId, run: { source: 'sessionFlags', status: 'failed' } });
+  if (/ESPERA|GANCHOFALLA/.test(text)) {
     const how = await new Promise((resolve) => { wake = resolve; setTimeout(() => resolve('nada'), 20000); });
     wake = null;
     if (how === 'interrupt') return done('interrupted');
@@ -55,6 +60,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, method, params = {} } = m;
   if (method === 'initialize') return write({ id, result: { userAgent: 'codex-falso/0.0' } });
   if (method === 'initialized') return;
+  if (method === 'hooks/list' && process.env.FAKE_HOOKS) {
+    const command = JSON.parse(/command=("(?:[^"\\]|\\.)*")/.exec(process.argv.find((a) => a.startsWith('hooks.PreToolUse=')))[1]);
+    const hooks = process.env.FAKE_HOOKS === 'otro' ? [] : [{ key: 'sesion:pre_tool_use:0:0', source: 'sessionFlags', command, currentHash: 'sha256:falso' }];
+    return write({ id, result: { data: [{ cwd: params.cwds?.[0], hooks }] } });
+  }
   if (method === 'thread/start') { threadId = 'hilo-nuevo'; return write({ id, result: { thread: { id: threadId }, model: params.model ?? 'gpt-falso' } }); }
   if (method === 'thread/resume' && process.env.FAKE_RESUME_ERROR) return write({ id, error: { code: -32600, message: process.env.FAKE_RESUME_ERROR } });
   if (method === 'thread/resume') { threadId = params.threadId; return write({ id, result: { thread: { id: threadId }, model: 'gpt-falso' } }); }

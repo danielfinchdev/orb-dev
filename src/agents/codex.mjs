@@ -11,6 +11,7 @@ import { clip } from './common.mjs';
 import { Turn, Approvals, JsonRpcPeer, spawnAgent, killTree, hidingEnvValues } from './live.mjs';
 import { decide } from '../domain/security/guard.mjs';
 import { identityFromCodex } from './identity.mjs';
+import { createGate, hookOutput, unmark } from './codex-gate.mjs';
 import { tr } from '../platform/context.mjs';
 
 // Who connects to the app-server (def. 11: the product's version, read from Orb's own package.json).
@@ -110,7 +111,7 @@ export function sandboxConfig(permission) {
 // why the guard would deny a command Codex started on its own, in any mode (what is always
 // closed: core, the owner's keys, another project's secrets…; not what the chat's level alone refuses). null: it would not.
 export function deniedRun(command, o = {}) {
-  const c = Array.isArray(command) ? command.join(' ') : String(command ?? '');
+  const c = unmark(Array.isArray(command) ? command.join(' ') : command);
   if (!c.trim()) return null;
   const verdict = decide({ permission: 'total', tool: 'Bash', kind: 'execute', command: c, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir });
   return verdict.decision === 'deny' ? verdict.reason : null;
@@ -125,7 +126,7 @@ export function onlyNetwork(perms) {
 export const effort = (r) => (r === 'max' ? 'xhigh' : r || 'medium');
 
 const ITEM_TOOL = (item) => {
-  if (item.type === 'commandExecution') return { name: tr('sys.agents.tool.execute'), input: clip(item.command, 300) };
+  if (item.type === 'commandExecution') return { name: tr('sys.agents.tool.execute'), input: clip(unmark(item.command), 300) };
   if (item.type === 'mcpToolCall') return { name: `${item.server}:${item.tool}`, input: clip(item.arguments ?? '', 300) };
   if (item.type === 'webSearch') return { name: tr('sys.agents.tool.webSearch'), input: clip(item.query ?? item.action?.query ?? '', 300) };
   if (item.type === 'dynamicToolCall') return { name: item.tool, input: clip(item.arguments ?? '', 300) };
@@ -199,6 +200,7 @@ export function createLive(o) {
   let model = o.model || null;
   let child = null; let peer = null; let threadId = null; let turn = null; let turnId = null; let started = null; let closed = false; let compacting = null;
   const live = { sessionId: o.resumeId ?? null, caps, pid: null, get busy() { return Boolean(turn && !turn.done); } };
+  const gate = createGate({ log, decide: (event) => hookOutput(event, { check: mayView, cwd: o.cwd }) });
 
   const guardAsk = async ({ itemId, command, paths = [], tool, kind }) => {
     const verdict = decide({ permission, tool, kind, command, paths, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir, userAsked: o.userAsked?.() ?? [] });
@@ -210,9 +212,20 @@ export function createLive(o) {
     return d;
   };
 
+  // view_image never asks for approval, so the hook asks here (codex-gate.mjs). Orb's guard rules, as for any read.
+  const mayView = async (file) => {
+    const verdict = decide({ permission, tool: 'Read', kind: 'read', paths: [file], internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, projectDir: o.projectDir });
+    if (verdict.decision === 'allow') return null;
+    if (verdict.decision === 'deny') return verdict.reason;
+    const d = await approvals.ask({ id: `view-${crypto.randomUUID()}`, tool: 'Read', title: file, reason: verdict.reason, input: clip(file, 400) });
+    return d === 'deny' ? tr('sys.agents.deniedHint', { title: clip(file, 200), reason: '' }) : null;
+  };
+  let hookWarned = false;
+  const hookOff = () => { if (hookWarned) return; hookWarned = true; onEvent({ type: 'item', role: 'system', kind: 'status', body: tr('sys.agents.codexHookOff') }); };
+
   const onRequest = async (method, p) => {
     if (method === 'item/commandExecution/requestApproval') {
-      const d = await guardAsk({ itemId: p.approvalId || p.itemId, command: p.command ?? '', tool: 'Bash', kind: 'execute' });
+      const d = await guardAsk({ itemId: p.approvalId || p.itemId, command: unmark(p.command), tool: 'Bash', kind: 'execute' });
       return { decision: d === 'deny' ? 'decline' : d === 'always' ? 'acceptForSession' : 'accept' };
     }
     if (method === 'item/fileChange/requestApproval') {
@@ -220,7 +233,7 @@ export function createLive(o) {
       return { decision: d === 'deny' ? 'decline' : d === 'always' ? 'acceptForSession' : 'accept' };
     }
     if (method === 'execCommandApproval') { // older servers
-      const d = await guardAsk({ itemId: p.callId, command: (p.command ?? []).join(' '), tool: 'Bash', kind: 'execute' });
+      const d = await guardAsk({ itemId: p.callId, command: unmark((p.command ?? []).join(' ')), tool: 'Bash', kind: 'execute' });
       return { decision: d === 'deny' ? { denied: { rejection: 'El usuario no lo ha permitido.' } } : d === 'always' ? 'approved_for_session' : 'approved' };
     }
     if (method === 'applyPatchApproval') {
@@ -240,12 +253,19 @@ export function createLive(o) {
   };
 
   const onNotification = (method, p) => {
+    // Codex goes ahead when a hook fails to run: if it is Orb's, the turn stops. Checked before the thread filter, so a
+    // subagent's thread counts too.
+    if (method === 'hook/completed' && p.run?.source === 'sessionFlags' && p.run.status === 'failed' && turn && !turn.done) {
+      const why = tr('sys.agents.codexHookFailed');
+      onEvent({ type: 'item', role: 'system', kind: 'status', body: tr('msg.sessions.autoStopped', { why }), stop: { cause: 'guard', why } });
+      live.interrupt?.();
+      return;
+    }
     if (p.threadId && threadId && p.threadId !== threadId) return; // a subagent's own thread: its steps arrive as items of ours
     if (method === 'item/agentMessage/delta') { onEvent({ type: 'delta', text: p.delta }); return; }
     if (method === 'item/started') {
       const tool = ITEM_TOOL(p.item); if (tool) onEvent({ type: 'item', role: 'tool', kind: 'tool', body: { id: p.item.id, ...tool } });
-      // Codex runs the commands it deems safe (cat, type, rg…) without asking, so they never
-      // reach the guard. One the guard would deny (reading core, the owner's keys, another project's .env) stops the
+      // Last line of defence, should a command ever run without asking (codex-gate.mjs not in place). One the guard would deny (reading core, the owner's keys, another project's .env) stops the
       // turn at once, before a next step can send what it read out (in «Auto» Codex has the network).
       const why = p.item?.type === 'commandExecution' ? deniedRun(p.item.command, o) : null;
       // `stop` only tells the conversation why the turn ended; it changes nothing about when the turn is stopped.
@@ -331,12 +351,13 @@ export function createLive(o) {
   };
 
   const start = async () => {
-    const args = [...o.exe.pre, 'app-server', ...mcpArgs(o.mcpServers)];
+    await gate.listen();
+    const args = [...o.exe.pre, 'app-server', ...mcpArgs(o.mcpServers), ...gate.args];
     child = spawnAgent(o.exe.cmd, args, { cwd: o.cwd, env: { ...(o.env ?? {}), ...mcpSecrets(o.mcpServers) }, log });
     live.pid = child.pid;
     peer = new JsonRpcPeer(child, { onNotification, onRequest, log });
     child.on('exit', (code) => {
-      closed = true; approvals.clear(); peer.close();
+      closed = true; approvals.clear(); peer.close(); gate.close();
       onEvent({ type: 'exit', code, stderr: child.stderrText() });
       if (turn && !turn.done) turn.finish({ isError: true, final: turn.text || tr('sys.agents.exitedCode', { name: 'Codex', code, detail: child.stderrText().trim().split('\n').slice(-2).join(' ') }).trim() });
     });
@@ -346,7 +367,9 @@ export function createLive(o) {
     // the skills of core that are on (src/domain/extensions/extensions.mjs › exposeSkills), one more root where Codex looks for
     // skills, before the thread starts (checked with the real app-server: skills/list shows them). Older versions: none.
     if (o.skills?.list?.length) await peer.request('skills/extraRoots/set', { extraRoots: [o.skills.root] }, { timeoutMs: 15000 }).catch((error) => log(`skills: ${error?.message ?? error}`));
-    const common = { cwd: o.cwd, model, ...policy(permission), config: { model_reasoning_effort: effort(o.reasoning), service_tier: 'default', ...sandboxConfig(permission) } };
+    // An older Codex without hooks answers an error: it works as before, with only the last line of defence above.
+    const trusted = await gate.trust(peer, o.cwd).then((config) => { if (!config) hookOff(); return config; }, (error) => { log(`codex hook: ${error?.message ?? error}`); return null; });
+    const common = { cwd: o.cwd, model, ...policy(permission), config: { model_reasoning_effort: effort(o.reasoning), service_tier: 'default', ...sandboxConfig(permission), ...(trusted ?? {}) } };
     let res;
     if (o.resumeId && o.forkSession) res = await peer.request('thread/fork', { threadId: o.resumeId, ...common }, { timeoutMs: 60000 });
     else if (o.resumeId) res = await peer.request('thread/resume', { threadId: o.resumeId, ...common }, { timeoutMs: 60000 });
@@ -416,7 +439,7 @@ export function createLive(o) {
   live.respond = (requestId, decision) => approvals.respond(requestId, decision);
   live.setModel = (m) => { model = m || null; }; // applied on the next turn/start
   live.setPermission = (p) => { permission = p; };
-  live.close = () => { if (closed && !child) return; closed = true; approvals.clear(); peer?.close(); killTree(child); };
+  live.close = () => { gate.close(); if (closed && !child) return; closed = true; approvals.clear(); peer?.close(); killTree(child); };
   // the plan's windows now (the usage panel's «Recargar»), handled as if Codex had sent them.
   live.refreshUsage = async () => {
     if (closed || !peer) return false;

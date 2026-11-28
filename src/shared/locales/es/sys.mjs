@@ -231,6 +231,8 @@ export default {
   'sys.agents.morePermissions': '{name} solicita más permisos',
   'sys.agents.morePermissionsWhy': 'solicita salir de su carpeta o usar la red',
   'sys.agents.deniedHint': 'AVISO DE ORB: no se ha permitido «{title}»{reason}. No lo repitas de otra forma: busca otro camino o explica qué necesitas.',
+  'sys.agents.codexHookOff': 'AVISO: esta versión o configuración de Codex no deja que Orb revise cada comando antes de ejecutarse: las reglas «permitir» de tu Codex pueden ejecutar comandos sin preguntar.',
+  'sys.agents.codexHookFailed': 'la comprobación de Orb dentro de Codex ha fallado',
   // Nombres de las herramientas que usan los agentes (conversaciones)
   'sys.agents.tool.read': 'Leer',
   'sys.agents.tool.edit': 'Editar',

@@ -1,0 +1,121 @@
+// Makes Codex ask Orb before every command, whatever the user's own Codex rules say. An «allow» rule in
+// $CODEX_HOME/rules (Codex adds one each time the user answers «always» in its own apps) runs a command without any
+// approval request and outside the sandbox, and view_image reads any file without asking. Orb cannot switch those
+// rules off without touching the user's Codex folder, so each conversation adds a PreToolUse hook through the command
+// line (nothing is written to disk) which:
+//   - puts a no-op in front of each command: no rule matches it any more, so Codex asks Orb as «untrusted» says;
+//   - asks Orb's guard before view_image.
+// The hook (codex-hook.mjs) talks to this process through a local pipe of its own.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { IS_WIN } from '../platform/proc.mjs';
+
+const SCRIPT = fileURLToPath(new URL('./codex-hook.mjs', import.meta.url));
+const TIMEOUT_SEC = 24 * 3600; // the hook waits for the user's answer to a card
+
+// Each one is a statement that does nothing and keeps the command's exit status, in a form that makes Codex treat the
+// whole script as one opaque command (a variable in PowerShell, a redirection in a POSIX shell).
+export const MARKERS = { powershell: '$null=$null; ', cmd: 'ver>nul & ', posix: 'true </dev/null; ' };
+// Codex quotes the command it reports, and inside double quotes it writes «\$».
+const MARKED = [/\\?\$null=\\?\$null; /, /ver>nul & /, /true <\/dev\/null; /];
+export function unmark(command) {
+  const text = String(command ?? '');
+  const hit = MARKED.map((re) => re.exec(text)).filter(Boolean).sort((a, b) => a.index - b.index)[0];
+  return hit ? text.slice(0, hit.index) + text.slice(hit.index + hit[0].length) : text;
+}
+
+export function shellFamily(shell, win = IS_WIN) {
+  const name = String(shell ?? '').split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '');
+  if (!name) return win ? 'powershell' : 'posix';
+  if (name === 'cmd') return 'cmd';
+  if (name === 'pwsh' || name === 'powershell') return 'powershell';
+  return 'posix';
+}
+
+// The hook is told the command but not the shell the model picked for it; Codex has already written the whole call to
+// the thread's rollout file by then. Not found: the platform's default shell.
+export function shellOfCall(file, callId) {
+  let fd = null;
+  try {
+    fd = fs.openSync(file, 'r');
+    const { size } = fs.fstatSync(fd);
+    const buffer = Buffer.alloc(Math.min(size, 4 * 1024 * 1024));
+    fs.readSync(fd, buffer, 0, buffer.length, size - buffer.length);
+    const wanted = JSON.stringify(String(callId));
+    for (const line of buffer.toString('utf8').split('\n').reverse()) {
+      if (!line.includes(wanted)) continue;
+      try { const p = JSON.parse(line).payload; if (p?.call_id === callId && typeof p.arguments === 'string') return JSON.parse(p.arguments).shell ?? null; } catch { /* a cut or foreign line */ }
+    }
+  } catch { /* no rollout */ } finally { if (fd != null) fs.closeSync(fd); }
+  return null;
+}
+
+const preToolUse = (decision) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...decision } });
+export const denyOutput = (reason) => preToolUse({ permissionDecision: 'deny', permissionDecisionReason: reason || 'Orb: not allowed.' });
+
+// What the hook answers for one event. check(file) → null to let view_image read it, or the reason it may not.
+export async function hookOutput(event, { check, cwd, win = IS_WIN }) {
+  const input = event?.tool_input ?? {};
+  if (event?.tool_name === 'view_image') {
+    const file = typeof input.path === 'string' && input.path ? path.resolve(event.cwd || cwd || '.', input.path) : null;
+    const why = file ? await check(file) : 'view_image: no path';
+    return why == null ? null : denyOutput(why);
+  }
+  if (event?.tool_name !== 'Bash') return null;
+  const command = input.command;
+  if (typeof command !== 'string') return denyOutput('Orb: unreadable command.');
+  // Codex takes a patch sent through the shell as a file change (asked on its own) only when it comes first.
+  if (/^\s*apply_?patch\s*<</.test(command)) return null;
+  const marker = MARKERS[shellFamily(shellOfCall(event.transcript_path, event.tool_use_id), win)];
+  return preToolUse({ permissionDecision: 'allow', updatedInput: { ...input, command: `${marker}${command}` } });
+}
+
+// Quoted for the shell Codex runs hooks with: PowerShell on Windows, a POSIX shell elsewhere.
+export function hookCommand(pipe, { win = IS_WIN, node = process.execPath, script = SCRIPT } = {}) {
+  const q = win ? (s) => `'${String(s).replaceAll("'", "''")}'` : (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
+  return `${win ? '& ' : ''}${q(node)} ${q(script)} ${q(pipe)}`;
+}
+
+// One per live session. decide(event) → the hook's output (null: no objection); anything it throws is a «deny».
+export function createGate({ decide, log = () => {} }) {
+  const tag = `orb-codex-${crypto.randomBytes(12).toString('hex')}`;
+  const pipe = IS_WIN ? `\\\\.\\pipe\\${tag}` : path.join(os.tmpdir(), `${tag}.sock`);
+  const command = hookCommand(pipe);
+  const sockets = new Set();
+  const server = net.createServer((socket) => {
+    sockets.add(socket); socket.on('close', () => sockets.delete(socket)); socket.on('error', () => {});
+    let text = ''; let got = false;
+    socket.setEncoding('utf8');
+    socket.on('data', async (chunk) => {
+      if (got) return;
+      text += chunk;
+      if (text.length > 8_000_000) return socket.destroy();
+      const end = text.indexOf('\n'); if (end < 0) return;
+      got = true;
+      let output;
+      try { output = await decide(JSON.parse(text.slice(0, end))); } catch (error) { log(`codex hook: ${error?.message ?? error}`); output = denyOutput('Orb could not check this action.'); }
+      if (!socket.destroyed) socket.end(JSON.stringify({ output: output ?? null }));
+    });
+  });
+  server.on('error', (error) => log(`codex hook: ${error.message}`));
+  return {
+    pipe, command,
+    // app-server's options: hooks are switched on even if the user's config turns them off. No terminal sessions: what
+    // is typed into a running one (write_stdin) reaches neither the hook nor an approval; without a TTY stdin is closed.
+    args: ['-c', 'features.hooks=true', '-c', 'features.unified_exec_tty=false', '-c',`hooks.PreToolUse=[{matcher="^(Bash|view_image)$",hooks=[{type="command",command=${JSON.stringify(command)},timeout=${TIMEOUT_SEC}}]}]`],
+    listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(pipe, () => { server.unref(); resolve(); }); }),
+    // Codex ignores a hook nobody has reviewed. Only Orb's own is marked as trusted (by the hash Codex gives for it),
+    // in the thread's config: never «bypass_hook_trust», which would also run a project's unreviewed hooks.
+    // → the thread's config, or null if Codex does not list the hook.
+    async trust(peer, cwd) {
+      const r = await peer.request('hooks/list', { cwds: [cwd] }, { timeoutMs: 15000 });
+      const mine = (r?.data ?? []).flatMap((d) => d.hooks ?? []).find((h) => h.source === 'sessionFlags' && h.command === command);
+      return mine?.key && mine.currentHash ? { 'hooks.state': { [mine.key]: { trusted_hash: mine.currentHash } } } : null;
+    },
+    close() { for (const s of sockets) s.destroy(); try { server.close(); } catch { /* never listened */ } },
+  };
+}
