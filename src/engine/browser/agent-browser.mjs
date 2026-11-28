@@ -14,7 +14,7 @@
 //                             download, auth (an HTTP sign-in prompt), permission, file (a file chooser)
 //       Orb.title { title }, Orb.crashed, Orb.dropped { count } (events of a flooding page dropped by the app)
 // hooks: onActivity(tab, action) before each action; onUpdate(tab) when its address, title or loading change;
-// onRelease(tab) when its turn ends; onClose(tab). The little live window (PiP) uses them (host-browser.mjs).
+// onRelease(tab) when no connection uses it any more; onClose(tab). The little live window (PiP) uses them (host-browser.mjs).
 import crypto from 'node:crypto';
 import { translate } from '../../shared/i18n.mjs';
 import { MAX_TABS, createActions, servePipe } from './browser-protocol.mjs';
@@ -64,7 +64,7 @@ export function createCdpBrowser({ windows, language = () => 'es', log = () => {
     pages: { get: (key) => tabs.get(key), dead: (tab) => Boolean(tab.crashed || tab.page?.gone), why: (tab) => tab.stopped, create: (key, who) => newTab(key, who), close: (tab) => { closeTab(tab); } },
     grabbed: (tab) => { tab.dismissed = false; }, // a new turn shows the little window again
     before(tab, action, args) { tab.used = Date.now(); tab.action = DESCRIBE[action]?.(args) ?? action; hooks.activity(tab, action); },
-    // The agent's turn ended: the page waits for the conversation's next turn and then goes.
+    // The agent's process let the page go: it waits for the conversation to use it again and then goes.
     released(tab) { hooks.release(tab); tab.timer = setTimeout(() => { if (tab.users <= 0) closeTab(tab); }, idleMs); tab.timer.unref?.(); }
   });
 

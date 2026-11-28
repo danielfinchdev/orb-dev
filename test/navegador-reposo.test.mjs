@@ -1,5 +1,5 @@
 // The agents' pages are drawn only while somebody needs them (src/engine/browser/browser-rest.mjs), and are suspended
-// while their conversation waits for a permission or no turn holds them. A stand-in plays the app's side: no WebView2.
+// while their conversation waits for a permission, once its turn is over or when no connection holds them. A stand-in plays the app's side: no WebView2.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
@@ -74,7 +74,7 @@ async function connect(pipe, token, who) {
   return { act: (action, args = {}) => new Promise((resolve) => { const id = ++n; waiting.set(id, resolve); socket.write(`${JSON.stringify({ id, action, args })}\n`); }), end: () => socket.end() };
 }
 
-async function harness() {
+async function harness(options = {}) {
   const approvals = new Set(); const log = []; let state = 'shown'; let focus = false; const asleepWith = []; const asleepCalls = []; const hiddenCalls = [];
   let listener = () => {};
   const SNAPSHOT = { title: 'T', url: 'http://127.0.0.1/', text: '', elements: [], scroll: { y: 0, height: 800, view: 800 }, challenge: null };
@@ -96,7 +96,7 @@ async function harness() {
     return {};
   };
   const casts = []; listener = (w) => casts.push(w);
-  const hb = createHostBrowser({ call, restGraceMs: GRACE, waiting: (session) => approvals.has(session) });
+  const hb = createHostBrowser({ call, restGraceMs: GRACE, waiting: (session) => approvals.has(session), ...options });
   await hb.ready;
   return {
     hb, log, casts, asleepWith, asleepCalls, hiddenCalls,
@@ -128,7 +128,7 @@ test('navegador del motor: sin nadie mirando, la página se oculta tras cada uso
     assert.deepEqual(h.asleepCalls, []);
     assert.deepEqual(h.hiddenCalls, [], 'nothing is asked of a page that is not shown');
     c.end();
-    await until(() => h.state() === 'asleep', 'no turn holds it: suspended');
+    await until(() => h.state() === 'asleep', 'no connection holds it: suspended');
     assert.equal(h.asleepWith.at(-1), false, 'focus emulation keeps a page running: off before suspending');
   } finally { h.hb.shutdown(); }
 });
@@ -174,6 +174,69 @@ test('navegador del motor: grabando se dibuja aunque nadie mire ni responda', as
     assert.equal(h.state(), 'shown');
     await h.hb.lock(); // stops the recording
     await until(() => h.state() === 'asleep', 'nothing needs it now');
+    c.end();
+  } finally { h.hb.shutdown(); }
+});
+
+test('navegador del motor: acabado el turno, con la conexión abierta, la última imagen queda un momento y se suspende', async () => {
+  const OVER = GRACE * 8;
+  const h = await harness({ overAfterMs: OVER });
+  try {
+    const c = await h.connect('7'); // stays open: the agent's process lives on after its turn
+    h.hb.turn('7', true);
+    await c.act('open', { url: 'http://127.0.0.1/' });
+    h.hb.turn('7', false);
+    await wait(OVER / 2);
+    assert.equal(h.state(), 'shown', 'the user still sees how it ended');
+    h.hb.turn('7', false); // a later change of the resting conversation (its title) restarts nothing
+    await until(() => h.state() === 'asleep', 'suspended although the little window is shown', OVER * 2);
+    assert.equal(h.casts.at(-1), 'stop');
+    assert.equal(h.hb.state().pip, true, 'the little window stays, with its last picture');
+    // A use after the turn (a subagent left in the background) wakes it, and it sleeps again.
+    assert.equal((await c.act('screenshot')).ok, true);
+    await until(() => h.state() === 'asleep', 'asleep after the late use');
+    // The user opens or enlarges the little window: fresh pictures for a moment.
+    for (const action of ['grande', 'show']) {
+      h.hb.pip(action);
+      await until(() => h.state() === 'shown' && h.casts.at(-1) === 'start', `awake: ${action}`);
+      await until(() => h.state() === 'asleep' && h.casts.at(-1) === 'stop', `asleep again: ${action}`);
+    }
+    h.hb.pip('pildora'); await wait(GRACE * 3);
+    assert.equal(h.state(), 'asleep', 'the pill shows no picture');
+    h.hb.pip('normal'); await until(() => h.state() === 'shown', 'expanded');
+    // A new turn wakes it and it is watched as before.
+    await until(() => h.state() === 'asleep', 'asleep before the next turn');
+    h.hb.turn('7', true);
+    await until(() => h.state() === 'shown' && h.casts.at(-1) === 'start', 'the next turn');
+    await wait(OVER * 1.5);
+    assert.equal(h.state(), 'shown');
+    // A new turn within the moment cancels it.
+    h.hb.turn('7', false); await wait(OVER / 4); h.hb.turn('7', true); await wait(OVER * 1.5);
+    assert.equal(h.state(), 'shown');
+    // Another conversation's turn changes nothing.
+    h.hb.turn('8', false); await wait(OVER * 1.5);
+    assert.equal(h.state(), 'shown');
+    assert.deepEqual(h.asleepCalls, []);
+    c.end();
+  } finally { h.hb.shutdown(); }
+});
+
+test('navegador del motor: sin miniatura se suspende al acabar el turno; grabando, no', async () => {
+  const h = await harness({ overAfterMs: 60_000 });
+  try {
+    const c = await h.connect('7');
+    h.hb.pip('pildora');
+    h.hb.turn('7', true);
+    await c.act('open', { url: 'http://127.0.0.1/' });
+    await until(() => h.state() === 'hidden', 'hidden between actions');
+    h.hb.turn('7', false);
+    await until(() => h.state() === 'asleep', 'nobody to show it to: no waiting');
+    h.hb.pip('grabar');
+    await until(() => h.state() === 'shown', 'recording');
+    await wait(GRACE * 4);
+    assert.equal(h.state(), 'shown', 'a recording is drawn after the turn too');
+    h.hb.pip('parar');
+    await until(() => h.state() === 'asleep', 'recording stopped');
     c.end();
   } finally { h.hb.shutdown(); }
 });

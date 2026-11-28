@@ -7,6 +7,31 @@
 // be used (a hidden page never answers a capture).
 export const REST_GRACE_MS = 2000;
 
+// The conversations whose turn is over. Their MCP connection outlives the turn (it lasts as long as the agent's
+// process), so the engine says when a turn starts and ends. over(): nobody needs to see the page any more, which is
+// graceMs after the end or after the last look.
+export function createTurns({ graceMs, onChange = () => {} }) {
+  const ended = new Map(); // session -> { over, timer }
+  const arm = (turn) => {
+    clearTimeout(turn.timer); turn.over = false;
+    turn.timer = setTimeout(() => { turn.over = true; onChange(); }, graceMs); turn.timer.unref?.();
+  };
+  return {
+    ended: (session) => ended.has(session),
+    over: (session) => Boolean(ended.get(session)?.over),
+    set(session, running) {
+      const turn = ended.get(session);
+      // A conversation already at rest that changes again (its title) is not a new end.
+      if (running === !turn) return;
+      if (running) { clearTimeout(turn.timer); ended.delete(session); } else { const next = {}; ended.set(session, next); arm(next); }
+      onChange();
+    },
+    // Somebody wants to see it after the end: the grace starts again.
+    look(session) { const turn = ended.get(session); if (turn) arm(turn); },
+    dispose() { for (const turn of ended.values()) clearTimeout(turn.timer); ended.clear(); }
+  };
+}
+
 // apply(level) → Promise: puts the page in that state. Changes are applied one after another, in order.
 export function createRest({ apply, needed = () => false, suspendable = () => false, graceMs = REST_GRACE_MS, log = () => {} }) {
   let holds = 0; let level = 'shown'; let done = Promise.resolve(); let timer = null; let gone = false;

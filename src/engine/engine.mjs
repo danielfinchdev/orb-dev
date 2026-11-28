@@ -49,8 +49,12 @@ const toWindow = (event, payload) => { try { transport.send({ type: 'event', eve
 const emit = (event, payload) => {
   // the agents' browser lives here: a task that ended closes its pages.
   if (event === 'agentBrowser:closeTask' && hostBrowser) { try { hostBrowser.closeTask(payload?.task); } catch { /* going away */ } return; }
-  // The agents' browser suspends the page of a conversation while it waits for a permission.
-  if (event === 'approval:changed') { try { hostBrowser?.attention(); } catch (error) { log(`navegador del agente: ${error.message}`); } }
+  // The agents' browser suspends the page of a conversation while it waits for a permission and once its turn is over.
+  try {
+    if (event === 'approval:changed') hostBrowser?.attention();
+    if (event === 'session:removed') hostBrowser?.turn(payload.id, false);
+    if (event === 'session:update' && payload?.status) hostBrowser?.turn(payload.id, payload.status === 'running');
+  } catch (error) { log(`navegador del agente: ${error.message}`); }
   toWindow(event, payload);
   try { remote?.broadcast(event, payload); } catch (error) { log(`móvil: ${event}: ${error.message}`); }
   try { devControl?.broadcast(event, payload); } catch (error) { log(`control: ${event}: ${error.message}`); }

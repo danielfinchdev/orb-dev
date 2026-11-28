@@ -16,18 +16,19 @@
 // piling them up in the pipes (src/engine/transport/stdio.mjs).
 //
 // A page is drawn only while a tool or the user is using it, the little window shows it or it is being recorded;
-// otherwise it is hidden, and suspended when no turn holds it or its conversation waits for a permission.
+// otherwise it is hidden, and suspended when its turn is over, no connection holds it or its conversation waits for a
+// permission. After a turn the little window still gets pictures for a moment, then keeps the last one.
 import { hostCall, ownPorts } from '../host/host.mjs';
 import { createCdpBrowser } from './agent-browser.mjs';
 import { cdpDriver } from './browser-cdp.mjs';
-import { createRest } from './browser-rest.mjs';
+import { createRest, createTurns } from './browser-rest.mjs';
 import { pointAt } from './browser-point.mjs';
 import { RECORD_FPS, RECORD_MAX_MS, RECORD_MAX_BYTES, resample, mjpegAvi } from './browser-record.mjs';
 import { translate } from '../../shared/i18n.mjs';
 
 const FRAME_MS = 250;
 const MODES = ['normal', 'grande', 'pildora'];
-const HIDE_AFTER_MS = 20_000; // after a turn ends the little window keeps its last picture this long
+const LINGER_MS = 20_000; // after a turn ends the little window stays this long: live, or before it hides
 const PAINT_MS = 1000;
 // Answers once the page has drawn again: a capture just after a hidden page is shown could get an old or empty picture.
 const PAINTED = 'new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r(true))); setTimeout(() => r(false), 500); })';
@@ -40,8 +41,10 @@ const sessionOf = (tab) => String(tab?.key ?? '').split(':').pop();
 // call: hostCall (the tests pass their own). pipEnabled(), label(agent), language(), skin(): from the settings.
 // project(session): the project of the conversation a page belongs to (null when it has none), only for the little window.
 // waiting(session): that conversation waits for the user's permission (attention() says it may have changed).
-export function createHostBrowser({ waiting = () => false, restGraceMs, call = hostCall, language = () => 'es', skin = () => 'orb', label = (a) => a, project = () => null, pipEnabled = () => true, log = () => {}, idleMs, onPointed = () => {}, saveRecording = async () => null, now = () => Date.now() } = {}) {
+// turn(session, running): a turn of that conversation started or ended (overAfterMs: how long its page is still drawn).
+export function createHostBrowser({ waiting = () => false, restGraceMs, overAfterMs = LINGER_MS, call = hostCall, language = () => 'es', skin = () => 'orb', label = (a) => a, project = () => null, pipEnabled = () => true, log = () => {}, idleMs, onPointed = () => {}, saveRecording = async () => null, now = () => Date.now() } = {}) {
   const pages = new Map(); // page id -> { listeners: method -> Set, rest }
+  const turns = createTurns({ graceMs: overAfterMs, onChange: () => casting() });
   const tabOf = (id) => browser.tabs().find((t) => t.page?.id === id);
   // A call of the waking and sleeping itself: a page that does not answer never holds up the use that follows.
   async function brief(call) {
@@ -68,7 +71,7 @@ export function createHostBrowser({ waiting = () => false, restGraceMs, call = h
       const rest = createRest({
         apply: (level) => applyRest(id, level, raw), graceMs: restGraceMs, log,
         needed: () => { const t = tabOf(id); return Boolean(t) && ((recording?.tab === t && !t.crashed) || watched(t)); },
-        suspendable: () => { const t = tabOf(id); return Boolean(t) && (t.users <= 0 || waiting(sessionOf(t))); }
+        suspendable: () => { const t = tabOf(id); return Boolean(t) && (t.users <= 0 || waiting(sessionOf(t)) || turns.ended(sessionOf(t))); }
       });
       pages.set(id, { listeners, rest });
       return {
@@ -113,8 +116,9 @@ export function createHostBrowser({ waiting = () => false, restGraceMs, call = h
   }
   // The picture goes to the little window only while it shows that page; a recording keeps the screencast on without it.
   const onShow = (tab) => shown && mode !== 'pildora' && pipTab === tab;
-  // Somebody is looking at its pictures: not while its conversation waits for a permission (the last one stays).
-  const watched = (tab) => Boolean(tab) && !tab.crashed && onShow(tab) && !waiting(sessionOf(tab));
+  // Somebody is looking at its pictures: not while its conversation waits for a permission, nor once its turn is over
+  // (the last picture stays).
+  const watched = (tab) => Boolean(tab) && !tab.crashed && onShow(tab) && !waiting(sessionOf(tab)) && !turns.over(sessionOf(tab));
   // Called after every change of what is shown or recorded: the screencast follows it, then each page's rest.
   function casting() { recast(); settleRest(); }
   function recast() {
@@ -186,10 +190,10 @@ export function createHostBrowser({ waiting = () => false, restGraceMs, call = h
 
   const browser = createCdpBrowser({
     windows, language, log, idleMs,
-    onActivity(tab, action) { if (action === 'open') { tab.dismissed = false; show(tab, { force: true }); } else show(tab); },
+    onActivity(tab, action) { turns.look(sessionOf(tab)); if (action === 'open') { tab.dismissed = false; show(tab, { force: true }); } else show(tab); },
     onUpdate(tab) { if (tab === pipTab) sendState(); },
-    // The agent's turn ended: the little window keeps its last picture for a moment and hides.
-    onRelease(tab) { settleRest(); clearTimeout(tab.hideTimer); tab.hideTimer = setTimeout(() => { if (tab.users <= 0 && tab === pipTab) hide(); }, HIDE_AFTER_MS); tab.hideTimer.unref?.(); },
+    // The agent's process let the page go: the little window keeps its last picture for a moment and hides.
+    onRelease(tab) { settleRest(); clearTimeout(tab.hideTimer); tab.hideTimer = setTimeout(() => { if (tab.users <= 0 && tab === pipTab) hide(); }, LINGER_MS); tab.hideTimer.unref?.(); },
     onClose(tab) {
       clearTimeout(tab.hideTimer);
       if (recording?.tab === tab) stopRecording();
@@ -211,9 +215,12 @@ export function createHostBrowser({ waiting = () => false, restGraceMs, call = h
     },
     // A permission was asked or answered in some conversation.
     attention: () => casting(),
+    turn: (session, running) => turns.set(String(session), Boolean(running)),
     // The little window's buttons, and Ajustes › «Ver el navegador» (show): answers with the state. Point (x, y:
     // fractions of the picture, checked by the app too), grabar / parar.
     pip(action, args = {}) {
+      // Opened or enlarged after the turn: fresh pictures for a moment.
+      if (pipTab && (action === 'show' || (MODES.includes(action) && action !== 'pildora'))) turns.look(sessionOf(pipTab));
       if (action === 'point') { point(args.x, args.y); return { ...browser.state(), pip: shown }; }
       if (action === 'grabar') startRecording();
       else if (action === 'parar') stopRecording();
@@ -226,6 +233,6 @@ export function createHostBrowser({ waiting = () => false, restGraceMs, call = h
     // Orb locked: the recording stops (what it got is saved in its chat, as with «Parar»); nothing is recorded behind the
     // lock screen.
     lock: () => stopRecording(),
-    shutdown() { clearTimeout(frameTimer); if (recording) { clearTimeout(recording.timer); recording = null; } browser.shutdown(); hide(); }
+    shutdown() { turns.dispose(); clearTimeout(frameTimer); if (recording) { clearTimeout(recording.timer); recording = null; } browser.shutdown(); hide(); }
   };
 }
