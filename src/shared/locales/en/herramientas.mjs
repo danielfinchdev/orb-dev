@@ -43,6 +43,7 @@ export default {
   'msg.secrets.tooMany': 'Several secrets are already pending in this chat. Wait for the user to answer.',
   'msg.secrets.noAnswer': 'The user didn’t answer the request for {name}. Go on without it or ask in the chat what they prefer.',
   'msg.secrets.asked': 'The agent asks for the secret {name}. Answer it on the PC.',
+  'msg.secrets.noMaster': 'Saving secrets needs a master password.',
   'msg.secrets.noSaved': 'There’s no saved secret with that name.',
   'msg.secrets.badValue': 'Type the secret (8 KB max.).',
   'msg.secrets.isMaster': 'That’s the master password. Orb never asks for it here, so it wasn’t sent.',

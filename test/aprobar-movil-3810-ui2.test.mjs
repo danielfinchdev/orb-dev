@@ -40,7 +40,8 @@ test('the dialogs that fill in first ask for the phone with the exact parameters
   assert.match(data, /if \(!info\.mobile\) await call\('backup\.verify'/, 'a phone\'s token is for the restore alone');
   assert.match(read('src/ui/views/session.jsx'), /unlockCore\('fullAccess', \{ request: \{ method: 'sessions\.grantTotal', params: \{ id: s\.id \} \} \}\)/);
   assert.match(read('src/ui/views/chat.jsx'), /method === 'sessions\.grantTotal' \? \{ request/);
-  assert.match(read('src/ui/components/secret-card.jsx'), /method: 'secrets\.answer'/);
+  // an agent's saved secret opens with the password only: its card never offers the phone
+  assert.doesNotMatch(read('src/ui/components/secret-card.jsx'), /request:/);
 });
 
 test('a phone\'s token reports itself to the caller and is never kept', async () => {

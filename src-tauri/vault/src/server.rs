@@ -10,6 +10,7 @@ use crate::grants::Grants;
 use crate::hello::{self, Hello};
 use crate::machine::{self, Sealer};
 use crate::locked::{wipe_value, Locked};
+use crate::vault::agent::{self, AgentKey};
 use crate::vault::{self, check_password, Code, Costs, Strength, Tried, Vault, PAIR_ID};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -92,9 +93,10 @@ pub fn serve(server: &Server, input: &mut impl BufRead, output: &mut impl Write)
   }
 }
 
-/// The entries the vault keeps for itself (Hello's key, the phones' approval keys): the engine never reads or writes them as secrets.
+/// The entries the generic ops never touch: the vault's own (Hello's key, the phones' approval keys) and the secrets agents
+/// ask for, which only their own ops open, with a key made from the password (vault/agent.rs).
 fn own_entry(id: &str) -> bool {
-  id == hello::HELLO_ID || id.starts_with(vault::APPROVE_PREFIX)
+  id == hello::HELLO_ID || id.starts_with(vault::APPROVE_PREFIX) || id.starts_with(agent::PREFIX)
 }
 
 pub(crate) fn s<'a>(req: &'a Value, k: &str) -> &'a str {
@@ -247,11 +249,14 @@ fn quick(op: &str, req: &Value, v: &mut Vault, now: u64, server: &Server) -> Ans
     "state" => Ok(v.state()),
     "openMachine" => Ok(json!(v.open_with_machine()?)),
     "sealMachine" => Ok(json!(v.seal_for_machine())),
-    // Hello's entry is the vault's own (hello.rs): the engine can neither read nor write it through the generic ops.
+    // The engine can neither read nor write these through the generic ops.
     "get" | "set" if own_entry(s(req, "id")) => Err(Code::Damaged),
     "get" => v.get(s(req, "id")),
     "set" => v.set(s(req, "id"), req.get("value").cloned().unwrap_or(Value::Null)).map(|_| json!(true)),
     "ids" => Ok(json!(v.ids(s(req, "prefix"))?.into_iter().filter(|i| !own_entry(i)).collect::<Vec<_>>())),
+    "agentHas" => Ok(json!(v.agent_has(s(req, "name"))?)),
+    "agentSet" => v.agent_set(s(req, "token"), s(req, "name"), s(req, "value"), now).map(|_| json!(true)),
+    "agentGet" => Ok(v.agent_get(s(req, "token"), s(req, "name"), now)?.and_then(|p| p.as_str().map(|t| json!(t))).unwrap_or(Value::Null)),
     "wait" => Ok(json!(v.wait_of(s(req, "channel"), now))),
     "tryBegin" => Ok(v.begin_try(s(req, "channel"), now).map(|t| t.to_json()).unwrap_or(Value::Null)),
     "tryEnd" => Ok(v.end_try(s(req, "channel"), req.get("ok") == Some(&json!(true)), now).to_json()),
@@ -416,7 +421,8 @@ fn verifier_of(p: &Locked, kdf: Value) -> Option<Value> {
 }
 
 /// The password's wrap and the phones' verifier from a new password (two scrypts, the vault not held meanwhile).
-pub(crate) fn wrap(h: &Handle, p: &Locked, created: Option<String>, now: u64) -> Answer {
+/// old: the agents' secrets key of the password being replaced. → the agents' secrets lost without it.
+pub(crate) fn wrap(h: &Handle, p: &Locked, created: Option<String>, old: Option<&AgentKey>, now: u64) -> Result<Vec<String>, Code> {
   let (kdf, pair) = {
     let v = h.vault.lock().unwrap();
     (v.new_kdf(), v.new_pair_kdf())
@@ -424,19 +430,27 @@ pub(crate) fn wrap(h: &Handle, p: &Locked, created: Option<String>, now: u64) ->
   let salt = unb64(kdf["salt"].as_str().unwrap_or_default()).unwrap_or_default();
   let kek = crypto::scrypt(p.as_slice(), &salt, kdf["N"].as_u64().unwrap_or(0), 8, 1).ok_or(Code::Damaged)?;
   let verifier = verifier_of(p, pair).ok_or(Code::Damaged)?;
-  h.vault.lock().unwrap().wrap_with(&kek, kdf, verifier, created, now)?;
-  Ok(json!({ "ok": true }))
+  h.vault.lock().unwrap().wrap_with(&kek, kdf, verifier, created, old, now)
 }
 
-/// One check of a password on a channel, with its waits (src/domain/security/master.mjs › verify).
-pub(crate) fn verify(h: &Handle, p: &Locked, channel: &str, now: u64) -> Answer {
+/// A password change's answer: `lost` names the agents' secrets that could not follow it (only when there are any).
+pub(crate) fn done(mut answer: Value, lost: Vec<String>) -> Value {
+  if !lost.is_empty() {
+    answer["lost"] = json!(lost);
+  }
+  answer
+}
+
+/// One check of a password on a channel, with its waits (src/domain/security/master.mjs › verify) and, when it was right,
+/// the key of the agents' secrets under that password.
+pub(crate) fn verify_keyed(h: &Handle, p: &Locked, channel: &str, now: u64) -> Result<(Value, Option<AgentKey>), Code> {
   let (m, costs) = {
     let v = h.vault.lock().unwrap();
     if !v.has_password() {
-      return Ok(Tried::None.to_json());
+      return Ok((Tried::None.to_json(), None));
     }
     if let Some(refusal) = v.begin_try(channel, now) {
-      return Ok(refusal.to_json());
+      return Ok((refusal.to_json(), None));
     }
     (v.master_file(), v.costs())
   };
@@ -449,12 +463,20 @@ pub(crate) fn verify(h: &Handle, p: &Locked, channel: &str, now: u64) -> Answer 
   let ok = key.is_some();
   let tried = v.end_try(channel, ok, now);
   if tried != Tried::Ok {
-    return Ok(tried.to_json());
+    return Ok((tried.to_json(), None));
   }
   let pair = v.new_pair_kdf();
   v.after_verify(key, || verifier_of(p, pair));
+  let agent = match (m.as_ref().and_then(|m| m.get("keyId")).and_then(Value::as_str), &kek) {
+    (Some(key_id), Some(kek)) => Some(AgentKey::new(kek.as_slice(), key_id)),
+    _ => None,
+  };
+  // A vault whose secrets cannot be read stays as it is: the password was still right.
+  if let Some(a) = &agent {
+    let _ = v.seal_agent_legacy(a);
+  }
   v.may_issue = true;
-  Ok(tried.to_json())
+  Ok((tried.to_json(), agent))
 }
 
 /// Whether a value is the master password, with no try counted and nothing changed (src/domain/security/master.mjs › isPassword).
@@ -512,6 +534,8 @@ pub(crate) fn slow(op: &str, req: &Value, h: &Handle, hello: &dyn Hello, now: im
     return approve::rebuild(req, h, now());
   }
   let _one = h.serial.lock().unwrap();
+  // Only the check that asked for it may hand a key to the next token.
+  h.vault.lock().unwrap().agent.next = None;
   match op {
     "codeUnlock" => code_ops::unlock(req, h, now()),
     "codeSet" => code_ops::set(req, h, hello, now()),
@@ -522,7 +546,7 @@ pub(crate) fn slow(op: &str, req: &Value, h: &Handle, hello: &dyn Hello, now: im
       let p = password(req, "password");
       checked(&p)?;
       h.vault.lock().unwrap().may_create()?;
-      wrap(h, &p, None, now())?;
+      wrap(h, &p, None, None, now())?;
       h.vault.lock().unwrap().may_issue = true;
       Ok(json!(true))
     }
@@ -531,42 +555,48 @@ pub(crate) fn slow(op: &str, req: &Value, h: &Handle, hello: &dyn Hello, now: im
         c @ ("pc" | "pair" | "recovery") => c,
         _ => "pc",
       };
-      verify(h, &password(req, "password"), channel, now())
+      let (answer, key) = verify_keyed(h, &password(req, "password"), channel, now())?;
+      if channel == "pc" && req.get("agent") == Some(&json!(true)) {
+        h.vault.lock().unwrap().agent.next = key;
+      }
+      Ok(answer)
     }
     "same" => same(h, &password(req, "password")),
     "change" => {
       let next = password(req, "next");
       checked(&next)?;
-      let r = verify(h, &password(req, "current"), "pc", now())?;
+      let (r, old) = verify_keyed(h, &password(req, "current"), "pc", now())?;
       if r.get("ok") != Some(&json!(true)) {
         return Ok(r);
       }
       let created = h.vault.lock().unwrap().master_file().and_then(|m| m.get("created").and_then(Value::as_str).map(String::from));
-      wrap(h, &next, created, now())?;
+      let lost = wrap(h, &next, created, old.as_ref(), now())?;
       let mut v = h.vault.lock().unwrap();
       v.lock();
       v.may_issue = true;
-      Ok(json!({ "ok": true }))
+      Ok(done(json!({ "ok": true }), lost))
     }
     "reset" => {
       let next = password(req, "next");
       checked(&next)?;
       let old_hello;
+      let lost;
       {
         let mut v = h.vault.lock().unwrap();
         old_hello = hello::account(&mut v);
+        lost = v.agent_names().unwrap_or_default();
         v.wipe_all()?;
       }
       // The new data key left no Hello entry behind; the OS key of the old one goes too.
       if let Some(a) = old_hello {
         hello.delete(&a);
       }
-      wrap(h, &next, None, now())?;
+      wrap(h, &next, None, None, now())?;
       let mut v = h.vault.lock().unwrap();
       v.clear_tries();
       v.lock();
       v.may_issue = true;
-      Ok(json!({ "ok": true }))
+      Ok(done(json!({ "ok": true }), lost))
     }
     _ => Err(Code::Damaged),
   }

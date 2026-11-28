@@ -9,7 +9,7 @@
 // The same challenge kinds register the key (the first signature proves the phone holds it behind its biometric) and approve
 // «Lo he olvidado todo» (a state machine kept here: Hello step, phone step, then the new password and code in one request).
 use crate::crypto::{self, b64, unb64};
-use crate::server::{checked, password, s, wrap, Handle};
+use crate::server::{checked, done, password, s, wrap, Handle};
 use crate::vault::{Code, Strength, Vault, APPROVE_PREFIX};
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
@@ -321,19 +321,22 @@ pub(crate) fn rebuild(req: &Value, h: &Handle, now: u64) -> Result<Value, Code> 
   // The code goes first and comes back if the password cannot be written: never one new and one old.
   let old_code = std::fs::read(h.vault.lock().unwrap().dir.join(crate::vault::CODE)).ok();
   crate::code_ops::write_code(h, &normal, Some(s(req, "copyId")).filter(|c| !c.is_empty()), now)?;
-  if let Err(e) = wrap(h, &next, created, now) {
-    let file = h.vault.lock().unwrap().dir.join(crate::vault::CODE);
-    match old_code {
-      Some(bytes) => drop(std::fs::write(&file, bytes)),
-      None => drop(std::fs::remove_file(&file)),
+  let lost = match wrap(h, &next, created, None, now) {
+    Ok(lost) => lost,
+    Err(e) => {
+      let file = h.vault.lock().unwrap().dir.join(crate::vault::CODE);
+      match old_code {
+        Some(bytes) => drop(std::fs::write(&file, bytes)),
+        None => drop(std::fs::remove_file(&file)),
+      }
+      return Err(e);
     }
-    return Err(e);
-  }
+  };
   let mut v = h.vault.lock().unwrap();
   v.clear_tries();
   v.lock();
   v.may_issue = true;
-  Ok(json!({ "ok": true }))
+  Ok(done(json!({ "ok": true }), lost))
 }
 
 #[cfg(test)]

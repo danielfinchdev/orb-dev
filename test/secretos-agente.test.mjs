@@ -11,7 +11,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { Master, FREE_TRIES } from '../src/domain/security/master.mjs';
 import { AgentAuth } from '../src/domain/security/agent-auth.mjs';
-import { createSecretRequests, savedId, MASTER_CHECKS, MASTER_CHECKS_MS } from '../src/engine/security/agent-secrets.mjs';
+import { createSecretRequests, MASTER_CHECKS, MASTER_CHECKS_MS } from '../src/engine/security/agent-secrets.mjs';
 import { parseArgs, trade, masker } from '../src/mcp/secret-run.mjs';
 import { allowed, needsUnlock, freshPurpose, principalOf, METHODS } from '../src/domain/security/permissions.mjs';
 import { tempHome, startEngine } from './helpers.mjs';
@@ -27,7 +27,7 @@ function setup({ askMs, handleMs, now } = {}) {
   const auth = new AgentAuth();
   const items = []; const lines = []; const events = [];
   const vault = new Map(); let unlocked = true;
-  const master = { unlocked: () => unlocked, get: (id) => { if (!unlocked) throw new Error('locked'); return vault.get(id) ?? null; }, set: (id, v) => { if (!unlocked) throw new Error('locked'); vault.set(id, v); }, isPassword: async (v) => v === MASTER };
+  const master = { unlocked: () => unlocked, hasPassword: () => true, agentHas: (n) => vault.has(n), agentGet: (_t, n) => { if (!unlocked) throw new Error('locked'); return vault.get(n) ?? null; }, agentSet: (_t, n, v) => { if (!unlocked) throw new Error('locked'); vault.set(n, v); }, isPassword: async (v) => v === MASTER };
   const sessions = { addItem: (...a) => items.push(a) };
   const secrets = createSecretRequests({ sessions, auth, master: () => master, emit: (e, p) => events.push([e, p]), log: (l) => lines.push(l), askMs, handleMs, now });
   return { auth, secrets, items, lines, events, vault, lock: () => { unlocked = false; } };
@@ -41,16 +41,16 @@ test('secretos: tarjeta privada, identificador de un solo uso y nada en el chat 
   await assert.rejects(async () => secrets.request(null, { name: 'TOKEN', reason: 'x' }), /chat/);
   const asked = secrets.request(chat, { name: 'GITHUB_TOKEN', reason: 'Para publicar la release' });
   const [card] = secrets.pending();
-  assert.deepEqual({ ...card, id: undefined }, { id: undefined, session: 's1', agent: 'claude', name: 'GITHUB_TOKEN', reason: 'Para publicar la release', saved: false });
+  assert.deepEqual({ ...card, id: undefined }, { id: undefined, session: 's1', agent: 'claude', name: 'GITHUB_TOKEN', reason: 'Para publicar la release', saved: false, canSave: true });
   assert.equal(events[0][0], 'secret:request');
   // Typed on the card (and saved in the vault, which the window does only after the master password).
   await assert.rejects(secrets.answer({ id: card.id, value: '' }), /Escribe la clave/);
   // Orb never asks for its master password here: the card refuses it (checked in the vault, nothing kept).
   await assert.rejects(secrets.answer({ id: card.id, value: MASTER, save: true }), /contraseña maestra/);
-  assert.equal(vault.get(savedId('GITHUB_TOKEN')), undefined);
+  assert.equal(vault.get('GITHUB_TOKEN'), undefined);
   assert.equal(secrets.pending().length, 1, 'la petición sigue esperando');
   assert.equal(await secrets.answer({ id: card.id, value: VALUE, save: true }), true);
-  assert.equal(vault.get(savedId('GITHUB_TOKEN')), VALUE);
+  assert.equal(vault.get('GITHUB_TOKEN'), VALUE);
   const r = await asked;
   assert.equal(r.name, 'GITHUB_TOKEN'); assert.match(r.handle, /^orbsec1\.[0-9a-f]{24}\.[0-9a-f]{64}$/);
   assert.ok(!JSON.stringify(r).includes(VALUE), 'el agente recibe un identificador, nunca el valor');

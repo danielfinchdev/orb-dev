@@ -483,7 +483,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     // the private card of a secret an agent asked for (this PC only; saving or using a saved one asks for
     // the master password: permissions.mjs › needsUnlock).
     'secrets.pending': () => secrets.pending(),
-    'secrets.answer': ({ id, value, save, saved }) => secrets.answer({ id: int(id, 'petición'), value, save: save === true, saved: saved === true }),
+    'secrets.answer': ({ id, value, save, saved, unlock }) => secrets.answer({ id: int(id, 'petición'), value, save: save === true, saved: saved === true, unlock }),
     'secrets.decline': ({ id }) => secrets.decline({ id: int(id, 'petición') }),
     // a merge an agent asked for: shown and answered only on this PC's card.
     'projects.prFix': ({ session, number, kind }) => prTools.fix(str(session, 'conversación', 64), number, kind),

@@ -93,6 +93,12 @@ pub fn code_kek(scrypt_out: &[u8]) -> Locked {
   Hkdf::<Sha256>::new(None, scrypt_out).expand(b"orb-vault-code-v1", out.as_mut_slice()).expect("32 bytes");
   out
 }
+/// The key of the secrets agents ask for (vault/agent.rs), made from the password's KEK: nothing this PC holds leads to it.
+pub fn agent_key(kek: &[u8], key_id: &str) -> Locked {
+  let mut out = Locked::zeroed(32);
+  Hkdf::<Sha256>::new(None, kek).expand_multi_info(&[b"orb-agent-secrets:v1", key_id.as_bytes()], out.as_mut_slice()).expect("32 bytes");
+  out
+}
 /// Lower-case hex, kept in locked memory (the sealed text of this PC's secret is its hex).
 pub fn hex_of(bytes: &[u8]) -> Locked {
   const D: &[u8; 16] = b"0123456789abcdef";

@@ -170,12 +170,12 @@ export const SECRET_METHODS = Object.freeze(new Set(['secrets.connector', 'secre
   'mcpExt.setProjects']));
 // What changes the keys' own state asks for the password too, always: Hello neither makes a new key nor proves who forgot it.
 export const PASSWORD_ONLY_METHODS = Object.freeze(new Set([...SECRET_METHODS, 'backup.newKey']));
-// What a linked phone's fingerprint may approve: a call that needs the password and is not a new key's (that one is the password's
-// alone). `purpose` is the call's own «ask every time» purpose: only the secrets' own (a card an agent asked) is open to the phone.
+// What a linked phone's fingerprint may approve: a call that needs the password, is not a new key's (that one is the password's
+// alone) and has no «ask every time» purpose of its own. The secrets an agent asks for have one: they open with a key made
+// from the password (src-tauri/vault/src/vault/agent.rs), which no phone's approval can give.
 export function mobileMayApprove(method, params, current = {}) {
   if (method === 'backup.newKey' || !needsPassword(method, params, current)) return false;
-  const purpose = freshPurpose(method, params, { current });
-  return purpose === null || Object.values(SECRET_PURPOSES).includes(purpose);
+  return freshPurpose(method, params, { current }) === null;
 }
 // The purposes whose token Hello may make: every action that asks every time, except the secrets' and the new key's.
 export const HELLO_PURPOSES = Object.freeze([...Object.values(FRESH_UNLOCK).filter((p) => p !== FRESH_UNLOCK['backup.newKey']), LINK_CODE_PURPOSE]);

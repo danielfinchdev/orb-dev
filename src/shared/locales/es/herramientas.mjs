@@ -43,6 +43,7 @@ export default {
   'msg.secrets.tooMany': 'Ya hay varias claves pendientes en este chat. Espera a que el usuario responda.',
   'msg.secrets.noAnswer': 'El usuario no ha respondido a la petición de {name}. Sigue sin ella o pregúntale en el chat qué prefiere.',
   'msg.secrets.asked': 'El agente pide la clave {name}. Respóndela en el PC.',
+  'msg.secrets.noMaster': 'Para guardar claves hace falta una contraseña maestra.',
   'msg.secrets.noSaved': 'No hay ninguna clave guardada con ese nombre.',
   'msg.secrets.badValue': 'Escribe la clave (máx. 8 KB).',
   'msg.secrets.isMaster': 'Esa es la contraseña maestra. Orb nunca la pide aquí: no se ha enviado.',

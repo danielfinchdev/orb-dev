@@ -7,7 +7,7 @@
 use crate::crypto::{self, unb64};
 use crate::hello::{self, Hello};
 use crate::locked::Locked;
-use crate::server::{checked, password, s, verify, wrap, Handle};
+use crate::server::{checked, done, password, s, verify_keyed, wrap, Handle};
 use crate::vault::{code, Code, Tried};
 use serde_json::{json, Value};
 
@@ -175,12 +175,13 @@ pub(crate) fn forgot(req: &Value, h: &Handle, hello: &dyn Hello, now: u64) -> An
   if let Some(a) = old_hello {
     hello.delete(&a);
   }
-  wrap(h, &next, None, now)?;
+  // No password to open the agents' secrets with: they go, and the owner is told which.
+  let lost = wrap(h, &next, None, None, now)?;
   let mut v = h.vault.lock().unwrap();
   v.clear_tries();
   v.lock();
   v.may_issue = true;
-  Ok(json!({ "ok": true, "rotated": rotate }))
+  Ok(done(json!({ "ok": true, "rotated": rotate }), lost))
 }
 
 /// A new generated code, or a phrase in its place (`drop`). Asked for with the password or the current code, both
@@ -196,8 +197,10 @@ pub(crate) fn set(req: &Value, h: &Handle, hello: &dyn Hello, now: u64) -> Answe
     return Err(Code::Phrase);
   }
   let with_password = !s(req, "password").is_empty();
+  let mut agent_key = None;
   if with_password {
-    let r = verify(h, &password(req, "password"), "pc", now)?;
+    let (r, key) = verify_keyed(h, &password(req, "password"), "pc", now)?;
+    agent_key = key;
     if r.get("ok") != Some(&json!(true)) {
       return Ok(r);
     }
@@ -251,12 +254,12 @@ pub(crate) fn set(req: &Value, h: &Handle, hello: &dyn Hello, now: u64) -> Answe
     if let Some(a) = old_hello {
       hello.delete(&a);
     }
-    wrap(h, &password(req, "password"), created, now)?;
+    let lost = wrap(h, &password(req, "password"), created, agent_key.as_ref(), now)?;
     write_code(h, &new_code.0, copy_id.as_deref(), now)?;
     let mut v = h.vault.lock().unwrap();
     v.lock();
     v.may_issue = true;
-    return Ok(json!({ "ok": true, "rekeyed": true }));
+    return Ok(done(json!({ "ok": true, "rekeyed": true }), lost));
   }
   write_code(h, &new_code.0, copy_id.as_deref(), now)?;
   h.vault.lock().unwrap().may_issue = false;

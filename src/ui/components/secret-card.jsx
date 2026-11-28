@@ -18,12 +18,14 @@ function SecretCard({ r }) {
   const [save, setSave] = useState(false);
   const [busy, setBusy] = useState(false);
   const answer = async (params, action) => {
-    const unlock = action ? await unlockCore(action, { request: { method: 'secrets.answer', params: { id: r.id, ...params } } }) : null;
+    // No `request`: a phone cannot approve this, only the password opens an agent's saved secret.
+    const unlock = action ? await unlockCore(action) : null;
     if (action && !unlock) return;
     setBusy(true);
     try { if (await act(call('secrets.answer', { id: r.id, ...params, ...(unlock ? { unlock } : {}) }))) setValue(''); } finally { setBusy(false); }
   };
-  const send = () => { if (value) answer({ value, save }, save ? 'secretSave' : null); };
+  const keep = save && r.canSave === true;
+  const send = () => { if (value) answer({ value, save: keep }, keep ? 'secretSave' : null); };
   return (
     <form className="bg-card grid gap-2.5 rounded-xl border px-3.5 py-3 text-control" data-testid="secret-card" autoComplete="off" onSubmit={(e) => { e.preventDefault(); send(); }}>
       <div className="flex items-center gap-2 font-medium"><KeyRound className="text-muted-foreground size-4 shrink-0" />{t('secrets.title', { agent: AGENT[r.agent] ?? r.agent, name: r.name })}</div>
@@ -31,7 +33,7 @@ function SecretCard({ r }) {
       <p className="text-warning-ink flex items-start gap-1.5 text-xs font-medium" data-testid="secret-warn"><ShieldAlert className="mt-px size-3.5 shrink-0" />{t('secrets.warn')}</p>
       <Input type="password" value={value} onChange={(e) => setValue(e.target.value)} placeholder={r.name} autoComplete="new-password" spellCheck={false} maxLength={8192} aria-label={t('secrets.value')} data-testid="secret-value" />
       <div className="flex flex-wrap items-center gap-2">
-        <label className="text-muted-foreground mr-auto flex cursor-pointer items-center gap-2"><Checkbox checked={save} onCheckedChange={(v) => setSave(v === true)} data-testid="secret-save" />{t('secrets.save')}</label>
+        {r.canSave ? <label className="text-muted-foreground mr-auto flex cursor-pointer items-center gap-2"><Checkbox checked={save} onCheckedChange={(v) => setSave(v === true)} data-testid="secret-save" />{t('secrets.save')}</label> : <span className="mr-auto" />}
         {r.saved ? <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => answer({ saved: true }, 'secretSaved')} data-testid="secret-use-saved">{t('secrets.useSaved')}</Button> : null}
         <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => act(call('secrets.decline', { id: r.id }))} data-testid="secret-decline">{t('secrets.decline')}</Button>
         <Button type="submit" size="sm" disabled={busy || !value} data-testid="secret-send">{t('secrets.send')}</Button>

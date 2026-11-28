@@ -66,7 +66,8 @@ test('the table: what a phone may approve is the password-only calls, never a ne
   assert.equal(mobileMayApprove('backup.newKey', {}, {}), false);
   assert.equal(mobileMayApprove('master.check', {}, {}), false, 'what Hello opens is not for the phone');
   assert.equal(mobileMayApprove('projects.deleteCheck', {}, {}), false);
-  assert.equal(mobileMayApprove('secrets.answer', { saved: true }, {}), true);
+  assert.equal(mobileMayApprove('secrets.answer', { saved: true }, {}), false, 'an agent\'s saved secret opens with the password itself');
+  assert.equal(mobileMayApprove('secrets.answer', { save: true }, {}), false);
   const key = Buffer.alloc(32, 1);
   const a = approveSummary({ name: 'github', unlock: 'tok' }, key);
   assert.equal(a, '{"name":"github"}', 'the unlock token is never part of it');

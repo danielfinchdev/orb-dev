@@ -23,7 +23,9 @@ pub const KEPT: [&str; 4] = [MASTER, CODE, MACHINE, VAULT];
 pub const APPROVE_PREFIX: &str = "master/approve/";
 /// Left in a restored folder when its secrets could not be opened there: the first open drops what a copy must not bring back.
 const RESTORED: &str = "restaurado.json";
+pub mod agent;
 pub mod code;
+use agent::AgentKey;
 pub const MIN_LENGTH: usize = 10;
 pub const MAX_LENGTH: usize = 256;
 pub const UNLOCK_MS: u64 = 5 * 60_000;
@@ -271,6 +273,8 @@ pub struct Vault {
   pub(crate) approve: crate::approve::State,
   /// The one-use link code (link.rs); memory only.
   pub(crate) link: crate::link::State,
+  /// The keys of the agents' secrets bound to tokens (agent.rs); memory only.
+  pub(crate) agent: agent::State,
   fails: HashMap<String, u64>,
   fails_until: HashMap<String, u64>,
   had_machine: bool,
@@ -298,6 +302,7 @@ impl Vault {
       hello: Default::default(),
       approve: Default::default(),
       link: Default::default(),
+      agent: Default::default(),
       fails: HashMap::new(),
       fails_until: HashMap::new(),
       had_machine: false,
@@ -582,21 +587,33 @@ impl Vault {
   }
 
   /// maestra.json, the verifier and the marks «there is a password» from the slow parts made by the caller.
-  pub fn wrap_with(&mut self, kek: &Locked, kdf: Value, verifier: Value, created: Option<String>, now: u64) -> Result<(), Code> {
+  /// old: the agents' secrets key of the password being replaced, when the caller has it. → the agents' secrets that
+  /// could not go on without it.
+  pub fn wrap_with(&mut self, kek: &Locked, kdf: Value, verifier: Value, created: Option<String>, old: Option<&AgentKey>, now: u64) -> Result<Vec<String>, Code> {
     let at = iso(now);
+    let key_id = self.key_id.clone().unwrap_or_default();
     let mut items = self.items()?;
+    // Kept as they were until the new wrap is on disk: if it cannot be written, the old password still opens them.
+    let before = Items(items.0.iter().filter(|(id, _)| id.starts_with(agent::PREFIX)).map(|(id, v)| (id.clone(), v.clone())).collect());
+    let lost = Self::reseal_agents(&mut items.0, old, &AgentKey::new(kek.as_slice(), &key_id));
     items.0.insert(PAIR_ID.into(), verifier);
     items.0.insert(HAD_ID.into(), json!({ "at": at }));
     self.write_items(&items.0)?;
     drop(items);
-    let (dek, key_id) = (self.dek.as_ref().ok_or(Code::Locked)?, self.key_id.clone().unwrap_or_default());
+    let dek = self.dek.as_ref().ok_or(Code::Locked)?;
     let w = crypto::seal(kek.as_slice(), dek.as_slice(), &aad_password(&key_id));
     let check = b64(&crypto::check_of(kek.as_slice()));
     let file = json!({ "v": 2, "keyId": key_id, "kdf": kdf, "check": check, "wrapped": w, "created": created.unwrap_or_else(|| at.clone()), "changed": at });
-    write_json(&self.file(MASTER), &file).map_err(|_| Code::Damaged)?;
+    if write_json(&self.file(MASTER), &file).is_err() {
+      let mut items = self.items()?;
+      items.0.retain(|id, _| !id.starts_with(agent::PREFIX));
+      items.0.extend(before.0.iter().map(|(id, v)| (id.clone(), v.clone())));
+      self.write_items(&items.0)?;
+      return Err(Code::Damaged);
+    }
     self.seal_for_machine();
     self.changed = true;
-    Ok(())
+    Ok(lost)
   }
   /// The cost of a new maestra.json, with a new salt.
   pub fn new_kdf(&self) -> Value {
@@ -632,6 +649,7 @@ impl Vault {
     // A new data key never carries Hello over: its public key was authenticated by the old one. Its code wrap goes too.
     self.hello = Default::default();
     self.approve = Default::default();
+    self.agent = Default::default();
     self.tokens.clear();
     let _ = std::fs::remove_file(self.file(CODE));
     self.write_items(&kept.0)
@@ -645,6 +663,7 @@ impl Vault {
     self.use_key(crypto::random(32));
     self.hello = Default::default();
     self.approve = Default::default();
+    self.agent = Default::default();
     self.tokens.clear();
     self.write_items(&Map::new())
   }
@@ -657,11 +676,16 @@ impl Vault {
   // ---- the window's unlock tokens (memory only)
   /// A password (or the recovery code's step) was just checked: the window's token, or a one-use one for `purpose`.
   pub fn issue(&mut self, purpose: Option<String>, now: u64) -> Result<Value, Code> {
+    let agent_key = self.agent.next.take();
     // Only Hello makes the rebuild token (hello.rs › REBUILD): nothing a password checked can ask for it.
     if purpose.as_deref() == Some(crate::hello::REBUILD) || !std::mem::take(&mut self.may_issue) {
       return Err(Code::Locked);
     }
-    Ok(self.issue_with(purpose, Strength::Password, now))
+    let out = self.issue_with(purpose.clone(), Strength::Password, now);
+    if let Some(token) = out["unlock"].as_str() {
+      self.bind_agent_key(agent_key, token, purpose.as_deref(), now);
+    }
+    Ok(out)
   }
   pub(crate) fn issue_with(&mut self, purpose: Option<String>, strength: Strength, now: u64) -> Value {
     self.tokens.retain(|_, t| t.0 > now);
@@ -705,6 +729,7 @@ impl Vault {
     self.hello.drop_pending();
     self.approve = Default::default();
     self.link = Default::default();
+    self.agent = Default::default();
     self.may_issue = false;
   }
 

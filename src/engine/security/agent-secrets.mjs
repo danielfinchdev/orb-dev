@@ -19,7 +19,6 @@ const PER_SESSION = 3; // requests waiting at once in one chat
 // again). At most this many values checked in that time; then the card says to wait.
 export const MASTER_CHECKS = 6;
 export const MASTER_CHECKS_MS = 10 * 60_000;
-export const savedId = (name) => `agent/${name}`; // the vault's id of a saved one
 const handleOf = (pipeId, ticket) => `orbsec1.${pipeId}.${ticket}`; // read back by src/mcp/secret-run.mjs
 
 // Whether a typed value is the master password (checked in the vault, no try counted, nothing kept).
@@ -42,9 +41,9 @@ export function createSecretRequests({ sessions, auth, master, emit = () => {}, 
   const pending = new Map(); // id -> { id, session, agent, name, reason, done(result), timer }
   const issued = new Map(); // ticket -> timer
   const view = (r) => {
-    let saved = false;
-    try { const m = master(); saved = Boolean(m?.unlocked() && m.get(savedId(r.name)) != null); } catch { saved = false; }
-    return { id: r.id, session: r.session, agent: r.agent, name: r.name, reason: r.reason, saved };
+    let saved = false; let canSave = false;
+    try { const m = master(); canSave = Boolean(m?.unlocked() && m.hasPassword()); saved = canSave && m.agentHas(r.name) === true; } catch { saved = false; }
+    return { id: r.id, session: r.session, agent: r.agent, name: r.name, reason: r.reason, saved, canSave };
   };
   const finish = (r, result) => {
     if (pending.get(r.id) !== r) return;
@@ -75,20 +74,22 @@ export function createSecretRequests({ sessions, auth, master, emit = () => {}, 
     // The window's list (also after a reload).
     pending: () => [...pending.values()].map(view),
     // The user's answer on the card: a value typed now (and saved, if asked), or the one saved in the vault.
-    async answer({ id, value, save = false, saved = false }) {
+    // unlock: the password token of this very action; the vault spends it to open or seal the saved one.
+    async answer({ id, value, save = false, saved = false, unlock }) {
       const r = must(id);
       let secret;
       if (saved) {
-        try { secret = master()?.get(savedId(r.name)); } catch { secret = null; }
+        try { secret = master()?.agentGet(unlock, r.name); } catch { throw userError('msg.master.needUnlock'); }
         if (typeof secret !== 'string' || !secret) throw userError('msg.secrets.noSaved');
       } else {
         secret = typeof value === 'string' ? value : '';
         if (!secret || secret.length > MAX_VALUE) throw userError('msg.secrets.badValue');
+        if (save && !master()?.hasPassword()) throw userError('msg.secrets.noMaster');
         // Orb never asks for its master password on this card: a card that gets it (a tricked user) refuses it.
         if (!mayCheck()) { log('secreto: demasiadas respuestas seguidas; se espera'); throw userError('msg.secrets.wait'); }
         if (await isMaster(master(), secret)) throw userError('msg.secrets.isMaster');
         if (pending.get(r.id) !== r) throw userError('msg.secrets.gone');
-        if (save) master().set(savedId(r.name), secret);
+        if (save) { try { master().agentSet(unlock, r.name, secret); } catch { throw userError('msg.master.needUnlock'); } }
       }
       const ticket = auth.issue({ session: r.session, reply: { secret }, once: true });
       secret = null;

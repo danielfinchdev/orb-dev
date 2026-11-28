@@ -178,6 +178,8 @@ export default {
   'msg.master.codePhrase': 'Ese texto no es un código generado por Orb: no puede abrir las claves.',
   'msg.master.rekeyNeedsPassword': 'Cambiar también la clave de datos necesita la contraseña maestra, no solo el código. Escribe la contraseña o desmarca la casilla.',
   'msg.master.staleWraps': 'Orb ha quitado de este PC unas envolturas de claves que eran de otra clave de datos (probablemente de una copia antigua). Si ya no puedes entrar, usa «He olvidado la contraseña».',
+  'msg.master.agentLost': 'Se han borrado las claves guardadas para los agentes ({names}): solo se podían abrir con la contraseña anterior. Cuando un agente las pida, vuelve a escribirlas.',
+  'msg.master.secretNeedsPassword': 'Las claves guardadas para los agentes solo se abren con la contraseña maestra: el código de recuperación no sirve aquí.',
   'msg.master.forgotKept': 'Contraseña maestra nueva. Tus secretos y tus móviles siguen como estaban.',
   'msg.master.codeRekeyed': 'Código de recuperación nuevo y clave de datos nueva. Se han desenlazado {n} dispositivos.',
   'msg.master.phraseDropsCode': 'Tu código dejará de servir para recuperar la contraseña. Las copias nuevas pedirán la frase.',

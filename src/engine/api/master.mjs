@@ -11,7 +11,7 @@ import { machineKeys } from '../../platform/keys.mjs';
 import { Master, MasterError, IN_VAULT, mirrorTo, restoreMissing, checkPassword, MIN_LENGTH, UNLOCK_MS } from '../../domain/security/master.mjs';
 import { sealConnectors, connectorSecrets, refOf, secretId, ENV_NAME, bindMissing } from '../../domain/security/connector-secrets.mjs';
 import { agentKeyState, saveAgentKey } from '../../domain/security/agent-keys.mjs';
-import { needsUnlock, UNLOCK_IF_MASTER, needsPassword, freshPurpose, FRESH_PURPOSES, HELLO_PURPOSES, HELLO_ENABLE_PURPOSE, RULE_TARGET_METHODS, RAILS_PURPOSE, mobileMayApprove, APPROVE_REGISTER_PURPOSE, REBUILD_PURPOSE } from '../../domain/security/permissions.mjs';
+import { needsUnlock, UNLOCK_IF_MASTER, needsPassword, freshPurpose, FRESH_PURPOSES, HELLO_PURPOSES, HELLO_ENABLE_PURPOSE, RULE_TARGET_METHODS, RAILS_PURPOSE, mobileMayApprove, APPROVE_REGISTER_PURPOSE, REBUILD_PURPOSE, SECRET_PURPOSES } from '../../domain/security/permissions.mjs';
 import { approveSummary, approvePurpose, SUMMARY_MAX } from '../../domain/security/approve.mjs';
 import crypto from 'node:crypto';
 
@@ -156,6 +156,13 @@ export function checkUnlock(method, params, { defer = false } = {}) {
 export function masterMethods({ board, emit, log, remoteRef, onUnlocked = () => {}, onLock = () => {}, onScreen = () => {} }) {
   const locked = (why) => { try { remoteRef.current?.cancelLinkCode?.(); } catch (error) { log(`enlace: ${error.message}`); } try { const r = onLock(why); if (r?.catch) r.catch((error) => log(`acceso: ${error.message}`)); } catch (error) { log(`acceso: ${error.message}`); } };
   const master = () => ctx.master ?? (ctx.master = openMaster(ctx.home, ctx.keys?.inVault ? IN_VAULT : ctx.secret ?? (() => { try { return fs.readFileSync(ctx.paths.key); } catch { return null; } })(), { log }));
+  // A password made without the old one cannot open the agents' saved secrets: they are gone, and the owner is told which.
+  const tellLost = (r) => {
+    if (!r?.lost?.length) return;
+    const names = r.lost.join(', ');
+    log(`secretos de agentes perdidos con la contraseña nueva: ${names}`);
+    board.notice(tr('msg.master.agentLost', { names }), 'warning');
+  };
   const opened = () => { migrateSecrets(board, master(), { log, emit }); try { onUnlocked(); } catch (error) { log(`secretos: ${error.message}`); } };
   const password = (v) => (typeof v === 'string' ? v : '');
   const connector = (name) => { const n = str(name, 'conector', 40); const s = (ctx.config.mcpServers ?? []).find((x) => x.name === n); if (!s) throw userError('msg.master.noConnector', { name: n }); return s; };
@@ -237,7 +244,10 @@ export function masterMethods({ board, emit, log, remoteRef, onUnlocked = () => 
     'master.unlock': async ({ password: p, code, purpose }) => {
       const m = master(); const wasLocked = !m.unlocked();
       const byCode = typeof code === 'string' && code !== '' && !password(p);
-      let r; try { r = byCode ? await m.unlockWithCode(code, K.recoveryFile(ctx.home)) : await m.verify(password(p), 'pc'); } catch (error) { throw asUser(error); }
+      // The secrets an agent asks for open with a key made from the password: a recovery code makes none.
+      const agent = Object.values(SECRET_PURPOSES).includes(purpose);
+      if (agent && byCode) throw userError('msg.master.secretNeedsPassword', {}, { reason: 'password' });
+      let r; try { r = byCode ? await m.unlockWithCode(code, K.recoveryFile(ctx.home)) : await m.verify(password(p), 'pc', { agent }); } catch (error) { throw asUser(error); }
       if (!r.ok) throw refused(r, { code: byCode });
       if (wasLocked) { log('secretos: abiertos con la contraseña maestra'); opened(); }
       if (screen) log('pantalla de bloqueo: desbloqueada');
@@ -409,6 +419,7 @@ export function masterMethods({ board, emit, log, remoteRef, onUnlocked = () => 
       }
       log('contraseña maestra y código de recuperación nuevos con la aprobación del móvil (misma clave de datos)');
       board.notice(tr('msg.approve.rebuilt'), 'warning');
+      tellLost(out);
       locked('contraseña nueva');
       emit('master:locked', {}); screenOff();
       return { code: value, at: new Date().toISOString(), ...(copyWrapFailed ? { copyWrapFailed } : {}), ...m.issue() };
@@ -432,6 +443,7 @@ export function masterMethods({ board, emit, log, remoteRef, onUnlocked = () => 
       let r; try { r = await master().change(password(current), password(next)); } catch (error) { throw asUser(error); }
       if (!r.ok) throw refused(r);
       log('contraseña maestra cambiada');
+      tellLost(r);
       locked('contraseña cambiada');
       emit('master:locked', {}); screenOff();
       return master().issue();
@@ -454,6 +466,7 @@ export function masterMethods({ board, emit, log, remoteRef, onUnlocked = () => 
         log('contraseña maestra nueva con el código de recuperación (misma clave de datos)');
         board.notice(tr('msg.master.forgotKept'), 'warning');
       }
+      tellLost(r);
       locked('contraseña nueva');
       emit('master:locked', {}); screenOff();
       if (wasLocked) opened();
@@ -491,6 +504,7 @@ export function masterMethods({ board, emit, log, remoteRef, onUnlocked = () => 
         board.notice(tr(chosen ? 'msg.master.phraseCopyWrap' : 'msg.master.codeCopyWrap'), 'warning');
       }
       const at = new Date().toISOString();
+      tellLost(r);
       if (r.rekeyed) {
         const unlinked = unlinkAll('código nuevo');
         log(`código de recuperación nuevo con clave de datos nueva; ${unlinked} dispositivo(s) desenlazados`);
@@ -508,7 +522,8 @@ export function masterMethods({ board, emit, log, remoteRef, onUnlocked = () => 
     'master.reset': async ({ password: p, confirm }) => {
       if (confirm !== true) throw userError('msg.master.confirmReset');
       const m = master(); const wasLocked = !m.unlocked();
-      try { await m.reset(password(p)); } catch (error) { throw asUser(error); }
+      let done; try { done = await m.reset(password(p)); } catch (error) { throw asUser(error); }
+      tellLost(done);
       const unlinked = unlinkAll('empezar de cero');
       log(`secretos borrados y contraseña maestra nueva; ${unlinked} dispositivo(s) desenlazados`);
       board.notice(tr('msg.master.resetDone', { n: unlinked }), 'warning');

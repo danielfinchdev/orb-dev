@@ -207,7 +207,8 @@ export class Master {
   }
   // → { ok: true } | the refusals of attempt() | { ok: false, reason: 'none' } (no password made, or its file is gone).
   // A right password also opens a data key this PC could not open by itself and wraps it for this PC again.
-  verify(password, channel = 'pc') { return this.serial(() => this.job('verify', { password: typed(password), channel })); }
+  // agent: also bind the key of the agents' secrets to the token issued right after (for 'secretSave' / 'secretSaved').
+  verify(password, channel = 'pc', { agent = false } = {}) { return this.serial(() => this.job('verify', { password: typed(password), channel, ...(agent ? { agent: true } : {}) })); }
   // Whether a value is the master password, with no try counted and nothing kept (an agent's secret card refuses it).
   // → true | false (false too while the data key is closed).
   isPassword(value) { return this.serial(() => this.job('same', { password: typed(value) })); }
@@ -289,6 +290,11 @@ export class Master {
   get(id) { return this.call('get', { id: String(id) }); }
   set(id, value) { this.call('set', { id: String(id), value: value === undefined ? null : value }); }
   ids(prefix = '') { return this.call('ids', { prefix: String(prefix) }); }
+
+  // ---- the secrets an agent may ask for (vault/src/vault/agent.rs): only a one-use password token opens or writes one.
+  agentHas(name) { return this.call('agentHas', { name: String(name) }); }
+  agentSet(token, name, value) { this.call('agentSet', { token: String(token ?? ''), name: String(name), value: String(value) }); }
+  agentGet(token, name) { return this.call('agentGet', { token: String(token ?? ''), name: String(name) }); }
 
   // ---- Magic Link: the verifier stays in Rust. The cost and salt the phone needs, or null without a usable verifier.
   pairInfo() { return this.call('pairInfo'); }

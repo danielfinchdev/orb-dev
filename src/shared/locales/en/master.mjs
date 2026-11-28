@@ -178,6 +178,8 @@ export default {
   'msg.master.codePhrase': 'That text is not a code made by Orb: it cannot open the keys.',
   'msg.master.rekeyNeedsPassword': 'Changing the data key too needs the master password, not only the code. Type the password or untick the box.',
   'msg.master.staleWraps': 'Orb removed from this PC some key wraps that belonged to another data key (probably from an old backup). If you can no longer get in, use «I forgot the password».',
+  'msg.master.agentLost': 'The secrets saved for agents ({names}) have been deleted: only the previous password could open them. Type them again when an agent asks.',
+  'msg.master.secretNeedsPassword': 'The secrets saved for agents only open with the master password: the recovery code does not work here.',
   'msg.master.forgotKept': 'New master password. Your secrets and your phones stay as they were.',
   'msg.master.codeRekeyed': 'New recovery code and new data key. {n} devices were unlinked.',
   'msg.master.phraseDropsCode': 'Your code will no longer recover the password. New backups will ask for the phrase.',
