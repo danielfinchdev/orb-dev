@@ -595,7 +595,8 @@ impl Vault {
     let mut items = self.items()?;
     // Kept as they were until the new wrap is on disk: if it cannot be written, the old password still opens them.
     let before = Items(items.0.iter().filter(|(id, _)| id.starts_with(agent::PREFIX)).map(|(id, v)| (id.clone(), v.clone())).collect());
-    let lost = Self::reseal_agents(&mut items.0, old, &AgentKey::new(kek.as_slice(), &key_id));
+    let new = AgentKey::new(kek.as_slice(), &key_id);
+    Self::reseal_agents(&mut items.0, old, &new);
     items.0.insert(PAIR_ID.into(), verifier);
     items.0.insert(HAD_ID.into(), json!({ "at": at }));
     self.write_items(&items.0)?;
@@ -611,6 +612,11 @@ impl Vault {
       self.write_items(&items.0)?;
       return Err(Code::Damaged);
     }
+    let mut items = self.items()?;
+    let lost = Self::drop_unfollowed(&mut items.0, &new);
+    // The password has changed whatever happens here: an entry left behind counts as not saved.
+    let _ = self.write_items(&items.0);
+    drop(items);
     self.seal_for_machine();
     self.changed = true;
     Ok(lost)

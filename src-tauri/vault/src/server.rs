@@ -473,7 +473,7 @@ pub(crate) fn verify_keyed(h: &Handle, p: &Locked, channel: &str, now: u64) -> R
   };
   // A vault whose secrets cannot be read stays as it is: the password was still right.
   if let Some(a) = &agent {
-    let _ = v.seal_agent_legacy(a);
+    let _ = v.settle_agents(a);
   }
   v.may_issue = true;
   Ok((tried.to_json(), agent))

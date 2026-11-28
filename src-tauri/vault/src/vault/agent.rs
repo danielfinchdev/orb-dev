@@ -2,7 +2,10 @@
 // this PC's wrap too, which any program of the same Windows user can undo, so each of these values is sealed once more
 // under a key made from the password:
 //   K_a = HKDF-SHA256(the password's KEK, info "orb-agent-secrets:v1" ‖ keyId)
-//   items["agent/<NAME>"] = { v: 1, tag: maestra.json's check, box: seal(K_a, value, additional data naming <NAME>) }
+//   items["agent/<NAME>"] = { v: 1, tag: maestra.json's check, box: seal(K_a, value, additional data naming <NAME>),
+//                            prev?: { v, tag, box } }
+// `prev` is the entry under the password being replaced: the entries are written before maestra.json, so a crash in
+// between leaves the old password in force. It goes at the next right password.
 // K_a exists only right after a password check: bound to the one-use token made for it, spent by the one operation that
 // token is for, gone when the vault locks. `tag` says which wrap of the password an entry belongs to: another one
 // (a password forgotten, a maestra.json from elsewhere) makes the entry count as not saved.
@@ -44,10 +47,12 @@ fn aad(name: &str) -> String {
 fn seal(key: &AgentKey, name: &str, value: &str) -> Value {
   json!({ "v": 1, "tag": key.tag, "box": crypto::seal(key.key.as_slice(), value.as_bytes(), &aad(name)) })
 }
+/// The entry itself or the one it keeps from before, whichever belongs to that wrap of the password.
+fn of_tag<'a>(entry: &'a Value, tag: &str) -> Option<&'a Value> {
+  [Some(entry), entry.get("prev")].into_iter().flatten().find(|e| str_of(e, "tag") == Some(tag))
+}
 fn open(key: &AgentKey, name: &str, entry: &Value) -> Option<Locked> {
-  if str_of(entry, "tag") != Some(key.tag.as_str()) {
-    return None;
-  }
+  let entry = of_tag(entry, &key.tag)?;
   crypto::unseal(key.key.as_slice(), str_of(entry, "box")?, &aad(name))
 }
 fn name_ok(name: &str) -> bool {
@@ -87,7 +92,7 @@ impl Vault {
     let items = self.items()?;
     Ok(match items.0.get(&format!("{PREFIX}{name}")) {
       Some(Value::String(s)) => !s.is_empty(),
-      Some(entry) => str_of(entry, "tag") == Some(tag.as_str()),
+      Some(entry) => of_tag(entry, &tag).is_some(),
       None => false,
     })
   }
@@ -108,42 +113,76 @@ impl Vault {
   pub fn agent_names(&mut self) -> Result<Vec<String>, Code> {
     Ok(self.items()?.0.keys().filter_map(|id| id.strip_prefix(PREFIX).map(String::from)).collect())
   }
-  /// A right password: what an earlier version left readable with the data key alone is sealed now.
-  pub(crate) fn seal_agent_legacy(&mut self, key: &AgentKey) -> Result<(), Code> {
+  /// A right password: what an earlier version left readable with the data key alone is sealed now, and an entry kept
+  /// from a password change settles on the side of the wrap on disk.
+  pub(crate) fn settle_agents(&mut self, key: &AgentKey) -> Result<(), Code> {
+    if self.master_tag().as_deref() != Some(key.tag.as_str()) {
+      return Ok(());
+    }
     let mut items = self.items()?;
     let mut changed = false;
     for (id, entry) in items.0.iter_mut() {
       let Some(name) = id.strip_prefix(PREFIX) else { continue };
-      if let Value::String(value) = entry {
-        let sealed = seal(key, name, value);
-        wipe_value(entry);
-        *entry = sealed;
-        changed = true;
-      }
+      let next = match &*entry {
+        Value::String(value) => seal(key, name, value),
+        other => match of_tag(other, &key.tag) {
+          Some(current) if other.get("prev").is_some() => {
+            let mut current = current.clone();
+            if let Some(map) = current.as_object_mut() {
+              map.remove("prev");
+            }
+            current
+          }
+          _ => continue,
+        },
+      };
+      wipe_value(entry);
+      *entry = next;
+      changed = true;
     }
     if changed {
       self.write_items(&items.0)?;
     }
     Ok(())
   }
-  /// A new password wrap: every entry is sealed again under its key. Without the old key (`old` None: a password
-  /// forgotten) a sealed entry cannot follow, so it goes. → the names that were lost.
-  pub(super) fn reseal_agents(items: &mut Map<String, Value>, old: Option<&AgentKey>, new: &AgentKey) -> Vec<String> {
+  /// Before a new password wrap is written: every entry the old key opens is sealed under the new one, the old box kept
+  /// beside it. The rest stay as they are until the wrap is on disk (`drop_unfollowed`).
+  pub(super) fn reseal_agents(items: &mut Map<String, Value>, old: Option<&AgentKey>, new: &AgentKey) {
+    let Some(old) = old else { return };
+    for (id, entry) in items.iter_mut() {
+      let Some(name) = id.strip_prefix(PREFIX) else { continue };
+      let Some(plain) = open(old, name, entry) else { continue };
+      let (Some(value), Some(before)) = (plain.as_str(), of_tag(entry, &old.tag)) else { continue };
+      let mut before = before.clone();
+      if let Some(map) = before.as_object_mut() {
+        map.remove("prev");
+      }
+      let mut next = seal(new, name, value);
+      next["prev"] = before;
+      wipe_value(entry);
+      *entry = next;
+    }
+  }
+  /// The new wrap is on disk: plain entries are sealed under it and those that could not follow go. → their names.
+  pub(super) fn drop_unfollowed(items: &mut Map<String, Value>, new: &AgentKey) -> Vec<String> {
     let ids: Vec<String> = items.keys().filter(|id| id.starts_with(PREFIX)).cloned().collect();
     let mut lost = Vec::new();
     for id in ids {
       let name = &id[PREFIX.len()..];
       let Some(mut entry) = items.remove(&id) else { continue };
-      let next = match &entry {
-        Value::String(value) => Some(seal(new, name, value)),
-        other => old.and_then(|k| open(k, name, other)).and_then(|plain| plain.as_str().map(|v| seal(new, name, v))),
-      };
-      wipe_value(&mut entry);
-      match next {
-        Some(sealed) => {
+      match &entry {
+        Value::String(value) => {
+          let sealed = seal(new, name, value);
+          wipe_value(&mut entry);
           items.insert(id, sealed);
         }
-        None => lost.push(name.to_string()),
+        other if str_of(other, "tag") == Some(new.tag.as_str()) => {
+          items.insert(id, entry);
+        }
+        _ => {
+          lost.push(name.to_string());
+          wipe_value(&mut entry);
+        }
       }
     }
     lost

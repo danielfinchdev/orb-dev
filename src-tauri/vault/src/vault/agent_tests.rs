@@ -187,6 +187,26 @@ fn an_entry_of_another_password_wrap_counts_as_not_saved() {
 }
 
 #[test]
+fn a_crash_before_the_new_password_is_written_loses_nothing() {
+  let pc = Pc::with_password();
+  pc.save(PASSWORD, "TOKEN", VALUE);
+  let master = pc.dir.join(MASTER);
+  let kept = std::fs::read(&master).unwrap();
+  // what a crash leaves: the entries already sealed again, maestra.json still the old one
+  pc.job("change", json!({ "current": PASSWORD, "next": NEXT }));
+  std::fs::write(&master, &kept).unwrap();
+  assert!(pc.has("TOKEN"));
+  assert_eq!(pc.use_saved(PASSWORD, "TOKEN"), json!(VALUE));
+  assert!(!pc.raw().contains("prev"), "the right password settles the entry");
+  // and it follows the next change from there
+  let r = pc.job("change", json!({ "current": PASSWORD, "next": NEXT }));
+  assert_eq!(r, json!({ "ok": true }));
+  assert!(pc.raw().contains("prev"), "kept until the new password is checked");
+  assert_eq!(pc.use_saved(NEXT, "TOKEN"), json!(VALUE));
+  assert!(!pc.raw().contains("prev"));
+}
+
+#[test]
 fn a_password_that_cannot_be_written_leaves_them_as_they_were() {
   let pc = Pc::with_password();
   pc.save(PASSWORD, "TOKEN", VALUE);
