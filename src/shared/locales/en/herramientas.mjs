@@ -100,6 +100,8 @@ export default {
   'terminal.taskWaiting': 'The task hasn’t written anything yet.',
   'terminal.taskReadonly': 'Read only: you can’t type into what the task is doing.',
   'terminal.open': 'Open the terminal',
+  'terminal.loadFailed': 'The terminal could not be opened: {error}',
+  'terminal.retry': 'Try again',
   'msg.terminal.badFolder': 'The folder doesn’t exist.',
   'msg.terminal.protectedFolder': 'The terminal doesn’t open in Orb’s data or in protected folders.',
   'msg.terminal.tooMany': 'Too many terminals are open. Close one.',

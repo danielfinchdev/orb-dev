@@ -6,7 +6,8 @@ import { ListCard, SectionLabel } from './ui/primitives.jsx';
 import { Checkbox, BubbleTip } from './ui/overlay.jsx';
 import { AgentIcon, GithubIcon } from './agent-icon.jsx';
 import { call, act, bridge } from '@/lib/store.js';
-import { cn } from '@/lib/utils.js';
+import { cn, errorText } from '@/lib/utils.js';
+import { Button } from './ui/button.jsx';
 import { useT } from '@/lib/i18n.js';
 import { quiet } from '@/lib/quiet.js';
 
@@ -16,16 +17,32 @@ export function useInstaller() {
   const [items, setItems] = useState(null);
   const [chosen, setChosen] = useState({});
   const [progress, setProgress] = useState(null);
+  const [error, setError] = useState(null);
   const load = async () => {
+    setError(null);
+    let all;
+    try { all = await call('installer.check'); } catch (e) { setError(errorText(e)); return; }
     // the tools of the Agents page's other groups are not part of the first run
-    const r = (await call('installer.check').catch(() => [])).filter((i) => !i.extra);
+    const r = all.filter((i) => !i.extra);
     setItems(r);
     setChosen(Object.fromEntries(r.map((i) => [i.id, !i.installed && !i.optional])));
   };
   useEffect(() => { load(); call('installer.progress').then((p) => p.steps.length && setProgress(p)).catch(quiet); return bridge.on('installer:progress', (p) => { setProgress(p); if (p.finished) load(); }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const ids = Object.keys(chosen).filter((k) => chosen[k]);
   const start = async () => { const p = await act(call('installer.start', { ids })); if (p) setProgress(p); };
-  return { items, chosen, setChosen, progress, load, ids, start, missing: (items ?? []).filter((i) => !i.installed) };
+  return { items, error, chosen, setChosen, progress, load, ids, start, missing: (items ?? []).filter((i) => !i.installed) };
+}
+
+// A check that failed is said, never drawn as an empty list (which reads as «nothing is missing»).
+export function CheckFailed({ error, onRetry }) {
+  const t = useT();
+  return (
+    <div className="border-border rounded-card flex flex-wrap items-center gap-2 border px-3 py-2.5 text-control" role="alert" data-testid="check-failed">
+      <CircleAlert className="text-destructive size-4 flex-none" aria-hidden="true" />
+      <span className="min-w-0 flex-1">{t('comp.installer.checkFailed', { error })}</span>
+      <Button size="sm" variant="outline" onClick={onRetry} data-testid="check-retry">{t('comp.installer.retry')}</Button>
+    </div>
+  );
 }
 
 // The mock-up draws the agents with their own marks and everything else with a plain line icon.

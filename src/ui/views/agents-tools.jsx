@@ -7,7 +7,7 @@ import { BubbleTip } from '@/components/ui/overlay.jsx';
 import { ListCard } from '@/components/ui/primitives.jsx';
 import { Badge, Spinner } from '@/components/ui/basic.jsx';
 import { Button } from '@/components/ui/button.jsx';
-import { InstallProgress } from '@/components/installer.jsx';
+import { InstallProgress, CheckFailed } from '@/components/installer.jsx';
 import { AgentIcon, ToolIcon } from '@/components/agent-icon.jsx';
 import { bridge, call, act } from '@/lib/store.js';
 import { cn } from '@/lib/utils.js';
@@ -103,7 +103,8 @@ export function ToolsBlock({ team, agents, renderUpdate }) {
   return (
     <section className="flex min-w-0 flex-col gap-3" data-testid="agents-team">
       <h2 className="font-(family-name:--title) text-card-title leading-[1.45] font-semibold">{t('agents.tools.title')}</h2>
-      {!team.items ? <div className="text-muted-foreground flex items-center gap-2 text-control"><Spinner />{t('comp.installer.checking')}</div> : (
+      {team.checkError ? <CheckFailed error={team.checkError} onRetry={() => team.reload(true)} /> : null}
+      {!team.items ? (team.checkError ? null : <div className="text-muted-foreground flex items-center gap-2 text-control"><Spinner />{t('comp.installer.checking')}</div>) : (
         <ListCard>
           <Collapsible open={open} onOpenChange={setUserOpen}>
             <div className="flex flex-wrap items-center gap-2 pr-3.5">

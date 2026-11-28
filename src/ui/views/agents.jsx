@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button.jsx';
 import { IconButton, MoreButton, Note, ListCard, ListRow } from '@/components/ui/primitives.jsx';
 import { Badge, Field, Input, Spinner } from '@/components/ui/basic.jsx';
 import { Collapsible, CollapsibleTrigger, CollapsibleContent, BubbleTip, Checkbox, Select, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuCheckboxItem, Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/overlay.jsx';
-import { cn, baseName } from '@/lib/utils.js';
+import { cn, baseName, errorText } from '@/lib/utils.js';
 import { useStore, call, act, bridge, setState, getState } from '@/lib/store.js';
 import { LOGIN, OFF_AGENTS } from '@/lib/labels.js';
 import { unlockCore } from '@/lib/core-access.js';
@@ -617,6 +617,7 @@ export function AgentsView() {
   const [system, setSystem] = useState(null);
   const [items, setItems] = useState(null);
   const [checkedAt, setCheckedAt] = useState(null);
+  const [checkError, setCheckError] = useState(null);
   const [progress, setProgress] = useState(null);
   const [dev, setDev] = useState(null);
   const [upgrades, setUpgrades] = useState(null);
@@ -627,7 +628,12 @@ export function AgentsView() {
   useEffect(() => { call('usage.get').then(setUsage).catch(quiet); call('usage.history', { days: 1 }).then(setToday).catch(quiet); }, [version]);
   const windows = system?.platform === 'win32';
   // Versions of tools found only by file (user folders) are asked when the user opens the block or checks again.
-  const loadTeam = async (versions = false) => { const [r, d] = await Promise.all([call('installer.check', { versions: versions === true }).catch(() => []), call('installer.devTools').catch(() => null)]); setItems(r); setDev(d); setCheckedAt(Date.now()); };
+  const loadTeam = async (versions = false) => {
+    setCheckError(null);
+    const [r, d] = await Promise.all([call('installer.check', { versions: versions === true }).catch((e) => { setCheckError(errorText(e)); return null; }), call('installer.devTools').catch(() => null)]);
+    // a failed check keeps what the last one found
+    setDev(d); if (r) { setItems(r); setCheckedAt(Date.now()); }
+  };
   useEffect(() => {
     if (!windows) return undefined;
     loadTeam();
@@ -645,7 +651,7 @@ export function AgentsView() {
     });
   }, [windows]); // eslint-disable-line react-hooks/exhaustive-deps
   const team = {
-    available: windows, items, dev, upgrades, checkedAt, progress, running: Boolean(progress?.running), reload: loadTeam,
+    available: windows, items, checkError, dev, upgrades, checkedAt, progress, running: Boolean(progress?.running), reload: loadTeam,
     // winget's newer versions: asked when the block opens or «Comprobar» is pressed, never on opening the page
     checkUpgrades: (force) => call('installer.updates', { force }).then((r) => r?.available && setUpgrades(r.found ?? {})).catch(quiet),
     install: async (ids, opts) => { const p = await act(call('installer.start', opts?.update ? { ids, update: true } : { ids })); if (p) setProgress(p); }

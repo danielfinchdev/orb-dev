@@ -3,7 +3,7 @@
 const reactHooksStub = { rules: { 'exhaustive-deps': { meta: { schema: [] }, create: () => ({}) } } };
 // The names the WebView gives every script. no-undef with them catches a helper used without its import (a call that
 // would only fail when the user reaches it).
-const browser = Object.fromEntries('window document clearTimeout setTimeout localStorage sessionStorage navigator requestAnimationFrame location setInterval clearInterval console performance cancelAnimationFrame URL MutationObserver innerWidth innerHeight history ResizeObserver Blob IntersectionObserver Event matchMedia getComputedStyle atob btoa CustomEvent self URLSearchParams Notification Image Element AbortController requestIdleCallback cancelIdleCallback removeEventListener addEventListener Worker TextDecoder TextEncoder OfflineAudioContext AudioContext KeyboardEvent FileReader CSS Audio fetch crypto structuredClone queueMicrotask globalThis'.split(' ').map((n) => [n, 'readonly']));
+const browser = Object.fromEntries('window document clearTimeout setTimeout localStorage sessionStorage navigator requestAnimationFrame location setInterval clearInterval console performance cancelAnimationFrame URL MutationObserver innerWidth innerHeight history ResizeObserver Blob IntersectionObserver Event matchMedia getComputedStyle atob btoa CustomEvent self URLSearchParams Notification Image Element AbortController requestIdleCallback cancelIdleCallback removeEventListener addEventListener Worker TextDecoder TextEncoder OfflineAudioContext AudioContext MediaRecorder KeyboardEvent FileReader CSS Audio fetch crypto structuredClone queueMicrotask globalThis'.split(' ').map((n) => [n, 'readonly']));
 
 export default [
   {

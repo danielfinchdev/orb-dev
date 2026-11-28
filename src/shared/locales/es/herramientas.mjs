@@ -100,6 +100,8 @@ export default {
   'terminal.taskWaiting': 'La tarea aún no ha escrito nada.',
   'terminal.taskReadonly': 'Solo lectura: lo que hace la tarea no se puede teclear aquí.',
   'terminal.open': 'Abrir el terminal',
+  'terminal.loadFailed': 'No se ha podido abrir el terminal: {error}',
+  'terminal.retry': 'Reintentar',
   'msg.terminal.badFolder': 'La carpeta no existe.',
   'msg.terminal.protectedFolder': 'El terminal no se abre en los datos de Orb ni en carpetas protegidas.',
   'msg.terminal.tooMany': 'Hay demasiados terminales abiertos. Cierra uno.',

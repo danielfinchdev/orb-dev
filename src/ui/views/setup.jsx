@@ -8,14 +8,15 @@
 // stopped (resume: { step, plan, name }, lib/startup.js), never with the words of an Orb updated from 3.7.
 // maximised, and the steps' column scrolls only for what does not fit (components/wizard.jsx).
 // Until the user picks a theme the welcome wears the default one: nothing applies the saved appearance before the app opens.
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Bot, Candy, CircleCheck, Download, Folder, Gem, LayoutDashboard, LoaderCircle, RefreshCw, Sparkles, Terminal, TriangleAlert, Waves } from 'lucide-react';
-import { InstallRows, InstallCard, useInstaller, useFunPhrase } from '@/components/installer.jsx';
+import { InstallRows, InstallCard, CheckFailed, useInstaller, useFunPhrase } from '@/components/installer.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Input, Field, Spinner } from '@/components/ui/basic.jsx';
 import { WizardPage, WizardCard, WizardFoot, WizardText, WizardTitle, StartMark } from '@/components/wizard.jsx';
 import { bridge, call, getState, setState, useStore, applyTheme, applyAppearance } from '@/lib/store.js';
 import { useT } from '@/lib/i18n.js';
+import { pathPieces } from '../../shared/text.mjs';
 import { notifyError } from '@/lib/notify.js';
 import { cn } from '@/lib/utils.js';
 import { PRODUCT } from '../../shared/product.mjs';
@@ -90,13 +91,13 @@ export function Setup({ onDone, resume = null }) {
           </div>
         </div>
         <WizardText>{t('setup.intro')}</WizardText>
-        <Field label={t('setup.nameLabel')}><Input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus data-testid="setup-assistant" /></Field>
+        <Field label={t('setup.nameLabel')} hint={name.trim() ? null : t('setup.nameHint', { name: PRODUCT.assistant })}><Input value={name} onChange={(e) => setName(e.target.value)} placeholder={PRODUCT.assistant} maxLength={40} autoFocus data-testid="setup-assistant" /></Field>
         <Field label={t('setup.userLabel')}><Input value={user} onChange={(e) => setUser(e.target.value)} placeholder={t('setup.userPlaceholder')} maxLength={40} data-testid="setup-user" /></Field>
         <div className="grid gap-1.5">
           <span className="text-control font-medium">{t('setup.whereFolder')}</span>
           <div className="bg-card border-border rounded-ctl flex items-center gap-2 border px-3 py-2.5 text-control">
             <Folder className="size-4 flex-none" aria-hidden="true" />
-            <code className="min-w-0 flex-1 font-mono break-all" data-testid="setup-target">{target ?? t('setup.example', { name: PRODUCT.folder })}</code>
+            <code className="min-w-0 flex-1 font-mono break-words" data-testid="setup-target">{target ? pathPieces(target).map((piece, i) => <Fragment key={i}>{piece}<wbr /></Fragment>) : t('setup.example', { name: PRODUCT.folder })}</code>
             {fresh ? null : <Button type="button" variant="outline" data-testid="setup-folder" onClick={async () => { const f = await bridge.pickFolder(t('setup.whereFolder')); if (f) setBase(f); }}>{base ? t('setup.changeLocation') : t('setup.pickLocation')}</Button>}
           </div>
           <WizardText>{t('setup.folderNote')}</WizardText>
@@ -179,7 +180,8 @@ export function Prepare({ name, onDone, onAgents = null }) {
         </div>
         <WizardText>{t(desc)}</WizardText>
         {progress?.steps.length && (running || (finished && failed)) ? <InstallCard progress={progress} /> : null}
-        {inst.items
+        {inst.error ? <CheckFailed error={inst.error} onRetry={inst.load} /> : null}
+        {inst.error && !inst.items ? null : inst.items
           ? <InstallRows items={inst.items} chosen={inst.chosen} setChosen={inst.setChosen} progress={progress} />
           : <div className="text-muted-foreground flex items-center gap-2 text-control"><Spinner />{t('comp.installer.checking')}</div>}
         <WizardFoot>

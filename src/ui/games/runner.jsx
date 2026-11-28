@@ -189,5 +189,5 @@ export default function Runner({ level, onScore, onOver, paused }) {
     }
     draw();
   }, !paused);
-  return <canvas ref={canvas} className="max-w-full cursor-pointer rounded-2xl shadow-lg ring-1 ring-black/5 dark:ring-white/10" onMouseDown={() => press(true)} onContextMenu={(e) => e.preventDefault()} aria-label="Salto" />;
+  return <canvas ref={canvas} className="max-w-full cursor-pointer rounded-2xl shadow-lg ring-1 ring-black/5 dark:ring-white/10" onMouseDown={() => press(true)} onContextMenu={(e) => e.preventDefault()} aria-label={t('games.runner')} />;
 }

@@ -13,6 +13,8 @@ export default {
   'comp.dialogs.ok': 'OK',
   'comp.dialogs.cancel': 'Cancel',
   'comp.installer.checking': 'Checking installed programs…',
+  'comp.installer.checkFailed': 'Could not check what is installed: {error}',
+  'comp.installer.retry': 'Try again',
   'comp.installer.optional': '(optional)',
   'comp.installer.installing': 'Installing',
   'comp.installer.installed': 'Installed',

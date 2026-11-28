@@ -141,17 +141,17 @@ export function Composer({ draft, onSend, onStop, busy, placeholder, suggestion,
     const r = rec.current; rec.current = null; if (!r) return;
     setPhase('transcribing');
     try {
-      const wav = await r.stop().catch(() => { throw new Error(tNow('chat.dictateFailed')); });
+      const wav = await r.stop().catch(() => { throw new Error(tNow('chat.dictateRecordFailed')); });
       const { text } = await bridge.transcribe(wav);
       // what was typed meanwhile stays: the text is added at the end of what the box holds now.
       const cur = ta.current?.value ?? value;
       if (text) onChange(cur.trim() ? `${cur.trimEnd()} ${text}` : text);
-    } catch (error) { notifyWarn(error?.message ? String(error.message) : tNow('chat.dictateFailed')); }
+    } catch (error) { notifyWarn(error?.message ? String(error.message) : tNow('chat.dictateRecordFailed')); }
     finally { setPhase(null); }
   };
   const startWhisper = async () => {
     try { rec.current = await startRecording({ onLimit: finishWhisper }); setPhase('listening'); } catch (error) {
-      notifyWarn(tNow(error?.name === 'NotAllowedError' || error?.name === 'SecurityError' ? 'chat.dictateMicDenied' : 'chat.dictateFailed'));
+      notifyWarn(tNow(error?.name === 'NotAllowedError' || error?.name === 'SecurityError' ? 'chat.dictateMicDenied' : 'chat.dictateRecordFailed'));
     }
   };
   const dictate = async () => {

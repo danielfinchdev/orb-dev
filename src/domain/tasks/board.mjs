@@ -148,7 +148,7 @@ export class Board {
     const task = this.task(id); if (!task) throw new Error(tr('msg.board.noTask', { id }));
     return {
       ...task,
-      events: this.all('SELECT actor, kind, detail, at FROM events WHERE task_id = ? ORDER BY id DESC LIMIT 300', task.id).reverse().map((e) => ({ ...e, detail: eventText(e.detail) })),
+      events: this.all('SELECT id, actor, kind, detail, at FROM events WHERE task_id = ? ORDER BY id DESC LIMIT 300', task.id).reverse().map((e) => ({ ...e, detail: eventText(e.detail) })),
       messages: this.all('SELECT id, from_agent, to_agent, body, at FROM messages WHERE task_id = ? ORDER BY id DESC LIMIT 100', task.id).reverse(),
       dependencies: task.depends_on.map((dep) => { const d = this.task(dep); return d && { id: d.id, title: d.title, status: d.status, result: d.result }; })
     };

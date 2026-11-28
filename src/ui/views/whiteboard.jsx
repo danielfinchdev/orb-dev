@@ -5,6 +5,7 @@
 // computer's browser linked with an Orb keep the floating panel.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { notifyError } from '@/lib/notify.js';
+import { failureOnce } from '@/lib/failure-once.js';
 import { Presentation, Paperclip, Keyboard, FolderOpen, Trash2, FileText, Film, Music, PanelRightClose, PanelRightOpen, Check, CloudUpload, FolderX, Download, Maximize, Eraser, Image as ImageIcon, X, Lock, Library, Frame, Globe, Pointer, PaintBucket } from 'lucide-react';
 import { PageHeader, PageBody } from '@/components/page.jsx';
 import { ProjectPicker } from '@/components/project-actions.jsx';
@@ -52,6 +53,9 @@ function useBoard(project) {
   const [dropping, setDropping] = useState(false);
   const [canvasNote, setNoteText] = useState('');
   const [noteState, setNoteState] = useState('saved'); // saved | pending | saving
+  // Saving is retried on every change: its failure is told once, until a save works again.
+  const [drawingFailure] = useState(() => failureOnce(notifyError));
+  const [noteFailure] = useState(() => failureOnce(notifyError));
   const latest = useRef(null); const savedFiles = useRef(new Set()); const timers = useRef({}); const lastPng = useRef(0);
   useEffect(() => {
     if (!project) return undefined;
@@ -74,9 +78,10 @@ function useBoard(project) {
     try {
       await call('whiteboard.save', { project, elements, appState: { viewBackgroundColor: appState.viewBackgroundColor, gridSize: appState.gridSize, gridModeEnabled: appState.gridModeEnabled }, files: fresh, png });
       for (const id of Object.keys(fresh)) savedFiles.current.add(id);
+      drawingFailure.ok();
       setSaving(latest.current?.version === cur.version ? 'saved' : 'pending');
-    } catch (e) { setSaving('pending'); notifyError(e); }
-  }, [project]);
+    } catch (e) { setSaving('pending'); drawingFailure.fail(e); }
+  }, [project, drawingFailure]);
   const onChange = useCallback((elements, appState, files) => {
     const prev = latest.current;
     latest.current = { elements, appState, files };
@@ -96,9 +101,9 @@ function useBoard(project) {
     clearTimeout(timers.current.note);
     const value = pendingNote.current; if (value == null || !project) return;
     pendingNote.current = null; setNoteState('saving');
-    try { await call('whiteboard.canvasNote', { project, note: value }); setNoteState(pendingNote.current == null ? 'saved' : 'pending'); }
-    catch (e) { pendingNote.current ??= value; setNoteState('pending'); notifyError(e); }
-  }, [project]);
+    try { await call('whiteboard.canvasNote', { project, note: value }); noteFailure.ok(); setNoteState(pendingNote.current == null ? 'saved' : 'pending'); }
+    catch (e) { pendingNote.current ??= value; setNoteState('pending'); noteFailure.fail(e); }
+  }, [project, noteFailure]);
   const editNote = (value) => { setNoteText(value); pendingNote.current = value; setNoteState('pending'); clearTimeout(timers.current.note); timers.current.note = setTimeout(flushNote, 1200); };
   useEffect(() => () => { flushNote(); }, [flushNote]);
 

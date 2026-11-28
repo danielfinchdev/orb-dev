@@ -9,6 +9,7 @@ export default {
   'setup.tagline': 'Your pocket director',
   'setup.intro': 'I plan your projects in phases, give each agent precise instructions and keep token usage low. You get verified results. You can also talk to any agent directly.',
   'setup.nameLabel': 'What would you like to call me?',
+  'setup.nameHint': 'If you leave it empty, I will be called {name}.',
   'setup.userLabel': 'And what should I call you?',
   'setup.userPlaceholder': 'Your name (optional)',
   'setup.whereFolder': 'Where would you like me to create my folder?',

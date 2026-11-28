@@ -8,7 +8,7 @@ import { Spinner } from './ui/basic.jsx';
 import { Dialog, DialogContent, DialogTitle } from './ui/overlay.jsx';
 import { notifyError } from '@/lib/notify.js';
 import { call, act, getState, setState, useStore } from '@/lib/store.js';
-import { cn } from '@/lib/utils.js';
+import { cn, errorText } from '@/lib/utils.js';
 import { useT } from '@/lib/i18n.js';
 
 function useImage(file) {
@@ -65,6 +65,7 @@ function ImageEditor({ src, body, sessionId, project, onClose }) {
   const [drag, setDrag] = useState(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(null);
   const toNatural = (e) => {
     const img = imgRef.current; const box = img.getBoundingClientRect();
     const x = Math.min(Math.max(e.clientX - box.left, 0), box.width); const y = Math.min(Math.max(e.clientY - box.top, 0), box.height);
@@ -81,8 +82,8 @@ function ImageEditor({ src, body, sessionId, project, onClose }) {
     return r;
   };
   const ask = async () => {
-    if (!text.trim()) return;
-    setBusy(true);
+    if (!text.trim() || busy) return;
+    setBusy(true); setFailed(null);
     try {
       const img = imgRef.current;
       const images = [body.path];
@@ -93,9 +94,9 @@ function ImageEditor({ src, body, sessionId, project, onClose }) {
         const p = (n, total) => Math.round((n / total) * 100);
         where = t('img.zone', { x: p(zone.x, img.naturalWidth), y: p(zone.y, img.naturalHeight), w: p(zone.w, img.naturalWidth), h: p(zone.h, img.naturalHeight) });
       }
-      const r = await act(call('sessions.send', { id: sessionId, text: t('img.editText', { where, change: text.trim() }), images }));
-      if (r !== undefined) onClose();
-    } finally { setBusy(false); }
+      await call('sessions.send', { id: sessionId, text: t('img.editText', { where, change: text.trim() }), images });
+      onClose();
+    } catch (error) { setFailed(errorText(error)); } finally { setBusy(false); }
   };
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -108,6 +109,7 @@ function ImageEditor({ src, body, sessionId, project, onClose }) {
           </div>
         </div>
         {sessionId ? <p className="text-muted-foreground text-xs">{zone ? t('img.zoneHint') : t('img.markHint')}</p> : null}
+        {failed ? <p className="text-destructive text-xs" role="alert" data-testid="image-error">{t('img.askFailed', { error: failed })}</p> : null}
         <div className="flex flex-wrap items-center gap-2">
           {sessionId ? <><input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') ask(); }} placeholder={zone ? t('img.changeZonePh') : t('img.changePh')} maxLength={1000}
             className="border-input bg-background focus-visible:ring-ring/40 h-9 min-w-0 flex-1 rounded-lg border px-3 text-sm outline-none focus-visible:ring-2" data-testid="image-change" />

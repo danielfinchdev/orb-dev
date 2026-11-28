@@ -9,7 +9,7 @@ import { call, act, bridge } from '@/lib/store.js';
 import { stripAnsi } from '@/lib/terminal-paste.js';
 import { notifyInfo } from '@/lib/notify.js';
 import { useT } from '@/lib/i18n.js';
-import { cn } from '@/lib/utils.js';
+import { cn, errorText } from '@/lib/utils.js';
 import { quiet } from '@/lib/quiet.js';
 
 const KEEP = 200 * 1024;
@@ -49,14 +49,17 @@ export function TerminalPanel({ dir, draft, onDraftTaken, onClose, dock = false,
   const [names, setNames] = useState({}); // id -> the action's name, for a tab opened from an action
   const [folded, setFolded] = useState(false);
   const [ready, setReady] = useState(!dock);
+  const [loadError, setLoadError] = useState(null); // why the terminals could not be listed or a new one opened
+  const [attempt, setAttempt] = useState(0);
   const out = useRef(null); const input = useRef(null);
   const line = lines[active] ?? '';
   const setLine = (v, id = active) => setLines((p) => ({ ...p, [id]: v }));
   const pending = useRef(null); const opened = useRef(new Set()); const gone = useRef(false); const launched = useRef(0);
   const mine = (x) => x.cwd.toLowerCase() === String(dir).toLowerCase();
   const openNew = async (name) => {
-    const r = await act(call('terminal.open', { dir }));
-    if (!r) return r;
+    let r;
+    try { r = await call('terminal.open', { dir }); } catch (error) { if (!gone.current) setLoadError(errorText(error)); return undefined; }
+    setLoadError(null);
     if (gone.current) { call('terminal.close', { id: r.id }).catch(quiet); return r; }
     opened.current.add(r.id); if (dock) track(r.id);
     if (name) setNames((p) => ({ ...p, [r.id]: name }));
@@ -74,7 +77,7 @@ export function TerminalPanel({ dir, draft, onDraftTaken, onClose, dock = false,
   }, [dock]);
   useEffect(() => {
     let alive = true;
-    setReady(!dock);
+    setReady(!dock); setLoadError(null);
     call('terminal.list').then(async (all) => {
       if (!alive) return;
       const here = (all ?? []).filter(mine);
@@ -82,7 +85,7 @@ export function TerminalPanel({ dir, draft, onDraftTaken, onClose, dock = false,
       if (dock) for (const x of here) if (dockOwned.has(x.id)) { opened.current.add(x.id); claimed.add(x.id); }
       if (here.length) { setTerms(here); setActive(here.at(-1).id); } else if (!(launch && launched.current !== launch.n)) await openNew();
       if (alive) setReady(true);
-    }).catch(quiet);
+    }).catch((error) => { if (alive) setLoadError(errorText(error)); });
     const offData = bridge.on('terminal:data', ({ id, data }) => setTerms((p) => p.map((x) => (x.id === id ? { ...x, out: (x.out + data).slice(-KEEP) } : x))));
     const offExit = bridge.on('terminal:exit', ({ id }) => setTerms((p) => p.map((x) => (x.id === id ? { ...x, running: false } : x))));
     // Orb's lock screen: the output goes from the window (the engine keeps it and sends nothing) and comes back after the
@@ -90,7 +93,7 @@ export function TerminalPanel({ dir, draft, onDraftTaken, onClose, dock = false,
     const offLock = bridge.on('master:locked', (e) => { if (e?.screen) setTerms((p) => p.map((x) => ({ ...x, out: '' }))); });
     const offUnlock = bridge.on('master:unlocked', () => call('terminal.list').then((all) => { if (alive) setTerms((p) => p.map((x) => ({ ...x, ...((all ?? []).find((y) => y.id === x.id) ?? {}) }))); }).catch(quiet));
     return () => { alive = false; offData(); offExit(); offLock(); offUnlock(); };
-  }, [dir]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dir, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   // A command pasted from the chat: into the input line, never run.
   useEffect(() => {
     if (!draft) return;
@@ -108,7 +111,10 @@ export function TerminalPanel({ dir, draft, onDraftTaken, onClose, dock = false,
     if (!dock || !ready || !launch || launched.current === launch.n) return;
     launched.current = launch.n; setFolded(false);
     if (terms.length >= MAX_TABS) { notifyInfo(t('msg.terminal.tooMany')); return; }
-    openNew(launch.name).then((r) => { if (r) { setLine(launch.command, r.id); setCmds((p) => ({ ...p, [r.id]: launch })); setBack(-1); setTimeout(() => input.current?.focus(), 0); } });
+    openNew(launch.name).then((r) => {
+      if (!r) { pending.current = launch.command; return; }
+      setLine(launch.command, r.id); setCmds((p) => ({ ...p, [r.id]: launch })); setBack(-1); setTimeout(() => input.current?.focus(), 0);
+    });
   }, [launch?.n, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   // Opened from the chat's ⋯ (its menu hands the focus back to ⋯ as it closes): the keys go to the terminal once its shell
   // is ready, so the user can type straight away.
@@ -129,6 +135,15 @@ export function TerminalPanel({ dir, draft, onDraftTaken, onClose, dock = false,
     setTerms(rest); setActive(rest.at(-1)?.id ?? null);
     if (!rest.length) onClose();
   };
+  // The command still waiting for a terminal is shown with the failure: it goes into the first tab that opens.
+  const retry = () => { setLoadError(null); if (terms.length) openNew(); else setAttempt((n) => n + 1); };
+  const failure = loadError ? (
+    <div className="border-border flex flex-wrap items-center gap-2 border-t px-3 py-1.5 text-xs" role="alert" data-testid="terminal-load-error">
+      <span className="text-destructive min-w-0 flex-1">{t('terminal.loadFailed', { error: loadError })}</span>
+      {pending.current ? <code className="bg-muted max-w-full rounded px-1.5 py-0.5 font-mono break-all select-text">{pending.current}</code> : null}
+      <Button size="xs" variant="outline" onClick={retry} data-testid="terminal-retry">{t('terminal.retry')}</Button>
+    </div>
+  ) : null;
   const key = (e) => {
     if (e.key === 'Enter') { e.preventDefault(); send(); return; }
     if (e.key === 'ArrowUp' && history.length) { e.preventDefault(); const i = back < 0 ? history.length - 1 : Math.max(0, back - 1); setBack(i); setLine(history[i]); }
@@ -158,6 +173,7 @@ export function TerminalPanel({ dir, draft, onDraftTaken, onClose, dock = false,
           <Tip label={t('terminal.close')}><Button variant="ghost" size="icon-xs" aria-label={t('terminal.close')} disabled={!term} onClick={() => term && close(term.id)} data-testid="terminal-close"><X /></Button></Tip>
           <Tip label={t(folded ? 'terminal.show' : 'terminal.hide')}><Button variant="ghost" size="icon-xs" aria-label={t(folded ? 'terminal.show' : 'terminal.hide')} aria-expanded={!folded} onClick={() => setFolded(!folded)} data-testid="terminal-fold">{folded ? <ChevronUp /> : <ChevronDown />}</Button></Tip>
         </div>
+        {folded ? null : failure}
         {folded ? null : active === READONLY && readonly ? (
           <div className="min-h-0 flex-1 overflow-auto px-3 py-2 font-mono text-xs leading-[1.6] whitespace-pre-wrap select-text" data-testid="terminal-task-output">{readonly.content}</div>
         ) : (<>
@@ -193,6 +209,7 @@ export function TerminalPanel({ dir, draft, onDraftTaken, onClose, dock = false,
           <Tip label={t('terminal.outside')}><Button variant="ghost" size="icon-sm" aria-label={t('terminal.outside')} onClick={() => act(call('app.openTerminal', { dir }))}><SquareArrowOutUpRight /></Button></Tip>
           <Tip label={t('terminal.hide')}><Button variant="ghost" size="icon-sm" aria-label={t('terminal.hide')} onClick={onClose}><X /></Button></Tip>
         </div>
+        {failure}
         <pre ref={out} className="h-56 overflow-auto px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap select-text" data-testid="terminal-output">{stripAnsi(term?.out ?? '')}</pre>
         <div className="flex items-center gap-2 border-t px-3 py-1.5 font-mono text-xs">
           <span className="text-muted-foreground">&gt;</span>

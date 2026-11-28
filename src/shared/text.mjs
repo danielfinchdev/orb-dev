@@ -9,6 +9,8 @@ export const oneLine = (value, max = 120) => String(value ?? '').replace(/\s+/g,
 
 // times written for people (names of backups, PIZARRA.md) in the PC's local time, not UTC.
 const pad = (n) => String(n).padStart(2, '0');
+// A path cut after each separator, so a narrow box can wrap it there and not in the middle of a folder's name.
+export const pathPieces = (path) => String(path ?? '').match(/[^\\/]*[\\/]|[^\\/]+/g) ?? [];
 export const localStamp = (d = new Date()) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
 export const localText = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 // A size people can read: KB below 1 MB (never "0 MB" for 445 KB), MB with one decimal below 10 MB.
