@@ -291,7 +291,7 @@ export default {
   'help.faq.15.q': '¿Dónde están mis chats?',
   'help.faq.15.a': 'En el menú lateral, agrupados por proyecto. Pulsa uno para volver a él. «Nuevo chat» empieza otro, con su propio título y proyecto.',
   'help.faq.16.q': '¿Qué es «Iniciar test»?',
-  'help.faq.16.a': 'Una prueba de funcionamiento: {name}, con el Orquestador activado, pide a varios modelos una web de prueba y la abre. Aparece en el chat la primera vez que abres Orb cada día y siempre está en Ajustes › Agentes y cuentas.',
+  'help.faq.16.a': 'Una prueba de funcionamiento: {name} pide a varios modelos una web de prueba y la abre. Gasta uso de tu suscripción, así que antes te pide confirmación; tus ajustes no cambian. Aparece en el chat la primera vez que abres Orb cada día y siempre está en Ajustes › Agentes y cuentas.',
   'help.faq.17.q': '¿Qué hago si olvido la contraseña maestra?',
   'help.faq.17.a': 'Pulsa «He olvidado la contraseña» en Ajustes › Permisos y seguridad o en la pantalla que te la pide. Con el código de recuperación de tus copias de seguridad pones otra y conservas las claves de tus conectores. Sin él, puedes empezar de cero: se borran esas claves y tendrás que volver a enlazar tus móviles. Tus proyectos y chats no se tocan.',
   'help.faq.18.q': '¿Cómo empiezo de cero o desinstalo Orb?',

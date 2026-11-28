@@ -30,8 +30,9 @@ export function chatMethods({ project, conversationId, accept, allowedImage, wit
     // the working folder). → { conversation }
     // brain ({ agent, model, reasoning }): a new conversation started from a phone with the brain chosen there (the
     // one new conversations start with is this PC's setting).
+    // once: that brain is for this conversation alone; the one new conversations start with is left as it is.
     // images: the files attached to the message (absolute paths, at most 10), checked and placed exactly as in sessions.send.
-    'chat.send': ({ text, conversation, project: name, brain, images: files }, principal) => {
+    'chat.send': ({ text, conversation, project: name, brain, once, images: files }, principal) => {
       const t = str(text, 'mensaje', 20000);
       const attachments = images(files);
       const id = conversation == null ? null : conversationId(conversation);
@@ -41,7 +42,7 @@ export function chatMethods({ project, conversationId, accept, allowedImage, wit
         if (id || !brain || typeof brain !== 'object' || Array.isArray(brain)) fail(tr('msg.api.badParams'));
         const c = orchestrator.startConversation({ text: t, project: proj });
         const pick = Object.fromEntries(['agent', 'model', 'reasoning'].filter((k) => brain[k] !== undefined).map((k) => [k, brain[k]]));
-        try { methods['chat.settings']({ conversation: c.id, ...pick }, principal); } catch (error) { board.run('DELETE FROM conversations WHERE id = ?', c.id); board.changed('conversations'); throw error; }
+        try { settingsOf({ conversation: c.id, ...pick }, principal, { keepDefaults: once === true }); } catch (error) { board.run('DELETE FROM conversations WHERE id = ?', c.id); board.changed('conversations'); throw error; }
         return orchestrator.ask(t, expandMentions(board, sessions, t), { conversation: c.id, project: proj, attachments, fresh: true });
       }
       // «/compact» and «/clear» typed alone in an existing chat are Orb's commands (src/shared/slash.mjs).
@@ -222,81 +223,83 @@ export function chatMethods({ project, conversationId, accept, allowedImage, wit
     // with the assistant (on) or directly with the agent chosen (off: the user hands out the work).
     // a linked phone or browser changes only that conversation's brain; the one new conversations start with (and
     // «orchestrate») is a setting of this PC.
-    'chat.settings': ({ conversation, agent, model, reasoning, orchestrate, account: acc }, principal) => {
-      const remote = principal?.channel !== 'desktop';
-      if (remote && (conversation == null || orchestrate !== undefined)) throw new PermissionError('config.save');
-      const o = brainOf();
-      const conv = conversation == null ? null : board.conversation(conversationId(conversation));
-      // What the chat will have once its waiting change applies: checks and comparisons are made against that, not against
-      // what the turn in progress still has.
-      const eff = conv ? { ...conv, ...(board.settingJson(`pending_brain:${conv.id}`) ?? {}) } : null;
-      const base = eff ? { agent: eff.agent, account: eff.account, fixed: Boolean(eff.account_fixed && eff.account), model: eff.model, reasoning: eff.reasoning }
-        : { ...o, fixed: configuredAccount(o, o.agent || 'claude') !== 'auto', account: configuredAccount(o, o.agent || 'claude') === 'auto' ? null : o.account };
-      const patch = {};
-      if (agent !== undefined) {
-        if (!modelCatalog(board).some((a) => a.id === agent)) fail(tr('msg.api.agentUnavailable', { agent: String(agent).slice(0, 40) }));
-        patch.agent = agent;
-      }
-      const brain = patch.agent ?? base.agent ?? 'claude';
-      // 'auto' (or empty): the chat follows the agent's accounts; an id: that account only. It must exist, be signed in and be
-      // of the chat's agent, from the PC and from a phone alike.
-      let chosen = null;
-      if (acc !== undefined) { chosen = requireBrainAccount(str(acc, 'cuenta', 40, { optional: true }) || 'auto', brain); Object.assign(patch, accountSettings(chosen.account ?? 'auto', brain)); }
-      else if (patch.agent && patch.agent !== (base.agent ?? 'claude')) { chosen = brainAccount('auto', brain); Object.assign(patch, accountSettings('auto', brain)); } // another agent: automatic among its accounts
-      if (model !== undefined) {
-        const m = String(model ?? '');
-        if (brain === 'claude' && m && !o.models.some((x) => x.id === m) && !/^(sonnet|opus|haiku)$/.test(m)) {
-          // a model Claude Code itself offers (discovered) joins the assistant's models, so the settings stay valid.
-          const offered = (board.settingJson('models:claude') ?? []).find((x) => x.id === m);
-          if (!offered || !/^[\w.:-]{1,80}$/.test(m)) fail(tr('msg.api.modelUnavailable'));
-          if (!remote) patch.models = [...o.models, { id: m, label: offered.label }];
-        }
-        if (m && !/^[A-Za-z0-9][\w.:\-/[\]=,@]{0,79}$/.test(m)) fail(tr('msg.api.modelUnavailable'));
-        patch.model = m || (brain === 'claude' ? 'claude-sonnet-5-5' : '');
-      } else if (patch.agent && patch.agent !== (base.agent ?? 'claude')) patch.model = brain === 'claude' ? 'claude-sonnet-5-5' : '';
-      if (reasoning !== undefined) patch.reasoning = oneOf(reasoning, REASONING_LEVELS, 'razonamiento');
-      // Only a level the model takes: one asked for now that it lacks is refused; a saved one the new model lacks drops
-      // to the closest it takes. An agent without levels (Cursor) keeps whatever is saved.
-      if (reasoning !== undefined || patch.model !== undefined || patch.agent !== undefined) {
-        const takes = levelsOf(modelCatalog(board), brain, patch.model ?? base.model, chosen ? chosen.account : base.account);
-        const now = patch.reasoning ?? base.reasoning;
-        if (takes.length && !takes.includes(now)) {
-          if (reasoning !== undefined) fail(tr('msg.api.reasoningUnavailable'));
-          patch.reasoning = nearestLevel(now, takes);
-        }
-      }
-      if (orchestrate !== undefined && !conv) patch.orchestrate = Boolean(orchestrate);
-      // Cursor's command line cannot take Orb's tools (MCP): it can talk directly, not coordinate the agents.
-      if (brain === 'cursor' && (conv || (patch.orchestrate ?? o.orchestrate !== false))) fail(tr('msg.api.cursorNoCoordinate'));
-      const before = { ...base };
-      if (conv) {
-        const fields = {};
-        for (const k of ['agent', 'model', 'reasoning']) if (patch[k] !== undefined) fields[k] = patch[k] || null;
-        const agentChange = Boolean(patch.agent && patch.agent !== before.agent);
-        // Picking «automática» again leaves an automatic chat on the account it is using; any other choice that differs
-        // from what the chat has is a change of account.
-        const accountChange = chosen != null && (agentChange || chosen.account_fixed !== Number(before.fixed) || (chosen.account_fixed && chosen.account !== before.account));
-        if (accountChange) { if (chosen.account || agentChange) fields.account = chosen.account; fields.account_fixed = chosen.account_fixed; } // «automática» keeps the account in use
-        // The agent's own conversation lives in its account's folder: another agent or account goes on afresh with the logs
-        // instead of failing to resume. With a turn in progress, that part waits for the end of the turn (never closing its
-        // process); what does not touch the process (reasoning, and the model when the agent stays) is applied now.
-        if (agentChange || accountChange) {
-          const now = {}; const later = {};
-          for (const [k, v] of Object.entries(fields)) ((k === 'reasoning' || (k === 'model' && !agentChange)) ? now : later)[k] = v;
-          if (Object.keys(now).length) board.updateConversation(conv.id, now);
-          orchestrator.setBrain(conv.id, later);
-        } else board.updateConversation(conv.id, fields);
-      }
-      // On this PC the choice is also the one the next new conversation starts with.
-      if (!remote) { const c = saveConfig({ orchestrator: patch }); emit('config:changed', c); }
-      const info = orchestrator.info(conv?.id ?? null);
-      const level = { low: tr('msg.api.reasoningLow'), medium: tr('msg.api.reasoningMedium'), high: tr('msg.api.reasoningHigh'), xhigh: tr('msg.api.reasoningXhigh'), minimal: tr('msg.api.reasoningMinimal'), max: tr('msg.api.reasoningMax') }[info.reasoning] ?? info.reasoning;
-      if ((patch.model !== undefined && patch.model !== before.model) || (patch.agent && patch.agent !== (before.agent ?? 'claude')) || (patch.reasoning && patch.reasoning !== before.reasoning)) board.notice(tr('msg.api.assistantBrain', { name: assistantName(), agent: info.agentLabel, label: info.modelLabel, reasoning: level }), 'info');
-      return info;
-    },
+    'chat.settings': (params, principal) => settingsOf(params, principal),
     // «Esperar» on a chat held by its fixed account's limit: its message goes by itself when the limit ends.
     'chat.holdWait': ({ conversation }) => orchestrator.waitForAccount(conversationId(conversation)),
   };
+  // keepDefaults (never from outside: chat.send's «once»): only the conversation changes, nothing of the settings.
+  function settingsOf({ conversation, agent, model, reasoning, orchestrate, account: acc }, principal, { keepDefaults = false } = {}) {
+    const remote = principal?.channel !== 'desktop';
+    if (remote && (conversation == null || orchestrate !== undefined)) throw new PermissionError('config.save');
+    const o = brainOf();
+    const conv = conversation == null ? null : board.conversation(conversationId(conversation));
+    // What the chat will have once its waiting change applies: checks and comparisons are made against that, not against
+    // what the turn in progress still has.
+    const eff = conv ? { ...conv, ...(board.settingJson(`pending_brain:${conv.id}`) ?? {}) } : null;
+    const base = eff ? { agent: eff.agent, account: eff.account, fixed: Boolean(eff.account_fixed && eff.account), model: eff.model, reasoning: eff.reasoning }
+      : { ...o, fixed: configuredAccount(o, o.agent || 'claude') !== 'auto', account: configuredAccount(o, o.agent || 'claude') === 'auto' ? null : o.account };
+    const patch = {};
+    if (agent !== undefined) {
+      if (!modelCatalog(board).some((a) => a.id === agent)) fail(tr('msg.api.agentUnavailable', { agent: String(agent).slice(0, 40) }));
+      patch.agent = agent;
+    }
+    const brain = patch.agent ?? base.agent ?? 'claude';
+    // 'auto' (or empty): the chat follows the agent's accounts; an id: that account only. It must exist, be signed in and be
+    // of the chat's agent, from the PC and from a phone alike.
+    let chosen = null;
+    if (acc !== undefined) { chosen = requireBrainAccount(str(acc, 'cuenta', 40, { optional: true }) || 'auto', brain); Object.assign(patch, accountSettings(chosen.account ?? 'auto', brain)); }
+    else if (patch.agent && patch.agent !== (base.agent ?? 'claude')) { chosen = brainAccount('auto', brain); Object.assign(patch, accountSettings('auto', brain)); } // another agent: automatic among its accounts
+    if (model !== undefined) {
+      const m = String(model ?? '');
+      if (brain === 'claude' && m && !o.models.some((x) => x.id === m) && !/^(sonnet|opus|haiku)$/.test(m)) {
+        // a model Claude Code itself offers (discovered) joins the assistant's models, so the settings stay valid.
+        const offered = (board.settingJson('models:claude') ?? []).find((x) => x.id === m);
+        if (!offered || !/^[\w.:-]{1,80}$/.test(m)) fail(tr('msg.api.modelUnavailable'));
+        if (!remote) patch.models = [...o.models, { id: m, label: offered.label }];
+      }
+      if (m && !/^[A-Za-z0-9][\w.:\-/[\]=,@]{0,79}$/.test(m)) fail(tr('msg.api.modelUnavailable'));
+      patch.model = m || (brain === 'claude' ? 'claude-sonnet-5-5' : '');
+    } else if (patch.agent && patch.agent !== (base.agent ?? 'claude')) patch.model = brain === 'claude' ? 'claude-sonnet-5-5' : '';
+    if (reasoning !== undefined) patch.reasoning = oneOf(reasoning, REASONING_LEVELS, 'razonamiento');
+    // Only a level the model takes: one asked for now that it lacks is refused; a saved one the new model lacks drops
+    // to the closest it takes. An agent without levels (Cursor) keeps whatever is saved.
+    if (reasoning !== undefined || patch.model !== undefined || patch.agent !== undefined) {
+      const takes = levelsOf(modelCatalog(board), brain, patch.model ?? base.model, chosen ? chosen.account : base.account);
+      const now = patch.reasoning ?? base.reasoning;
+      if (takes.length && !takes.includes(now)) {
+        if (reasoning !== undefined) fail(tr('msg.api.reasoningUnavailable'));
+        patch.reasoning = nearestLevel(now, takes);
+      }
+    }
+    if (orchestrate !== undefined && !conv) patch.orchestrate = Boolean(orchestrate);
+    // Cursor's command line cannot take Orb's tools (MCP): it can talk directly, not coordinate the agents.
+    if (brain === 'cursor' && (conv || (patch.orchestrate ?? o.orchestrate !== false))) fail(tr('msg.api.cursorNoCoordinate'));
+    const before = { ...base };
+    if (conv) {
+      const fields = {};
+      for (const k of ['agent', 'model', 'reasoning']) if (patch[k] !== undefined) fields[k] = patch[k] || null;
+      const agentChange = Boolean(patch.agent && patch.agent !== before.agent);
+      // Picking «automática» again leaves an automatic chat on the account it is using; any other choice that differs
+      // from what the chat has is a change of account.
+      const accountChange = chosen != null && (agentChange || chosen.account_fixed !== Number(before.fixed) || (chosen.account_fixed && chosen.account !== before.account));
+      if (accountChange) { if (chosen.account || agentChange) fields.account = chosen.account; fields.account_fixed = chosen.account_fixed; } // «automática» keeps the account in use
+      // The agent's own conversation lives in its account's folder: another agent or account goes on afresh with the logs
+      // instead of failing to resume. With a turn in progress, that part waits for the end of the turn (never closing its
+      // process); what does not touch the process (reasoning, and the model when the agent stays) is applied now.
+      if (agentChange || accountChange) {
+        const now = {}; const later = {};
+        for (const [k, v] of Object.entries(fields)) ((k === 'reasoning' || (k === 'model' && !agentChange)) ? now : later)[k] = v;
+        if (Object.keys(now).length) board.updateConversation(conv.id, now);
+        orchestrator.setBrain(conv.id, later);
+      } else board.updateConversation(conv.id, fields);
+    }
+    // On this PC the choice is also the one the next new conversation starts with.
+    if (!remote && !keepDefaults) { const c = saveConfig({ orchestrator: patch }); emit('config:changed', c); }
+    const info = orchestrator.info(conv?.id ?? null);
+    const level = { low: tr('msg.api.reasoningLow'), medium: tr('msg.api.reasoningMedium'), high: tr('msg.api.reasoningHigh'), xhigh: tr('msg.api.reasoningXhigh'), minimal: tr('msg.api.reasoningMinimal'), max: tr('msg.api.reasoningMax') }[info.reasoning] ?? info.reasoning;
+    if (!keepDefaults && ((patch.model !== undefined && patch.model !== before.model) || (patch.agent && patch.agent !== (before.agent ?? 'claude')) || (patch.reasoning && patch.reasoning !== before.reasoning))) board.notice(tr('msg.api.assistantBrain', { name: assistantName(), agent: info.agentLabel, label: info.modelLabel, reasoning: level }), 'info');
+    return info;
+  }
   // clientId: a retry of the same message (same conversation) gets the first answer instead of a second message.
   const sent = createDedupe();
   const send = methods['chat.send'];

@@ -57,9 +57,12 @@ export default {
   // las conversaciones anteriores, «Nueva tarea» y el test del día
   'chat.older': 'Ver mensajes anteriores',
   'test.button': 'Iniciar test',
-  'test.tip': 'Comprueba que todo funciona: Orb planifica, varios modelos crean una web de prueba y se abre para probarla.',
+  'test.tip': 'Crea una web de prueba con varios modelos y la abre, para ver que todo funciona. Gasta uso de tu suscripción; antes te pide confirmación.',
+  'test.confirmTitle': '¿Hacer la prueba de funcionamiento?',
+  'test.confirmBody': 'Orb creará un proyecto nuevo llamado «prueba-orb-<fecha>» y un chat en el que varios modelos de IA harán una web de prueba y la abrirán.\n\nGasta uso de tu suscripción, y no poco. Tus ajustes no cambian.',
+  'test.confirmOk': 'Hacer la prueba',
   'test.title': 'Prueba de funcionamiento',
-  'test.desc': 'Pide a Orb, con el Orquestador activado, una web de prueba hecha con varios modelos y la abre para probarla. Así compruebas que toda la cadena funciona.',
+  'test.desc': 'Pide a Orb una web de prueba hecha con varios modelos y la abre para probarla. Así compruebas que todo funciona. Gasta uso de tu suscripción y antes te pide confirmación; tus ajustes no cambian.',
   'test.prompt': 'Crea una web localhost con las palabras «Hello World» con textura de globos y, de fondo, el espacio con el Sol y el planeta Tierra animado. Añade una barra de inventario con armas y herramientas para destruir el planeta, como en los juegos virales de navegador de destruir el mundo: rayo láser, bombas, meteoritos y más. Las letras también se pueden destruir. Todo debe tener una estética hiperrealista y animaciones de movimiento, y el planeta se puede girar. Usa varios modelos para hacerlo y abre la web para probarla.',
   // lo que se añade al pedido del test (proyecto propio y sin preguntas)
   'test.wrap': '{prompt}\n\nEs la prueba automática de Orb: decide tú todo y no me preguntes nada (ni el proyecto, ni la pizarra, ni el visto bueno del plan). Trabaja en el proyecto {project}, ya creado para esta prueba. Al final, que la verificación deje la web abierta en el navegador de Orb para que yo la vea funcionando, y en tu informe pon el comando exacto para abrirla de nuevo (comprobado: que funcione tal cual).',

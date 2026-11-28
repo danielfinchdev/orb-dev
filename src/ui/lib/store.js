@@ -10,6 +10,7 @@ import { applyFeed, sinceOf } from '../../shared/feed.mjs';
 import { frameBatch } from './batch.js';
 import { streamText } from '../../shared/chat-stream.mjs';
 import { pendingShown } from './pending.js';
+import { healthTest } from './health-test.js';
 export { pendingShown };
 
 // The bridge to the PC: the desktop app's (src/ui/lib/tauri-bridge.js), or the phone's web bridge (src/ui/lib/web-bridge.js). Read when used, not when
@@ -241,23 +242,11 @@ function snapshotChats(live, snapshot = []) {
 // Whether «Iniciar test» is offered in the chat (decided once per opening of the app, the first time the chat shows).
 export function initTestOfTheDay() { if (getState().testToday === null) setState({ testToday: firstOpenToday() }); }
 export const dismissTest = () => { if (getState().testToday) setState({ testToday: false }); };
-// «Iniciar test»: a new conversation with «Orquestador» on and the test request (t('test.prompt')), to check that the
-// whole chain works: the assistant plans, the agents build a web page and it is opened to try it.
 export { navTicket, stillHere };
-export async function runTest(prompt) {
-  dismissTest();
-  const ticket = navTicket();
-  const ok = await act((async () => {
-    // Cursor cannot coordinate the agents: the test runs with Claude as the brain.
-    await call('chat.settings', getState().app?.assistant?.agent === 'cursor' ? { agent: 'claude', model: '', orchestrate: true } : { orchestrate: true });
-    // a project of its own (prueba-orb-<date>, never one of the user's) and «decide tú»: the test ran into three
-    // questions (which project, the whiteboard, the plan) before any task started.
-    const day = new Date().toLocaleDateString('sv').replace(/-/g, '');
-    const taken = new Set((getState().projects ?? []).map((p) => String(p.name).toLowerCase()));
-    let name = `prueba-orb-${day}`; for (let i = 2; taken.has(name.toLowerCase()); i++) name = `prueba-orb-${day}-${i}`;
-    const project = await call('projects.create', { name, category: 'web', notes: t('test.projectNotes') });
-    return call('chat.send', { text: t('test.wrap', { prompt, project: project.name }), project: project.name });
-  })());
+// «Iniciar test» (lib/health-test.js). confirm: the dialog that says what it does and what it spends.
+export async function runTest(prompt, confirm) {
+  let ticket = null;
+  const ok = await act(healthTest({ confirm, onStart: () => { dismissTest(); ticket = navTicket(); }, call, t, prompt, projects: getState().projects ?? [], agent: getState().app?.assistant?.agent }));
   if (!ok) return;
   await refresh().catch(quiet);
   if (stillHere(ticket)) go({ view: 'chat', id: ok.conversation });

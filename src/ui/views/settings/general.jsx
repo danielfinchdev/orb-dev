@@ -4,6 +4,7 @@ import { LayoutDashboard, Gem, Bot, Waves, Candy, Terminal, FlaskConical, Folder
 import { SKINS, FONTS, CODE_FONTS, CODE_THEMES, PALETTES, APPEARANCE_DEFAULTS, plainSkin } from '../../../shared/appearance.mjs';
 import { PANELS, savePanels, panelOn } from '../expert.jsx';
 import { confirm } from '@/components/dialogs.jsx';
+import { confirmTest } from '@/components/health-test-confirm.js';
 import { Button } from '@/components/ui/button.jsx';
 import { Badge, Input, Textarea } from '@/components/ui/basic.jsx';
 import { Segmented } from '@/components/ui/primitives.jsx';
@@ -386,7 +387,7 @@ export function TestCard() {
     <Block title={t('test.title')} note={t('test.desc')}>
       <Panel>
         <Setting label={t('test.title')} hint={t('test.hint')}>
-          <Button size="sm" variant="outline" onClick={() => { closeSettings(); runTest(t('test.prompt')); }} data-testid="settings-test"><FlaskConical />{t('test.button')}</Button>
+          <Button size="sm" variant="outline" onClick={() => runTest(t('test.prompt'), async () => { const ok = await confirmTest(); if (ok) closeSettings(); return ok; })} data-testid="settings-test"><FlaskConical />{t('test.button')}</Button>
         </Setting>
       </Panel>
     </Block>

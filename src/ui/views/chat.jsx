@@ -24,6 +24,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { useOrbInbox, useOrbActions } from '@/views/orb/inbox.jsx';
 import { NotificationBell } from '@/components/notification-center.jsx';
 import { confirm } from '@/components/dialogs.jsx';
+import { confirmTest } from '@/components/health-test-confirm.js';
 import { ProjectIcon } from '@/components/project-icon.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { TaskStatus, WaitLabel, HeldCard, resumeQueue, setQueuePaused } from '@/components/task-state.jsx';
@@ -700,7 +701,7 @@ export function ChatView({ route, onConversation, project: inProject }) {
             // the context is filling up: compact it (the history stays; the assistant goes on from a summary).
             compactable && !fullPc() ? { key: 'compact', node: <CompactButton onCompact={compact} busy={compacting} percent={percent} /> } : null,
             // the test of the day (first opening of the day, until the user writes; always in Ajustes › Agentes y uso).
-            showTest ? { key: 'test', node: <BubbleTip title={t('test.button')} text={t('test.tip')} side="top"><Button size="xs" variant="soft" onClick={() => runTest(t('test.prompt'))} data-testid="chat-test"><FlaskConical />{t('test.button')}</Button></BubbleTip> } : null
+            showTest ? { key: 'test', node: <BubbleTip title={t('test.button')} text={t('test.tip')} side="top"><Button size="xs" variant="soft" onClick={() => runTest(t('test.prompt'), confirmTest)} data-testid="chat-test"><FlaskConical />{t('test.button')}</Button></BubbleTip> } : null
           ]} />
           {fullPc() ? <CompactButton onCompact={compact} busy={compacting} percent={percent} reason={compactable ? null : id == null ? t('compact.noChat') : chat.busy || chat.waiting ? t('msg.orch.compactBusy') : t('compact.noRoom')} /> : null}
         </>}

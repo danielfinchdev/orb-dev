@@ -290,7 +290,7 @@ export default {
   'help.faq.15.q': 'Where are my chats?',
   'help.faq.15.a': 'In the sidebar, grouped by project. Click one to go back to it. “New chat” starts another, with its own title and project.',
   'help.faq.16.q': 'What is “Start test”?',
-  'help.faq.16.a': 'A functionality test: {name}, with the Orchestrator on, asks several models for a test website and opens it. It appears in the chat the first time you open Orb each day and is always in Settings › Agents and accounts.',
+  'help.faq.16.a': 'A functionality test: {name} asks several models for a test website and opens it. It uses your subscription, so it asks you to confirm first; your settings stay as they are. It appears in the chat the first time you open Orb each day and is always in Settings › Agents and accounts.',
   'help.faq.17.q': 'What if I forget the master password?',
   'help.faq.17.a': 'Click “I forgot the password” in Settings › Permissions and security or on the screen that asks for it. With the recovery code from your backups you set a new one and keep your connectors’ keys. Without it, you can start over: those keys are deleted and you’ll have to link your phones again. Your projects and chats aren’t touched.',
   'help.faq.18.q': 'How do I start over or uninstall Orb?',
