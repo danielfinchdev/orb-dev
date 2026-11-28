@@ -343,6 +343,8 @@ export function servePipe({ token, T, log = () => {}, pages, actions, before = (
             if (!tab || pages.dead(tab)) {
               const why = tab ? pages.why?.(tab) : null;
               if (tab) pages.close(tab);
+              // forget the closed page: if the new one cannot be made, its own error must reach the agent
+              tab = null;
               if (action !== 'open') throw new Error(why || T('sys.browser.noPage'));
               tab = await pages.create(key, who);
             }
