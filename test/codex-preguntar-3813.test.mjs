@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as codex from '../src/agents/codex.mjs';
+import { personalRootsNow, setPersonalRoots } from '../src/domain/security/guard/roots.mjs';
 import { MARKERS, createGate, hookCommand, hookOutput, shellFamily, shellOfCall, unmark } from '../src/agents/codex-gate.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-codex-gate-'));
@@ -179,6 +180,25 @@ for (const [what, text] of [['writes output', 'SINPREGUNTA SALIDA'], ['ends', 'S
     if (!/TURNO/.test(text)) { assert.equal(interrupts(log), 1); assert.equal(r.stopReason, 'interrupted'); }
   });
 }
+
+test('Codex: a denied command already answered «always» is stopped at once: Codex will not ask again', async () => {
+  // the folder it reads is closed only from the second turn on, as when a paused rail is switched back on
+  const options = { permission: 'preguntar', internalDir: path.join(dir, 'core'), askGraceMs: 60_000 };
+  const { live, events, log } = open(options, { FAKE_HOOKS: '1', FAKE_CMD: `"powershell.exe" -Command '${MARKERS.powershell}git push origin main; Get-Content "claves-3814/k"'` });
+  const first = live.send({ text: 'SIEMPRE' });
+  const started = Date.now();
+  while (!events.some((e) => e.type === 'approval') && Date.now() - started < 10000) await new Promise((r) => setTimeout(r, 20));
+  live.respond(events.find((e) => e.type === 'approval').request.id, 'always');
+  assert.match((await first).final, /acceptForSession/);
+  assert.ok(!events.some((e) => e.stop));
+  const roots = personalRootsNow();
+  setPersonalRoots([...roots, path.join(dir, 'claves-3814')]);
+  try {
+    assert.equal((await live.send({ text: 'SINPREGUNTA MUDA' })).stopReason, 'interrupted');
+    assert.equal(interrupts(log), 1);
+    assert.ok(events.some((e) => e.stop?.cause === 'guard'));
+  } finally { setPersonalRoots(roots); }
+});
 
 test('Codex: without the hook, or without its no-op, a denied command stops the turn at once', async () => {
   for (const env of [{ FAKE_HOOKS: 'otro' }, { FAKE_CMD: closedCmd('') }]) {

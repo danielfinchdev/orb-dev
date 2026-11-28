@@ -236,7 +236,9 @@ export function createLive(o) {
   let hookTrusted = false;
   // Commands the guard denies that Codex announced and still has to ask about (itemId → { why, asked, timer }).
   const held = new Map();
-  const askGraceMs = o.askGraceMs ?? 5000;
+  // Codex classifies a command with PowerShell before it asks, which takes seconds on a slow PC.
+  const askGraceMs = o.askGraceMs ?? 15_000;
+  const forSession = new Set(); // commands answered «always»: Codex runs them again without asking
   const release = (id) => { clearTimeout(held.get(id)?.timer); held.delete(id); };
   const releaseAll = () => { for (const id of [...held.keys()]) release(id); };
   // `stop` only tells why the turn ended; the interrupt is what ends it.
@@ -273,6 +275,7 @@ export function createLive(o) {
       const script = codexScript(p.command);
       const d = await guardAsk({ itemId: p.approvalId || p.itemId, command: unmark(p.command), ...(script == null ? {} : { judged: unmark(script) }), tool: 'Bash', kind: 'execute' });
       if (waiting && d !== 'deny') release(p.itemId);
+      if (d === 'always') forSession.add(unmark(p.command));
       return { decision: d === 'deny' ? 'decline' : d === 'always' ? 'acceptForSession' : 'accept' };
     }
     if (method === 'item/fileChange/requestApproval') {
@@ -316,7 +319,8 @@ export function createLive(o) {
       if (!why) return;
       // With Orb's hook trusted and its no-op in the command, Codex is about to ask: declining that request is enough.
       // The turn still stops if the command shows any sign of running unasked, or the question does not come.
-      if (hookTrusted && unmark(p.item.command) !== p.item.command) {
+      const bare = unmark(p.item.command);
+      if (hookTrusted && bare !== p.item.command && !forSession.has(bare)) {
         const timer = setTimeout(() => stopTurn(why), askGraceMs); timer.unref?.();
         held.set(p.item.id, { why, asked: false, timer });
       } else stopTurn(why);

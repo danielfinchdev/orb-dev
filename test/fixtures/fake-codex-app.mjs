@@ -54,6 +54,8 @@ async function turn(turnId, text) {
     else if (how === 'interrupt') return done('interrupted');
     wake = null;
   }
+  // SIEMPRE asks approval for FAKE_CMD without announcing it first (the guard may allow it then).
+  if (/SIEMPRE/.test(text)) { const r = await request('item/commandExecution/requestApproval', { threadId, turnId, itemId: 'c8', command: run.command }); extra = ` siempre: ${r?.decision}`; }
   if (/SINPREGUNTA/.test(text)) {
     const stopped = new Promise((resolve) => { wake = (how) => { if (how === 'interrupt') resolve(true); }; setTimeout(() => resolve(false), /TURNO/.test(text) ? 50 : 5000); });
     notify('item/started', { threadId, item: run });
