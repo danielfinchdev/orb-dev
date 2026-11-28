@@ -30,7 +30,7 @@ import { HELLO_ID_PREFIXES } from '../../domain/security/permissions.mjs';
 import { scrubVaultedSecrets, DONE_AT } from '../../domain/data/legacy/migrate-38.mjs';
 
 const userError = (key, vars, extra = {}) => Object.assign(new Error(tr(key, vars)), { userFacing: true, status: 403, ...extra });
-const WORDS = { phrase: 'msg.master.codePhrase', needsPassword: 'msg.master.rekeyNeedsPassword', short: 'msg.master.short', long: 'msg.master.long', exists: 'msg.master.exists', lost: 'msg.master.lost', locked: 'msg.master.locked', damaged: 'msg.master.damaged', none: 'msg.master.none' };
+const WORDS = { phrase: 'msg.master.codePhrase', needsPassword: 'msg.master.rekeyNeedsPassword', short: 'msg.master.short', long: 'msg.master.long', trivial: 'msg.master.trivial', exists: 'msg.master.exists', lost: 'msg.master.lost', locked: 'msg.master.locked', damaged: 'msg.master.damaged', none: 'msg.master.none' };
 const asUser = (error) => (error instanceof MasterError ? userError(WORDS[error.code] ?? 'msg.master.damaged', { n: MIN_LENGTH }, { reason: error.code }) : error);
 // The causes master.lock is told (the window: 'idle' and 'hand'; the app: 'windows' and 'sleep'); anything else is not known.
 const LOCK_REASONS = { idle: 'idle', hand: 'manual', windows: 'windows', sleep: 'sleep' };

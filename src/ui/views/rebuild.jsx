@@ -10,7 +10,7 @@ import { call } from '@/lib/store.js';
 import { waitApproval, countdown } from '@/lib/approve.js';
 import { t as tNow, useT } from '@/lib/i18n.js';
 import { HelloNotes, useHelloUnlock } from './hello.jsx';
-import { NewPassword, ready } from './new-password.jsx';
+import { NewPassword, ready, whyNotReady } from './new-password.jsx';
 import { showRecoveryCode } from './recovery.jsx';
 
 const Step = ({ title, children, on, testid }) => (
@@ -78,7 +78,7 @@ export async function rebuildFlow(rb) {
     okDisabled: (v) => v.step !== 'password',
     ok: tNow('rebuild.ok'),
     onOk: async (v) => {
-      if (!ready(v, false)) throw new Error(tNow(v.next !== v.again ? 'master.mismatch' : 'master.fillAll'));
+      if (!ready(v, false)) throw new Error(tNow(whyNotReady(v)));
       return call('master.rebuildFinish', { id: v.id, password: v.next });
     }
   });

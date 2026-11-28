@@ -31,31 +31,32 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { normalizeCode } from './recovery-code.mjs';
+import { MIN_LENGTH, MAX_LENGTH, trivialPassword } from '../../shared/password-rule.mjs';
 
 export const FILES = { master: 'maestra.json', code: 'maestra-codigo.json', machine: 'maestra-pc.json', vault: 'secretos.json', tries: 'intentos.json' };
 // What a backup and the copy outside core take (the tries are this PC's only).
 export const KEPT = [FILES.master, FILES.code, FILES.machine, FILES.vault];
-export const MIN_LENGTH = 10;
-export const MAX_LENGTH = 256;
+export { MIN_LENGTH, MAX_LENGTH };
 export const UNLOCK_MS = 5 * 60_000;
 export const FRESH_MS = 2 * 60_000; // a token for one action that asks for the password every time (issue(purpose))
 export const FREE_TRIES = 5;
 export const CHANNELS = ['pc', 'pair', 'recovery'];
 // The vault's own entries (never a connector's key).
 export const PAIR_ID = 'master/pair';
-const CODES = new Set(['short', 'long', 'exists', 'lost', 'locked', 'damaged', 'phrase', 'needsPassword']);
+const CODES = new Set(['short', 'long', 'exists', 'lost', 'locked', 'damaged', 'phrase', 'needsPassword', 'trivial']);
 
 export class MasterError extends Error {
   constructor(code, extra = {}) { super(code); this.code = code; Object.assign(this, extra); }
 }
 
-// A password as typed: NFC, nothing trimmed (spaces count). → the string, or a MasterError('short' | 'long').
+// A NEW password as typed: NFC, nothing trimmed (spaces count). → the string, or a MasterError('short' | 'long' | 'trivial').
 export function checkPassword(password) {
   if (typeof password !== 'string') throw new MasterError('short');
   const p = password.normalize('NFC');
   const n = [...p].length;
   if (n < MIN_LENGTH) throw new MasterError('short');
   if (n > MAX_LENGTH) throw new MasterError('long');
+  if (trivialPassword(p)) throw new MasterError('trivial');
   return p;
 }
 const typed = (password) => (typeof password === 'string' ? password.normalize('NFC') : '');

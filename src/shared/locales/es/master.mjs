@@ -136,6 +136,8 @@ export default {
   // the engine
   'msg.master.short': 'La contraseña debe tener al menos {n} caracteres.',
   'msg.master.long': 'La contraseña es demasiado larga.',
+  'msg.master.trivial': 'Esa contraseña es demasiado fácil de adivinar. No uses solo espacios, un mismo carácter repetido ni series como 1234567890.',
+  'master.trivial': 'Demasiado fácil de adivinar: no uses solo espacios, un mismo carácter repetido ni series como 1234567890.',
   'msg.master.exists': 'Ya tienes una contraseña maestra. Para cambiarla, ve a Ajustes › Permisos y seguridad.',
   'msg.master.lost': 'Falta el archivo de tu contraseña maestra. Restaura una copia, o usa «He olvidado la contraseña».',
   'msg.master.locked': 'Orb está bloqueado: escribe tu contraseña maestra.',

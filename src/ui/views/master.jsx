@@ -27,7 +27,8 @@ import { HelloBox, HelloNotes, HelloPasswordOnly, HelloSetting, HelloOffer, hell
 import { MobileBox } from './approve.jsx';
 import { mobileReady, rebuildReadiness } from '@/lib/approve.js';
 import { rebuildFlow } from './rebuild.jsx';
-import { NewPassword, ready } from './new-password.jsx';
+import { NewPassword, ready, whyNotReady } from './new-password.jsx';
+import { trivialPassword } from '../../shared/password-rule.mjs';
 
 const MIN = MASTER_MIN;
 const BAR = ['bg-destructive', 'bg-destructive', 'bg-warning', 'bg-success', 'bg-success'];
@@ -120,7 +121,8 @@ export function MasterCreate({ onDone, upgrade = false, wizard = false, onBack =
   const revealAgain = useReveal();
   useEffect(() => { call('backup.status').then((s) => setHasCode(Boolean(s?.recovery))).catch(quiet); }, []);
   const set = (patch) => setV((x) => ({ ...x, ...patch }));
-  const score = passwordStrength(v.next, MIN);
+  const trivial = passwordStrength(v.next, MIN) > 0 && trivialPassword(v.next);
+  const score = trivial ? 1 : passwordStrength(v.next, MIN);
   // The recovery code: → { code } | { have: true } (Orb already has one) | { error: 'failed' | 'expired' }.
   const issue = async () => {
     const unlock = heldUnlock();
@@ -164,7 +166,7 @@ export function MasterCreate({ onDone, upgrade = false, wizard = false, onBack =
         <PasswordBox id={`${uid}-new`} label={t('master.password')} value={v.next} onChange={(e) => set({ next: e.target.value })} reveal={revealNew} describedBy={`${uid}-hint`} autoFocus data-testid="master-new">
           <div className="grid gap-1.5" data-testid="master-strength">
             <div className="flex gap-1" aria-hidden="true">{[1, 2, 3, 4].map((i) => <span key={i} className={cn('h-1 flex-1 rounded-full', v.next && i <= score ? BAR[score] : 'bg-border')} />)}</div>
-            <p id={`${uid}-hint`} className="text-muted-foreground m-0 text-control">{v.next ? <><Badge variant={STRENGTH_TONE[score]}>{t(`master.strength.${score}`)}</Badge>{' '}{strengthLine(t, score, passwordShape(v.next))}</> : t('master.hint', { n: MIN })}</p>
+            <p id={`${uid}-hint`} className="text-muted-foreground m-0 text-control">{v.next ? <><Badge variant={STRENGTH_TONE[score]}>{t(`master.strength.${score}`)}</Badge>{' '}{trivial ? t('master.trivial') : strengthLine(t, score, passwordShape(v.next))}</> : t('master.hint', { n: MIN })}</p>
           </div>
         </PasswordBox>
         <PasswordBox id={`${uid}-again`} label={t('master.repeat')} value={v.again} onChange={(e) => set({ again: e.target.value })} reveal={revealAgain} data-testid="master-again">
@@ -223,7 +225,7 @@ async function forgotWithCode(code = '') {
       <NewPassword v={v} set={set} ack={tNow('master.forgotAck')} autoFocus={Boolean(code)} />
     </>),
     ok: tNow('master.forgotOk'),
-    onOk: async (v) => { if (!v.code.trim() || !ready(v)) throw new Error(tNow(v.next !== v.again ? 'master.mismatch' : 'master.fillAll')); return call('master.forgot', { code: v.code, password: v.next, confirm: true }); }
+    onOk: async (v) => { if (!v.code.trim() || !ready(v)) throw new Error(tNow(whyNotReady(v))); return call('master.forgot', { code: v.code, password: v.next, confirm: true }); }
   });
 }
 // «Borrar secretos y empezar de cero»: without the code (or on a PC that cannot open them). Backups are never touched.
@@ -233,7 +235,7 @@ async function resetFlow() {
     initial: { next: '', again: '', ack: false },
     body: (v, set) => <NewPassword v={v} set={set} ack={tNow('master.resetAck')} autoFocus />,
     ok: tNow('master.resetOk'),
-    onOk: async (v) => { if (!ready(v)) throw new Error(tNow(v.next !== v.again ? 'master.mismatch' : 'master.fillAll')); return call('master.reset', { password: v.next, confirm: true }); }
+    onOk: async (v) => { if (!ready(v)) throw new Error(tNow(whyNotReady(v))); return call('master.reset', { password: v.next, confirm: true }); }
   });
 }
 // «Lo he olvidado todo» when it cannot be done (no phone that approves, no Windows Hello, no password file): what is missing and that
@@ -471,7 +473,7 @@ export function MasterCard() {
         <NewPassword v={v} set={set} />
       </>),
       ok: t('master.change'),
-      onOk: async (v) => { if (!v.current || !ready(v, false)) throw new Error(t(v.next !== v.again ? 'master.mismatch' : 'master.fillAll')); return call('master.change', { current: v.current, next: v.next }); }
+      onOk: async (v) => { if (!v.current || !ready(v, false)) throw new Error(t(whyNotReady(v))); return call('master.change', { current: v.current, next: v.next }); }
     });
     if (r?.unlock) { keepUnlock(r); notifyOk(t('master.changed')); load(); }
   };

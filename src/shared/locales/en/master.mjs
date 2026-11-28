@@ -136,6 +136,8 @@ export default {
   // the engine
   'msg.master.short': 'The password must have at least {n} characters.',
   'msg.master.long': 'The password is too long.',
+  'msg.master.trivial': 'That password is too easy to guess. Do not use only spaces, one repeated character or runs such as 1234567890.',
+  'master.trivial': 'Too easy to guess: do not use only spaces, one repeated character or runs such as 1234567890.',
   'msg.master.exists': 'You already have a master password. To change it, go to Settings › Permissions and security.',
   'msg.master.lost': 'The file of your master password is missing. Restore a backup, or use «I forgot the password».',
   'msg.master.locked': 'Orb is locked: type your master password.',
