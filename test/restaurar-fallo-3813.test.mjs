@@ -69,6 +69,20 @@ test('a folder copied but only partly deleted is made whole again', () => {
   assert.deepEqual(s.leftAside(), {});
 });
 
+test('an incoming unit whose only complete copy ended at its place is kept there and named', () => {
+  const s = setup();
+  const source = slash(path.join(s.ready, 'web', 'pizarra'));
+  const target = `${slash(s.home)}/web/pizarra`;
+  // the move falls back to copying, the source is only partly deleted and nothing can be copied back to it
+  const rm = (p) => { if (p !== source) return false; fs.rmSync(path.join(s.ready, 'web', 'pizarra', 'p.excalidraw')); return true; };
+  let said = '';
+  assert.throws(() => applyPendingRestore(s.home, { io: io({ rename: (from) => from === source, cp: (from) => from === target, rm }) }), (e) => { said = e.message; return true; });
+  assert.equal(s.now()['web/pizarra/p.excalidraw'], 'new board');
+  assert.equal(s.leftAside()['web/pizarra/p.excalidraw'], 'old board');
+  assert.ok(said.includes(s.aside()) && /En web\/pizarra pueden haber quedado/.test(said), said);
+  assert.doesNotMatch(said, /siguen como estaban/);
+});
+
 test('what cannot be put back is named with the folder that holds it, and the old journal never meets another database', () => {
   const s = setup();
   // the whiteboard stops the restore, and the old database cannot come back from where it was set aside

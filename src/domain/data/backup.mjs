@@ -701,10 +701,15 @@ export function applyPendingRestore(home, { onlyMissing = false, io = fs } = {})
       if (had) { try { moveWhole(io, s.target, s.kept); } catch (error) { if (error.stranded) lost.add(s.u); throw error; } }
       const step = { ...s, had, placed: false };
       done.push(step);
-      if (s.incoming) { moveWhole(io, s.source, s.target); step.placed = true; }
+      if (s.incoming) {
+        try { moveWhole(io, s.source, s.target); } catch (error) { step.stranded = Boolean(error.stranded); throw error; }
+        step.placed = true;
+      }
     }
   } catch (error) {
     for (const s of done.reverse()) {
+      // the only complete copy of an incoming unit may be the one at its target: it stays, and is named
+      if (s.stranded) { extra.add(s.u); if (s.had) lost.add(s.u); continue; }
       try {
         if (s.placed) moveWhole(io, s.target, s.source);
         else if (s.incoming) io.rmSync(s.target, { recursive: true, force: true }); // what a move cut short left there
