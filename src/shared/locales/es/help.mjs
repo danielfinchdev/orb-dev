@@ -12,7 +12,7 @@ export default {
   'help.noResultsHint': 'Prueba con otra palabra.',
   'help.guidesNote': 'Cada guía se abre y enseña sus pasos y un botón para ir a esa pantalla. En el móvil no salen las que son solo del PC.',
   'help.replayTitle': 'Tutorial guiado',
-  'help.replayDesc': '{name} te muestra la app pantalla a pantalla en un minuto. Puedes saltarlo cuando quieras.',
+  'help.replayDesc': '{name} te muestra la app pantalla a pantalla en unos veinte pasos cortos. Puedes saltarlo cuando quieras.',
   'help.replay': 'Repetir el tutorial guiado',
 
   // ---- tutoriales
@@ -100,7 +100,7 @@ export default {
   'help.tut.sidebar.l4': 'Los chats completados salen de la lista y se recuperan en «Completados» con «Reabrir». Los pospuestos vuelven a la hora que elijas.',
   'help.tut.sidebar.l5': 'Bajo la búsqueda están Tareas, Proyectos, Programadas y Pizarra. Con el modo experto activado, también Modo experto, dentro de «Más» si no cabe.',
   'help.tut.sidebar.l6': 'Abajo están Ajustes, Agentes, Bitácoras y Tutoriales, la música de fondo, Enviar comentarios y la versión de Orb.',
-  'help.tut.sidebar.l7': 'El robot de arriba vuelve a tu último chat, y a su lado están el modo claro u oscuro y el botón que pliega el menú. Arrastra el borde para cambiar su ancho y haz doble clic para restablecerlo.',
+  'help.tut.sidebar.l7': 'El nombre del asistente, arriba, vuelve a tu último chat, y a su lado están el modo claro u oscuro y el botón que pliega el menú. Arrastra el borde para cambiar su ancho y haz doble clic para restablecerlo.',
   'help.tut.sidebar.go': 'Ir a Proyectos',
 
   'help.tut.board.title': 'Pizarra',
@@ -311,7 +311,7 @@ export default {
   'help.tour.finish': 'Empezar',
   'help.tour.counter': '{n} de {total}',
   'help.tour.welcome.title': 'Hola, soy {name}',
-  'help.tour.welcome.text': 'Te enseño lo esencial en un minuto. Pulsa el robot de arriba a la izquierda para volver siempre a nuestra conversación. Puedes repetir esto desde Tutoriales.',
+  'help.tour.welcome.text': 'Te enseño lo esencial en {total} pasos cortos. Pulsa el nombre de arriba a la izquierda para volver siempre a nuestra conversación. Puedes repetir esto desde Tutoriales.',
   'help.tour.chat.title': 'Escríbeme aquí',
   'help.tour.chat.text': 'Cuéntame qué necesitas: lo convierto en tareas para los agentes, las superviso y te aviso al terminar. Intro envía, Mayús+Intro añade una línea y @ adjunta contexto.',
   'help.tour.project.title': 'Proyecto',
@@ -325,7 +325,7 @@ export default {
   'help.tour.context.title': 'Contexto y uso',
   'help.tour.context.text': 'Este círculo se llena con el chat. Púlsalo para ver el contexto y el uso de tus planes.',
   'help.tour.bar.title': 'Barra del chat',
-  'help.tour.bar.text': 'Arriba, el título del chat y su proyecto: púlsalo para ver su información. A la derecha, las notificaciones, la pausa de tareas y el menú ⋯ con las demás acciones y los minijuegos.',
+  'help.tour.bar.text': 'Arriba, el título del chat y su proyecto: en un chat ya empezado, púlsalo para ver su información. A la derecha, las notificaciones y el menú ⋯ con más acciones y los minijuegos.',
   'help.tour.newchat.title': 'Nuevo chat',
   'help.tour.newchat.text': 'Con «+» empiezas un chat nuevo o un proyecto. Cada chat tiene su título y su proyecto, y puedes tener varios a la vez.',
   'help.tour.tasks.title': 'Tareas',

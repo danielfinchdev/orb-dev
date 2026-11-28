@@ -118,8 +118,7 @@ export function FontCard({ c }) {
         <Stack className="border-border border-t">
           <span className="text-control font-medium">{t('appearance.codeSample')}</span>
           <p className="m-0 text-control" data-testid="font-preview-text">{t('settings.fontPreview')}</p>
-          <pre className="bg-secondary border-border rounded-ctl m-0 overflow-x-auto border px-3 py-2.5 font-mono text-caption" aria-label={t('appearance.codeSample')}><code>{`const robot = await orbe.saluda('Dani');
-if (robot.listo) console.log('Tarea hecha');`}</code></pre>
+          <pre className="bg-secondary border-border rounded-ctl m-0 overflow-x-auto border px-3 py-2.5 font-mono text-caption" aria-label={t('appearance.codeSample')}><code>{t('appearance.codeSampleText')}</code></pre>
         </Stack>
       </Panel>
     </Block>

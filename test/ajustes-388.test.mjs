@@ -30,7 +30,7 @@ test('the ten sections of the menu, as the mock-up names and orders them', () =>
 test('the six themes, each with the sentence of the mock-up, in both languages', () => {
   assert.deepEqual([...SKINS].sort(), ['candy', 'cristal', 'orb', 'predeterminado', 'retro', 'vaporwave']);
   const phrases = {
-    predeterminado: ['Predeterminado', 'Orb UI 2.0, con 6 paletas'], cristal: ['Cristal', 'Cristal como en iOS, solo claro'], orb: ['Orb', 'El robot y sus animaciones'],
+    predeterminado: ['Predeterminado', 'Sobrio y neutro, con 6 colores'], cristal: ['Cristal', 'Cristal como en iOS, solo claro'], orb: ['Orb', 'El robot y sus animaciones'],
     vaporwave: ['Vaporwave', 'Fondo animado y su música'], candy: ['Candy', 'Colores dulces y redondos'], retro: ['Retro', 'Terminal verde, solo oscuro']
   };
   for (const [skin, [name, phrase]] of Object.entries(phrases)) {

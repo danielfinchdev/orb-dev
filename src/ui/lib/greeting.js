@@ -55,7 +55,11 @@ export function greetingFor(g, project) {
 // nothing about «the project».
 const SUGGESTIONS = ['chat.suggestion1', 'chat.suggestion2', 'chat.suggestion4', 'chat.suggestion5'];
 const PROJECT_SUGGESTIONS = ['chat.suggestionProject1', 'chat.suggestion3', 'chat.suggestion2', 'chat.suggestionProject2'];
-export const suggestionsFor = (project) => (project ? PROJECT_SUGGESTIONS : SUGGESTIONS);
+// empty: an install with no project and no task yet, where there is no logbook to sum up.
+export const suggestionsFor = (project, { empty = false } = {}) => {
+  if (project) return PROJECT_SUGGESTIONS;
+  return empty ? SUGGESTIONS.map((s) => (s === 'chat.suggestion4' ? 'chat.suggestionStart' : s)) : SUGGESTIONS;
+};
 
 export function pickSubtitle({ last = null, random = Math.random } = {}) {
   const pool = SUBS.filter((k) => k !== last);

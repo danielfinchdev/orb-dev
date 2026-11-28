@@ -48,7 +48,7 @@ test('15: «Crear proyecto» has no subtitle, says «Crear» and shows where the
   assert.ok(!('comp.projects.newDesc' in es) && !('comp.projects.newDesc' in en));
   const flow = actions.slice(actions.indexOf('export async function createProjectFlow'), actions.indexOf('export async function linkFolderFlow'));
   assert.ok(!flow.includes('newDesc'));
-  assert.match(flow, /<CategoryField v=\{v\} set=\{set\} hint=\{folderHint\(v\)\} \/>/);
+  assert.match(flow, /<CategoryField v=\{v\} set=\{set\} hint=\{newProjectHint\(v\)\} \/>/);
 });
 
 test('16: the section links are 13 px semibold and the «Nuevo proyecto» button and the rows follow the mock-up', () => {

@@ -11,7 +11,7 @@ export default {
   'help.noResultsHint': 'Try another word.',
   'help.guidesNote': 'Each guide opens to show its steps and a button to the screen it talks about. The phone leaves out the PC-only ones.',
   'help.replayTitle': 'Guided tour',
-  'help.replayDesc': '{name} walks you through the app screen by screen in about a minute. You can skip it at any time.',
+  'help.replayDesc': '{name} walks you through the app screen by screen in about twenty short steps. You can skip it at any time.',
   'help.replay': 'Replay the guided tour',
 
   // ---- tutorials
@@ -99,7 +99,7 @@ export default {
   'help.tut.sidebar.l4': 'Completed chats leave the list and come back from “Completed” with “Reopen”. Snoozed ones return at the time you choose.',
   'help.tut.sidebar.l5': 'Below the search are Tasks, Projects, Scheduled and Whiteboard. With expert mode on, Expert mode too, inside “More” if it doesn’t fit.',
   'help.tut.sidebar.l6': 'At the bottom are Settings, Agents, Journal and Tutorials, the background music, Send feedback and Orb’s version.',
-  'help.tut.sidebar.l7': 'The robot at the top goes back to your latest chat, and next to it are light or dark mode and the button that folds the sidebar. Drag its edge to change the width and double-click to reset it.',
+  'help.tut.sidebar.l7': 'The assistant’s name at the top goes back to your latest chat, and next to it are light or dark mode and the button that folds the sidebar. Drag its edge to change the width and double-click to reset it.',
   'help.tut.sidebar.go': 'Go to Projects',
 
   'help.tut.board.title': 'Whiteboard',
@@ -310,7 +310,7 @@ export default {
   'help.tour.finish': 'Get started',
   'help.tour.counter': '{n} of {total}',
   'help.tour.welcome.title': 'Hi, I’m {name}',
-  'help.tour.welcome.text': 'Here are the essentials in a minute. Click the robot at the top left to always come back to our conversation. You can replay this from Tutorials.',
+  'help.tour.welcome.text': 'Here are the essentials in {total} short steps. Click the name at the top left to always come back to our conversation. You can replay this from Tutorials.',
   'help.tour.chat.title': 'Write to me here',
   'help.tour.chat.text': 'Tell me what you need: I turn it into tasks for the agents, supervise them and let you know when they’re done. Enter sends, Shift+Enter adds a line and @ attaches context.',
   'help.tour.project.title': 'Project',
@@ -324,7 +324,7 @@ export default {
   'help.tour.context.title': 'Context and quota',
   'help.tour.context.text': 'This ring fills up as the chat grows. Click it to see the context and your plans’ usage.',
   'help.tour.bar.title': 'Chat bar',
-  'help.tour.bar.text': 'At the top, the chat’s title and its project: click it to see its info. On the right, notifications, the tasks pause and the ⋯ menu with the other actions and the mini-games.',
+  'help.tour.bar.text': 'At the top, the chat’s title and its project: in a chat already started, click it to see its info. On the right, notifications and the ⋯ menu with more actions and the mini-games.',
   'help.tour.newchat.title': 'New chat',
   'help.tour.newchat.text': 'With «+» you start a new chat or a project. Each chat has its own title and project, and you can have several at once.',
   'help.tour.tasks.title': 'Tasks',

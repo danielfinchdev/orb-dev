@@ -3,7 +3,7 @@
 # Orb·e: Your pocket director
 
 **Orb** is a desktop app for Windows (Linux is planned) to build software with the AI coding agents you already pay for. You
-tell it what you need and its assistant, **Orb·e**, plans the work, splits it between Claude Code, Codex, Cursor,
+tell it what you need and its assistant, **Orbe** (drawn as the ORB·E wordmark), plans the work, splits it between Claude Code, Codex, Cursor,
 Gemini CLI, OpenCode, Qwen Code and GitHub Copilot, picks the right model for each task and reviews the result before
 asking for your OK. An Android app links to it so you can follow and approve the work from your phone.
 
@@ -15,12 +15,12 @@ What's new in each version: [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
 ## Three ways to work
 
-- **Orchestrator** (turn it on with the switch in the chat): Orb·e coordinates the other agents for you. It plans,
+- **Orchestrator** (turn it on with the switch in the chat): Orbe coordinates the other agents for you. It plans,
   writes a short, clear brief for each task, delegates, supervises and brings back checked results. Good if you do not
   want to think about which agent does what.
 - **Manual** (orchestrator off): you choose the agent, the model and the reasoning for each conversation and coordinate
   them yourself, in as many conversations as you like.
-- **God mode** (Settings › Advanced): a view close to VS Code around the chat, with files, git changes, history,
+- **Expert mode** (Settings › Advanced): a view close to VS Code around the chat, with files, git changes, history,
   activity and a terminal in the project's folder (Ctrl+J), for those who also want to code by hand.
 
 ## Supported agents
@@ -152,7 +152,7 @@ npm run icon            # renders every app icon (Windows, favicon, Android) fro
 | Folder | Contents |
 |---|---|
 | `src-tauri/` | The app (Tauri 2, Rust). Desktop: window, secure bridge, engine startup, sealed keys, the agents' browser with its mini window, notices, updates and the installer. Android: `gen/android` (the Kotlin plugin: keystore, share, QR, dictation, notifications) |
-| `src/engine/` | Engine (separate process): API, live sessions, scheduler, orchestrator, logbooks, GitHub, phone access, installer, God mode |
+| `src/engine/` | Engine (separate process): API, live sessions, scheduler, orchestrator, logbooks, GitHub, phone access, installer, Expert mode |
 | `src/core/` | Board, permissions, guard, master password and secrets, workspace and core, backups, usage, undo |
 | `src/agents/` | One adapter per agent: detect it, launch it and parse its events |
 | `src/mcp/` | MCP server used by the agents and the assistant |

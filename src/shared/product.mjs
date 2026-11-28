@@ -15,6 +15,19 @@ export const PRODUCT = {
 // The developer: GitHub (also where the releases live) and the contribution link (Ajustes → Contribuye).
 export const AUTHOR = { github: 'danielfinchdev', url: 'https://github.com/danielfinchdev', repo: 'danielfinchdev/orb-dev', paypal: 'https://paypal.me/DanielFinch' };
 
+// The folders of a workspace that are Orb's own, now or in older versions (platform/paths.mjs › isReservedName and
+// isReservedInCategory refuse them in the engine). Here so the dialog can refuse them while the user types.
+const ORB_FOLDERS = ['core', 'bitacora', 'mcp-servers', 'bitacoras', 'bots', 'node_modules', '$recycle.bin', 'system volume information', 'adb-tools'];
+
+// What stops a new project from taking this name: → { key, vars } (a text of the locales), or null when it is fine.
+export function newProjectProblem(name) {
+  const clean = String(name ?? '').normalize('NFC').trim();
+  const key = projectNameProblem(clean);
+  if (key) return { key, vars: { name: clean } };
+  const dir = folderName(clean, 'proyecto');
+  return dir.startsWith('.') || ORB_FOLDERS.includes(dir.toLowerCase()) ? { key: 'msg.projects.reserved', vars: { dir } } : null;
+}
+
 // A name that is safe as a folder name on Windows (the assistant's folder and project folders). Here, without Node, so the
 // first-run screen shows exactly the folder that will be created.
 export function folderName(name, fallback = PRODUCT.folder) {

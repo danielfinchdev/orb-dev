@@ -11,7 +11,7 @@ import { SecretCards } from '@/components/secret-card.jsx';
 import { HtmlPages } from '@/components/html-page.jsx';
 import { sideSessionIds } from '@/lib/html-mount.js';
 import { useDraft } from '@/lib/draft.js';
-import { PanelRight, FolderPlus, NotebookPen, Gauge, ShieldQuestion, LoaderCircle, Square, Pause, Play, Gamepad2, Check, CheckCheck, PencilLine, ShieldAlert, X, ExternalLink, ChevronRight, Presentation, History, FlaskConical, Folder, ListChecks, Info, BellOff, MessageSquare, SquareTerminal, Smartphone } from 'lucide-react';
+import { PanelRight, FolderPlus, NotebookPen, Gauge, ShieldQuestion, LoaderCircle, Square, Pause, Play, Gamepad2, Check, CheckCheck, PencilLine, ShieldAlert, X, ExternalLink, ChevronRight, Presentation, History, FlaskConical, Folder, ListChecks, Info, BellOff, MessageSquare, SquareTerminal, Smartphone, Lightbulb } from 'lucide-react';
 import { Robot } from '@/components/robot.jsx';
 import { Markdown, TypingMarkdown, TypedMarkdown } from '@/components/markdown.jsx';
 import { ExtensionRequestCard } from './extensions.jsx';
@@ -321,7 +321,7 @@ function OrbeMark({ size = 16 }) {
   if (robotSkin(useStore((s) => s.app?.config?.ui?.skin))) return <Robot size={size} head still className="shrink-0" />;
   return <span className="text-info shrink-0 leading-none" style={{ fontSize: Math.round(size * 0.9) }} aria-hidden="true">●</span>;
 }
-const SUGGESTION_ICON = { 'chat.suggestion1': FolderPlus, 'chat.suggestion2': ListChecks, 'chat.suggestion4': NotebookPen, 'chat.suggestion5': Gauge };
+const SUGGESTION_ICON = { 'chat.suggestion1': FolderPlus, 'chat.suggestion2': ListChecks, 'chat.suggestion4': NotebookPen, 'chat.suggestion5': Gauge, 'chat.suggestionStart': Lightbulb };
 // «2 tareas en curso · 1 espera tu aprobación» under the greeting: what is going on, and the link to the tasks.
 function HeroStatus() {
   const t = useT();
@@ -604,6 +604,12 @@ export function ChatView({ route, onConversation, project: inProject }) {
   };
 
   const embedded = Boolean(onConversation);
+  const noTasks = useStore((s) => s.tasks.length === 0);
+  // The focus goes to the message box, so Enter sends what the suggestion wrote (once it is drawn there).
+  const suggest = (text) => {
+    box.set(text);
+    requestAnimationFrame(() => { const el = document.querySelector('[data-testid="chat-input"]'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+  };
   const slim = phoneLayout() && Boolean(conv);
   const infoOpen = useStore((s) => s.orbInfo?.type === 'chat') && !embedded;
   const headProject = conv ? conv.project ?? null : workProject?.name ?? null;
@@ -668,7 +674,7 @@ export function ChatView({ route, onConversation, project: inProject }) {
                 <p className="text-muted-foreground max-w-md">{t(greeting.sub)}</p>
               </div>
               <HeroStatus />
-              <div className="mt-1 flex max-w-xl flex-wrap justify-center gap-2" role="group" aria-label={t('chat.suggestions')}>{suggestionsFor(workProject?.name).map((s) => { const Icon = SUGGESTION_ICON[s]; return <Button key={s} variant="outline" size="sm" className="h-auto max-w-full shrink rounded-full py-1.5 whitespace-normal" onClick={() => box.set(t(s))}>{Icon ? <Icon /> : null}{t(s)}</Button>; })}</div>
+              <div className="mt-1 flex max-w-xl flex-wrap justify-center gap-2" role="group" aria-label={t('chat.suggestions')}>{suggestionsFor(workProject?.name, { empty: noTasks && !projects.length }).map((s) => { const Icon = SUGGESTION_ICON[s]; return <Button key={s} variant="outline" size="sm" className="h-auto max-w-full shrink rounded-full py-1.5 whitespace-normal" onClick={() => suggest(t(s))}>{Icon ? <Icon /> : null}{t(s)}</Button>; })}</div>
               <p className="text-faint-foreground max-w-[520px] text-xs">{t('chat.heroHint', { name })}</p>
             </div>
           ) : lines.map((m) => (
