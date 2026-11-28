@@ -108,10 +108,42 @@ function policy(permission) {
 export function sandboxConfig(permission) {
   return permission === 'auto' ? { 'sandbox_workspace_write.network_access': true } : {};
 }
+// The words of a POSIX shlex rendering, or null for anything such a rendering never writes (so nothing is guessed).
+function shlexWords(text) {
+  const out = []; let word = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === ' ' || ch === '\t') { if (word !== null) out.push(word); word = null; continue; }
+    word ??= '';
+    if (ch === "'") {
+      const end = text.indexOf("'", i + 1); if (end < 0) return null;
+      word += text.slice(i + 1, end); i = end;
+    } else if (ch === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) {
+        if (text[i] === '$' || text[i] === '`') return null;
+        if (text[i] === '\\' && !'\\"$`'.includes(text[++i] ?? ' ')) return null;
+        word += text[i];
+      }
+      if (i >= text.length) return null;
+    } else if (/[\w+\-./:@\]=,%]/.test(ch)) word += ch;
+    else return null;
+  }
+  if (word !== null) out.push(word);
+  return out;
+}
+const POWERSHELL_EXE = /^(?:(?:powershell|pwsh)(?:\.exe)?|[a-z]:[\\/](?:windows[\\/](?:system32|syswow64)[\\/]windowspowershell[\\/]v1\.0|program files(?: \(x86\))?[\\/](?:powershell[\\/][\w.-]+|windowsapps[\\/]microsoft\.powershell_[\w.-]+))[\\/](?:powershell|pwsh)\.exe)$/i;
+// Codex's «command» is its argv joined with shlex quoting, which the guard's shell rules cannot read. → the script
+// PowerShell receives, only when the whole line is «<system PowerShell> [harmless flags] -Command <one argument>»;
+// null otherwise, and the line is then judged as it came.
+export function codexScript(command) {
+  const w = shlexWords(String(command ?? '').trim());
+  if (!w || w.length < 3 || !POWERSHELL_EXE.test(w[0]) || !/^-(command|c)$/i.test(w.at(-2))) return null;
+  return w.slice(1, -2).every((flag) => /^-(noprofile|nologo|noninteractive)$/i.test(flag)) ? w.at(-1) : null;
+}
 // why the guard would deny a command Codex started on its own, in any mode (what is always
 // closed: core, the owner's keys, another project's secrets…; not what the chat's level alone refuses). null: it would not.
 export function deniedRun(command, o = {}) {
-  const c = unmark(Array.isArray(command) ? command.join(' ') : command);
+  const c = unmark(Array.isArray(command) ? command.join(' ') : codexScript(command) ?? command);
   if (!c.trim()) return null;
   const verdict = decide({ permission: 'total', tool: 'Bash', kind: 'execute', command: c, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir });
   return verdict.decision === 'deny' ? verdict.reason : null;
@@ -202,8 +234,9 @@ export function createLive(o) {
   const live = { sessionId: o.resumeId ?? null, caps, pid: null, get busy() { return Boolean(turn && !turn.done); } };
   const gate = createGate({ log, decide: (event) => hookOutput(event, { check: mayView, cwd: o.cwd }) });
 
-  const guardAsk = async ({ itemId, command, paths = [], tool, kind }) => {
-    const verdict = decide({ permission, tool, kind, command, paths, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir, userAsked: o.userAsked?.() ?? [] });
+  // judged: what the guard reads, when it is not the text shown (codexScript).
+  const guardAsk = async ({ itemId, command, judged = command, paths = [], tool, kind }) => {
+    const verdict = decide({ permission, tool, kind, command: judged, paths, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir, userAsked: o.userAsked?.() ?? [] });
     if (verdict.auto) onEvent({ type: 'auto', title: command || paths.join(', ') || tool, reason: verdict.reason });
     const d = verdict.decision !== 'ask' ? verdict.decision : await approvals.ask({ id: itemId, tool, title: command || paths.join(', ') || tool, reason: verdict.reason, input: clip(command || paths.join(', '), 400) });
     // Codex's protocol carries no reason with a decline; Claude gets one in canUseTool. Said here as a steer,
@@ -225,7 +258,8 @@ export function createLive(o) {
 
   const onRequest = async (method, p) => {
     if (method === 'item/commandExecution/requestApproval') {
-      const d = await guardAsk({ itemId: p.approvalId || p.itemId, command: unmark(p.command), tool: 'Bash', kind: 'execute' });
+      const script = codexScript(p.command);
+      const d = await guardAsk({ itemId: p.approvalId || p.itemId, command: unmark(p.command), ...(script == null ? {} : { judged: unmark(script) }), tool: 'Bash', kind: 'execute' });
       return { decision: d === 'deny' ? 'decline' : d === 'always' ? 'acceptForSession' : 'accept' };
     }
     if (method === 'item/fileChange/requestApproval') {

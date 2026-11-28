@@ -1,7 +1,7 @@
 // Rules that keep commands away from the closed folders: names, globs, copies, searches, links and skill scripts.
 import os from 'node:os';
 import path from 'node:path';
-import { expandEnv, pathWords, unescaped, unquoted, unwrapShell, winPath, words, workDirs } from './shell-text.mjs';
+import { expandEnv, maskQuoted, pathWords, unescaped, unquoted, unwrapShell, winPath, words, workDirs } from './shell-text.mjs';
 import { ADB_TEXT, OPEN_TEXT, appRoots, guardedRoots, isOrbData, localPath, norm, personalRoots, readText, realOf, rootsOf } from './roots.mjs';
 
 // A word with a wildcard (`pers*`, `C:/Orb/*/x`, `p?rsonal`) that could expand into a closed folder (core, the owner's
@@ -95,7 +95,7 @@ export function copiesClosedParent(command, internalDir, cwd) {
   if (!closed.length) return false;
   const c = expandEnv(command);
   if (/createfromdirectory/i.test(c) && pathWords(c).some((w) => holds(w, cwd, closed))) return true;
-  return workDirs(c, cwd).some((part) => {
+  return bothSplits(c, cwd).some((part) => {
     const exe = String(part.words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '');
     if (!COPIERS.test(exe)) return false;
     // What is copied (the sources), not where to: an option (-r, /E, /MIR…) is not a folder, the value of -Destination
@@ -118,6 +118,7 @@ function holds(word, dir, closed) {
   const full = norm(realOf(p));
   return closed.some((r) => r === full || r.startsWith(`${full}\\`) || (/^[a-z]:$/.test(full) && r.startsWith(`${full}\\`)));
 }
+const bothSplits = (command, cwd) => [...workDirs(command, cwd), ...workDirs(maskQuoted(command), cwd)];
 // searching the contents of a folder that holds a closed one (Grep over C:\Orb or the user's
 // folder, rg/grep -r/findstr /s, Get-ChildItem -Recurse into a reader) reads the closed one too. Reading tools: their
 // folder (Grep, or the agent's folder when none is given); commands: what each part names, or the folder it runs in.
@@ -133,7 +134,7 @@ export function searchesClosedParent({ tool, cls, command, paths, cwd, internalD
   }
   if (cls !== 'exec') return false;
   const c = expandEnv(command);
-  return workDirs(c, cwd).some((part) => {
+  return bothSplits(c, cwd).some((part) => {
     const exe = String(part.words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.(exe|cmd)$/i, '').toLowerCase();
     const args = part.words.slice(1);
     const recursive = ['rg', 'ag', 'ack'].includes(exe)

@@ -78,6 +78,9 @@ export function workDirs(command, cwd) {
 // a closed folder refuses it.
 export const unquoted = (c) => String(c ?? '').replace(/['"`^]/g, '');
 export const unescaped = (c) => unquoted(c).replace(/(?<=[A-Za-z0-9_.-])\\(?=[A-Za-z0-9_.-])/g, '');
+// The same command with the separators inside quotes hidden, so a quoted pattern («a|b», «(x)») does not cut a
+// command off from the folders it names. Used next to the plain split, never instead of it.
+export const maskQuoted = (c) => String(c ?? '').replace(/"(?:[^"\x60]|\x60[\s\S])*"|'[^']*'/g, (q) => q.replace(/[;&|(){}\r\n]/g, '_'));
 export const unq = (w) => String(w ?? '').replace(/^(["'])([\s\S]*)\1$/, '$2');
 // the last name as Windows opens it (`.env.`, `.env `, `.env::$DATA` and `id_rsa:x` are the file).
 export const lastName = (p) => String(p ?? '').replace(/["']/g, '').replace(/[\\/]+$/, '')
