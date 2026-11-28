@@ -67,7 +67,8 @@ export function createHostBrowser({ waiting = () => false, restGraceMs, overAfte
     async open() {
       const { page: id } = await call('host.browser.open', { blockPorts: [...ownPorts] }, 30_000);
       const listeners = new Map();
-      const raw = (method, params = {}) => call('host.browser.cdp', { page: id, method, params }, 45_000);
+      // the ports go with every call: a server of the engine's may start while the page is open
+      const raw = (method, params = {}) => call('host.browser.cdp', { page: id, method, params, blockPorts: [...ownPorts] }, 45_000);
       const rest = createRest({
         apply: (level) => applyRest(id, level, raw), graceMs: restGraceMs, log,
         needed: () => { const t = tabOf(id); return Boolean(t) && ((recording?.tab === t && !t.crashed) || watched(t)); },

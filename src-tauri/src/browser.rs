@@ -22,6 +22,8 @@
 //     cut to what the engine's driver reads (browser_rules::shrink_event), and the queue to the engine is bounded
 //     (engine.notify); a page past the flood limits (events, console lines or bytes a second) is closed at once (its
 //     renderer process goes with it) and the agent is told;
+//   - DNS rebinding: the address each response was actually connected to is checked (watch_addresses); a public name
+//     answering from this PC or its network closes the page and is refused from then on;
 //   - the browser process gone (a crash, Windows short of memory): its pages are closed and the environment made
 //     again with the next page; a page that never finishes opening frees its place after OPEN_TIMEOUT;
 //   - drawing costs the same whether anybody looks or not, so the engine hides a page nobody needs and suspends one
@@ -119,6 +121,7 @@ mod imp {
     NewWindowRequestedEventHandler, PermissionRequestedEventHandler, WebResourceRequestedEventHandler, ProcessFailedEventHandler, ScreenCaptureStartingEventHandler, ScriptDialogOpeningEventHandler,
     TrySuspendCompletedHandler,
   };
+  use std::collections::HashSet;
   use windows::core::{w, Interface, HSTRING, PCWSTR, PWSTR};
   use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
   use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
@@ -240,6 +243,86 @@ mod imp {
     }
     Ok(())
   }
+  fn add_name_filters(core: &ICoreWebView2, name: &str) -> windows::core::Result<()> {
+    for scheme in ["http", "https"] {
+      for filter in [format!("{scheme}://{name}/*"), format!("{scheme}://{name}:*/*")] {
+        // SAFETY: a live WebView of this thread.
+        unsafe { core.AddWebResourceRequestedFilter(&HSTRING::from(filter), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)? };
+      }
+    }
+    Ok(())
+  }
+
+  fn hosts_file() -> String {
+    let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    std::fs::read_to_string(root.join(r"System32\drivers\etc\hosts")).unwrap_or_default()
+  }
+
+  const NETWORK_PARAMS: PCWSTR = w!(r#"{"maxTotalBufferSize":0,"maxResourceBufferSize":0}"#);
+  const ATTACH_PARAMS: PCWSTR = w!(r#"{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true}"#);
+
+  /// Checks where every answer of the page really came from (browser_rules::rebound). WebView2 says it only once the
+  /// answer has arrived, so the request itself has gone out: the page is closed before the engine can read it, and the
+  /// name is refused from then on. Frames of other sites and workers are DevTools targets of their own: each is watched
+  /// the same way before it runs. Rust's own calls, not through the engine's list of methods.
+  unsafe fn watch_addresses(id: u32, core: &ICoreWebView2, emit: &Emit, receivers: &mut Vec<ICoreWebView2DevToolsProtocolEventReceiver>) -> windows::core::Result<()> {
+    let mut token = 0i64;
+    let ignore = || CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+    unsafe {
+      let responses = core.GetDevToolsProtocolEventReceiver(w!("Network.responseReceived"))?;
+      let emit = emit.clone();
+      responses.add_DevToolsProtocolEventReceived(
+        &DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
+          let Some(a) = args else { return Ok(()) };
+          if tainted(id) {
+            return Ok(());
+          }
+          let json = uri(|p| a.ParameterObjectAsJson(p));
+          let Some((url, name)) = browser_rules::rebound(&json, hosts_file) else { return Ok(()) };
+          TAINTED.with(|t| t.borrow_mut().insert(id));
+          browser_rules::mark_rebound(&name);
+          crate::trace::mark("browser.rebound", json!({ "page": id }));
+          emit("Orb.blocked", json!({ "kind": "rebind", "url": short(url) }));
+          // After this event's handler, not inside it.
+          let _ = post(Box::new(move || {
+            PAGES.with(|p| {
+              for page in p.borrow().values() {
+                let _ = add_name_filters(&page.core, &name);
+              }
+            });
+            stop_page(id, "browser.rebound.closed");
+          }));
+          Ok(())
+        })),
+        &mut token,
+      )?;
+      receivers.push(responses);
+      core.CallDevToolsProtocolMethod(w!("Network.enable"), NETWORK_PARAMS, &ignore())?;
+      // Without calls on a target's own session a held frame could never be released: then none is held.
+      if core.cast::<ICoreWebView2_11>().is_ok() {
+        let attached = core.GetDevToolsProtocolEventReceiver(w!("Target.attachedToTarget"))?;
+        attached.add_DevToolsProtocolEventReceived(
+          &DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |sender, args| {
+            let (Some(c), Some(a)) = (sender, args) else { return Ok(()) };
+            let c11: ICoreWebView2_11 = c.cast()?;
+            let params: Value = serde_json::from_str(&uri(|p| a.ParameterObjectAsJson(p))).unwrap_or_default();
+            let Some(session) = params.get("sessionId").and_then(Value::as_str) else { return Ok(()) };
+            let session = HSTRING::from(session);
+            // In this order: watched, its own children held too, then let run.
+            for (method, params) in [(w!("Network.enable"), NETWORK_PARAMS), (w!("Target.setAutoAttach"), ATTACH_PARAMS), (w!("Runtime.runIfWaitingForDebugger"), w!("{}"))] {
+              c11.CallDevToolsProtocolMethodForSession(&session, method, params, &ignore())?;
+            }
+            Ok(())
+          })),
+          &mut token,
+        )?;
+        receivers.push(attached);
+        core.CallDevToolsProtocolMethod(w!("Target.setAutoAttach"), ATTACH_PARAMS, &ignore())?;
+      }
+    }
+    Ok(())
+  }
+
   /// The ports the engine named since a page opened (a server started later): checked on every open page too.
   fn refresh_port_filters() {
     let now = browser_rules::own_ports();
@@ -265,7 +348,7 @@ mod imp {
     fn admit(&self, method: &str) -> bool {
       let now = std::time::Instant::now();
       let mut g = self.gate.borrow_mut();
-      if g.flooded() {
+      if g.flooded() || tainted(self.id) {
         return false;
       }
       if g.flooding(method, now) {
@@ -291,7 +374,7 @@ mod imp {
       (self.emit)("Orb.blocked", json!({ "kind": "flood" }));
       let id = self.id;
       // After this event's handler, not inside it.
-      let _ = post(Box::new(move || stop_flooding(id)));
+      let _ = post(Box::new(move || stop_page(id, "browser.flood.closed")));
     }
     fn send(&self, method: &str, params: Value) {
       if self.admit(method) {
@@ -317,6 +400,12 @@ mod imp {
     /// The pages still opening, by id: their callback, so a timeout or a crash can end them.
     static PENDING: RefCell<HashMap<u32, Once<Result<(), String>>>> = RefCell::new(HashMap::new());
     static ENV: RefCell<Env> = const { RefCell::new(Env::None) };
+    /// Pages with an answer from a rebound name, until they are closed: nothing more of them reaches the engine.
+    static TAINTED: RefCell<HashSet<u32>> = RefCell::new(HashSet::new());
+  }
+
+  fn tainted(id: u32) -> bool {
+    TAINTED.with(|t| t.borrow().contains(&id))
   }
 
   /// A callback called at most once, from whichever path gets there first.
@@ -577,6 +666,9 @@ mod imp {
       // pages already open (refresh_port_filters).
       let ports = browser_rules::own_ports();
       add_port_filters(&core, &ports)?;
+      for name in browser_rules::rebound_names() {
+        add_name_filters(&core, &name)?;
+      }
       {
         let env = core.cast::<ICoreWebView2_2>()?.Environment()?;
         let e = gated.clone();
@@ -754,6 +846,7 @@ mod imp {
         &mut token,
       )?;
       receivers.push(chooser);
+      watch_addresses(id, &core, &page_emit, &mut receivers)?;
       let ignore = || CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
       core.CallDevToolsProtocolMethod(w!("Page.enable"), w!("{}"), &ignore())?;
       core.CallDevToolsProtocolMethod(w!("Page.setInterceptFileChooserDialog"), w!(r#"{"enabled":true}"#), &ignore())?;
@@ -801,13 +894,16 @@ mod imp {
 
   /// A DevTools method on a page: its result, or the protocol's error message.
   pub fn cdp(id: u32, method: String, params: String, done: Box<dyn FnOnce(Reply) + Send>) {
-    let Some(core) = PAGES.with(|p| p.borrow().get(&id).map(|pg| pg.core.clone())) else {
+    refresh_port_filters();
+    let Some(core) = PAGES.with(|p| p.borrow().get(&id).map(|pg| pg.core.clone())).filter(|_| !tainted(id)) else {
       return done(Err("página cerrada".into()));
     };
     let done: Once<Reply> = Once::new(Box::new(move |r| done(r)));
     let d = done.clone();
     let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |hr, json: String| {
       d.call(match hr {
+        // An answer that could carry what a rebound name sent.
+        _ if tainted(id) => Err("página cerrada".into()),
         Ok(()) => serde_json::from_str(&json).map_err(|e| e.to_string()),
         Err(e) => Err(serde_json::from_str::<Value>(&json).ok().and_then(|v| v.get("message").and_then(Value::as_str).map(str::to_string)).unwrap_or_else(|| e.to_string())),
       });
@@ -827,20 +923,21 @@ mod imp {
       }
       crate::trace::mark("browser.close", json!({ "page": id, "ms": t0.elapsed().as_millis() as u64 }));
     }
+    TAINTED.with(|t| t.borrow_mut().remove(&id));
     release_env_if_idle();
     Ok(())
   }
 
-  /// A flooding page is closed at once on this thread (its view and window go, and with its only frame its renderer
-  /// process: Chromium ends a busy renderer rather than wait for its script), and the engine hears it as a crash, so the
-  /// agent's next action opens a fresh page. Ending the renderer by its process id was tried first
+  /// A page that must not go on (flooding, or reached by a rebound name) is closed at once on this thread (its view and
+  /// window go, and with its only frame its renderer process: Chromium ends a busy renderer rather than wait for its
+  /// script), and the engine hears it as a crash, so the agent's next action opens a fresh page. Ending the renderer by its process id was tried first
   /// (ICoreWebView2Environment13::GetProcessExtendedInfos to find the main frame's process): on WebView2 runtime
   /// 157 that call made Orb exit during a flood, so it is not used.
-  fn stop_flooding(id: u32) {
+  fn stop_page(id: u32, mark: &str) {
     let Some(emit) = PAGES.with(|p| p.borrow().get(&id).map(|pg| pg.emit.clone())) else { return };
     let t0 = std::time::Instant::now();
     let _ = close(id);
-    crate::trace::mark("browser.flood.closed", json!({ "page": id, "ms": t0.elapsed().as_millis() as u64 }));
+    crate::trace::mark(mark, json!({ "page": id, "ms": t0.elapsed().as_millis() as u64 }));
     emit("Orb.crashed", json!({}));
   }
 

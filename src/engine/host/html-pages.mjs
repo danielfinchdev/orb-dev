@@ -8,6 +8,7 @@
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { tr } from '../../platform/context.mjs';
+import { ownPorts } from './host.mjs';
 
 export const MAX_HTML = 512 * 1024;
 export const MAX_TITLE = 120;
@@ -100,12 +101,12 @@ export function createHtmlPages({ sessions, emit = () => {}, log = () => {}, now
       starting = new Promise((resolve, reject) => {
         const srv = http.createServer(handle);
         srv.once('error', reject);
-        srv.listen(0, '127.0.0.1', () => { srv.removeListener('error', reject); srv.on('error', () => {}); server = srv; srv.unref(); port = srv.address().port; emit('html:server', { port }); resolve(); });
+        srv.listen(0, '127.0.0.1', () => { srv.removeListener('error', reject); srv.on('error', () => {}); server = srv; srv.unref(); port = srv.address().port; ownPorts.add(port); emit('html:server', { port }); resolve(); });
       }).finally(() => { starting = null; });
     }
     await starting;
   }
-  const stopServer = () => { const s = server; server = null; port = 0; if (s) emit('html:server', { port: 0 }); if (s) { try { s.close(); s.closeAllConnections?.(); } catch { /* closed */ } } };
+  const stopServer = () => { const s = server; server = null; ownPorts.delete(port); port = 0; if (s) emit('html:server', { port: 0 }); if (s) { try { s.close(); s.closeAllConnections?.(); } catch { /* closed */ } } };
   const gone = (p, why) => { if (pages.delete(p.id)) emit('html:closed', { id: p.id, session: p.session }); log(`html: página ${p.id.slice(0, 6)} cerrada (${why})`); };
   const dropSession = (id) => { shows.delete(String(id)); for (const p of [...pages.values()]) if (p.session === String(id)) gone(p, 'chat'); if (!pages.size) stopServer(); };
   const alive = (keepServer = false) => { for (const p of [...pages.values()]) if (!sessions.get(p.session)) gone(p, 'chat'); if (!pages.size && !keepServer) stopServer(); };
