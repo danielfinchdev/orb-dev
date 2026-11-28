@@ -78,6 +78,20 @@ test('Codex: escaped quotes open nothing closed', { skip: !WIN }, () => {
   }
 });
 
+test('Codex: a double-quoted folder ending in «\\» is read as PowerShell reads it', { skip: !WIN }, () => {
+  // the folder above core, ending in a backslash
+  const up = `${path.dirname(internal)}\\`;
+  for (const s of [
+    `rg -i "${up}" "key"`,
+    `rg -r key "${up}" -g "*.txt"`,
+    `Get-ChildItem "${up}" -Recurse -Filter "*.db" | Select-String key`,
+    `Get-ChildItem -Recurse "${up}" "*.env" | Get-Content`,
+    `Copy-Item "${up}" "out" -Recurse`
+  ]) {
+    for (const command of [s, render(s)]) assert.ok(why(command), command);
+  }
+});
+
 test('Codex: closed accesses stay denied through the quoting', { skip: !WIN }, () => {
   const db = path.join(internal, 'datos', 'orb.db');
   const env = '$env:CARGO_HOME=\'C:\\x\\cargo\'; ';

@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const words = (s) => (s.match(/"(?:[^"\\]|\\.)*"|'[^']*'|\S+/g) ?? []).map((w) => w.replace(/^(["'])([\s\S]*)\1$/, '$2'));
+// The same words as PowerShell reads double quotes: «\» escapes nothing, so «"C:\dir\"» ends at its quote.
+export const psWords = (s) => (s.match(/"(?:[^"\x60]|\x60[\s\S])*"|'[^']*'|\S+/g) ?? []).map((w) => w.replace(/^(["'])([\s\S]*)\1$/, '$2'));
 // The words of a command that may be paths (a=b and --opt=b give b), without quotes.
 // the folders a command may name through the environment (%APPDATA%, $env:APPDATA, $APPDATA, ${env:APPDATA}, ~ and the
 // like): written out, so the checks below see the real path (the copies of Orb's secrets live under %APPDATA%).
@@ -31,7 +33,7 @@ const RUN_FLAG = /^(\/c|\/k|-c|-command|-commandwithargs)$/i;
 // A Git Bash, Cygwin or WSL path of a Windows drive (/c/Users…, /cygdrive/c/…, /mnt/c/…) as Windows writes it.
 export const winPath = (p) => (process.platform === 'win32' ? String(p).replace(/^\/(?:cygdrive\/|mnt\/)?([a-z])(?=\/|$)/i, (_m, d) => `${d.toUpperCase()}:`) : String(p));
 export const bare = (w) => String(w ?? '').replace(/^["'`]+|["'`,;]+$/g, '').replace(/^\d*[<>]+&?/, '').replace(/^[^=\\/]*=(?=.)/, '');
-export function workDirs(command, cwd) {
+export function workDirs(command, cwd, read = words) {
   const out = [];
   let dir = cwd ? path.resolve(cwd) : null; let prev = dir; const stack = [];
   const resolveDir = (target) => {
@@ -43,7 +45,7 @@ export function workDirs(command, cwd) {
     return dir ? path.resolve(dir, t) : null;
   };
   for (const part of String(command ?? '').split(/\r?\n|[;&|(){}]/)) {
-    let w = words(part).map(bare).filter(Boolean);
+    let w = read(part).map(bare).filter(Boolean);
     // A shell inside the command: what it runs is read as part of this one.
     for (let i = 0; i < 4 && w.length && SHELL_CMD.test(w[0].replace(/^.*[\\/]/, '').replace(/\.exe$/i, '')); i++) {
       const at = w.findIndex((x, j) => j > 0 && RUN_FLAG.test(x));
