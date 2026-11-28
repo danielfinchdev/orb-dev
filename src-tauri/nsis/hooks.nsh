@@ -470,6 +470,7 @@ FunctionEnd
 !endif
 
 Var OrbHadMark ; installer: 1 when desinstalado.json was already there when this run began
+Var OrbHadApp ; installer: 1 when an Orb was already installed in $INSTDIR
 Var OrbKept ; uninstaller: 1 when the mark says anything was kept (the saved location and the mark stay)
 Var OrbKeepGames ; uninstaller: 1 when the mark says the minigames were kept
 
@@ -686,6 +687,11 @@ FunctionEnd
   ${If} ${FileExists} "${ORB_DATA_DIR}\desinstalado.json"
     StrCpy $OrbHadMark 1
   ${EndIf}
+  ; only a folder that already held Orb can hold an older version's files (POSTINSTALL)
+  StrCpy $OrbHadApp 0
+  ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    StrCpy $OrbHadApp 1
+  ${EndIf}
   Call OrbRemoveElectron
 !macroend
 
@@ -696,6 +702,15 @@ FunctionEnd
   ${If} $OrbHadMark != 1
   ${AndIf} ${FileExists} "${ORB_DATA_DIR}\desinstalado.json"
     Delete "${ORB_DATA_DIR}\desinstalado.json"
+  ${EndIf}
+  ; The setup only writes over the previous version: what this one no longer ships is removed from $INSTDIR\app, before
+  ; Orb opens. The script decides what (src/platform/install-prune.mjs); its failure never fails the installation.
+  ${If} $OrbHadApp == 1
+  ${AndIf} ${FileExists} "$INSTDIR\node\node.exe"
+  ${AndIf} ${FileExists} "$INSTDIR\app\src\platform\install-prune.mjs"
+    System::Call 'kernel32::SetEnvironmentVariable(t "NODE_OPTIONS", p 0)'
+    nsExec::Exec /TIMEOUT=60000 '"$INSTDIR\node\node.exe" "$INSTDIR\app\src\platform\install-prune.mjs" "$INSTDIR\app"'
+    Pop $1 ; exit code, "error" or "timeout"
   ${EndIf}
   ${GetParameters} $0
   ClearErrors
