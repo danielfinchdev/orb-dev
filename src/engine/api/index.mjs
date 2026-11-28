@@ -176,8 +176,9 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
   const android = createAndroid({ board, log });
   const grants = grantMethods({ board, sessions, log, android });
   // The phone's tools of Orb's MCP server (src/mcp/server.mjs): for the conversation of the server's grant, as it is now.
-  // the secrets an agent asks for (agent-secrets.mjs), answered only on this PC's card.
-  const secrets = createSecretRequests({ sessions, auth: agentAuth, master: () => ctx.master, emit, log });
+  // the secrets an agent asks for (agent-secrets.mjs), answered only on this PC's card; the engine runs their command.
+  const secrets = createSecretRequests({ sessions, session: (id) => asRunning(id), master: () => ctx.master, emit, log });
+  sessions.onAgentEnd = (id) => secrets.closeSession(id);
   // the pull-request tools of the agents (pr-tools.mjs); a merge is answered only on this PC's card.
   const prTools = createPrTools({ board, sessions, gh: () => import('../host/github.mjs'), holding, emit, log });
   // «Vigilar la CI del PR» (scheduler/ci-watch.mjs): the scheduler's tick calls it; it never merges.
@@ -207,7 +208,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
   mcpExt.startup();
   const data = dataApi(shared); // backups
   // «Restablecer» / «Desinstalar»: everything of Orb stops (the agents, the terminals, the servers, the phone access) before core is deleted.
-  const uninstall = uninstallApi({ board, emit, log, remoteRef, backupNow: () => data.run('manual'), quiesce: async () => { terminals.closeAll(); scheduler.closing = true; orchestrator.closing = true; sessions.stopAll(); orchestrator.stopAll(); orchestrator.closeLive(); await Promise.allSettled([android.stopServer(), mcpExt.stop(), onQuiesce()]); await scheduler.drain().catch(() => {}); } });
+  const uninstall = uninstallApi({ board, emit, log, remoteRef, backupNow: () => data.run('manual'), quiesce: async () => { secrets.wipe('stopped'); terminals.closeAll(); scheduler.closing = true; orchestrator.closing = true; sessions.stopAll(); orchestrator.stopAll(); orchestrator.closeLive(); await Promise.allSettled([android.stopServer(), mcpExt.stop(), onQuiesce()]); await scheduler.drain().catch(() => {}); } });
   let usageAskedAt = 0; // usage.refresh
 
   const trash = trashTools({ board, sessions, orchestrator, scheduler, emit, log, conversationId });
@@ -477,7 +478,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     ...mcpExt.methods,
     ...data.methods,
     ...uninstall.methods,
-    // Orb locked (or a new password): the grants go, and so do the secrets typed for the agents.
+    // Orb locked (or a new password): the grants go, and so does whatever waits for a secret or runs with one.
     // under the lock screen the user's terminals take nothing and show nothing (user-terminal.mjs).
     ...masterMethods({ ...shared, onUnlocked, onLock: (why) => { secrets.wipe(); prTools.wipe(); copyProposals.wipe(); htmlPages.wipe(); try { onLocked(); } catch (error) { log(`bloqueo: ${error.message}`); } return grants.revokeAll(why); }, onScreen: (v) => terminals.setLocked(v) }),
     // the private card of a secret an agent asked for (this PC only; saving or using a saved one asks for
@@ -594,7 +595,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     // Running tasks stay "running": the next start continues them (scheduler.finish does not close them while closing).
     // adb's server goes with Orb (no phone reachable from this PC while Orb is closed).
     // Returns what is still to be waited for: a task being closed or a copy being joined finishes writing its state first.
-    shutdown() { terminals.closeAll(); scheduler.closing = true; orchestrator.closing = true; sessions.stopAll(); orchestrator.stopAll(); orchestrator.closeLive(); android.stopServer().catch(() => {}); mcpExt.stop().catch(() => {}); log('motor detenido'); return scheduler.drain().catch(() => {}); }
+    shutdown() { secrets.wipe('stopped'); terminals.closeAll(); scheduler.closing = true; orchestrator.closing = true; sessions.stopAll(); orchestrator.stopAll(); orchestrator.closeLive(); android.stopServer().catch(() => {}); mcpExt.stop().catch(() => {}); log('motor detenido'); return scheduler.drain().catch(() => {}); }
   };
 }
 

@@ -20,18 +20,34 @@ Part of [How Orb works](../ARCHITECTURE.md).
   dies mid-turn), with `Sessions.closeLive` / `Lane.closeLive`, with the conversation and with the engine: nothing of an
   earlier run is valid (the hashes 3.8 kept in `settings` are deleted at start). There is no coordinator without a
   conversation.
-- **Secrets an agent asks for (3.8.2, `src/engine/security/agent-secrets.mjs`):** `orb_request_secret` (name + reason) shows a
-  private card in the chat on this PC only (`secrets.pending` / `secrets.answer` / `secrets.decline` are `pc` methods;
-  the `secret:request` event is not one a phone gets; the chat only says which name was asked for). The value typed
-  there never goes to the chat, the logs, the database or the agent: the engine issues a one-time grant (`once`) on the
-  agents' pipe, bound to that agent process, valid for 10 minutes, and the agent gets a handle for Orb's helper
-  `src/mcp/secret-run.mjs`, which trades it once and runs one command without a shell with the value in one environment
-  variable (`--env NAME`) or on its stdin (`--stdin`), replacing it with «[secreto]» in that command's output. «Guardar
-  en la bóveda» stores it in the vault as `agent/<NAME>`, and «Usar la guardada» reads it back; both need the master
-  password (`needsUnlock`). Locking Orb or changing the password cancels every pending request and revokes every handle
-  not yet traded. The card always says that Orb never asks for the master password there, and
-  the engine refuses a value that is the master password: the vault checks it with its `same` job (`Master.isPassword`),
-  which counts no try and keeps nothing, and only while the data key is open.
+- **Secrets an agent asks for (`src/engine/security/agent-secrets.mjs`, `agent-command.mjs`):** the agent never gets the
+  value or anything that opens it. `orb_request_secret` names the secret, the reason and the one command that needs it (a
+  program and a list of arguments, an environment variable or stdin, optionally a folder of the chat and a time limit).
+  A private card in the chat on this PC only shows that command, the program found for it and the folder (`secrets.pending`
+  / `secrets.answer` / `secrets.decline` are `pc` methods; the `secret:request` event is not one a phone gets; the chat
+  only says which name was asked for). After the user's yes the **engine** runs it: no shell, a clean environment, 5 minutes
+  by default (10 at most), a bounded output in which the value is hidden as written, as base64 / base64url (at any offset),
+  hex, URL-encoded, JSON and UTF-16LE, also across chunks. The guard judges the command like any other of that chat, when
+  it is asked for and again before it runs: a refusal stops it, a question is shown on the card, a read-only chat cannot
+  run any, and the folder must resolve inside the chat's folder. Locking Orb, changing the password, stopping or closing
+  the chat and stopping the engine cancel what waits and kill what runs. The value goes to no chat, log, database or
+  phone. The card says that Orb never asks for the master password there, and the engine refuses a value that is the
+  master password (`Master.isPassword`: no try counted, nothing kept, only while the data key is open).
+- **Saved agent secrets (`src-tauri/vault/src/vault/agent.rs`):** `agent/<NAME>` entries open with the master password only.
+  The rest of the vault also opens with this PC's DPAPI-protected key, which any program of the same Windows user can
+  undo, so each value is sealed again under `K_a = HKDF(password KEK, "orb-agent-secrets:v1" + key id)`, with the name in
+  the additional data. `K_a` is bound to the one-use token made right after the password check and is spent by that one
+  save or use; the generic `get` / `set` / `ids` refuse or hide these entries. Windows Hello, a phone's approval and the
+  recovery code do not open them. A password change (or a new data key made with the password) seals them again; a new
+  password made without the old one (forgotten, rebuilt with the phone, reset) drops them and Orb names them. Plain
+  entries of earlier versions are sealed at the next right password and are never served as they were. Without a master
+  password nothing is saved.
+- **What this does not cover:** the command is the agent's choice and it receives the value. The user approves the line
+  on the card, but the agent may have written, or may change between the approval and the run, the scripts that line
+  starts (`package.json` scripts, a project's build files, hooks, a program it put on the PATH), and a command can send
+  the value anywhere or print it transformed in a way no masking recognises. Backups and copies made by earlier versions
+  still hold saved values that this PC's key opens. A program of the same user that can read Orb's memory, or that
+  replaces `maestra.json` and waits for the user to type the password into it, is outside this protection.
 - **The user's connectors:** an agent gets `src/mcp/launch.mjs` and a ticket instead of the connector; the
   launcher gets the real command, arguments and keys from the engine and starts it (and stops its whole tree when the
   ticket is taken back). On Windows (`src/platform/proc-win.mjs`) an npm shim (`npx.cmd`, a global package's cmd-shim) runs

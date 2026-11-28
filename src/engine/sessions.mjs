@@ -163,6 +163,7 @@ export class Sessions {
     this.asked = new Map();     // session id -> what the user's own message of this turn asked for (['publish'])
     this.onApproval = () => {}; // set by the engine: a notice in the chat when a task waits for a click
     this.onApprovalDone = () => {}; // set by the engine: that notice shows how it ended (allowed, denied, nobody answered)
+    this.onAgentEnd = () => {}; // set by the API: what the engine runs for a chat ends when its agent is stopped or closed
     this.onApprovalExpired = () => {};
     this.onRate = () => {};     // set by the engine: the real usage each account reports (budget)
     // Sessions left "running" by a closed app: their process is gone. Marked "interrupted" so they can continue.
@@ -356,6 +357,7 @@ export class Sessions {
   closeLive(id) {
     // Its MCP servers' grants end with its process (a new process gets new tickets).
     agentAuth.revokeSession(id);
+    this.onAgentEnd(id);
     const entry = this.lives.get(id); if (!entry) return;
     this.lives.delete(id);
     try { entry.live.close(); } catch { /* gone */ }
@@ -692,6 +694,7 @@ export class Sessions {
   stop(id) {
     const run = this.running.get(id); if (!run) return false;
     run.stopped = true;
+    this.onAgentEnd(id);
     const entry = this.lives.get(id);
     Promise.resolve(entry?.live.interrupt()).catch(() => {});
     // An agent that does not stop on request is closed (its conversation resumes on the next message).

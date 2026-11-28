@@ -1,116 +1,240 @@
-// 3.8.2 (fase 10, T3 3.4): an agent asks for a secret on a private card. The value is typed only on this PC, goes to one
-// command of that agent through a one-time handle on the agents' pipe (agent-auth.mjs, grant `once`) and Orb's helper
-// (src/mcp/secret-run.mjs), and never reaches the chat, the log, a phone or a second use; Orb locking wipes it all.
+// An agent asks for a secret naming one command. The value is typed (or opened from the vault) on this PC's card and the
+// ENGINE runs the command with it: the agent gets the output with the value hidden, never the value nor anything that
+// opens it. Nothing of it reaches the chat, the log or a phone, and locking Orb leaves nothing waiting or running.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import { Master, FREE_TRIES } from '../src/domain/security/master.mjs';
-import { AgentAuth } from '../src/domain/security/agent-auth.mjs';
-import { createSecretRequests, MASTER_CHECKS, MASTER_CHECKS_MS } from '../src/engine/security/agent-secrets.mjs';
-import { parseArgs, trade, masker } from '../src/mcp/secret-run.mjs';
+import { createSecretRequests, guardOf, MASTER_CHECKS, MASTER_CHECKS_MS } from '../src/engine/security/agent-secrets.mjs';
+import { createMasker, runWithSecret, commandLine, checkCommand, folderInside } from '../src/engine/security/agent-command.mjs';
 import { allowed, needsUnlock, freshPurpose, principalOf, METHODS } from '../src/domain/security/permissions.mjs';
 import { tempHome, startEngine } from './helpers.mjs';
 import { FRESH_ACTIONS } from '../src/ui/lib/core-access.js';
 
-const HELPER = fileURLToPath(new URL('../src/mcp/secret-run.mjs', import.meta.url));
 const VALUE = 'ghp_SecretoDePrueba123';
 const MASTER = 'contraseña-maestra-de-prueba';
-// The helper runs as its own process (async: the agents' pipe lives in this test's process).
-const helper = (args) => new Promise((resolve) => { execFile(process.execPath, [HELPER, ...args], { encoding: 'utf8', timeout: 20_000 }, (error, stdout, stderr) => resolve({ status: error ? (typeof error.code === 'number' ? error.code : -1) : 0, stdout, stderr })); });
 
-function setup({ askMs, handleMs, now } = {}) {
-  const auth = new AgentAuth();
-  const items = []; const lines = []; const events = [];
-  const vault = new Map(); let unlocked = true;
-  const master = { unlocked: () => unlocked, hasPassword: () => true, agentHas: (n) => vault.has(n), agentGet: (_t, n) => { if (!unlocked) throw new Error('locked'); return vault.get(n) ?? null; }, agentSet: (_t, n, v) => { if (!unlocked) throw new Error('locked'); vault.set(n, v); }, isPassword: async (v) => v === MASTER };
-  const sessions = { addItem: (...a) => items.push(a) };
-  const secrets = createSecretRequests({ sessions, auth, master: () => master, emit: (e, p) => events.push([e, p]), log: (l) => lines.push(l), askMs, handleMs, now });
-  return { auth, secrets, items, lines, events, vault, lock: () => { unlocked = false; } };
+function folder(t) {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'orb-secreto-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  return dir;
 }
-const chat = { id: 's1', kind: 'chat', agent: 'claude' };
+function setup(t, { askMs, now, password = true, guard = () => ({ decision: 'allow', reason: 'ok' }), permission = 'auto' } = {}) {
+  const items = []; const lines = []; const events = []; const ran = [];
+  const vault = new Map(); let unlocked = true;
+  const need = (token) => { if (!unlocked || token !== 'permiso') throw new Error('locked'); };
+  const master = {
+    unlocked: () => unlocked, hasPassword: () => password, agentHas: (n) => vault.has(n), isPassword: async (v) => v === MASTER,
+    agentGet: (token, n) => { need(token); return vault.get(n) ?? null; },
+    agentSet: (token, n, v) => { need(token); vault.set(n, v); }
+  };
+  const chat = { id: 's1', kind: 'chat', agent: 'claude', cwd: null, project: 'demo', permission };
+  const sessions = { addItem: (...a) => items.push(a), get: () => chat };
+  let secrets = null;
+  // stopped before its folder goes (the hooks run in the order they were added)
+  t.after(() => secrets?.wipe('stopped'));
+  chat.cwd = folder(t);
+  secrets = createSecretRequests({ sessions, master: () => master, emit: (e, p) => events.push([e, p]), log: (l) => lines.push(l), askMs, now, guard, run: (o) => { ran.push(o); return runWithSecret(o); } });
+  return { secrets, chat, cwd: chat.cwd, items, lines, events, vault, ran, master };
+}
+const node = (code, extra = {}) => ({ name: 'GITHUB_TOKEN', reason: 'Para publicar la release', program: process.execPath, args: ['-e', code], env: 'GITHUB_TOKEN', ...extra });
+const answerLast = (s, extra) => s.secrets.answer({ id: s.secrets.pending().at(-1).id, ...extra });
 
-test('secretos: tarjeta privada, identificador de un solo uso y nada en el chat ni en el registro', async () => {
-  const { secrets, items, lines, events, vault } = setup();
-  await assert.rejects(async () => secrets.request(chat, { name: 'a b', reason: 'x' }), /Nombre no válido/);
-  await assert.rejects(async () => secrets.request(chat, { name: 'TOKEN', reason: '' }), /para qué/);
-  await assert.rejects(async () => secrets.request(null, { name: 'TOKEN', reason: 'x' }), /chat/);
-  const asked = secrets.request(chat, { name: 'GITHUB_TOKEN', reason: 'Para publicar la release' });
+test('secretos: la tarjeta enseña el comando, Orb lo ejecuta y el agente solo recibe la salida tapada', async (t) => {
+  const s = setup(t);
+  const { secrets, chat, cwd } = s;
+  const code = 'const v = process.env.GITHUB_TOKEN; console.log("v=" + v + " largo=" + v.length); console.error(Buffer.from(v).toString("base64")); process.stdout.write(Buffer.from(v).toString("hex"))';
+  const asked = secrets.request(chat, node(code));
   const [card] = secrets.pending();
-  assert.deepEqual({ ...card, id: undefined }, { id: undefined, session: 's1', agent: 'claude', name: 'GITHUB_TOKEN', reason: 'Para publicar la release', saved: false, canSave: true });
-  assert.equal(events[0][0], 'secret:request');
-  // Typed on the card (and saved in the vault, which the window does only after the master password).
+  assert.deepEqual({ ...card, id: undefined }, { id: undefined, session: 's1', agent: 'claude', name: 'GITHUB_TOKEN', reason: 'Para publicar la release', saved: false, canSave: true, command: commandLine(process.execPath, ['-e', code]), program: card.program, cwd, env: 'GITHUB_TOKEN', minutes: 5, warning: '' });
+  assert.equal(path.resolve(card.program).toLowerCase(), path.resolve(process.execPath).toLowerCase());
+  assert.equal(s.events[0][0], 'secret:request');
   await assert.rejects(secrets.answer({ id: card.id, value: '' }), /Escribe la clave/);
-  // Orb never asks for its master password here: the card refuses it (checked in the vault, nothing kept).
-  await assert.rejects(secrets.answer({ id: card.id, value: MASTER, save: true }), /contraseña maestra/);
-  assert.equal(vault.get('GITHUB_TOKEN'), undefined);
+  await assert.rejects(secrets.answer({ id: card.id, value: MASTER, save: true, unlock: 'permiso' }), /contraseña maestra/);
+  assert.equal(s.vault.size, 0);
   assert.equal(secrets.pending().length, 1, 'la petición sigue esperando');
-  assert.equal(await secrets.answer({ id: card.id, value: VALUE, save: true }), true);
-  assert.equal(vault.get('GITHUB_TOKEN'), VALUE);
-  const r = await asked;
-  assert.equal(r.name, 'GITHUB_TOKEN'); assert.match(r.handle, /^orbsec1\.[0-9a-f]{24}\.[0-9a-f]{64}$/);
-  assert.ok(!JSON.stringify(r).includes(VALUE), 'el agente recibe un identificador, nunca el valor');
-  assert.ok(!JSON.stringify([items, lines, events]).includes(VALUE), 'ni en el chat, ni en el registro, ni en los eventos');
+  assert.equal(await secrets.answer({ id: card.id, value: VALUE, save: true, unlock: 'permiso' }), true);
+  assert.equal(s.vault.get('GITHUB_TOKEN'), VALUE);
   await assert.rejects(secrets.answer({ id: card.id, value: VALUE }), /ya no está activa/, 'una petición se responde una vez');
-  // The helper: the value goes to the command's own variable and is hidden in its output; the handle works once.
-  const run = await helper([r.handle, '--env', 'GITHUB_TOKEN', '--', process.execPath, '-e', 'console.log("v=" + process.env.GITHUB_TOKEN + " largo=" + process.env.GITHUB_TOKEN.length)']);
-  assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, /v=\[secreto\] largo=22/);
-  assert.ok(!run.stdout.includes(VALUE));
-  const again = await helper([r.handle, '--env', 'GITHUB_TOKEN', '--', process.execPath, '-e', '0']);
-  assert.equal(again.status, 2); assert.match(again.stderr, /no vale/);
-  // The saved one: offered on the next card, and only when it exists.
-  const second = secrets.request(chat, { name: 'GITHUB_TOKEN', reason: 'otra vez' });
-  const [card2] = secrets.pending();
-  assert.equal(card2.saved, true);
-  await secrets.answer({ id: card2.id, saved: true });
-  const r2 = await second;
-  const viaStdin = await helper([r2.handle, '--stdin', '--', process.execPath, '-e', 'process.stdin.on("data", (d) => process.stdout.write("leído " + d))']);
-  assert.equal(viaStdin.status, 0, viaStdin.stderr);
-  assert.match(viaStdin.stdout, /leído \[secreto\]/);
-  const third = secrets.request(chat, { name: 'OTRA', reason: 'x' });
-  await assert.rejects(secrets.answer({ id: secrets.pending()[0].id, saved: true }), /ninguna clave guardada/);
+  const text = await asked;
+  assert.match(text, /Código de salida: 0/);
+  assert.match(text, /v=\[secreto\] largo=22/);
+  for (const form of [VALUE, Buffer.from(VALUE).toString('base64'), Buffer.from(VALUE).toString('hex')]) assert.ok(!text.includes(form), text);
+  assert.doesNotMatch(text, /orbsec|identificador/, 'nada que canjear');
+  assert.ok(!JSON.stringify([s.items, s.lines, s.events]).includes(VALUE), 'ni en el chat, ni en el registro, ni en los eventos');
+  // The saved one, on stdin.
+  const second = secrets.request(chat, node('process.stdin.on("data", (d) => process.stdout.write("leído " + d))', { env: undefined, stdin: true }));
+  assert.equal(secrets.pending()[0].saved, true);
+  assert.equal(secrets.pending()[0].env, null);
+  await assert.rejects(answerLast(s, { saved: true, unlock: 'otro' }), /contraseña maestra/);
+  await answerLast(s, { saved: true, unlock: 'permiso' });
+  assert.match(await second, /leído \[secreto\]/);
+  const third = secrets.request(chat, node('0', { name: 'OTRA' }));
+  await assert.rejects(answerLast(s, { saved: true, unlock: 'permiso' }), /ninguna clave guardada/);
   secrets.decline({ id: secrets.pending()[0].id });
   assert.match(await third, /rechazado/);
 });
 
-test('secretos: sin respuesta, demasiadas y al bloquear Orb no queda nada que canjear', async (t) => {
-  // The card's timers are unref'd (in Orb the engine's server keeps the process alive): here nothing else would, and
-  // the test runner would end while the first request still waits for its timeout.
-  const alive = setInterval(() => {}, 1_000); t.after(() => clearInterval(alive));
-  const { secrets } = setup({ askMs: 50 });
-  assert.match(await secrets.request(chat, { name: 'TOKEN', reason: 'x' }), /no ha respondido/);
-  const s = setup();
-  const waiting = [1, 2, 3].map(() => s.secrets.request(chat, { name: 'TOKEN', reason: 'x' }));
-  await assert.rejects(async () => s.secrets.request(chat, { name: 'TOKEN', reason: 'x' }), /varias claves/);
-  // One answered (its handle given, not used yet), the rest waiting: Orb locks.
-  await s.secrets.answer({ id: s.secrets.pending()[0].id, value: VALUE });
-  const given = await waiting[0];
-  s.secrets.wipe();
-  for (const w of waiting.slice(1)) assert.match(await w, /bloqueado/);
-  assert.deepEqual(s.secrets.pending(), []);
-  assert.equal(await trade(given.handle), null, 'el identificador ya no vale tras el bloqueo');
-  // An expired handle neither.
-  const e = setup({ handleMs: 30 });
-  const late = e.secrets.request(chat, { name: 'TOKEN', reason: 'x' });
-  await e.secrets.answer({ id: e.secrets.pending()[0].id, value: VALUE });
-  const h = await late;
-  await new Promise((ok) => setTimeout(ok, 120));
-  assert.equal(await trade(h.handle), null, 'caducado');
-  // A handle of another agent process goes when that process closes.
-  const p = setup();
-  const own = p.secrets.request(chat, { name: 'TOKEN', reason: 'x' });
-  await p.secrets.answer({ id: p.secrets.pending()[0].id, value: VALUE });
-  const ph = await own;
-  p.auth.revokeSession('s1');
-  assert.equal(await trade(ph.handle), null);
+test('secretos: el entorno del comando es limpio y sin contraseña maestra solo vale la clave escrita', async (t) => {
+  process.env.ORB_ALGO_DE_PRUEBA = 'x';
+  t.after(() => { delete process.env.ORB_ALGO_DE_PRUEBA; });
+  const s = setup(t, { password: false });
+  const asked = s.secrets.request(s.chat, node('console.log("orb=" + process.env.ORB_ALGO_DE_PRUEBA + " cwd=" + process.cwd())'));
+  const [card] = s.secrets.pending();
+  assert.equal(card.canSave, false);
+  assert.equal(card.saved, false);
+  await assert.rejects(s.secrets.answer({ id: card.id, value: VALUE, save: true }), /hace falta una contraseña maestra/);
+  await s.secrets.answer({ id: card.id, value: VALUE });
+  const text = await asked;
+  assert.match(text, /orb=undefined/);
+  assert.ok(text.includes(`cwd=${s.cwd}`), text);
 });
 
-test('secretos: solo desde este PC, guardar o usar la guardada pide la contraseña, y el ayudante no acepta otra forma', () => {
+test('secretos: pedidos que no valen y comandos que el guardián no deja', async (t) => {
+  const s = setup(t);
+  const { secrets, chat, cwd } = s;
+  const bad = async (patch, re, who = chat) => assert.rejects(async () => secrets.request(who, { ...node('0'), ...patch }), re, JSON.stringify(patch));
+  await bad({ name: 'a b' }, /Nombre no válido/);
+  await bad({ reason: '' }, /para qué/);
+  await bad({}, /chat/, null);
+  await bad({ program: '' }, /Comando no válido/);
+  await bad({ args: 'x y' }, /Comando no válido/);
+  await bad({ args: ['uno\nrm -rf /'] }, /Comando no válido/);
+  await bad({ args: [`ver${String.fromCharCode(0x202e)}txt`] }, /Comando no válido/);
+  await bad({ env: undefined }, /env .* o stdin/);
+  await bad({ stdin: true }, /env .* o stdin/);
+  await bad({ env: 'NODE_OPTIONS' }, /no sirve para una clave/);
+  await bad({ env: 'Path' }, /no sirve para una clave/);
+  await bad({ timeout_minutes: 11 }, /entre 1 y 10/);
+  await bad({ cwd: '..' }, /dentro de la carpeta/);
+  await bad({ cwd: os.homedir() }, /dentro de la carpeta/);
+  await bad({ cwd: 'no-existe' }, /dentro de la carpeta/);
+  await bad({ program: 'orb-programa-que-no-existe' }, /No se encuentra/);
+  await bad({ program: './aqui' }, /No se encuentra/);
+  await bad({}, /solo lectura/, { ...chat, permission: 'leer' });
+  // a junction inside the folder that leads out of it
+  const out = folder(t);
+  fs.symlinkSync(out, path.join(cwd, 'fuera'), 'junction');
+  await bad({ cwd: 'fuera' }, /dentro de la carpeta/);
+  fs.rmSync(path.join(cwd, 'fuera'));
+  fs.mkdirSync(path.join(cwd, 'dentro'));
+  assert.equal(folderInside(cwd, 'dentro'), path.join(cwd, 'dentro'));
+  assert.deepEqual(secrets.pending(), []);
+  assert.equal(checkCommand('gh', ['a'.repeat(20_000)]), null);
+  // refused by the guard
+  const no = setup(t, { guard: () => ({ decision: 'deny', reason: 'motivo del guardián' }) });
+  await assert.rejects(async () => no.secrets.request(no.chat, node('0')), /Orb no permite ese comando: motivo del guardián/);
+  assert.deepEqual(no.secrets.pending(), []);
+  // asked: shown on the card
+  const ask = setup(t, { guard: () => ({ decision: 'ask', reason: 'publica en internet' }) });
+  ask.secrets.request(ask.chat, node('0'));
+  assert.equal(ask.secrets.pending()[0].warning, 'publica en internet');
+});
+
+test('secretos: el guardián de verdad juzga el comando como cualquiera del chat', (t) => {
+  const dir = folder(t);
+  const chat = { id: 's1', permission: 'auto', cwd: dir, project: 'demo' };
+  assert.equal(guardOf(chat, { line: commandLine('node', ['-e', '0']), cwd: dir }).decision, 'allow');
+  assert.equal(guardOf(chat, { line: commandLine('sudo', ['gh', 'auth']), cwd: dir }).decision, 'deny');
+  assert.equal(guardOf({ ...chat, permission: 'preguntar' }, { line: commandLine('gh', ['auth', 'status']), cwd: dir }).decision, 'ask');
+});
+
+test('secretos: lo que cambia mientras la tarjeta espera para el comando, sin gastar el permiso', async (t) => {
+  const s = setup(t);
+  const asked = s.secrets.request(s.chat, node('0'));
+  s.chat.permission = 'leer';
+  await assert.rejects(answerLast(s, { value: VALUE, save: true, unlock: 'permiso' }), /solo lectura/);
+  assert.match(await asked, /solo lectura/);
+  assert.equal(s.vault.size, 0);
+  assert.equal(s.ran.length, 0);
+});
+
+test('secretos: sin respuesta, demasiadas, al bloquear Orb o cerrar el chat no queda nada esperando ni en marcha', async (t) => {
+  // The card's timers are unref'd (in Orb the engine's server keeps the process alive): here nothing else would.
+  const alive = setInterval(() => {}, 1_000); t.after(() => clearInterval(alive));
+  const quick = setup(t, { askMs: 50 });
+  assert.match(await quick.secrets.request(quick.chat, node('0')), /no ha respondido/);
+  const s = setup(t);
+  // a command with a child of its own that holds the output open: the whole tree has to go
+  const forever = 'require("child_process").spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "inherit" }); setInterval(() => {}, 1000)';
+  const waiting = [1, 2, 3].map(() => s.secrets.request(s.chat, node(forever)));
+  await assert.rejects(async () => s.secrets.request(s.chat, node('0')), /varias claves/);
+  await s.secrets.answer({ id: s.secrets.pending()[0].id, value: VALUE });
+  await assert.rejects(async () => s.secrets.request(s.chat, node('0')), /varias claves/, 'la que está en marcha cuenta');
+  s.secrets.wipe();
+  assert.match(await waiting[0], /detenido el comando porque se ha bloqueado/);
+  for (const w of waiting.slice(1)) assert.match(await w, /bloqueado/);
+  assert.deepEqual(s.secrets.pending(), []);
+  const running = s.secrets.request(s.chat, node(forever));
+  const other = s.secrets.request({ ...s.chat, id: 's2' }, node('0'));
+  await s.secrets.answer({ id: s.secrets.pending()[0].id, value: VALUE });
+  s.secrets.closeSession('s1');
+  assert.match(await running, /parado o cerrado el chat/);
+  assert.equal(s.secrets.pending().length, 1, 'el otro chat sigue');
+  s.secrets.wipe('stopped');
+  assert.match(await other, /cerrando/);
+});
+
+test('secretos: el comando tiene un tiempo y una salida acotados', async (t) => {
+  const cwd = folder(t);
+  const run = (program, args, timeoutMs) => runWithSecret({ program, args, cwd, envName: 'X', secret: VALUE, timeoutMs }).done;
+  assert.equal((await run(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], 300)).stopped, 'timeout');
+  const r = await run(process.execPath, ['-e', 'process.stdout.write("principio " + "x".repeat(300000) + process.env.X + " final")'], 30_000);
+  assert.ok(r.stdout.length < 45_000, String(r.stdout.length));
+  assert.ok(r.stdout.startsWith('principio') && r.stdout.endsWith('[secreto] final'));
+  assert.ok((await run(path.join(cwd, 'no.exe'), [], 1000)).error);
+});
+
+// Through the masker in chunks of `size` bytes.
+function masked(secret, data, size) {
+  const out = []; const m = createMasker(secret, (b) => out.push(Buffer.from(b)));
+  for (let i = 0; i < data.length; i += size) m.push(data.subarray(i, i + size));
+  m.end();
+  return Buffer.concat(out);
+}
+
+test('secretos: la clave se tapa en todas sus formas, también partida entre trozos', () => {
+  const secret = 'p@ss w0rd/ñ+"fin\\?';
+  const raw = Buffer.from(secret, 'utf8'); const wide = Buffer.from(secret, 'utf16le');
+  const url = encodeURIComponent(secret);
+  const forms = {
+    tal: raw, utf16: wide, hex: Buffer.from(raw.toString('hex')), HEX: Buffer.from(raw.toString('hex').toUpperCase()),
+    url: Buffer.from(url), urlMinus: Buffer.from(url.replace(/%[0-9A-F]{2}/g, (x) => x.toLowerCase())),
+    formulario: Buffer.from(new URLSearchParams({ k: secret }).toString().slice(2)),
+    todoPorciento: Buffer.from(raw.toString('hex').replace(/../g, '%$&')),
+    json: Buffer.from(JSON.stringify(secret).slice(1, -1)),
+    base64: Buffer.from(raw.toString('base64')), base64url: Buffer.from(raw.toString('base64url')),
+    base64utf16: Buffer.from(wide.toString('base64'))
+  };
+  for (const [name, form] of Object.entries(forms)) {
+    for (const size of [1, 3, 7, 4096]) {
+      const out = masked(secret, Buffer.concat([Buffer.from('antes '), form, Buffer.from(' después')]), size).toString('utf8');
+      assert.equal(out, 'antes [secreto] después', `${name} en trozos de ${size}`);
+    }
+  }
+  // base64 of longer data with the value at each of its three alignments, and at the end of it
+  for (const prefix of ['', 'u', 'us', 'usuario:']) {
+    for (const suffix of ['', ':', ':resto de la línea']) {
+      for (const encoding of ['base64', 'base64url']) {
+        const whole = Buffer.from(`${prefix}${secret}${suffix}`).toString(encoding);
+        const out = masked(secret, Buffer.from(whole), 5).toString();
+        assert.match(out, /\[secreto\]/, `${prefix}|${suffix}`);
+        // what stays visible holds no run of the value
+        for (const piece of out.split('[secreto]')) for (let skip = 0; skip < 4; skip++) assert.ok(!Buffer.from(piece.slice(skip), 'base64').toString().includes(secret.slice(1, 6)), `${prefix}|${suffix}: ${out}`);
+      }
+    }
+  }
+  // overlapping finds are one mask
+  assert.equal(masked('abab', Buffer.from('x abababab y'), 3).toString(), 'x [secreto] y');
+  const random = crypto.randomBytes(24).toString('base64');
+  assert.equal(masked(random, Buffer.from(`${random} y ${random.slice(0, 10)}`), 11).toString(), `[secreto] y ${random.slice(0, 10)}`);
+  assert.equal(masked('abcdef', Buffer.from('xxabcdefyy abcdef'), 5).toString(), 'xx[secreto]yy [secreto]');
+});
+
+test('secretos: solo desde este PC, y guardar o usar la guardada pide la contraseña', () => {
   const phone = principalOf({ device: { id: 1, kind: 'phone' } });
   const browser = principalOf({ device: { id: 2, kind: 'browser' } });
   for (const m of ['secrets.pending', 'secrets.answer', 'secrets.decline']) {
@@ -120,19 +244,10 @@ test('secretos: solo desde este PC, guardar o usar la guardada pide la contrase�
   assert.ok(needsUnlock('secrets.answer', { save: true }));
   assert.ok(needsUnlock('secrets.answer', { saved: true }));
   assert.ok(!needsUnlock('secrets.answer', { value: 'x' }));
-  const h = `orbsec1.${'a'.repeat(24)}.${'b'.repeat(64)}`;
-  assert.deepEqual(parseArgs([h, '--env', 'TOKEN', '--', 'gh', 'auth']), { handle: h, env: 'TOKEN', stdin: false, command: 'gh', args: ['auth'] });
-  assert.equal(parseArgs([h, '--stdin', '--', 'docker', 'login']).stdin, true);
-  for (const bad of [[h, '--env', 'TOKEN'], [h, '--env', 'a b', '--', 'x'], ['otro', '--stdin', '--', 'x'], [h, '--print', '--', 'x'], [h, '--env', 'T', '--stdin', '--', 'x']]) assert.equal(parseArgs(bad), null, JSON.stringify(bad));
-  // Hidden even when split between two chunks.
-  let out = ''; const m = masker('abcdef', (s) => { out += s; });
-  m.push('xxabc'); m.push('defyy abcdef'); m.end();
-  assert.equal(out, 'xx[secreto]yy [secreto]');
-  assert.ok(path.isAbsolute(HELPER));
 });
 
-// 3.8.2 (security review, decision a): saving the secret in the vault or using the saved one asks for the master
-// password EVERY time: the window's 5-minute token does not open it, and the token for it opens it once.
+// Saving the secret in the vault or using the saved one asks for the master password EVERY time: the window's 5-minute
+// token does not open it, and the token for it opens it once.
 test('secretos: guardar o usar la guardada pide la contraseña cada vez (token de un solo uso)', async () => {
   assert.equal(freshPurpose('secrets.answer', { save: true }), 'secretSave');
   assert.equal(freshPurpose('secrets.answer', { saved: true }), 'secretSaved');
@@ -153,39 +268,37 @@ test('secretos: guardar o usar la guardada pide la contraseña cada vez (token d
   } finally { await e.stop(); t.cleanup(); }
 });
 
-// 3.8.2 (phase 10b): the card refuses the master password. The vault checks it without counting a wrong try (a secret
-// that is not the password must not bring the unlock's waits) and only while its data key is open.
-test('secretos: la bóveda dice si un valor es la contraseña maestra sin contar intentos', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-secreto-'));
-  try {
-    const PASS = 'una frase larga de prueba';
-    const m = new Master(dir, { secret: crypto.randomBytes(32) });
-    m.openWithMachine();
-    assert.equal(await m.isPassword(PASS), false, 'sin contraseña creada');
-    await m.create(PASS);
-    for (let i = 0; i < FREE_TRIES + 2; i++) assert.equal(await m.isPassword(`otro-valor-${i}`), false);
-    assert.equal(await m.isPassword(PASS), true);
-    assert.equal((await m.verify(PASS)).ok, true, 'ningún intento contado: la contraseña sigue entrando sin esperas');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+// The card refuses the master password. The vault checks it without counting a wrong try (a secret that is not the
+// password must not bring the unlock's waits) and only while its data key is open.
+test('secretos: la bóveda dice si un valor es la contraseña maestra sin contar intentos', async (t) => {
+  const dir = folder(t);
+  const PASS = 'una frase larga de prueba';
+  const m = new Master(dir, { secret: crypto.randomBytes(32) });
+  m.openWithMachine();
+  assert.equal(await m.isPassword(PASS), false, 'sin contraseña creada');
+  await m.create(PASS);
+  for (let i = 0; i < FREE_TRIES + 2; i++) assert.equal(await m.isPassword(`otro-valor-${i}`), false);
+  assert.equal(await m.isPassword(PASS), true);
+  assert.equal((await m.verify(PASS)).ok, true, 'ningún intento contado: la contraseña sigue entrando sin esperas');
 });
 
-// 3.8.2 (final review): the master-password check counts no try, so typed values are checked a few at a time at most:
-// a script answering cards in a loop cannot use the card to guess the master password.
-test('secretos: la comprobación de la contraseña maestra en la tarjeta tiene un límite de ritmo', async () => {
-  let t = 1_000_000;
-  const { secrets } = setup({ now: () => t });
+// The master-password check counts no try, so typed values are checked a few at a time at most: a script answering cards
+// in a loop cannot use the card to guess the master password.
+test('secretos: la comprobación de la contraseña maestra en la tarjeta tiene un límite de ritmo', async (t) => {
+  let clock = 1_000_000;
+  const s = setup(t, { now: () => clock });
+  const { secrets, chat } = s;
   for (let i = 0; i < MASTER_CHECKS; i++) {
-    const asked = secrets.request(chat, { name: 'TOKEN', reason: 'prueba' });
-    const [card] = secrets.pending();
-    assert.equal(await secrets.answer({ id: card.id, value: `intento-${i}` }), true);
+    const asked = secrets.request(chat, node('0'));
+    assert.equal(await answerLast(s, { value: `intento-${i}` }), true);
     await asked;
   }
-  const asked = secrets.request(chat, { name: 'TOKEN', reason: 'prueba' });
+  const asked = secrets.request(chat, node('0'));
   const [card] = secrets.pending();
   await assert.rejects(secrets.answer({ id: card.id, value: MASTER }), /Espera unos minutos/, 'sin decir si era la contraseña');
   await assert.rejects(secrets.answer({ id: card.id, value: 'otro' }), /Espera unos minutos/);
   assert.equal(secrets.pending().length, 1, 'la petición sigue esperando');
-  t += MASTER_CHECKS_MS;
+  clock += MASTER_CHECKS_MS;
   await assert.rejects(secrets.answer({ id: card.id, value: MASTER }), /contraseña maestra/);
   assert.equal(await secrets.answer({ id: card.id, value: 'ya-vale' }), true);
   await asked;
