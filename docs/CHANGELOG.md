@@ -1,15 +1,59 @@
 ## Download
 
-### [Descargar para Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.12/Orb-3.8.12-instalador.exe)
+### [Descargar para Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.13/Orb-3.8.13-instalador.exe)
 
-`Orb-3.8.12-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
+`Orb-3.8.13-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
 It needs Microsoft Edge WebView2, which Windows 11 and an up-to-date Windows 10 already have (if it is missing, the
 installer gets it). Since it isn't signed yet, SmartScreen warns you the first time: "More info" → "Run anyway".
 
-### [Descargar para Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.12/Orb-3.8.12-android.apk)
+### [Descargar para Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.13/Orb-3.8.13-android.apk)
 
-`Orb-3.8.12-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
+`Orb-3.8.13-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
 the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](docs/ANDROID.md).
+
+## What's new in 3.8.13
+
+### Security
+
+- **Secrets saved for agents now need the master password.** Windows Hello, a phone approval and the recovery code no
+  longer open or save them. Secrets saved by an earlier version are sealed at your next correct password. If you set a
+  new password without the old one (forgot or reset), they are deleted, Orb names them, and you type them again when an
+  agent asks.
+- **Breaking: agents no longer receive a secret handle.** An agent names one command, the private card shows it (program,
+  arguments, folder and how the secret is passed), and Orb runs it itself without a shell, in a clean environment, with
+  time and output limits, returning only output with the secret hidden. The command you approve receives the secret, so
+  check it before you send it. A read-only chat cannot run one. `orb_request_secret` now takes the command and
+  `secret-run.mjs` is gone.
+- **Codex asks Orb before every command and image read**, even if your own Codex rules would allow it. Interactive
+  terminal sessions are disabled for Codex, a check that fails to run stops the turn, and Orb warns in the chat when
+  your Codex version or configuration cannot be checked this way.
+- **Public sites cannot reach your local network through the agents' browser.** Requests from a public page to local
+  addresses are refused before they are sent, and a public name that later answers from a local address closes the page
+  and stays blocked.
+- **Stronger rule for new master passwords.** Only spaces, hardly any different character or a run such as 1234567890
+  is refused. Existing passwords keep unlocking.
+
+### Changed
+
+- The agents' browser sleeps when nobody needs it: pages are hidden and then suspended at the end of a turn or while
+  waiting for a permission, and wake on the next use, so they stop using the processor and graphics.
+- "Start test" asks you to confirm before it spends your subscription, and no longer changes your settings.
+- Manual backups are no longer deleted by the daily pruning: the newest 10 are kept besides the daily, weekly and
+  monthly slots.
+- Clearer first-run texts: the tour, the first screen and its suggestions, and invalid project names are reported while
+  you type.
+
+### Fixed
+
+- A restore that fails midway rolls back the database and folders completely, and names anything it could not put back
+  and where it is.
+- An edited message that cannot be sent leaves the chat as it was and keeps your text for another try.
+- A turn ends only once the agent's output has arrived, so a usage limit printed on the way out marks the account as
+  exhausted.
+- An interrupted master password change no longer loses the secrets saved for agents.
+- Failed image edits, terminal and tool checks, whiteboard saves and dictation now say what failed, and dictation no
+  longer leaves the microphone open.
+- A browser page that cannot be woken or was closed fails at once instead of waiting for a timeout.
 
 ## What's new in 3.8.12
 
