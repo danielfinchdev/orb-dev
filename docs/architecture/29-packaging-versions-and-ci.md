@@ -11,10 +11,11 @@ are not overridden: they are the PC owner's.
   and `@noble/*`): `scripts/tauri-resources.mjs`. The e2e build (`npm run tauri:build:e2e`, cargo feature `e2e`, its own
   target folder) is the only one with a DevTools port, a hidden window, a local update feed and timing marks, and it
   trusts only the test updater key; `scripts/tauri-check-release.mjs` refuses a release `Orb.exe` with any of them.
-- **Files of older versions:** the setup only writes over what is installed, so on an install over an existing Orb the
-  hooks run `src/platform/install-prune.mjs` with the shipped Node before Orb opens. It removes the files under the code
-  folders of `app\` (`src\<module>`, the SDK, `zod`, `@noble`) that are not in `app\shipped.json` (written by
-  `scripts/tauri-resources.mjs`), and nothing at all if a listed file is missing; links and junctions are left alone.
+- **Files of older versions:** the setup only writes over what is installed, so unless the install folder held an
+  `app\package.json` and no `Orb.exe`, the hooks run `src/platform/install-prune.mjs` with the shipped Node before Orb
+  opens. It removes the files under the code folders of `app\` (`src\<module>`, the SDK, `zod`, `@noble`) that are not in
+  `app\shipped.json` (written by `scripts/tauri-resources.mjs`), and nothing at all if a listed file is missing; links
+  and junctions are left alone.
 - **The installer's new face** (3.8.8, **not shipped yet: pending a real install test**; `src-tauri/installer/`, a crate
   of its own, outside the app's workspace, with its own `Cargo.lock` and only dependencies the app's lock already holds, so
   it builds offline): a small WebView2 window that shows the installer's screens (`ui/`) and runs, in silent mode (`/S`),

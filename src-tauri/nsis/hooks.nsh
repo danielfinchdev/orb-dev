@@ -470,7 +470,7 @@ FunctionEnd
 !endif
 
 Var OrbHadMark ; installer: 1 when desinstalado.json was already there when this run began
-Var OrbHadApp ; installer: 1 when an Orb was already installed in $INSTDIR
+Var OrbHadApp ; installer: 1 when PREINSTALL allows removing old files under the app folder
 Var OrbKept ; uninstaller: 1 when the mark says anything was kept (the saved location and the mark stay)
 Var OrbKeepGames ; uninstaller: 1 when the mark says the minigames were kept
 
@@ -687,9 +687,12 @@ FunctionEnd
   ${If} ${FileExists} "${ORB_DATA_DIR}\desinstalado.json"
     StrCpy $OrbHadMark 1
   ${EndIf}
-  ; only a folder that already held Orb can hold an older version's files (POSTINSTALL)
+  ; Whether POSTINSTALL may remove old files from $INSTDIR\app: Orb is installed here, or there is no app\package.json,
+  ; as after the old uninstaller ran from this setup (it removes Orb.exe and package.json and leaves what it did not
+  ; list). A package.json with no Orb.exe is someone else's project: left alone.
   StrCpy $OrbHadApp 0
   ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${OrIfNot} ${FileExists} "$INSTDIR\app\package.json"
     StrCpy $OrbHadApp 1
   ${EndIf}
   Call OrbRemoveElectron

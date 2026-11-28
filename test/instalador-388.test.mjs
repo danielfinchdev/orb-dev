@@ -202,10 +202,11 @@ test('links and junctions are never followed', (t) => {
   assert.ok(fs.existsSync(path.join(outside, 'keep.txt')));
 });
 
-test('the installer prunes with the shipped node, only where Orb already was, and before opening it', (t) => {
+test('the installer prunes with the shipped node, never over an unrelated package, and before opening it', (t) => {
   const hooks = read('src-tauri', 'nsis', 'hooks.nsh').replace(/\r\n/g, '\n');
   const macro = (name) => new RegExp(`!macro ${name}\\n([\\s\\S]*?)\\n!macroend`).exec(hooks)[1];
-  assert.match(macro('NSIS_HOOK_PREINSTALL'), /FileExists\} "\$INSTDIR\\\$\{MAINBINARYNAME\}\.exe"\n\s+StrCpy \$OrbHadApp 1/);
+  // also after «uninstall before installing», which removes Orb.exe and app\package.json before this setup's PREINSTALL
+  assert.match(macro('NSIS_HOOK_PREINSTALL'), /FileExists\} "\$INSTDIR\\\$\{MAINBINARYNAME\}\.exe"\n\s+\$\{OrIfNot\} \$\{FileExists\} "\$INSTDIR\\app\\package\.json"\n\s+StrCpy \$OrbHadApp 1/);
   const post = macro('NSIS_HOOK_POSTINSTALL');
   assert.match(post, /\$\{If\} \$OrbHadApp == 1/);
   assert.match(post, /nsExec::Exec \/TIMEOUT=\d+ '"\$INSTDIR\\node\\node\.exe" "\$INSTDIR\\app\\src\\platform\\install-prune\.mjs" "\$INSTDIR\\app"'/);
