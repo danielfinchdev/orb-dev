@@ -22,8 +22,10 @@
 //     cut to what the engine's driver reads (browser_rules::shrink_event), and the queue to the engine is bounded
 //     (engine.notify); a page past the flood limits (events, console lines or bytes a second) is closed at once (its
 //     renderer process goes with it) and the agent is told;
-//   - DNS rebinding: the address each response was actually connected to is checked (watch_addresses); a public name
-//     answering from this PC or its network closes the page and is refused from then on;
+//   - DNS rebinding: Chromium's Local Network Access checks, on in this environment (ARGS), refuse a public page's
+//     requests to this PC or its network before they are sent (the permission they would need is never given); besides,
+//     the address each response was actually connected to is checked (watch_addresses): a name that had answered from a
+//     public address and now answers from a local one closes the page and is refused from then on;
 //   - the browser process gone (a crash, Windows short of memory): its pages are closed and the environment made
 //     again with the next page; a page that never finishes opening frees its place after OPEN_TIMEOUT;
 //   - drawing costs the same whether anybody looks or not, so the engine hides a page nobody needs and suspends one
@@ -206,7 +208,20 @@ mod imp {
   /// No DevTools port, and none of Edge's own extras (its PDF and pop-up UI, SmartScreen calls).
   /// And no File System Access pickers (showOpenFilePicker and the like open Windows' own dialog, which file chooser
   /// interception does not cover).
-  const ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-blink-features=FileSystemAccessLocal";
+  /// Local Network Access checks: WebView2 lets every such request through unless its own feature
+  /// (msWebViewAllowLocalNetworkAccessChecks) turns them on (test/tauri-navegador-red-local.e2e.mjs).
+  const ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-blink-features=FileSystemAccessLocal --enable-features=msWebViewAllowLocalNetworkAccessChecks,LocalNetworkAccessChecks:LocalNetworkAccessChecksWarn/false";
+  /// ARGS, plus, only in a build with the `e2e` feature and a separate data folder, what a test adds (Chromium's own
+  /// testing switches: which endpoints count as public).
+  fn browser_args() -> String {
+    #[cfg(feature = "e2e")]
+    if std::env::var_os("ORB_USER_DATA").is_some() {
+      if let Ok(more) = std::env::var("ORB_E2E_BROWSER_ARGS") {
+        return format!("{ARGS} {more}");
+      }
+    }
+    ARGS.to_string()
+  }
   /// A page that has not opened by then frees its place (the engine stops waiting at 30 s).
   const OPEN_TIMEOUT: Duration = Duration::from_secs(35);
   /// Run on every document and frame before the page's own scripts: what a click of the agent (a real user gesture)
@@ -261,9 +276,9 @@ mod imp {
   const NETWORK_PARAMS: PCWSTR = w!(r#"{"maxTotalBufferSize":0,"maxResourceBufferSize":0}"#);
   const ATTACH_PARAMS: PCWSTR = w!(r#"{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true}"#);
 
-  /// Checks where every answer of the page really came from (browser_rules::rebound). WebView2 says it only once the
-  /// answer has arrived, so the request itself has gone out: the page is closed before the engine can read it, and the
-  /// name is refused from then on. Frames of other sites and workers are DevTools targets of their own: each is watched
+  /// Checks where every answer of the page really came from (browser_rules::rebound), behind Chromium's own refusal
+  /// (ARGS) for what that lets through. WebView2 says it only once the answer has arrived, so such a request has gone
+  /// out: the page is closed before the engine can read it, and the name is refused from then on. Frames of other sites and workers are DevTools targets of their own: each is watched
   /// the same way before it runs. Rust's own calls, not through the engine's list of methods.
   unsafe fn watch_addresses(id: u32, core: &ICoreWebView2, emit: &Emit, receivers: &mut Vec<ICoreWebView2DevToolsProtocolEventReceiver>) -> windows::core::Result<()> {
     let mut token = 0i64;
@@ -486,7 +501,7 @@ mod imp {
     let _ = std::fs::create_dir_all(&dir);
     let options = CoreWebView2EnvironmentOptions::default();
     // SAFETY: the options object is ours and not shared yet.
-    unsafe { options.set_additional_browser_arguments(ARGS.to_string()) };
+    unsafe { options.set_additional_browser_arguments(browser_args()) };
     let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(|hr, env| {
       env_done(hr.map_err(|e| e.to_string()).and_then(|_| env.ok_or_else(|| "sin entorno".to_string())));
       Ok(())

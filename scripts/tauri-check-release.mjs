@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const MARKS = ['ORB_E2E_CDP_PORT', 'ORB_HIDDEN_WINDOW', 'ORB_UPDATE_URL', 'ORB_TRACE'];
+const MARKS = ['ORB_E2E_CDP_PORT', 'ORB_HIDDEN_WINDOW', 'ORB_E2E_BROWSER_ARGS', 'ORB_UPDATE_URL', 'ORB_TRACE'];
 const TEST_PUBKEY = () => fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'actualizador-prueba.key.pub'), 'utf8').trim();
 
 if (process.argv.includes('--build-e2e')) {

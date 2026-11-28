@@ -138,6 +138,29 @@ Part of [How Orb works](../ARCHITECTURE.md).
   fails when the Tauri pin changes without this being re-checked, and, when the crate source is on disk, when the
   invoke-key script stops being main-frame-only. Review it on every Tauri bump.
 
+## The agents' browser and this network (DNS rebinding)
+
+A public page an agent opens must not reach what listens on this PC or its network, also when its own name is later
+resolved to a local address.
+
+- **Refused before it is sent:** the agents' browser turns on Chromium's Local Network Access checks (`ARGS` in
+  `src-tauri/src/browser.rs`; WebView2 also needs its own feature, `msWebViewAllowLocalNetworkAccessChecks`, without
+  which every such request goes through). Chromium checks the address of each connection: from an insecure public page
+  the request is blocked; from a secure one it needs a permission that is never given. Fetches, images, frames, dedicated
+  and shared workers and WebSockets are covered. `test/tauri-navegador-red-local.e2e.mjs` proves it on the installed
+  WebView2 runtime without leaving the PC; run it again when the runtime or `ARGS` change, as the feature is Microsoft's.
+- **Local development is not affected** for a page loaded from this PC, nor for an address the agent opens (a navigation
+  is not checked). A public page whose scripts call `localhost` is refused, and so is a page of the local network that
+  calls this PC.
+- **Second check, on every response (`browser_rules::rebound`):** a name that had answered from a public address since
+  Orb started and now answers from a local one (private, loopback, link-local, 100.64.0.0/10) closes the page before the
+  agent reads it, and the name stays refused. Names that only ever answer locally, local suffixes (`.ts.net` included)
+  and names in the hosts file are left alone.
+- **What remains:** a top-level navigation to a local address is still sent (its answer is not readable by the page that
+  asked for it). Chromium lets an `https` page reach its own origin wherever it resolves, which a local service can only
+  answer with a valid certificate for that name. Connections through a proxy and WebRTC are not covered by the proof
+  above.
+
 ## Opening an editor: the program is checked first (3.8.8)
 
 «Open in» (VS Code, Cursor, JetBrains, Windsurf, Zed) goes through `host.openEditor` in `src-tauri/src/host.rs`, which now

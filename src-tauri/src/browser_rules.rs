@@ -51,16 +51,19 @@ fn resolves_here(host: &str, port: u16) -> bool {
 
 // ---- DNS rebinding: a name is looked up again for each connection, so what it resolved to when it was checked says
 // nothing about where an answer came from. The address actually connected to is checked on every response (browser.rs).
+// A rebinding needs the name to answer from a public address first (that serves the attacker's page) and from a local
+// one later. Names that only ever answer locally (a router's, an intranet's, *.nip.io in development) are left alone.
 
 /// Names that only mean this PC or this network: they may answer from a private address, as an IP written in the
 /// address may. Single-label names too.
-const LOCAL_SUFFIXES: [&str; 8] = [".localhost", ".local", ".localdomain", ".lan", ".home", ".home.arpa", ".internal", ".test"];
+const LOCAL_SUFFIXES: [&str; 9] = [".localhost", ".local", ".localdomain", ".lan", ".home", ".home.arpa", ".internal", ".test", ".ts.net"];
 fn local_name(name: &str) -> bool {
   !name.contains('.') || LOCAL_SUFFIXES.iter().any(|s| name.ends_with(s))
 }
 fn local_address(ip: std::net::IpAddr) -> bool {
   match ip.to_canonical() {
-    std::net::IpAddr::V4(a) => a.is_loopback() || a.is_private() || a.is_link_local() || a.octets()[0] == 0,
+    // 100.64.0.0/10: carrier-grade NAT, which Tailscale uses.
+    std::net::IpAddr::V4(a) => a.is_loopback() || a.is_private() || a.is_link_local() || a.octets()[0] == 0 || (a.octets()[0] == 100 && a.octets()[1] & 0xc0 == 64),
     std::net::IpAddr::V6(a) => a.is_loopback() || a.is_unspecified() || a.segments()[0] & 0xfe00 == 0xfc00 || a.segments()[0] & 0xffc0 == 0xfe80,
   }
 }
@@ -68,7 +71,12 @@ fn local_address(ip: std::net::IpAddr) -> bool {
 fn in_hosts_file(content: &str, name: &str) -> bool {
   content.lines().any(|l| l.split('#').next().unwrap_or("").split_whitespace().skip(1).any(|n| n.trim_end_matches('.').eq_ignore_ascii_case(name)))
 }
-/// A Network.responseReceived whose public name answered from a private, loopback or link-local address: (address, name).
+/// Names that have answered from a public address since Orb started. Once full, every name counts as one of them: a
+/// page cannot make room for its own rebinding.
+static SEEN_PUBLIC: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+const MAX_SEEN: usize = 20_000;
+/// A Network.responseReceived whose name answered from a private, loopback or link-local address after having answered
+/// from a public one: (address, name). Remembers the public answers.
 /// Only when the port connected to is the address's own: through a proxy (often on this PC) the remote end is the
 /// proxy's, while a rebound name cannot change the port. `hosts` reads the hosts file, only when needed.
 pub fn rebound(params: &str, hosts: impl FnOnce() -> String) -> Option<(String, String)> {
@@ -83,7 +91,22 @@ pub fn rebound(params: &str, hosts: impl FnOnce() -> String) -> Option<(String, 
   let ip = r.get("remoteIPAddress")?.as_str()?.trim_start_matches('[').trim_end_matches(']');
   let ip: std::net::IpAddr = ip.split('%').next()?.parse().ok()?;
   let port = r.get("remotePort")?.as_u64()?;
-  if local_name(&name) || !local_address(ip) || u.port_or_known_default().map(u64::from) != Some(port) || in_hosts_file(&hosts(), &name) {
+  if local_name(&name) || u.port_or_known_default().map(u64::from) != Some(port) {
+    return None;
+  }
+  {
+    let mut seen = SEEN_PUBLIC.lock().unwrap();
+    if !local_address(ip) {
+      if seen.len() < MAX_SEEN {
+        seen.insert(name);
+      }
+      return None;
+    }
+    if !seen.contains(&name) && seen.len() < MAX_SEEN {
+      return None;
+    }
+  }
+  if in_hosts_file(&hosts(), &name) {
     return None;
   }
   Some((url.to_string(), name))
@@ -523,25 +546,44 @@ mod tests {
   }
 
   #[test]
-  fn a_public_name_answering_from_this_network_is_caught() {
+  fn a_public_name_that_moves_to_this_network_is_caught() {
     let event = |url: &str, ip: &str, port: u16| json!({ "response": { "url": url, "remoteIPAddress": ip, "remotePort": port } }).to_string();
     let hosts = || "# 10.0.0.1 comentado.example.com\n127.0.0.1  miweb.example.com otra.example.com # nota\n".to_string();
     let caught = |url: &str, ip: &str, port: u16| rebound(&event(url, ip, port), hosts);
-    for ip in ["127.0.0.1", "[::1]", "::ffff:127.0.0.1", "10.1.2.3", "172.16.0.9", "192.168.1.1", "169.254.169.254", "0.0.0.0", "[fe80::1%4]", "fd00::5"] {
+    assert_eq!(caught("https://evil.example.com/", "93.184.216.34", 443), None);
+    for ip in ["127.0.0.1", "[::1]", "::ffff:127.0.0.1", "10.1.2.3", "172.16.0.9", "192.168.1.1", "169.254.169.254", "0.0.0.0", "100.64.0.1", "100.127.255.254", "[fe80::1%4]", "fd00::5"] {
       assert_eq!(caught("https://Evil.Example.com./x", ip, 443), Some(("https://Evil.Example.com./x".to_string(), "evil.example.com".to_string())), "{ip}");
     }
+    assert_eq!(caught("http://comentado.example.com:3000/", "93.184.216.34", 3000), None);
     assert!(caught("http://comentado.example.com:3000/", "127.0.0.1", 3000).is_some());
     // Public answers, and every local address written or named as such.
-    for ip in ["93.184.216.34", "[2606:2800:220:1::1]", "100.64.0.1", "172.32.0.1", ""] {
+    for ip in ["93.184.216.34", "[2606:2800:220:1::1]", "100.63.255.254", "100.128.0.1", "172.32.0.1", ""] {
       assert_eq!(caught("https://evil.example.com/", ip, 443), None, "{ip}");
     }
-    for host in ["localhost", "app.localhost", "127.0.0.1", "[::1]", "192.168.1.20", "nas", "equipo.local", "web.test", "api.internal", "router.lan", "casa.home.arpa", "miweb.example.com", "otra.example.com"] {
+    for host in ["localhost", "app.localhost", "127.0.0.1", "[::1]", "192.168.1.20", "nas", "equipo.local", "web.test", "api.internal", "router.lan", "casa.home.arpa", "equipo.tail1234.ts.net", "miweb.example.com", "otra.example.com"] {
       let ip = if host == "[::1]" { "[::1]" } else { "127.0.0.1" };
+      assert_eq!(caught(&format!("http://{host}:5173/"), "93.184.216.34", 5173), None, "{host}");
       assert_eq!(caught(&format!("http://{host}:5173/"), ip, 5173), None, "{host}");
     }
-    // Through a proxy the other end is the proxy's port.
+    // Through a proxy the other end is the proxy's port: neither caught nor counted as a public answer.
     assert_eq!(caught("https://evil.example.com/", "127.0.0.1", 8888), None);
+    assert_eq!(caught("https://proxy.example.com/", "93.184.216.34", 8888), None);
+    assert_eq!(caught("https://proxy.example.com/", "127.0.0.1", 443), None);
     assert_eq!(rebound("no es json", hosts), None);
+  }
+
+  #[test]
+  fn a_name_that_only_answers_locally_is_left_alone() {
+    let event = |url: &str, ip: &str| json!({ "response": { "url": url, "remoteIPAddress": ip, "remotePort": 80 } }).to_string();
+    for (host, ip) in [("fritz.box", "192.168.178.1"), ("localtest.me", "127.0.0.1"), ("app.192.168.1.5.nip.io", "192.168.1.5"), ("10.0.0.7.sslip.io", "10.0.0.7"), ("nas.abc123.plex.direct", "192.168.1.9"), ("intranet.empresa.com", "10.20.30.40")] {
+      for _ in 0..2 {
+        assert_eq!(rebound(&event(&format!("http://{host}/"), ip), String::new), None, "{host}");
+      }
+    }
+    // Another name's public answer says nothing about these.
+    assert_eq!(rebound(&event("http://publico.example.net/", "93.184.216.34"), String::new), None);
+    assert_eq!(rebound(&event("http://fritz.box/", "192.168.178.1"), String::new), None);
+    assert!(rebound(&event("http://publico.example.net/", "192.168.178.1"), String::new).is_some());
   }
 
   #[test]
