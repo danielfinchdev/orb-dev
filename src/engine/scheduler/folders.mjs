@@ -175,7 +175,7 @@ No hagas commit, merge, rebase ni cambies de rama: deja los cambios en los archi
       // that fails note it as an orphan so the next startup (pruneCopies) clears it.
       try { this.sessions.closeLive(task.session_id); } catch (error) { this.log(`cerrar proceso #${task.id}: ${error.message}`); }
       const removeCopy = async () => {
-        const r = await g('worktree', 'remove', '--force', workdir);
+        const r = await g('-c', 'core.longpaths=true', 'worktree', 'remove', '--force', workdir);
         if (r.status !== 0) {
           this.log(`quitar copia #${task.id}: ${r.stderr.trim()}`);
           try { fs.rmSync(workdir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); await g('worktree', 'prune'); } catch (error) {

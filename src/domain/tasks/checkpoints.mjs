@@ -870,7 +870,7 @@ export function prepareWorkdir(task, project, worktrees, deps = []) {
       const snap = snapshotCommit(repoRoot(project.path));
       if (snap) { base = snap.commit; notes.push(`La copia incluye los ${snap.files} archivo(s) sin commitear de la carpeta principal (commit «punto de partida»).`); }
     }
-    const res = exists ? git(project.path, 'worktree', 'add', workdir, branch) : git(project.path, 'worktree', 'add', '-b', branch, workdir, ...(base ? [base] : []));
+    const res = exists ? git(project.path, '-c', 'core.longpaths=true', 'worktree', 'add', workdir, branch) : git(project.path, '-c', 'core.longpaths=true', 'worktree', 'add', '-b', branch, workdir, ...(base ? [base] : []));
     if (res.status !== 0) throw new Error(tr('msg.workspace.worktreeFailed', { error: res.stderr.trim() }));
     for (const dep of exists ? [] : toMerge) {
       const merge = git(workdir, ...ORB_GIT, 'merge', '--no-edit', '-m', `orb: trae el trabajo de la tarea #${dep.id}`, dep.branch);

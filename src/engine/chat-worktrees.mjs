@@ -145,7 +145,7 @@ export class ChatWorktrees {
     const prefix = git(project.path, 'rev-parse', '--show-prefix').stdout.trim().replace(/[\\/]$/, '');
     const info = { project: project.name, repo: project.path, path: dir, branch, base: from === 'HEAD' ? (git(project.path, 'rev-parse', '--abbrev-ref', 'HEAD').stdout.trim() || 'HEAD') : from, baseSha: sha, prefix, at: new Date().toISOString(), ...(extra ?? {}) };
     if (extra) this.board.settingJson(KEY(id), info);
-    const res = git(project.path, 'worktree', 'add', '-b', branch, dir, sha);
+    const res = git(project.path, '-c', 'core.longpaths=true', 'worktree', 'add', '-b', branch, dir, sha);
     if (res.status !== 0) { if (extra) this.board.settingJson(KEY(id), null); throw new Error(tr('msg.workspace.worktreeFailed', { error: res.stderr.trim() })); }
     this.board.settingJson(KEY(id), info);
     return { cwd: prefix ? path.join(dir, prefix) : dir, info };
@@ -233,7 +233,7 @@ export class ChatWorktrees {
       if (!st.gone) {
         // git itself refuses a folder with changes; `--force` only after the user said so. With no repository left (the
         // project is gone) the folder is an orphan: managed() above guarantees it is Orb's own, and st.dirty was checked.
-        const r = repo ? await gitAsync(repo, {}, 'worktree', 'remove', ...(force ? ['--force'] : []), '--', info.path) : { status: 1, stderr: '' };
+        const r = repo ? await gitAsync(repo, {}, '-c', 'core.longpaths=true', 'worktree', 'remove', ...(force ? ['--force'] : []), '--', info.path) : { status: 1, stderr: '' };
         if (r.status !== 0 && !repo) {
           try { fs.rmSync(info.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch (error) { return { removed: false, kept: 'locked', error: error.message }; }
         } else if (r.status !== 0) {
@@ -274,7 +274,7 @@ export class ChatWorktrees {
     }
     await gitAsync(info.repo, {}, 'worktree', 'prune');
     const has = (await gitAsync(info.repo, {}, 'rev-parse', '--verify', '--quiet', `refs/heads/${info.branch}`)).status === 0;
-    const r = has ? await gitAsync(info.repo, {}, 'worktree', 'add', '--', info.path, info.branch) : await gitAsync(info.repo, {}, 'worktree', 'add', '-b', info.branch, '--', info.path, info.baseSha);
+    const r = has ? await gitAsync(info.repo, {}, '-c', 'core.longpaths=true', 'worktree', 'add', '--', info.path, info.branch) : await gitAsync(info.repo, {}, '-c', 'core.longpaths=true', 'worktree', 'add', '-b', info.branch, '--', info.path, info.baseSha);
     if (r.status !== 0) throw new Error(tr('msg.workspace.worktreeFailed', { error: r.stderr.trim() }));
     const { removed, ...rest } = info; this.board.settingJson(KEY(id), rest);
     return { restored: true };
