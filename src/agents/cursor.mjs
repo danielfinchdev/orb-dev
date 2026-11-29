@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { IS_WIN, firstFile, inPath, appDataDirs, userHome, readOutput } from '../platform/proc.mjs';
-import { clip, describeInput, mcpEnvByRef } from './common.mjs';
+import { clip, describeInput, mcpEnvByRef, isAuthFailure } from './common.mjs';
 import { Turn, spawnAgent, killTree, onProcessEnd } from './live.mjs';
 import { tr } from '../platform/context.mjs';
 import { isModelLimitText, parseReset, untilText } from '../domain/usage/budget.mjs';
@@ -334,11 +334,12 @@ export function createLive(o) {
       if (streamed.trim()) { onEvent({ type: 'item', role: 'assistant', kind: 'text', body: streamed }); current.addText(streamed); }
       const stderr = child.stderrText();
       if (!current.done) {
-        const msg = current.text || tr('sys.agents.exitedCode', { name: 'Cursor', code, detail: stderr.trim().split('\n').slice(-3).join(' ') }).trim();
+        const signedOut = code !== 0 && !current.text && isAuthFailure(stderr);
+        const msg = signedOut ? tr('sys.agents.notSignedIn', { name: 'Cursor' }) : current.text || tr('sys.agents.exitedCode', { name: 'Cursor', code, detail: stderr.trim().split('\n').slice(-3).join(' ') }).trim();
         // the CLI ends with the usage limit on its error output (ActionRequiredError), not as a result.
-        const limit = code !== 0 ? limitOf(stderr) : null;
+        const limit = code !== 0 && !signedOut ? limitOf(stderr) : null;
         if (code !== 0 && !current.text && !limit) onEvent({ type: 'item', role: 'error', kind: 'text', body: clip(msg, 3000) });
-        current.finish({ isError: code !== 0, final: limit && current.text ? `${current.text}\n${limit.text}` : msg, limit });
+        current.finish({ isError: code !== 0, ...(signedOut ? { notSignedIn: true } : {}), final: limit && current.text ? `${current.text}\n${limit.text}` : msg, limit });
       }
     });
     child.on('error', (error) => { if (!current.done) current.finish({ isError: true, final: tr('sys.agents.startFailed', { name: 'Cursor', error: error.message }) }); });

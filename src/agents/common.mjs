@@ -31,6 +31,10 @@ export function mcpEnvByRef(servers, ref) {
   return { servers: out, env };
 }
 
+// The CLI's own words when it has no signed-in account (Cursor: «Authentication required. Please run 'agent login'»).
+// Matched loosely so a wording change in the CLI keeps working; only the stderr text is looked at, never a credential.
+export const isAuthFailure = (text) => /authentication required|not (?:logged|signed) in|(?:agent|cursor-agent) login/i.test(String(text ?? ''));
+
 // Bounded text for the UI (tool inputs and outputs can be huge).
 export const clip = (value, max = 4000) => {
   const s = typeof value === 'string' ? value : JSON.stringify(value ?? '');

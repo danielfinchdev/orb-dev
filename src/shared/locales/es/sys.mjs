@@ -274,6 +274,7 @@ export default {
   'sys.scheduler.finishError': 'Error interno al cerrar la tarea: {error}',
   'sys.sessions.starting': 'iniciando…',
   'sys.agents.cursorModelLimit': 'Tu plan de Cursor no tiene uso del modelo {model} hasta las {when}. Elige otro modelo, por ejemplo Auto.',
+  'sys.agents.notSignedIn': '{name} no tiene la sesión iniciada en este PC. Inicia sesión en Ajustes › Agentes y cuentas › {name} y vuelve a lanzar la tarea.',
   'sys.agents.cursorLimit': 'Cursor ha alcanzado el límite de uso de tu plan hasta las {when}.',
   'sys.agents.orbTool.progress': 'Progreso de la tarea',
   'sys.agents.orbTool.status.done': 'hecha',

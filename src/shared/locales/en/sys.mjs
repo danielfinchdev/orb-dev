@@ -270,6 +270,7 @@ export default {
   'sys.scheduler.finishError': 'Internal error while closing the task: {error}',
   'sys.sessions.starting': 'starting…',
   'sys.agents.cursorModelLimit': 'Your Cursor plan has no usage left for the model {model} until {when}. Choose another model, such as Auto.',
+  'sys.agents.notSignedIn': '{name} is not signed in on this PC. Sign in under Settings › Agents and accounts › {name} and run the task again.',
   'sys.agents.cursorLimit': 'Cursor has reached your plan’s usage limit until {when}.',
   'sys.agents.orbTool.progress': 'Task progress',
   'sys.agents.orbTool.status.done': 'done',
