@@ -334,10 +334,11 @@ export function createLive(o) {
       if (streamed.trim()) { onEvent({ type: 'item', role: 'assistant', kind: 'text', body: streamed }); current.addText(streamed); }
       const stderr = child.stderrText();
       if (!current.done) {
-        const signedOut = code !== 0 && !current.text && isAuthFailure(stderr);
+        // the CLI ends with the usage limit on its error output (ActionRequiredError), not as a result. A limit wins over
+        // a sign-in hint in the same output: the task then waits for the reset instead of asking for a login.
+        const limit = code !== 0 ? limitOf(stderr) : null;
+        const signedOut = code !== 0 && !limit && !current.text && isAuthFailure(stderr);
         const msg = signedOut ? tr('sys.agents.notSignedIn', { name: 'Cursor' }) : current.text || tr('sys.agents.exitedCode', { name: 'Cursor', code, detail: stderr.trim().split('\n').slice(-3).join(' ') }).trim();
-        // the CLI ends with the usage limit on its error output (ActionRequiredError), not as a result.
-        const limit = code !== 0 && !signedOut ? limitOf(stderr) : null;
         if (code !== 0 && !current.text && !limit) onEvent({ type: 'item', role: 'error', kind: 'text', body: clip(msg, 3000) });
         current.finish({ isError: code !== 0, ...(signedOut ? { notSignedIn: true } : {}), final: limit && current.text ? `${current.text}\n${limit.text}` : msg, limit });
       }
