@@ -1,15 +1,26 @@
 ## Download
 
-### [Descargar para Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.15/Orb-3.8.15-instalador.exe)
+### [Descargar para Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.16/Orb-3.8.16-instalador.exe)
 
-`Orb-3.8.15-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
+`Orb-3.8.16-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
 It needs Microsoft Edge WebView2, which Windows 11 and an up-to-date Windows 10 already have (if it is missing, the
 installer gets it). Since it isn't signed yet, SmartScreen warns you the first time: "More info" → "Run anyway".
 
-### [Descargar para Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.15/Orb-3.8.15-android.apk)
+### [Descargar para Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.16/Orb-3.8.16-android.apk)
 
-`Orb-3.8.15-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
+`Orb-3.8.16-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
 the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](docs/ANDROID.md).
+
+## What's new in 3.8.16
+
+### Fixed
+
+- Closing the agents' browser window now keeps it closed for the rest of that request or task; it no longer pops back each time the agent opens a page, and it hides at once even while Orb is busy.
+- Orb's assistant no longer refuses resources the owner may decide on, such as files under a free or permissive licence they accept; it does the work and notes the attribution.
+- A task's isolated copy of a project with very long paths (Android builds) is removed by git without an error.
+- After sleep, Orb's windows are repainted instead of staying black; after unlocking, they are refreshed.
+- A Cursor task that fails because Cursor is not signed in now says so and where to sign in, instead of just ending blocked.
+- Shutting Windows down no longer leaves a false "Orb has stopped" error in the log.
 
 ## What's new in 3.8.15
 
