@@ -63,7 +63,6 @@ export function createCdpBrowser({ windows, language = () => 'es', log = () => {
   const served = servePipe({
     token, T, log, actions: { ...actions, run },
     pages: { get: (key) => tabs.get(key), dead: (tab) => Boolean(tab.crashed || tab.page?.gone), why: (tab) => tab.stopped, create: (key, who) => newTab(key, who), close: (tab) => { closeTab(tab); } },
-    grabbed: (tab) => { tab.dismissed = false; }, // a new turn shows the little window again
     before(tab, action, args) { tab.used = Date.now(); tab.action = DESCRIBE[action]?.(args) ?? action; hooks.activity(tab, action); },
     // The agent's process let the page go: it waits for the conversation to use it again and then goes.
     released(tab) { hooks.release(tab); tab.timer = setTimeout(() => { if (tab.users <= 0) closeTab(tab); }, idleMs); tab.timer.unref?.(); }

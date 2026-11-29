@@ -224,6 +224,13 @@ pub fn action(app: &AppHandle, action: &str) -> Result<(), String> {
       Ok(())
     }
     "normal" | "grande" | "pildora" | "cerrar" | "loaded" | "grabar" | "parar" => {
+      // The X hides the window on this side first so the click is instant even while the engine is busy; the engine
+      // still hears it to remember the dismissal (and the e2e trace comes from its own hide call).
+      if action == "cerrar" {
+        if let Some(w) = app.get_webview_window(LABEL) {
+          let _ = w.hide();
+        }
+      }
       let engine = crate::engine::get(app);
       let a = action.to_string();
       tauri::async_runtime::spawn(async move {

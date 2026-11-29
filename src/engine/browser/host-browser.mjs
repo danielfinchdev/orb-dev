@@ -101,6 +101,9 @@ export function createHostBrowser({ waiting = () => false, restGraceMs, overAfte
 
   // ---- the little window
   let mode = 'normal'; let pipTab = null; let shown = false; let castTab = null;
+  // Closing the little window lasts for the whole conversation, not for one page: the agent opens and switches pages
+  // all the time and each of those would otherwise bring the window back.
+  const dismissed = new Set();
   let recording = null; // { tab, frames: [{ at, data }], bytes, started, timer }
   const state = () => {
     const t = pipTab;
@@ -146,12 +149,14 @@ export function createHostBrowser({ waiting = () => false, restGraceMs, overAfte
   }
   function show(tab, { force = false } = {}) {
     pipTab = tab;
-    if (!pipEnabled() || (tab.dismissed && !force)) { sendState(); casting(); return; }
+    if (!pipEnabled() || (dismissed.has(sessionOf(tab)) && !force)) { sendState(); casting(); return; }
     sendState();
     if (!shown) { shown = true; call('host.pip.show', { mode }).catch(() => {}); }
     casting();
   }
   function hide() { if (shown) { shown = false; call('host.pip.hide').catch(() => {}); } casting(); }
+  // The user's X: the window is told to hide even when the engine thinks it already is, as the two can disagree.
+  function dismiss() { if (pipTab) dismissed.add(sessionOf(pipTab)); shown = false; call('host.pip.hide').catch(() => {}); casting(); }
   function setMode(next) {
     if (!MODES.includes(next)) return;
     mode = next;
@@ -196,12 +201,13 @@ export function createHostBrowser({ waiting = () => false, restGraceMs, overAfte
 
   const browser = createCdpBrowser({
     windows, language, log, idleMs,
-    onActivity(tab, action) { turns.look(sessionOf(tab)); if (action === 'open') { tab.dismissed = false; show(tab, { force: true }); } else show(tab); },
+    onActivity(tab, action) { turns.look(sessionOf(tab)); show(tab, { force: action === 'open' && !dismissed.has(sessionOf(tab)) }); },
     onUpdate(tab) { if (tab === pipTab) sendState(); },
     // The agent's process let the page go: the little window keeps its last picture for a moment and hides.
     onRelease(tab) { settleRest(); clearTimeout(tab.hideTimer); tab.hideTimer = setTimeout(() => { if (tab.users <= 0 && tab === pipTab) hide(); }, LINGER_MS); tab.hideTimer.unref?.(); },
     onClose(tab) {
       clearTimeout(tab.hideTimer);
+      if (!browser.tabs().some((t) => t !== tab && sessionOf(t) === sessionOf(tab))) dismissed.delete(sessionOf(tab));
       if (recording?.tab === tab) stopRecording();
       if (tab === castTab) { castTab = null; tab.offFrame?.(); latest = null; }
       if (tab !== pipTab) return;
@@ -221,7 +227,7 @@ export function createHostBrowser({ waiting = () => false, restGraceMs, overAfte
     },
     // A permission was asked or answered in some conversation.
     attention: () => casting(),
-    turn: (session, running) => turns.set(String(session), Boolean(running)),
+    turn: (session, running) => { if (!running) dismissed.delete(String(session)); turns.set(String(session), Boolean(running)); },
     // The little window's buttons, and Ajustes › «Ver el navegador» (show): answers with the state. Point (x, y:
     // fractions of the picture, checked by the app too), grabar / parar.
     pip(action, args = {}) {
@@ -231,8 +237,8 @@ export function createHostBrowser({ waiting = () => false, restGraceMs, overAfte
       if (action === 'grabar') startRecording();
       else if (action === 'parar') stopRecording();
       else if (MODES.includes(action)) setMode(action);
-      else if (action === 'cerrar') { if (pipTab) pipTab.dismissed = true; hide(); }
-      else if (action === 'show' && pipTab) show(pipTab, { force: true });
+      else if (action === 'cerrar') dismiss();
+      else if (action === 'show' && pipTab) { dismissed.clear(); show(pipTab, { force: true }); }
       else if (action === 'loaded') sendState();
       return { ...browser.state(), pip: shown };
     },
