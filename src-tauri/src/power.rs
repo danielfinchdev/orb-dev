@@ -42,9 +42,10 @@ pub fn needs_repaint(msg: u32, wparam: usize) -> bool {
 }
 
 /// WebView2 can stay black after resume or unlock although its processes are alive: it is told its parent moved,
-/// hidden and shown again, and the window is invalidated. Best effort: a hidden window is never shown, focus is never taken.
+/// hidden and shown again (only after a real sleep: `resumed`, as an unlock happens often and the toggle may flicker),
+/// and the window is invalidated. Best effort: a hidden window is never shown, focus is never taken.
 #[cfg(windows)]
-fn repaint_windows() {
+fn repaint_windows(resumed: bool) {
   use tauri::Manager;
   let Some(app) = APP.get().cloned() else { return };
   // Off the window procedure, and a moment later: the display is not always back right at the resume.
@@ -61,8 +62,10 @@ fn repaint_windows() {
         unsafe {
           let c = wv.controller();
           let _ = c.NotifyParentWindowPositionChanged();
-          let _ = c.SetIsVisible(false);
-          let _ = c.SetIsVisible(true);
+          if resumed {
+            let _ = c.SetIsVisible(false);
+            let _ = c.SetIsVisible(true);
+          }
           if let Some(h) = hwnd {
             use windows::Win32::Graphics::Gdi::{RedrawWindow, RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW};
             let _ = RedrawWindow(Some(windows::Win32::Foundation::HWND(h as _)), None, None, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_FRAME);
@@ -192,7 +195,7 @@ unsafe extern "system" fn subclass(
     lock_master(msg == WM_POWERBROADCAST);
   }
   if needs_repaint(msg, wparam.0) {
-    repaint_windows();
+    repaint_windows(msg == WM_POWERBROADCAST);
   }
   if msg == WM_NCDESTROY {
     // SAFETY: the window being destroyed is the one registered.
