@@ -139,7 +139,7 @@ function decideNow({ permission = 'editar', tool, kind, command = '', paths = []
   }
   if (cls === 'exec') {
     // a command that is only read-only searches (exemptions.mjs) cannot write: its words are not parts that run elsewhere
-    const away = permission === 'probar' || search ? null : writesOutside(command, cwd, roots, asRedirected);
+    const away = search ? null : writesOutside(command, cwd, roots, asRedirected, permission === 'probar');
     // «away» also keeps folder deletes and git rewrites inside the project in «Auto», so only the question is gated.
     const askAway = isRailOn('fuera-del-proyecto') ? away : null;
     if (auto) {

@@ -2,7 +2,8 @@
 import os from 'node:os';
 import path from 'node:path';
 import { STAGING_DIR } from '../../../platform/paths.mjs';
-import { bare, expandEnv, lastName, pathWords, unescaped, unq, unwrapShell, winPath, workDirs } from './shell-text.mjs';
+import { gitReadsOnly, parseGit } from './git-elsewhere.mjs';
+import { bare, expandEnv, lastName, pathWords, unq, unwrapShell, winPath, workDirs } from './shell-text.mjs';
 import { localPath, norm, realOf, rootsOf } from './roots.mjs';
 import { GLOB, globRe } from './core-access.mjs';
 
@@ -68,11 +69,6 @@ const WRITERS = /^(rm|rmdir|rd|del|erase|remove-item|ri|mv|move|move-item|mi|cp|
 const COPY_DEST = /^(cp|copy|copy-item|cpi|xcopy)$/i;
 // Programs that only look: a part of a command that runs in a folder outside the project with one of these is fine.
 const LOOKERS = /^(ls|dir|cat|type|more|less|head|tail|wc|get-childitem|gci|get-content|gc|get-item|gi|select-string|sls|rg|grep|findstr|find|tree|pwd|echo|write-output|write-host|test-path|resolve-path|get-location|where|which|stat|file|du|cd|chdir|pushd|popd|set-location|sl|push-location|pop-location)$/i;
-const GIT_LOOK = /^(status|log|diff|show|branch|rev-parse|ls-files|remote|describe|blame|config|fetch|check-ignore|merge-base|ls-tree)$/i;
-// These only look unless told to write a file (--output, or any abbreviation of it) or to run gpg (%G placeholders,
-// %(signature)). Judged on the whole command with its quotes and escapes taken out, and a variable anywhere leaves them unjudged.
-const GIT_LOOK_GUARDED = /^(for-each-ref|shortlog|rev-list)$/i;
-const gitLooks = (command, sub) => GIT_LOOK.test(sub) || (GIT_LOOK_GUARDED.test(sub) && !/--ou|%G|%\(signature|\$/i.test(unescaped(command).replace(/\\/g, '')));
 const WIN_TOOLS = /^(xcopy|robocopy|copy|move|del|erase|rd|rmdir|md|mkdir|ren|rename|attrib|icacls|takeown|mklink)$/i;
 const targetsOf = (exe, ws) => {
   const args = []; let dest = null;
@@ -105,11 +101,19 @@ export function partAt(parts, at) {
   const all = parts.filter((p) => p.words.length);
   return { dir: null, alts: [...new Set(all.flatMap((p) => p.alts))], unknown: all.some((p) => p.unknown) };
 }
-export function writesOutside(command, cwd, roots, redirectText = command) {
+// What git is pointed at (-C, --git-dir, --work-tree, GIT_DIR, GIT_WORK_TREE) when that is outside the project: { what } or null.
+function gitPointsElsewhere(g, dir, roots) {
+  let base = dir;
+  for (const c of g.dirs.C) { if (!insideProject(c, base, roots)) return { what: c }; base = resolveTarget(c, base) ?? base; }
+  for (const d of [g.dirs.gitDir, g.dirs.workTree]) if (d !== null && !insideProject(d, base, roots)) return { what: d };
+  return null;
+}
+// gitOnly: a read-only task writes nothing else outside (build folders are judged by writesBuildOutside); only git in another repository is.
+export function writesOutside(command, cwd, roots, redirectText = command, gitOnly = false) {
   if (!roots) return null;
   const c = expandEnv(unwrapShell(command));
   const rt = expandEnv(unwrapShell(redirectText));
-  const redirects = redirectsOf(rt);
+  const redirects = gitOnly ? [] : redirectsOf(rt);
   const cparts = workDirs(c, cwd);
   const rparts = redirects.length ? (rt === c ? cparts : workDirs(rt, cwd)) : [];
   for (const { raw, at } of redirects) {
@@ -120,12 +124,15 @@ export function writesOutside(command, cwd, roots, redirectText = command) {
     if (!part.words.length) continue;
     const exe = String(part.words[0]).replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
     const here = Boolean(part.dir) && insideProject(part.dir, null, roots);
-    const sub = part.words.find((w, i) => i > 0 && !w.startsWith('-')) ?? '';
-    if (!here && !LOOKERS.test(exe) && !(exe === 'git' && gitLooks(c, sub))) return { what: part.dir ?? exe };
-    if (exe === 'git') {
-      const at = part.words.indexOf('-C');
-      if (at > 0 && !insideProject(part.words[at + 1] ?? '', part.dir, roots) && !gitLooks(c, part.words[at + 2] ?? '')) return { what: part.words[at + 1] ?? 'git -C' };
+    const g = parseGit(part.rawWords);
+    if (g) {
+      // git in another repository (a folder outside the project by cd, -C, --git-dir, GIT_DIR…): only forms known to read
+      const pointed = gitPointsElsewhere(g, part.dir, roots);
+      if ((!here || pointed) && !gitReadsOnly(g, c)) return { what: !here ? (part.dir ?? exe) : pointed.what };
+      continue;
     }
+    if (gitOnly) continue;
+    if (!here && !LOOKERS.test(exe)) return { what: part.dir ?? exe };
     if (!WRITERS.test(exe)) continue;
     // a target that is a shell variable (`Set-Content $f`, `Out-File -FilePath $out`) cannot be placed; in a
     // part that runs inside the project it is taken as unknown, not as outside (the user could not act on «$f»). Not for
