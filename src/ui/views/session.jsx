@@ -592,7 +592,11 @@ export function SessionView({ route }) {
       </div>
       <ConversationTrail scrollRef={trail.node} />
       </div>
-      {s.kind === 'chat' ? <SubagentList blocks={blocks} sessionId={s.id} renderBlock={(b) => <SubagentBlock key={b.key} b={b} defaultOpen />} /> : null}
+      {/* the support agents and the HTML pages share at most half of the conversation's height (each also folds and scrolls on its own), so the box is never pushed out */}
+      <div className="flex max-h-1/2 min-h-0 shrink-0 flex-col overflow-y-auto" data-testid="aux-panels">
+      {s.kind === 'chat' ? <SubagentList key={s.id} blocks={blocks} sessionId={s.id} renderBlock={(b) => <SubagentBlock key={b.key} b={b} defaultOpen />} /> : null}
+      {fullPc() ? <HtmlPages sessionId={s.id} /> : null}
+      </div>
       {s.kind === 'chat' ? <SideChats id={s.id} /> : null}
       {s.kind === 'chat' ? <ChatModes id={s.id} /> : null}
       {queue.length ? (
@@ -616,7 +620,6 @@ export function SessionView({ route }) {
       <SecretCards sessionId={s.id} />
       <PrCards sessionId={s.id} />
       {s.kind === 'chat' && s.project && fullPc() ? <><CopyAskCards sessionId={s.id} /><CopyBar s={s} running={running} onChanged={refresh} /><MoveToCopyDialog sessionId={s.id} onMoved={refresh} /></> : null}
-      {fullPc() ? <HtmlPages sessionId={s.id} /> : null}
       {terminal && fullPc() ? <TerminalPanel dir={s.cwd} draft={termDraft} onDraftTaken={() => setTermDraft('')} onClose={() => setTerminal(false)} /> : null}
       {pendingComments.length ? <div className="text-muted-foreground mx-auto w-full max-w-[calc(var(--chat-max-width)+2.5rem)] shrink-0 px-5 pb-1.5 text-xs" data-testid="pending-comments">{t('turns.pending', { n: pendingComments.length })}</div> : null}
       <Composer draft={draft} onSend={send} suggestion={suggestion} onSuggestionDone={dropSuggestion} attached={images.length > 0} notice={s.kind === 'chat' && CAN_COMPACT[s.agent] === true ? <ColdNotice id={`s${s.id}`} agent={s.agent} used={s.context?.used} lastAt={s.updated_at} busy={running} compacting={compacting} onCompact={compact} onFresh={() => newChat(s.project ?? undefined)} /> : null} onStop={() => act(call('sessions.stop', { id: s.id }))} busy={running} testid="session-input"
