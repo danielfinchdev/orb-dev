@@ -63,3 +63,43 @@ test('3.8.17 redirection: ordinary code with comparisons and arrows keeps its ve
     for (const p of ['auto', 'editar']) assert.equal(run(p, cmd), 'allow', `${p}: ${cmd}`);
   }
 });
+
+// ---- the null device is the whole target, whatever closes the construct around it
+const NULL_IN = [
+  'x=$(git rev-parse HEAD 2>/dev/null)', 'echo "$(cat a 2>/dev/null)"', '(npm test 2>/dev/null)', 'echo `ls 2>/dev/null`', "bash -c 'npm test 2>/dev/null'",
+  'sh -c "ls 2>/dev/null"', 'cat < <(ls 2>/dev/null)', 'ls 2>/dev/tty', 'ls 2>/dev/stderr', 'ls >/dev/stdout', '{ ls 2>/dev/null; }', 'ls 2>/dev/null,',
+];
+for (const cmd of NULL_IN) {
+  test(`3.8.17 redirection: null device inside a construct stays allowed: ${cmd}`, () => {
+    for (const p of ['auto', 'editar', 'probar']) assert.equal(run(p, cmd), 'allow', `${p}: ${cmd}`);
+    assert.equal(writesProjectFile(cmd), false);
+  });
+}
+for (const cmd of ['@(git status 2>$null)', 'cmd /c "dir 2>nul"', "powershell.exe -Command 'git status 2>$null'", '(Get-Date 2>$null)', 'cmd /c "dir 2>NUL"']) {
+  test(`3.8.17 redirection: PowerShell null device inside a construct stays allowed: ${cmd}`, () => {
+    for (const p of ['auto', 'editar', 'probar']) assert.equal(run(p, cmd, 'PowerShell'), 'allow', `${p}: ${cmd}`);
+  });
+}
+test('3.8.17 redirection: what is left after the closers must be exactly a null device', () => {
+  for (const t of ['/dev/null/../x', '/dev/nullx', '/dev/null)x', '/dev/null/x', 'NUL.txt', 'nulx', '$nullx', 'con.txt']) {
+    assert.equal(writesProjectFile(`ls 2>${t}`), true, t);
+  }
+  for (const t of ['/dev/null/../x', '/dev/nullx', '/dev/null)x', '/dev/null/x']) {
+    for (const p of ['auto', 'editar']) assert.equal(run(p, `ls 2>${t}`), 'ask', `${p}: ${t}`);
+  }
+});
+
+// ---- a digit is an fd only at the start of a word; inside a quoted string a `>` after a word ending in a digit is text
+test('3.8.17 redirection: `>` after a word ending in a digit inside quotes is text, unquoted it is judged', () => {
+  for (const cmd of ["rg '<h1>/' src", 'git log --format="%an <%ae1>"', 'node -e "console.log(1>0)"']) {
+    assert.equal(writesProjectFile(cmd), false, cmd);
+    for (const p of ['auto', 'editar', 'probar']) assert.equal(run(p, cmd), 'allow', `${p}: ${cmd}`);
+  }
+  assert.equal(writesProjectFile('echo a1>O'), true);
+  for (const p of ['auto', 'editar']) assert.equal(run(p, `echo a1>${O}`), 'ask', p);
+});
+test('3.8.17 redirection: quotes do not hide a redirection the shell would run', () => {
+  for (const cmd of [`echo "'"; echo a1>${O}`, `echo '"'; echo a1>${O}`, `echo \\"; echo a1>${O}`, `echo "$(echo a1>${O})"`, `echo 'x'; echo a1>${O}`, `echo "x" a1>${O}`, `echo a2>${O} 'x'`, `echo it's; echo a1>${O} ;'`]) {
+    for (const p of ['auto', 'editar']) assert.equal(run(p, cmd), 'ask', `${p}: ${cmd}`);
+  }
+});

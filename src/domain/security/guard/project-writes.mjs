@@ -10,23 +10,51 @@ import { GLOB, globRe } from './core-access.mjs';
 // not a stream copy), or a cmdlet that writes a file (Out-File, Set-Content, Add-Content, New-Item -ItemType File, tee), to a
 // target that is not the null device and not inside a build folder (dist, build, out, coverage, .vite, .next, node_modules).
 const BUILD_DIR = /(^|[\\/])(dist|build|out|coverage|\.vite|\.next|\.turbo|\.cache|node_modules|tmp|temp)([\\/]|$)/i;
-const NULLISH = /^(\$null|\/dev\/null|nul|con|\/dev\/stdout|\/dev\/stderr|&\d)$/i;
+const NULLISH = /^(\$null|\/dev\/null|nul|con|\/dev\/tty|\/dev\/stdout|\/dev\/stderr|&\d)$/i;
 // Every `>` is a file redirection whatever precedes it (`2>f`, `&>f`, `*>f`, `a1>f`, `>|f`, `>&f`), so none is skipped by
 // what comes before. Only a stream copy (`>&1`, `>&-`) names no file: `&` followed by a digit or `-` never starts a target.
 const REDIRECT = />>?(?:\||&(?![\d-]))?\s*("[^"]+"|'[^']+'|[^\s|&;<>]+)/g;
+// The target may carry what closes the construct around it (`$(ls 2>/dev/null)`, `'npm test 2>/dev/null'`): those are
+// cut before comparing, and what is left must be exactly a null device.
+const isNullTarget = (t) => NULLISH.test(String(t).replace(/[)"'`}\],]+$/, ''));
+// Whether the text before `at` leaves it inside a quoted string of its own line, read the way Bash and PowerShell read
+// quotes. Anything that makes the two differ (an escape, a backtick, a `$(` inside double quotes) counts as outside.
+function insideQuotes(text, at) {
+  const pre = text.slice(text.lastIndexOf('\n', at - 1) + 1, at);
+  if (/[\\`]/.test(pre)) return false;
+  let q = null; let open = 0;
+  for (let i = 0; i < pre.length; i++) {
+    const ch = pre[i];
+    if (q) { if (ch === q) q = null; continue; }
+    // a quote glued to the end of a word (`it's`) is literal in PowerShell: only one that starts a word opens a string
+    if ((ch === '"' || ch === "'") && (i === 0 || !/\w/.test(pre[i - 1]))) { q = ch; open = i; }
+  }
+  return q !== null && !(q === '"' && pre.slice(open).includes('$('));
+}
+// The targets of the redirections of a text. A `>` that follows a digit glued to a word or a parenthesis (`<h1>/`, `%ae1>`,
+// `log(1>0)`) inside a quoted string is the string's own character, not a redirection (an fd is a digit at the start of a
+// word and is judged, quoted or not).
+function redirectTargets(text) {
+  const out = [];
+  for (const m of text.matchAll(REDIRECT)) {
+    if (/[\w(]\d$/.test(text.slice(Math.max(0, m.index - 2), m.index)) && insideQuotes(text, m.index)) continue;
+    out.push(m[1]);
+  }
+  return out;
+}
 // `redirectText`: the command as the redirections are read from (a quoted heredoc's body dropped); every other rule reads the whole command.
 export function writesProjectFile(command, redirectText = command) {
   const c = String(command ?? '');
   const to = [];
   // A redirection into a file, whatever fd or prefix it has; stream copies (`2>&1`) and null devices are not files.
-  for (const m of String(redirectText ?? '').matchAll(REDIRECT)) to.push(m[1]);
+  for (const t of redirectTargets(String(redirectText ?? ''))) to.push(t);
   // A cmdlet that writes a file: its -Path, or the first positional argument that looks like a file name.
   if (/\b(?:Out-File|Set-Content|Add-Content|tee|tee-object)\b/i.test(c) || /\bNew-Item\b[^|;&\n]*-ItemType\s+File\b/i.test(c)) {
     const named = c.match(/-(?:File)?Path\s+("[^"]+"|'[^']+'|[^\s|&;<>]+)/i);
     if (named) to.push(named[1]);
     else { const cand = (c.match(/"[^"]+"|'[^']+'|[^\s|&;<>]+/g) ?? []).map(unq).reverse().find((t) => !t.startsWith('-') && /[.\\/]/.test(t) && !/^(Out-File|Set-Content|Add-Content|tee|tee-object|New-Item)$/i.test(t)); if (cand) to.push(cand); }
   }
-  return to.map(unq).some((t) => t && !NULLISH.test(t) && !BUILD_DIR.test(t));
+  return to.map(unq).some((t) => t && !isNullTarget(t) && !BUILD_DIR.test(t));
 }
 // ---- inside or outside the project («Auto» and «Preguntar»).
 // The project: the folder of the chat or the task (or its isolated copy), core\preparacion (what an agent makes for the
@@ -81,9 +109,9 @@ const targetsOf = (exe, ws) => {
 export function writesOutside(command, cwd, roots, redirectText = command) {
   if (!roots) return null;
   const c = expandEnv(unwrapShell(command));
-  for (const m of expandEnv(unwrapShell(redirectText)).matchAll(REDIRECT)) {
-    const t = unq(m[1]);
-    if (t && !NULLISH.test(t) && !insideProject(t, cwd, roots)) return { what: t };
+  for (const raw of redirectTargets(expandEnv(unwrapShell(redirectText)))) {
+    const t = unq(raw);
+    if (t && !isNullTarget(t) && !insideProject(t, cwd, roots)) return { what: t };
   }
   for (const part of workDirs(c, cwd)) {
     if (!part.words.length) continue;
@@ -116,7 +144,7 @@ const GIT_RUNS_FILE = /(^|[\\/])\.git$|(^|[\\/])\.git[\\/]+(?:(?:worktrees|modul
 export const isGitRunsFile = (p, dir) => { const f = resolveTarget(p, dir); return GIT_RUNS_FILE.test(lastName(p)) || Boolean(f && GIT_RUNS_FILE.test(f)); };
 export function writesGitRunsFile(command, cwd, redirectText = command) {
   const c = expandEnv(unwrapShell(command));
-  for (const m of expandEnv(unwrapShell(redirectText)).matchAll(REDIRECT)) if (isGitRunsFile(unq(m[1]), cwd)) return true;
+  for (const raw of redirectTargets(expandEnv(unwrapShell(redirectText)))) if (isGitRunsFile(unq(raw), cwd)) return true;
   const exeOf = (part) => String(part.words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
   // Writers and redirections are judged on the full command; only the text scan of the other programs drops `--exclude .git`.
   if (workDirs(c, cwd).some((part) => WRITERS.test(exeOf(part)) && !DELETERS.test(exeOf(part)) && targetsOf(exeOf(part), part.words.slice(1)).some((t) => isGitRunsFile(bare(t), part.dir)))) return true;
