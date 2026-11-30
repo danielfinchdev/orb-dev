@@ -498,6 +498,7 @@
   "agents.qwen.models",
   "agents.qwen.path",
   "agents.qwen.strengths",
+  "approvalWaitAction",
   "approvalWaitMinutes",
   "assistantName",
   "autoRun",

@@ -16,7 +16,7 @@ import { ACCOUNT_COLORS, TAG_RE } from '../shared/account-marks.mjs';
 // Settings saved from the app. Only known top-level keys are accepted.
 // A connector's name as it goes into environment variable names (case does not count on Windows).
 export const connectorKey = (name) => String(name ?? '').toLowerCase().replace(/[^a-z0-9_]/g, '_');
-const EDITABLE = ['assistantName', 'userName', 'language', 'orchestrator', 'autoRun', 'maxParallel', 'perAgent', 'timeoutMinutes', 'agentOrder', 'agents', 'budget', 'policy', 'review', 'mcpServers', 'skills', 'projectRoots', 'ui', 'accounts', 'mobile', 'expert', 'browser', 'continuity', 'delegation', 'oneAtATime', 'approvalWaitMinutes', 'permissions', 'rails', 'protected', 'backup', 'tz', 'setupPending', 'git', 'suggestNext'];
+const EDITABLE = ['assistantName', 'userName', 'language', 'orchestrator', 'autoRun', 'maxParallel', 'perAgent', 'timeoutMinutes', 'agentOrder', 'agents', 'budget', 'policy', 'review', 'mcpServers', 'skills', 'projectRoots', 'ui', 'accounts', 'mobile', 'expert', 'browser', 'continuity', 'delegation', 'oneAtATime', 'approvalWaitMinutes', 'approvalWaitAction', 'permissions', 'rails', 'protected', 'backup', 'tz', 'setupPending', 'git', 'suggestNext'];
 // A `projects` scope written by hand that is not a list of texts: the texts are kept; with none left (or not a list at all)
 // the entry reaches nobody, so it is turned off instead (an empty list would mean every project).
 function tidyScope(entry) {
@@ -184,6 +184,7 @@ export function validateConfig(c) {
   }
   if (c.tz !== undefined && c.tz !== '' && !(typeof c.tz === 'string' && c.tz.length <= 64 && (() => { try { new Intl.DateTimeFormat('en', { timeZone: c.tz }); return true; } catch { return false; } })())) throw new Error(tr('msg.ctx.badAppearance', { name: 'tz' }));
   if (c.approvalWaitMinutes !== undefined) int(c.approvalWaitMinutes, 0, 240, 'approvalWaitMinutes');
+  if (c.approvalWaitAction !== undefined && !['wait', 'deny'].includes(c.approvalWaitAction)) throw new Error(tr('msg.ctx.badAppearance', { name: 'approvalWaitAction' }));
   if (c.git?.commitStyle !== undefined && !['conventional', 'repo', 'custom'].includes(c.git.commitStyle)) throw new Error(tr('msg.ctx.badCommitStyle'));
   if (c.git?.commitInstructions !== undefined && (typeof c.git.commitInstructions !== 'string' || c.git.commitInstructions.length > 2000)) throw new Error(tr('msg.ctx.badCommitStyle'));
   // «Auto» or «Preguntar» for the agents (src/domain/security/guard.mjs › globalAutonomy).

@@ -260,11 +260,17 @@ export function ApprovalWaitCard({ c }) {
   const t = useT();
   const saved = c.approvalWaitMinutes ?? 10;
   const [minutes, setMinutes] = useState(saved);
+  const savedAction = c.approvalWaitAction === 'deny' ? 'deny' : 'wait';
+  const [action, setAction] = useState(savedAction);
   return (
     <Block title={t('settings.approvalWaitTitle')} note={t('settings.approvalWaitNote')}>
       <Panel>
         <Setting label={t('settings.approvalWait')} hint={t('settings.approvalWaitHint')}>
           <Input type="number" min={0} max={240} value={minutes} onChange={(e) => setMinutes(num(e.target.value))} onBlur={() => { const next = Math.min(240, Math.max(0, minutes)); setMinutes(next); if (next !== saved) save({ approvalWaitMinutes: next }).then((r) => { if (!r) setMinutes(saved); }); }} className="w-[72px]" aria-label={`${t('settings.approvalWait')} (${t('settings.minutes')})`} data-testid="approval-wait" /><span className="text-muted-foreground text-control">{t('settings.minutes')}</span>
+        </Setting>
+        <Setting label={t('settings.approvalAction')} hint={t('settings.approvalActionHint')}>
+          <Segmented value={action} data-testid="approval-action" aria-label={t('settings.approvalAction')} onChange={(a) => { if (a !== action) { setAction(a); save({ approvalWaitAction: a }).then((r) => { if (!r) setAction(savedAction); }); } }}
+            options={[{ value: 'wait', label: t('settings.approvalActionWait'), testid: 'approval-action-wait' }, { value: 'deny', label: t('settings.approvalActionDeny'), testid: 'approval-action-deny' }]} />
         </Setting>
       </Panel>
     </Block>

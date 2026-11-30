@@ -92,6 +92,7 @@ export default {
   'schedules.tzDefault': "Orb's zone · {tz}",
   'schedules.perm': 'Permissions',
   'schedules.permHint': 'If you do not answer in {min} min, it is denied and the agent goes another way. It never gives more permission than Settings.',
+  'schedules.permHintWait': 'If you do not answer in {min} min, you are notified and the task keeps waiting. It never gives more permission than Settings.',
   'schedules.permHintNoWait': 'It waits for your answer with no time limit. It never gives more permission than Settings.',
   'schedules.perm.auto': 'As in Settings ({level})',
   'schedules.perm.ask': 'Ask me about everything',

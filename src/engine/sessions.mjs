@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { ctx, tr } from '../platform/context.mjs';
-import { approvalWaitMinutes, taskTimeoutMinutes } from '../domain/rules/rails.mjs';
+import { approvalWaitMinutes, approvalWaitAction, taskTimeoutMinutes } from '../domain/rules/rails.mjs';
+import { HOOK_WAIT_SEC } from '../agents/codex-gate.mjs';
 import { connectorKey } from '../platform/config.mjs';
 import { AGENT_LABELS } from '../platform/config-file.mjs';
 import { adapter, executable } from '../agents/index.mjs';
@@ -46,6 +47,10 @@ export { PERMISSIONS, ATTACH_DIR };
 const IMAGE_ASK = /\b(imagen|im[aá]genes|image|images|picture|ilustraci[oó]n|illustration|logo|icono|icon|dibujo|drawing|foto|photo|wallpaper|edita la imagen)\b/i;
 const IDLE_CLOSE_MS = 20 * 60_000; // a live process with nothing to do for this long is closed (it resumes on the next message)
 const WATCH_MS = Number(process.env.ORB_WATCH_MS) || 5000; // how often a running turn is checked (time limit, permissions)
+// A permission still unanswered this close to the end of Codex's hook wait is closed by Orb: when the hook runs out of time Codex
+// decides alone, so the task ends blocked here, on Orb's terms, instead.
+const HOOK_GIVE_UP_MS = Number(process.env.ORB_HOOK_GIVE_UP_MS) || (HOOK_WAIT_SEC - 30 * 60) * 1000;
+const REMIND_AGAIN_MS = Number(process.env.ORB_APPROVAL_REMIND_MS) || 4 * 3_600_000; // after the first reminder, at most one more per this time
 const now = () => new Date().toISOString();
 const parseJson = (v, fallback = null) => { try { return v ? JSON.parse(v) : fallback; } catch { return fallback; } };
 const parseRow = (row) => row && { ...row, archived: Boolean(row.archived), settled: Boolean(row.settled), titled: Boolean(row.titled), android: Boolean(row.android), context: parseJson(row.context) };
@@ -165,6 +170,8 @@ export class Sessions {
     this.onApprovalDone = () => {}; // set by the engine: that notice shows how it ended (allowed, denied, nobody answered)
     this.onAgentEnd = () => {}; // set by the API: what the engine runs for a chat ends when its agent is stopped or closed
     this.onApprovalExpired = () => {};
+    this.onApprovalOverdue = () => {}; // a permission nobody answered: (session, item, { gaveUp }) the owner is reminded, once per 4 h
+    this.reminded = new Map(); // `${session}:${request}` -> when its last reminder went
     this.onRate = () => {};     // set by the engine: the real usage each account reports (budget)
     // Sessions left "running" by a closed app: their process is gone. Marked "interrupted" so they can continue.
     board.run("UPDATE sessions SET status = 'interrupted' WHERE status = 'running'");
@@ -704,8 +711,10 @@ export class Sessions {
   }
   // a running turn, every few seconds.
   // - Time limit on working time: the minutes spent waiting for the user's permission do not count.
-  // - A task's permission that nobody answers in approvalWaitMinutes (Ajustes, 10 by default; 0 = wait for ever) is
-  //   denied, the agent is told why and goes on another way: a task never sits waiting with nobody looking.
+  // - A task's permission that nobody answers in approvalWaitMinutes (Ajustes, 10 by default; 0 = wait for ever) is by default
+  //   not denied: the task keeps waiting for the owner, who is reminded once and then at most every 4 hours. With
+  //   approvalWaitAction 'deny' it is denied instead, the agent is told why and goes on another way.
+  // - Codex's hook gives up after 24 h on its own: a bit before, Orb closes the turn and the task ends blocked (never done).
   watchRun(id, run, { timeoutMs, taskId }) {
     if (this.running.get(id) !== run) return;
     const t = Date.now();
@@ -721,14 +730,26 @@ export class Sessions {
       this.stop(id);
       return;
     }
+    if (!taskId) return;
     const waitMin = approvalWaitMinutes();
-    if (!taskId || !(waitMin > 0)) return;
+    const deny = approvalWaitAction() === 'deny';
     const waitMs = Number(process.env.ORB_APPROVAL_WAIT_MS) || waitMin * 60_000; // tests: seconds instead of minutes
     for (const [key, itemId] of [...this.approvals.entries()].filter(([k]) => k.startsWith(`${id}:`))) {
       const row = this.board.one('SELECT * FROM session_items WHERE id = ?', itemId); if (!row) continue;
       const item = parseItem(row);
-      if (item.body?.status !== 'pending' || t - Date.parse(item.at) < waitMs) continue;
+      if (item.body?.status !== 'pending') continue;
+      const age = t - Date.parse(item.at);
       const requestId = key.slice(id.length + 1);
+      if (run.agent === 'codex' && age >= HOOK_GIVE_UP_MS) { this.giveUpWaiting(id, run, { key, itemId, item, requestId }); return; }
+      if (!(waitMin > 0) || age < waitMs) continue;
+      if (!deny) {
+        const last = this.reminded.get(key);
+        if (last == null || t - last >= REMIND_AGAIN_MS) {
+          this.reminded.set(key, t);
+          try { this.onApprovalOverdue(this.get(id), item, { again: last != null }); } catch (error) { this.log(`recordatorio de permiso: ${error.message}`); }
+        }
+        continue;
+      }
       if (!this.lives.get(id)?.live.respond(requestId, 'deny')) continue;
       this.updateItem(itemId, { ...item.body, status: 'timeout' });
       try { this.onApprovalDone(this.get(id), requestId, 'timeout'); } catch { /* the chat line keeps its state */ }
@@ -737,6 +758,26 @@ export class Sessions {
       if (entry?.live.caps.steer) entry.live.steer({ text: tr('msg.sessions.approvalTimedOutAgent', { min: waitMin, title: item.body?.title ?? '' }) });
       try { this.onApprovalExpired(this.get(id), item); } catch (error) { this.log(`permiso caducado: ${error.message}`); }
     }
+    for (const key of [...this.reminded.keys()]) if (!this.approvals.has(key)) this.reminded.delete(key);
+  }
+
+  // Codex's hook is about to run out: the permission is denied cleanly and the turn ends as halted, so the task waits for
+  // review as «blocked» with the reason and what it did stays in the folder.
+  giveUpWaiting(id, run, { key, itemId, item, requestId }) {
+    const entry = this.lives.get(id);
+    const why = tr('msg.sessions.approvalHookEnds', { title: plainAction(item.body?.title ?? '', { lang: ctx.config?.language }) });
+    run.halted = { why };
+    try { entry?.live.respond(requestId, 'deny'); } catch { /* the process may be gone already */ }
+    this.updateItem(itemId, { ...item.body, status: 'timeout' });
+    this.approvals.delete(key); this.reminded.delete(key);
+    try { this.onApprovalDone(this.get(id), requestId, 'timeout'); } catch { /* the chat line keeps its state */ }
+    this.addItem(id, 'system', 'status', why);
+    this.tellStop(id, 'permission', { why, body: why });
+    try { this.onApprovalOverdue(this.get(id), item, { gaveUp: true }); } catch (error) { this.log(`permiso sin respuesta: ${error.message}`); }
+    this.emit('approval:changed', { session: id });
+    this.onAgentEnd(id);
+    Promise.resolve(entry?.live.interrupt()).catch(() => {});
+    const timer = setTimeout(() => { if (this.running.get(id) === run) this.closeLive(id); }, 8000); timer.unref?.();
   }
 
   // every open agent process asks its plan's usage now (the usage panel's «Recargar»). → promises

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { useHome, ctx, tr } from '../platform/context.mjs';
-import { approvalWaitMinutes } from '../domain/rules/rails.mjs';
+import { approvalWaitMinutes, approvalWaitAction } from '../domain/rules/rails.mjs';
 import { ensureLayout } from '../domain/workspace/home.mjs';
 import { paths } from '../platform/paths.mjs';
 import { keysOf, machineKeys } from '../platform/keys.mjs';
@@ -402,8 +402,8 @@ async function run(board, { home, version, restored, restoreFailed = null, repai
     const shown = summary && !(ctx.config.language !== 'en' && looksEnglish(summary)) ? (summary.length > 160 ? `${summary.slice(0, 160).replace(/\s+\S*$/, '')}…` : summary) : '';
     const says = shown ? tr('msg.engine.agentSays', { text: shown }) : '';
     let agent = s.agent; try { agent = adapter(s.agent).label; } catch { /* id */ }
-    board.addChat('system', tr(wait > 0 ? 'msg.engine.taskNeedsPermissionWait' : 'msg.engine.taskNeedsPermission', { id: s.task_id, agent, what, reason: item.body?.reason ?? '', min: wait }) + says,
-      { kind: 'task-approval', session: s.id, task: s.task_id, request: item.body?.id, detail: String(item.body?.title ?? '').slice(0, 2000) });
+    board.addChat('system', tr(wait > 0 ? (approvalWaitAction() === 'deny' ? 'msg.engine.taskNeedsPermissionWait' : 'msg.engine.taskNeedsPermissionRemind') : 'msg.engine.taskNeedsPermission', { id: s.task_id, agent, what, reason: item.body?.reason ?? '', min: wait }) + says,
+      { kind: 'task-approval', session: s.id, task: s.task_id, request: item.body?.id, detail: String(item.body?.title ?? '').slice(0, 4000) });
   };
   // the chat line of a task's permission shows how it ended (answered here or in the task, nobody answered, the task
   // stopped), instead of staying «pending» with buttons that no longer work.
@@ -417,6 +417,14 @@ async function run(board, { home, version, restored, restoreFailed = null, repai
   sessions.onApprovalExpired = (s, item) => {
     if (s?.kind !== 'task') return;
     board.notice(tr('msg.engine.permissionTimedOut', { id: s.task_id, title: plainAction(item.body?.title ?? '', { lang: ctx.config.language }), min: Number(ctx.config.approvalWaitMinutes ?? 10) }), 'warning');
+  };
+  // A permission nobody answered in time while the task keeps waiting (or Orb closes the wait of a Codex hook about to
+  // end): a line in the assistant's chat, which the phone receives like the permission's own line. No buttons here:
+  // the permission's own card, on the PC and on the phone, stays the place to answer.
+  sessions.onApprovalOverdue = (s, item, { gaveUp = false } = {}) => {
+    if (s?.kind !== 'task') return;
+    const title = plainAction(item.body?.title ?? '', { lang: ctx.config.language });
+    board.addChat('system', tr(gaveUp ? 'msg.engine.permissionGaveUp' : 'msg.engine.permissionStillWaiting', { id: s.task_id, title }), { kind: 'task-permission-wait', session: s.id, task: s.task_id });
   };
   // a new conversation gets its title from Orb (the lightest model of its agent), once; the quick one stays if not.
   const { autoTitle } = await import('./titles.mjs');

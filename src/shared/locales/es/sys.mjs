@@ -252,6 +252,7 @@ export default {
   'sys.agents.tool.subagent': 'Agente de apoyo: {tool}',
   'sys.agents.tool.action': 'acción',
   // Ejecución de tareas
+  'sys.scheduler.agentBusyPermission': '{name} está ocupado con la #{by}, que espera tu permiso; empezará cuando acabe',
   'sys.scheduler.agentBusy': '{name} está ocupado con la #{by}; empezará cuando acabe',
   'sys.scheduler.parallelFull': 'Ya hay {n} tareas en marcha, el máximo; empezará cuando acabe una',
   'sys.scheduler.accountOff': 'la cuenta {account} está desactivada o ya no existe',

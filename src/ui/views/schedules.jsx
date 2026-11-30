@@ -235,7 +235,7 @@ function ScheduleDialog({ schedule = null, preset = {}, onDone }) {
               {/* the level of the runs: only this PC's window sets it (the engine ignores a phone loosening it) */}
               {bridge.mobile ? null : (
                 <div className="border-border flex items-center gap-3 border-t px-3.5 py-3" data-testid="schedule-permissions">
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5"><b className="text-control font-medium">{tr('schedules.perm')}</b><span className="text-muted-foreground text-caption">{tr(wait > 0 ? 'schedules.permHint' : 'schedules.permHintNoWait', { min: wait })}</span></span>
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5"><b className="text-control font-medium">{tr('schedules.perm')}</b><span className="text-muted-foreground text-caption">{tr(wait > 0 ? (app?.approvalWaitAction === 'deny' ? 'schedules.permHint' : 'schedules.permHintWait') : 'schedules.permHintNoWait', { min: wait })}</span></span>
                   <Select caret="solid" className="max-w-[18rem]" value={v.autonomy} onValueChange={(autonomy) => set({ autonomy })} data-testid="schedule-permission"
                     options={[{ value: 'auto', label: tr('schedules.perm.auto', { level }) }, { value: 'preguntar', label: tr('schedules.perm.ask') }]} />
                 </div>

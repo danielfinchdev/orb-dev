@@ -248,6 +248,7 @@ export default {
   'sys.agents.tool.subagent': 'Support agent: {tool}',
   'sys.agents.tool.action': 'action',
   // Running tasks
+  'sys.scheduler.agentBusyPermission': '{name} is busy with #{by}, which is waiting for your permission; it will start when that ends',
   'sys.scheduler.agentBusy': '{name} is busy with #{by}; it will start when that one ends',
   'sys.scheduler.parallelFull': '{n} tasks are already running, the maximum; it will start when one ends',
   'sys.scheduler.accountOff': 'the account {account} is turned off or no longer exists',

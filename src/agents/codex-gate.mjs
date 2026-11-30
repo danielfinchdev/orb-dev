@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { IS_WIN } from '../platform/proc.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./codex-hook.mjs', import.meta.url));
-const TIMEOUT_SEC = 24 * 3600; // the hook waits for the user's answer to a card
+export const HOOK_WAIT_SEC = 24 * 3600; // the hook waits for the user's answer to a card
 
 // Each one is a statement that does nothing and keeps the command's exit status, in a form that makes Codex treat the
 // whole script as one opaque command (a variable in PowerShell, a redirection in a POSIX shell).
@@ -115,7 +115,7 @@ export function createGate({ decide, log = () => {} }) {
     pipe, command,
     // app-server's options: hooks are switched on even if the user's config turns them off. No terminal sessions: what
     // is typed into a running one (write_stdin) reaches neither the hook nor an approval; without a TTY stdin is closed.
-    args: ['-c', 'features.hooks=true', '-c', 'features.unified_exec_tty=false', '-c',`hooks.PreToolUse=[{matcher="^(Bash|view_image)$",hooks=[{type="command",command=${JSON.stringify(command)},timeout=${TIMEOUT_SEC}}]}]`],
+    args: ['-c', 'features.hooks=true', '-c', 'features.unified_exec_tty=false', '-c',`hooks.PreToolUse=[{matcher="^(Bash|view_image)$",hooks=[{type="command",command=${JSON.stringify(command)},timeout=${HOOK_WAIT_SEC}}]}]`],
     listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(pipe, () => { server.unref(); resolve(); }); }),
     // Codex ignores a hook nobody has reviewed. Only Orb's own is marked as trusted (by the hash Codex gives for it),
     // in the thread's config: never «bypass_hook_trust», which would also run a project's unreviewed hooks.

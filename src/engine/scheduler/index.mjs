@@ -344,7 +344,7 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
           const holder = [...this.running.entries()].find(([, r]) => busyOn.some((x) => x.account === r.account))?.[0];
           const name = label(ranked[0].agent);
           // what holds the agent may not be a task (a chat of its own); with nothing holding it, no account is usable now
-          const text = holder === undefined ? tr('sys.scheduler.noAccountNow', { name }) : Number.isInteger(holder) ? tr('sys.scheduler.agentBusy', { name, by: holder }) : tr('sys.scheduler.agentBusyOther', { name });
+          const text = holder === undefined ? tr('sys.scheduler.noAccountNow', { name }) : Number.isInteger(holder) ? tr(this.sessions.pendingApprovals(this.running.get(holder)?.sessionId).length ? 'sys.scheduler.agentBusyPermission' : 'sys.scheduler.agentBusy', { name, by: holder }) : tr('sys.scheduler.agentBusyOther', { name });
           this.notice(task, text, { text, code: holder === undefined ? 'noAccount' : 'agentBusy' });
         } else if (ranked.every((r) => !r.check.ok)) this.waitFor(task, ranked);
         continue;

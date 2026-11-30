@@ -30,10 +30,11 @@ export const DEFAULT_CONFIG = Object.freeze({
   perAgent: 1,
   timeoutMinutes: 60,
   // tasks work at the same time by default (each in its own copy when another one is writing in the folder, joined
-  // back by Orb when it ends); oneAtATime makes them wait for each other. approvalWaitMinutes: a task's permission that
-  // nobody answers in this time is denied and the agent goes on another way (0 = wait for ever).
+  // back by Orb when it ends); oneAtATime makes them wait for each other. approvalWaitMinutes: the time after which a task's
+  // permission nobody answers is dealt with as approvalWaitAction says (0 = wait for ever, no reminder).
   oneAtATime: false,
   approvalWaitMinutes: 10,
+  approvalWaitAction: 'wait', // after that time: 'wait' (keep waiting and remind) or 'deny'
   // how «Hacer commit…» writes its message (Ajustes › Agentes): 'conventional' (default), 'repo' (follow the repository's own
   // history) or 'custom' (commitInstructions).
   git: { commitStyle: 'conventional', commitInstructions: '' },
