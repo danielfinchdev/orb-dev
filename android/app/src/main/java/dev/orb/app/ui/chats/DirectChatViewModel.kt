@@ -112,7 +112,7 @@ class DirectChatViewModel(
     private val reloads = Channel<Unit>(Channel.CONFLATED)
     private val forkAsk = MutableStateFlow<ForkAsk?>(null)
 
-    /** The line a «Bifurcar desde aquí» was asked on, with what the PC answered. */
+    /** The line a «Duplicar chat desde aquí» was asked on, with what the PC answered. */
     val fork: StateFlow<ForkAsk?> = forkAsk
 
     /** Ids the last reload returned: the events held for them are dropped once the cache shows them. */

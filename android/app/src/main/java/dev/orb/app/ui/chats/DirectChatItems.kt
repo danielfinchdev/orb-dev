@@ -77,7 +77,7 @@ class DirectActions(
 )
 
 /**
- * The gesture that offers «Bifurcar desde aquí» on a line of text: a long press, and the same as an accessibility action
+ * The gesture that offers «Duplicar chat desde aquí» on a line of text: a long press, and the same as an accessibility action
  * for whoever cannot long-press. Off where the PC cannot copy from a line.
  */
 @Composable
@@ -127,7 +127,7 @@ private fun UserLine(m: DItem.User, state: DirectChatState, now: Long, actions: 
     }
 }
 
-/** The agent's text under its mark and name; the long press offers «Bifurcar desde aquí». */
+/** The agent's text under its mark and name; the long press offers «Duplicar chat desde aquí». */
 @Composable
 private fun AssistantLine(m: DItem.Assistant, state: DirectChatState, now: Long, actions: DirectActions, modifier: Modifier) {
     val blocks = remember(m.id, m.text) { LightMarkdown.parse(m.text) }
@@ -239,7 +239,7 @@ private fun FailureLine(text: String, modifier: Modifier) {
 }
 
 /**
- * A run that stopped (`Sesión parada`): the reason, «Reanudar» to go on where it was and «Bifurcar desde aquí» to copy the
+ * A run that stopped (`Sesión parada`): the reason, «Reanudar» to go on where it was and «Duplicar chat desde aquí» to copy the
  * chat. The second one only offers what the PC can do: from a line, the line is chosen with a long press.
  */
 @Composable

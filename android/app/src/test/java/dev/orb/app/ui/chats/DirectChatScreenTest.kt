@@ -185,7 +185,7 @@ class DirectChatScreenTest {
         rule.onNodeWithContentDescription("Más acciones del chat").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Chat con Codex").assertIsDisplayed()
-        for (t in listOf("Bifurcar desde aquí", "Compactar contexto", "Reanudar sesión", "Dar por terminado", "Parar")) rule.onNodeWithText(t).assertIsDisplayed()
+        for (t in listOf("Duplicar chat desde aquí", "Compactar contexto", "Reanudar sesión", "Dar por terminado", "Parar")) rule.onNodeWithText(t).assertIsDisplayed()
         rule.onNodeWithText("58 %").assertIsDisplayed()
         rule.onNodeWithText("Acceso total, Usar mi móvil, bóveda y terminal: solo en el PC.").assertIsDisplayed()
         // nothing to resume and nothing running: those two are drawn but off, and say why
@@ -221,7 +221,7 @@ class DirectChatScreenTest {
         screen(b)
         rule.onNodeWithText("Sesión parada").assertIsDisplayed()
         rule.onNodeWithContentDescription("Escribe para reanudar…").assertExists()
-        rule.onNodeWithText("Bifurcar desde aquí").assertIsDisplayed()
+        rule.onNodeWithText("Duplicar chat desde aquí").assertIsDisplayed()
         rule.onNodeWithText("Reanudar").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.toString(), b.calls.contains("resume"))
@@ -233,7 +233,7 @@ class DirectChatScreenTest {
         rule.onNodeWithText("Pon un límite de 3 intentos al cobro y pasa los tests.").performTouchInput { longClick() }
         rule.waitForIdle()
         rule.onNodeWithText("Este mensaje").assertIsDisplayed()
-        rule.onNodeWithText("Bifurcar desde aquí").performClick()
+        rule.onNodeWithText("Duplicar chat desde aquí").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.toString(), b.calls.containsAll(listOf("rewindInfo 1", "fork from 1")))
     }
@@ -245,7 +245,7 @@ class DirectChatScreenTest {
         rule.onNodeWithText("Pon un límite de 3 intentos al cobro y pasa los tests.").performTouchInput { longClick() }
         rule.waitForIdle()
         rule.onNodeWithText("El chat está trabajando").assertIsDisplayed()
-        rule.onNodeWithText("Bifurcar desde aquí").assertIsNotEnabled()
+        rule.onNodeWithText("Duplicar chat desde aquí").assertIsNotEnabled()
         assertFalse(b.calls.any { it.startsWith("fork") })
     }
 

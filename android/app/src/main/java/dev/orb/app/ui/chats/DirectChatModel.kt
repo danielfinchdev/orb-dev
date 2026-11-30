@@ -40,7 +40,7 @@ data class SessionInfo(
 @Immutable
 data class ForkInfo(val can: Boolean, val why: String)
 
-/** «Bifurcar desde aquí» on one line: [can] null while the PC is asked, then its answer and the reason when it is no. */
+/** «Duplicar chat desde aquí» on one line: [can] null while the PC is asked, then its answer and the reason when it is no. */
 @Immutable
 data class ForkAsk(val item: Long, val can: Boolean?, val why: String?)
 
