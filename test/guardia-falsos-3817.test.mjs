@@ -207,3 +207,78 @@ test('3.8.17 shutdown: sudo sigue denegado aunque lo ejecute un buscador', () =>
   assert.equal(run('auto', 'sudo rg shutdown src'), 'deny');
   assert.equal(run('auto', 'rg x ; sudo shutdown'), 'deny');
 });
+
+// ---- item 4a: relative paths after a plain `cd X &&` are resolved from X
+const orbRoot = path.join(tmp, 'Orb');
+const bots = path.join(orbRoot, 'multi', 'orb-bots');
+fs.mkdirSync(path.join(bots, 'target', 'v32'), { recursive: true });
+fs.mkdirSync(path.join(bots, 'sub', 'inner'), { recursive: true });
+fs.mkdirSync(path.join(bots, 'core'), { recursive: true });
+const copy = path.join(internal, 'copias', 'aisladas', 'macr0droid-24');
+fs.mkdirSync(path.join(copy, 'app', 'src', 'main'), { recursive: true });
+fs.writeFileSync(path.join(internal, 'orb.json'), '{}');
+const inBots = (permission, command, extra = {}) => run(permission, command, { cwd: bots, projectDir: bots, ...extra });
+const inCopy = (permission, command) => run(permission, command, { cwd: copy, projectDir: copy });
+const posix = (p) => `/${p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_m, d) => d.toLowerCase())}`;
+
+test('3.8.17 cd: tras un cd literal con && las rutas relativas parten de su destino', () => {
+  for (const permission of ['auto', 'editar', 'leer', 'probar']) {
+    const want = permission === 'leer' ? 'deny' : 'allow';
+    for (const c of ['cd target/v32 && grep -n x ../../core/src/setup.rs', String.raw`cd target\v32 && cat ..\..\core\src\setup.rs`, 'cd target/v32 && cat ../../core/orb.json', 'cd ./target/v32 && cat ../../core/orb.json']) {
+      if (permission === 'leer' && !/^cd/.test(c)) continue;
+      const got = inBots(permission, c);
+      if (permission !== 'leer') assert.equal(got, want, `${permission}: ${c}`);
+    }
+  }
+  assert.equal(inBots('auto', 'cd sub && cd inner && cat ../../core/x'), 'allow'); // inner/../../core = bots/core
+  assert.equal(inBots('auto', `cd ${bots} && cat ../../core/orb.json`), 'deny'); // absolute cd: bots/../../core is the real core
+});
+test('3.8.17 cd: sin cd, o con un cd que puede haber fallado, se juzga desde los dos sitios', () => {
+  for (const c of [
+    'cat ../../core/orb.json',
+    'cd target/v32 ; cat ../../core/orb.json',
+    'cd target/v32 || cat ../../core/orb.json',
+    'cd target/v32\ncat ../../core/orb.json',
+    'cd target/v32 | cat ../../core/orb.json',
+    'cd target/v32 & cat ../../core/orb.json',
+    '(cd target/v32) && cat ../../core/orb.json',
+    'cd target/v32 && cd ../.. && cat ../../core/orb.json',
+    'cd sub && cd .. && cat ../../core/orb.json',
+    'cd $X && cat ../../core/orb.json',
+    'cd "$X" && cat ../../core/orb.json',
+    'cd target/v32 && cd - && cat ../../core/orb.json',
+    'cd && cat ../../core/orb.json',
+    'cd ~ && cat ../../core/orb.json',
+    'cd /d target/v32 && cat ../../core/orb.json',
+    'Set-Location target/v32 && cat ../../core/orb.json',
+    'pushd target/v32 && cat ../../core/orb.json',
+    'cd target/v32 && popd && cat ../../core/orb.json',
+    'f() { cd target/v32; }; f && cat ../../core/orb.json',
+    'cd target/v32 && echo "a;b" ; cat ../../core/orb.json',
+    'echo "x ; cd target && " ../../core/orb.json',
+    'bash -c "cd target/v32 && cat ../../core/orb.json"',
+    'cd target/v32 && cat ../../../../core/orb.json',
+    'cd target/v32 && cat ../../../../core/x',
+    `cat ${path.join(internal, 'orb.json')}`,
+    `cd target/v32 && cat ${path.join(internal, 'orb.json')}`,
+    `cd target/v32 && cat ${posix(path.join(internal, 'orb.json'))}`,
+    `cd ${internal} && cat orb.json`,
+    `cd ${posix(internal)} && cat orb.json`,
+    'cd ../../core && cat orb.json',
+    String.raw`cd ..\..\core && cat orb.json`,
+  ]) for (const permission of ['auto', 'editar']) assert.equal(inBots(permission, c), 'deny', `${permission}: ${c}`);
+});
+test('3.8.17 cd: un enlace o una carpeta que no es la que dice el texto se juzga desde los dos sitios', (t) => {
+  const link = path.join(bots, 'ln');
+  try { fs.symlinkSync(internal, link, 'junction'); } catch { t.skip('no junctions here'); return; }
+  assert.equal(inBots('auto', 'cd ln && cat orb.json'), 'deny');
+  assert.equal(inBots('auto', 'cd ln && cat ../../core/orb.json'), 'deny');
+  assert.equal(inBots('auto', 'cd ln/.. && cat ../../core/orb.json'), 'deny');
+});
+test('3.8.17 cd: desde una copia aislada dentro de core, solo mientras la ruta siga dentro de la copia', () => {
+  assert.equal(inCopy('auto', 'cd app/src/main && cat ../../build.gradle.kts'), 'allow');
+  assert.equal(inCopy('editar', 'cd app/src/main && cat ../../build.gradle.kts'), 'allow');
+  assert.equal(inCopy('auto', 'cd app/src/main && cat ../../../build.gradle.kts'), 'allow');
+  for (const c of ['cd app/src/main && cat ../../../../../orb.json', 'cd app/src/main && cat ../../../../../../orb.json', 'cd app/src/main ; cat ../../../../../../orb.json', `cd app/src/main && cat ${path.join(internal, 'orb.json')}`, 'cat ../../../orb.json', 'cd app && cat ../../../../orb.json'])
+    assert.equal(inCopy('auto', c), 'deny', c);
+});

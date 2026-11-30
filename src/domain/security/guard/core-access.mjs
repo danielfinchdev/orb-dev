@@ -67,14 +67,20 @@ function touchesOnce({ command: given, paths, patterns, internalDir, cwd, read =
       if (!coreRoots.includes(r) || !(OPEN_TEXT.test(after) || readText(read, after) || (read === true && ADB_TEXT.test(after)))) return true;
     }
   }
-  if (pathWords(command).some((w) => isOrbData(w, internalDir, cwd, { read }))) return true;
+  // Relative words are resolved from the start folder, except in a part that runs after a plain `cd X &&` (it runs only
+  // if the cd worked): its words are resolved from X.
+  const parts = workDirs(command, cwd);
+  const placed = parts.filter((p) => p.sure && p.moved && p.text);
+  const fromStart = placed.length ? parts.filter((p) => !placed.includes(p)).map((p) => p.text).join(' ; ') : command;
+  if (pathWords(fromStart).some((w) => isOrbData(w, internalDir, cwd, { read }))) return true;
+  if (placed.some((p) => pathWords(p.text).some((w) => isOrbData(w, internalDir, p.dir, { read })))) return true;
   // each part of the command in the folder it really runs in (after its `cd`s): a part that runs in
   // core (but its open folders) is refused whatever it names, and each word, also one without a slash (a junction's
   // name), is resolved there. (An agent whose own folder is inside core, a run's: its plain words are not looked at.)
   const start = cwd ? norm(realOf(cwd)) : null;
   const startInCore = Boolean(start) && coreRoots.some((root) => start === root || start.startsWith(`${root}\\`));
   const roots = [...coreRoots, ...guardedRoots, ...personalRoots, ...(read === true ? [] : appRoots)];
-  for (const part of workDirs(command, cwd)) {
+  for (const part of parts) {
     if (part.moved && part.dir && isOrbData(part.dir, internalDir, null, { read })) return true;
     for (const w of part.words) {
       if (globReaches(w, part.dir, roots)) return true;

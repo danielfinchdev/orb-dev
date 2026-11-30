@@ -1,7 +1,7 @@
 // Risky command patterns (git, network, privilege escalation, drive aliases, adb, credential store)
 // and the rules that spot process kills by PID.
 import { translate } from '../../../shared/i18n.mjs';
-import { unquoted, unwrapShell, words } from './shell-text.mjs';
+import { cutStatements, unquoted, unwrapShell, words } from './shell-text.mjs';
 
 // Commands that may be fine but need a human look: publishing, downloading and running things from the internet, wiping
 // files, touching the system. Matched on the whole command line (PowerShell and bash spellings).
@@ -108,21 +108,11 @@ const progOf = (w) => String(w).replace(/^["']|["']$/g, '').replace(/^.*[\\/]/, 
 // single quotes; otherwise the command is returned as it is. The rest of each pipeline and the other statements stay.
 export function withoutSearchArgs(command) {
   const c = String(command ?? '');
-  if (!/\b(rg|grep|egrep|fgrep|findstr|select-string|sls)\b/i.test(c) || /`|\\["']/.test(c)) return c;
-  const cuts = []; let q = null; let start = 0;
-  for (let i = 0; i < c.length; i++) {
-    const ch = c[i];
-    if (q === "'") { if (ch === "'") q = null; continue; }
-    if (q === '"') { if (ch === '"') q = null; else if (ch === '$' && c[i + 1] === '(') return c; continue; }
-    if (ch === '"' || ch === "'") { q = ch; continue; }
-    if ((ch === '$' && c[i + 1] === '(') || ch === '(' || ch === ')' || ch === '{' || ch === '}') return c;
-    if (ch === ';' || ch === '|' || ch === '\n' || ch === '\r' || (ch === '&' && !/[<>]/.test(c[i - 1] ?? '') && c[i + 1] !== '>')) { cuts.push([start, i]); start = i + 1; }
-  }
-  if (q) return c;
-  cuts.push([start, c.length]);
+  if (!/\b(rg|grep|egrep|fgrep|findstr|select-string|sls)\b/i.test(c)) return c;
+  const statements = cutStatements(c);
+  if (!statements) return c;
   let out = ''; let at = 0;
-  for (const [from, to] of cuts) {
-    const found = [...c.slice(from, to).matchAll(/"[^"]*"|'[^']*'|\S+/g)].map((m) => ({ w: m[0], end: from + m.index + m[0].length }));
+  for (const { to, words: found } of statements) {
     let k = found.findIndex((x) => !/^[A-Za-z_]\w*=/.test(x.w));
     if (k < 0) continue;
     const name = progOf(found[k].w);
