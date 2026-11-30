@@ -23,7 +23,7 @@ import { ctx } from '../../platform/context.mjs';
 import { isRailOn, riskRailOn } from '../rules/rails.mjs';
 import { expandEnv, pathWords, unquoted } from './guard/shell-text.mjs';
 import { personalRoots, withFsCache } from './guard/roots.mjs';
-import { deletesProjectOrGit, insideProject, isGitRunsFile, projectRoots, resolveTarget, writesGitRunsFile, writesOutside, writesProjectFile } from './guard/project-writes.mjs';
+import { deletesProjectOrGit, insideProject, isGitRunsFile, projectRoots, resolveTarget, writesGitRunsFile, writesBuildOutside, writesOutside, writesProjectFile } from './guard/project-writes.mjs';
 import { copiesClosedParent, linkIntoCore, runsSkillScript, searchesClosedParent, touchesInternal } from './guard/core-access.mjs';
 import { aliasesDrive, cleansIgnored, escalates, readsCredentialStore, risksOf, runsAdb } from './guard/risks.mjs';
 import { heredocExempt, loneSearch, searchExempt } from './guard/exemptions.mjs';
@@ -165,7 +165,7 @@ function decideNow({ permission = 'editar', tool, kind, command = '', paths = []
     // a read-only task must not write files. Running the tests or the build is fine, but a command that redirects
     // into a project file (echo >> BITACORA.md, Set-Content, Out-File…) outside a build folder asks first: with nobody to
     // answer, a task's permission times out and is denied, so the write never happens.
-    if (permission === 'probar' && writesProjectFile(command, asRedirected)) return { decision: 'ask', reason: T('testWrite') };
+    if (permission === 'probar' && (writesProjectFile(command, asRedirected) || writesBuildOutside(command, cwd, roots, asRedirected))) return { decision: 'ask', reason: T('testWrite') };
     if (permission === 'preguntar') return { decision: 'ask', reason: T('runs') };
     if (askAway) return { decision: 'ask', reason: outsideReason(askAway.what) };
     return { decision: 'allow', reason: T('normalCommand') };

@@ -33,28 +33,49 @@ const RUN_FLAG = /^(\/c|\/k|-c|-command|-commandwithargs)$/i;
 // A Git Bash, Cygwin or WSL path of a Windows drive (/c/Users…, /cygdrive/c/…, /mnt/c/…) as Windows writes it.
 export const winPath = (p) => (process.platform === 'win32' ? String(p).replace(/^\/(?:cygdrive\/|mnt\/)?([a-z])(?=\/|$)/i, (_m, d) => `${d.toUpperCase()}:`) : String(p));
 export const bare = (w) => String(w ?? '').replace(/^["'`]+|["'`,;]+$/g, '').replace(/^\d*[<>]+&?/, '').replace(/^[^=\\/]*=(?=.)/, '');
+// Besides the folder a part runs in when every cd worked (dir), each part says every folder it may really run in (alts: the
+// start folder always, then each one a cd may have left it in, since a cd can fail and a ; goes on after it, while one
+// after && only runs when it worked) and whether a cd it follows cannot be placed (unknown: $VAR, cd -, a substitution,
+// command cd). rawWords: the words as typed, with options and NAME=value prefixes still in place; at/end: where the part
+// sits in the command text.
+const MAX_ALTS = 8;
+const UNPLACED = /[$\x60%]|^-$/;
 export function workDirs(command, cwd, read = words) {
   const out = [];
-  let dir = cwd ? path.resolve(cwd) : null; let prev = dir; const stack = [];
-  const resolveDir = (target) => {
+  const start = cwd ? path.resolve(cwd) : null;
+  let dir = start; let prev = dir; const stack = [];
+  let S = { dirs: start ? [start] : [], unknown: false };
+  const resolveFrom = (base, target) => {
     const t = winPath(bare(target));
-    if (!t) return dir;
+    if (!t) return base;
     if (t === '-') return prev;
     if (t === '~') return os.homedir();
     if (path.isAbsolute(t) || path.win32.isAbsolute(t)) return path.resolve(t);
-    return dir ? path.resolve(dir, t) : null;
+    return base ? path.resolve(base, t) : null;
   };
-  for (const part of String(command ?? '').split(/\r?\n|[;&|(){}]/)) {
-    let w = read(part).map(bare).filter(Boolean);
+  const isAbs = (target) => { const t = winPath(bare(target)); return t === '~' || path.isAbsolute(t) || path.win32.isAbsolute(t); };
+  const join = (a, b) => { const dirs = [...new Set([...a, ...b])]; return dirs.length > MAX_ALTS ? { dirs: dirs.slice(0, MAX_ALTS), over: true } : { dirs }; };
+  const pieces = String(command ?? '').split(/(\r?\n|&&|\|\||[;&|(){}])/);
+  let pos = 0;
+  for (let k = 0; k < pieces.length; k += 2) {
+    const part = pieces[k]; const sep = pieces[k + 1] ?? '';
+    const partAt = pos; pos += part.length + sep.length;
+    let toks = read(part).map((r) => ({ r, b: bare(r) })).filter((t) => t.b);
     // A shell inside the command: what it runs is read as part of this one.
-    for (let i = 0; i < 4 && w.length && SHELL_CMD.test(w[0].replace(/^.*[\\/]/, '').replace(/\.exe$/i, '')); i++) {
-      const at = w.findIndex((x, j) => j > 0 && RUN_FLAG.test(x));
-      w = at > 0 ? w.slice(at + 1) : w.slice(1).filter((x) => !x.startsWith('-'));
+    for (let i = 0; i < 4 && toks.length && SHELL_CMD.test(toks[0].b.replace(/^.*[\/]/, '').replace(/\.exe$/i, '')); i++) {
+      const at = toks.findIndex((x, j) => j > 0 && RUN_FLAG.test(x.b));
+      toks = at > 0 ? toks.slice(at + 1) : toks.slice(1).filter((x) => !x.b.startsWith('-'));
     }
-    if (!w.length) continue;
-    out.push({ dir, words: w, moved: dir !== (cwd ? path.resolve(cwd) : null) });
+    if (!toks.length) continue;
+    let w = toks.map((t) => t.b);
+    const rawWords = toks.map((t) => t.r);
+    const alts = [...new Set([...(start ? [start] : []), ...S.dirs])];
+    out.push({ dir, words: w, moved: dir !== start, alts, unknown: S.unknown, rawWords, at: partAt, end: partAt + part.length });
+    // command cd / builtin cd: the same move, but where it goes cannot be read here
+    let hidden = false;
+    if (/^(command|builtin)$/i.test(w[0]) && w[1] && (CD_CMD.test(w[1]) || POP_CMD.test(w[1]))) { hidden = true; w = w.slice(1); }
     const first = w[0].replace(/^@/, '');
-    const glued = /^(cd|chdir)([\\/.].*)$/i.exec(first); // cmd: cd.. and cd\folder
+    const glued = /^(cd|chdir)([\/.].*)$/i.exec(first); // cmd: cd.. and cd\folder
     const cmd = glued ? glued[1] : first;
     if (CD_CMD.test(cmd)) {
       const args = glued ? [glued[2]] : w.slice(1);
@@ -67,11 +88,23 @@ export function workDirs(command, cwd, read = words) {
       }
       // cd alone: bash and PowerShell go to the home folder, so later relative paths must resolve there.
       if (target === null) target = '~';
-      const next = resolveDir(target);
-      if (/^(pushd|push-location)$/i.test(cmd)) stack.push(dir);
+      const next = resolveFrom(dir, target);
+      const unplaced = hidden || UNPLACED.test(bare(target)) || /[$`]/.test(part);
+      if (/^(pushd|push-location)$/i.test(cmd)) stack.push({ dir, S });
       prev = dir; dir = next;
+      // where it may leave the shell: a cd that cannot be placed leaves the folders as they are and marks them unknown
+      const moved = unplaced ? S.dirs : S.dirs.map((d) => resolveFrom(d, target)).filter(Boolean);
+      const unk = unplaced || (!isAbs(target) && S.unknown);
+      if (sep === '&&') S = { dirs: moved.slice(0, MAX_ALTS), unknown: unk || moved.length > MAX_ALTS };
+      else { const j = join(S.dirs, moved); S = { dirs: j.dirs, unknown: S.unknown || unk || Boolean(j.over) }; }
       out.push({ dir, words: [], moved: true });
-    } else if (POP_CMD.test(cmd)) { prev = dir; dir = stack.length ? stack.pop() : dir; out.push({ dir, words: [], moved: true }); }
+    } else if (POP_CMD.test(cmd)) {
+      const back = stack.pop();
+      prev = dir; dir = back ? back.dir : dir;
+      const j = join(S.dirs, back ? back.S.dirs : []);
+      S = { dirs: j.dirs, unknown: S.unknown || Boolean(back?.S.unknown) || hidden || Boolean(j.over) };
+      out.push({ dir, words: [], moved: true });
+    }
   }
   return out;
 }
