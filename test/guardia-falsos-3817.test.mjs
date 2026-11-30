@@ -143,3 +143,67 @@ test('3.8.17 texto: un comando de 20 000 caracteres se juzga en menos de 300 ms'
     assert.ok(Date.now() - t < 300, c.slice(0, 20) + ': ' + (Date.now() - t) + ' ms');
   }
 });
+
+// ---- item 3: `shutdown` (and the rest of the system rule) named as something to search for
+const SEARCHES = [
+  'rg -n shutdown src',
+  'rg -n "graceful_shutdown|shutdown" src',
+  "rg -n 'reg add|schtasks|netsh' docs",
+  'grep -rn shutdown src --include=*.mjs | head -20',
+  'grep -rnE "(shutdown|setx)" src',
+  'egrep -n restart-computer README.md',
+  'findstr /s /i shutdown *.md',
+  'Select-String -Path src/*.mjs -Pattern shutdown',
+  'sls shutdown src/a.mjs',
+  'git grep -n shutdown -- src',
+  'git --no-pager grep -n restart-computer',
+  'rg shutdown src 2>&1 | head',
+  'rg -n shutdown src && npm test',
+  'FOO=1 rg shutdown src',
+  'C:/tools/rg.exe shutdown src',
+];
+for (const command of SEARCHES) test(`3.8.17 shutdown: buscarlo no es ejecutarlo (${command})`, () => assert.deepEqual(levels(command), OK, command));
+const STILL_SYSTEM = [
+  'shutdown /s',
+  'shutdown -h now',
+  'cmd /c shutdown /s',
+  'rg x | shutdown',
+  'rg x; shutdown -h now',
+  'rg x\nshutdown -h now',
+  'rg x & shutdown',
+  'rg x && shutdown',
+  'rg x || shutdown',
+  'rg $(shutdown)',
+  'rg "$(shutdown)"',
+  'rg `shutdown`',
+  'rg (shutdown)',
+  'rg x | xargs shutdown',
+  'xargs shutdown',
+  'time rg x; shutdown',
+  'powershell -c "shutdown"',
+  'powershell -Command "rg x; shutdown"',
+  'grep x && reg add HKCU/Software/x',
+  'grep x ; schtasks /create',
+  'rg --pre shutdown x src',
+  'rg --pre=shutdown x src',
+  'rg -z shutdown src',
+  'rg --search-zip shutdown src',
+  'git grep -O shutdown x',
+  'git grep --open-files-in-pager=shutdown x',
+  "rg 'a' ; setx A B",
+  'rg x # shutdown\nshutdown',
+  'ba\'\'sh -c "shutdown"',
+  'if rg x; then shutdown; fi',
+  'rg x "unclosed ; shutdown',
+  'Stop-Computer',
+  'restart-computer -force',
+];
+for (const command of STILL_SYSTEM) test(`3.8.17 shutdown: sigue preguntando (${command.replace(/\n/g, ' ⏎ ')})`, () => {
+  assert.equal(run('auto', command), 'ask', command);
+  assert.equal(run('editar', command), 'ask', command);
+  assert.equal(run('probar', command), 'ask', command);
+});
+test('3.8.17 shutdown: sudo sigue denegado aunque lo ejecute un buscador', () => {
+  assert.equal(run('auto', 'sudo rg shutdown src'), 'deny');
+  assert.equal(run('auto', 'rg x ; sudo shutdown'), 'deny');
+});
