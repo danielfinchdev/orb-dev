@@ -365,8 +365,9 @@ export function accountSwitchText(sw, to) {
 // What one turn spent (usage_ledger; the day in the owner's time zone). usage: what the agent reported ({ inputTokens,
 // outputTokens, costUsd } or the snake_case names); one turn per call unless usage.userTurns says.
 // Claude's costUsd is a running total of its session (usage.costCumulative), so the row keeps the difference from the last
-// total seen for the same chat or session and Claude session: a total that is lower (a /clear, a new session) counts whole,
-// and the first one of a chat counts whole, which can only overstate. Claude's input also holds what it wrote to the cache.
+// total seen for the same chat or session and Claude session: a total that is lower (a /clear) counts whole, and the first
+// total of a Claude session counts whole (its total starts at zero, so that is exact). A chat from before totals were kept
+// takes its last raw spend as the base, an estimate. Claude's input also holds what it wrote to the cache.
 export function recordSpend(board, { account = null, conversation = null, session = null, task = null, usage = {} } = {}) {
   const at = new Date();
   const day = localDay(at, ownerTz(ctx.config));
@@ -385,10 +386,12 @@ export function recordSpend(board, { account = null, conversation = null, sessio
       const key = sessionId ?? conversationId;
       let base = 0;
       if (key != null) {
-        const last = board.one(`SELECT cost_total, cost_scope FROM usage_ledger WHERE ${where} AND cost_total IS NOT NULL ORDER BY id DESC LIMIT 1`, key);
-        if (last) base = (last.cost_scope ?? null) === scope ? Number(last.cost_total) : 0;
-        // rows from before the totals were kept hold the raw total: the last one is the base
-        else base = Number(board.one(`SELECT usd FROM usage_ledger WHERE ${where} AND usd IS NOT NULL ORDER BY id DESC LIMIT 1`, key)?.usd) || 0;
+        // Other Claude processes record under the same session id (the side chat, the suggestions), each with its own total:
+        // the base is the last total of this scope, not the last row.
+        const last = board.one(`SELECT cost_total FROM usage_ledger WHERE ${where} AND cost_scope IS ? AND cost_total IS NOT NULL ORDER BY id DESC LIMIT 1`, key, scope);
+        if (last) base = Number(last.cost_total);
+        // rows from before the totals were kept hold the raw total: the last one is the base, but only when no row has a total
+        else if (!board.one(`SELECT 1 AS x FROM usage_ledger WHERE ${where} AND cost_total IS NOT NULL LIMIT 1`, key)) base = Number(board.one(`SELECT usd FROM usage_ledger WHERE ${where} AND usd IS NOT NULL ORDER BY id DESC LIMIT 1`, key)?.usd) || 0;
       }
       total = usd; usd = total >= base ? total - base : total;
     } else if (u.costCumulative) usd = null;

@@ -89,3 +89,20 @@ test('rows saved before the fix are read as differences, and the first new row c
   recordSpend(board, { account: 'claude', session: 'o', usage: claude(3.5, 'claude-O') });
   near(sum(board, "session_id = 'o'"), 3.5);
 });
+
+test('another Claude process under the same session id keeps its own total: main 0.5, side 0.2, main 0.9 adds 0.4', () => {
+  const board = new Board();
+  recordSpend(board, { session: 's-side', usage: claude(0.5, 'main-proc') });
+  recordSpend(board, { session: 's-side', usage: claude(0.2, 'side-proc') });
+  recordSpend(board, { session: 's-side', usage: claude(0.9, 'main-proc') });
+  const got = rows(board, 's-side');
+  near(got[0], 0.5); near(got[1], 0.2); near(got[2], 0.4, 'the difference from the main process own last total');
+});
+test('a legacy raw base is used only when the session has no row with a total', () => {
+  const board = new Board();
+  board.run("INSERT INTO usage_ledger (at, day, session_id, turns, usd) VALUES ('2026-01-01T00:00:00Z', '2026-01-01', 's-old', 1, 0.5)");
+  recordSpend(board, { session: 's-old', usage: claude(0.8, 'p1') });
+  recordSpend(board, { session: 's-old', usage: claude(0.3, 'p2') });
+  const got = rows(board, 's-old');
+  near(got[1], 0.3, 'the legacy base counts once'); near(got[2], 0.3, 'a new scope after totals exist counts whole');
+});
