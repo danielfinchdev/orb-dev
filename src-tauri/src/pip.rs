@@ -121,6 +121,29 @@ fn show_inactive(w: &WebviewWindow) {
   let _ = w.show();
 }
 
+/// Hides the little window. The window is built hidden and shown with a raw ShowWindow (no focus), so tao's own VISIBLE
+/// flag is still false and its `hide()` finds nothing to change and leaves the window on screen. Hiding goes through
+/// the same raw call, on the UI thread that owns the window.
+pub fn hide(app: &AppHandle) {
+  let Some(w) = app.get_webview_window(LABEL) else { return };
+  #[cfg(windows)]
+  {
+    let target = w.clone();
+    let run = app.run_on_main_thread(move || {
+      if let Ok(hwnd) = target.hwnd() {
+        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+        unsafe {
+          let _ = ShowWindow(windows::Win32::Foundation::HWND(hwnd.0), SW_HIDE);
+        }
+      }
+    });
+    if run.is_ok() {
+      return;
+    }
+  }
+  let _ = w.hide();
+}
+
 /// What the little window does, for the e2e build that never shows it (a line per change, without the pictures).
 fn trace(app: &AppHandle, line: Value) {
   if !crate::window::hidden(app) {
@@ -160,9 +183,7 @@ pub async fn handle(app: &AppHandle, req: BrowserRequest) -> Result<Value, Strin
     }
     BrowserRequest::PipHide => {
       trace(app, json!({ "hide": true }));
-      if let Some(w) = app.get_webview_window(LABEL) {
-        let _ = w.hide();
-      }
+      hide(app);
       Ok(json!(true))
     }
     BrowserRequest::PipState(state) => {
@@ -227,9 +248,7 @@ pub fn action(app: &AppHandle, action: &str) -> Result<(), String> {
       // The X hides the window on this side first so the click is instant even while the engine is busy; the engine
       // still hears it to remember the dismissal (and the e2e trace comes from its own hide call).
       if action == "cerrar" {
-        if let Some(w) = app.get_webview_window(LABEL) {
-          let _ = w.hide();
-        }
+        hide(app);
       }
       let engine = crate::engine::get(app);
       let a = action.to_string();

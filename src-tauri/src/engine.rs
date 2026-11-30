@@ -468,9 +468,7 @@ impl Engine {
     crate::pages::set_port(None);
     // The agents' browser pages and its little window belonged to the engine that went.
     crate::browser::close_all();
-    if let Some(w) = self.app.get_webview_window("pip") {
-      let _ = w.hide();
-    }
+    crate::pip::hide(&self.app);
     let stopped = self.t_name("sys.main.engineStopped");
     for (_, tx) in self.pending.lock().unwrap().drain() {
       let _ = tx.send(Err(stopped.clone()));
