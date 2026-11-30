@@ -71,3 +71,18 @@ test('a permission card shows a long Claude command whole (secrets redacted), th
   assert.equal(approvalTitle({ tool: 'Bash', command: 'git status', paths: [], lang: 'en' }), 'git status');
   assert.ok(approvalTitle({ tool: 'Bash', command: 'x'.repeat(9000), paths: [], lang: 'en' }).length < 4100, 'still bounded');
 });
+
+test('the hourly limit is read, checked and written in one transaction, and two boards cannot both take the last place', () => {
+  const other = new Board();
+  try {
+    board.settingJson('assistant_notify_log', []);
+    let used = 0;
+    for (const b of [board, other]) { const tx = b.transaction.bind(b); b.transaction = (fn) => { used++; return tx(fn); }; }
+    pair('ph-tx');
+    const a = notifyPhone(board, { text: 'uno', conversation: conv, config: on, perHour: 1 });
+    const b = notifyPhone(other, { text: 'dos', conversation: conv, config: on, perHour: 1 });
+    assert.equal(a.status, 'sent');
+    assert.equal(b.status, 'rate-limited');
+    assert.equal(used, 2, 'each call limits inside a transaction');
+  } finally { try { other.db.close(); } catch { /* closed */ } }
+});

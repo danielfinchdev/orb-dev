@@ -5,7 +5,7 @@
 import { redactSecrets } from '../../shared/secrets-scan.mjs';
 import { oneLine } from '../../shared/text.mjs';
 import { isMuted } from '../conversations/inbox.mjs';
-import { PAIR_KINDS, SESSION_DAYS } from '../../engine/transport/remote-common.mjs';
+import { PAIR_KINDS, SESSION_DAYS } from '../../shared/link-devices.mjs';
 
 export const NOTIFY_LIMITS = Object.freeze({ title: 60, text: 160, perHour: 6 });
 const LOG_KEY = 'assistant_notify_log';
@@ -38,9 +38,14 @@ export function notifyPhone(board, { title, text, conversation, config, nowMs = 
   if (config?.mobile?.enabled !== true) return { status: 'off' };
   if (!linkedPhones(board, nowMs)) return { status: 'no-phone' };
   if (conversation != null) { let muted = false; try { muted = isMuted(board, conversation); } catch { /* no marks yet */ } if (muted) return { status: 'muted' }; }
-  const recent = (board.settingJson(LOG_KEY) ?? []).filter((t) => Number.isFinite(t) && nowMs - t < 3_600_000);
-  if (recent.length >= perHour) return { status: 'rate-limited', retryMin: Math.max(1, Math.ceil((recent[0] + 3_600_000 - nowMs) / 60_000)) };
-  board.settingJson(LOG_KEY, [...recent, nowMs]);
+  // read, check and write in one transaction: two notices at the same moment cannot both take the last place of the hour
+  const limited = board.transaction(() => {
+    const recent = (board.settingJson(LOG_KEY) ?? []).filter((t) => Number.isFinite(t) && nowMs - t < 3_600_000);
+    if (recent.length >= perHour) return { status: 'rate-limited', retryMin: Math.max(1, Math.ceil((recent[0] + 3_600_000 - nowMs) / 60_000)) };
+    board.settingJson(LOG_KEY, [...recent, nowMs]);
+    return null;
+  });
+  if (limited) return limited;
   board.addChat('orb', head ? `${head}: ${body}` : body, { kind: 'assistant-notify', ...(head ? { title: head } : {}) }, conversation);
   return { status: 'sent' };
 }
