@@ -208,10 +208,11 @@ private fun StepLine(s: ToolStep) {
 }
 
 @Composable
-internal fun MonoBlock(text: String, modifier: Modifier = Modifier) {
+/** [full] draws every line (what the person approves is never cut); otherwise a long output stops at 14 lines. */
+internal fun MonoBlock(text: String, modifier: Modifier = Modifier, full: Boolean = false) {
     Text(
         text, modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(OrbKit.secondary).padding(8.dp),
-        color = OrbKit.foreground, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 14, overflow = TextOverflow.Ellipsis,
+        color = OrbKit.foreground, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp, maxLines = if (full) Int.MAX_VALUE else 14, overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -313,7 +314,7 @@ fun AgentApprovalCard(
                 }
                 if (a.reason != null) Text(a.reason, color = OrbKit.mutedForeground, fontSize = 13.sp, lineHeight = 18.sp)
                 if (a.summary != null) Text(a.summary, color = OrbKit.mutedForeground, fontSize = 13.sp, lineHeight = 18.sp)
-                if (a.title.isNotBlank()) MonoBlock(a.title)
+                if (a.title.isNotBlank()) MonoBlock(a.title, full = true)
                 if (!a.input.isNullOrBlank() && a.input != a.title) {
                     Box(Modifier.heightIn(min = 48.dp).clickable { details = !details }, contentAlignment = Alignment.CenterStart) {
                         Text(
@@ -322,7 +323,7 @@ fun AgentApprovalCard(
                         )
                     }
                     AnimatedVisibility(details, enter = expandVertically(OrbMotion.standard()) + fadeIn(), exit = shrinkVertically(OrbMotion.standard()) + fadeOut()) {
-                        MonoBlock(a.input)
+                        MonoBlock(a.input, full = true)
                     }
                 }
                 if (pending) {

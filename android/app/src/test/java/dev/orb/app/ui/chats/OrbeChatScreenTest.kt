@@ -151,6 +151,17 @@ class OrbeChatScreenTest {
         assertTrue(b.calls.toString(), b.calls.contains("send Otra cosa"))
     }
 
+    @Test fun aSingleChoiceQuestionShowsEveryDescriptionBeforeTheTap() {
+        val b = FakeOrbeChatBackend(thread + raw(3, "orb", "¿Dónde guardo el carrito?", questionMeta()))
+        screen(b)
+        rule.onNodeWithText("IndexedDB: Guarda más datos").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("localStorage: Más sencillo").assertIsDisplayed()
+        // The chips still answer with one tap.
+        rule.onNodeWithText("IndexedDB").performClick()
+        rule.waitForIdle()
+        assertTrue(b.calls.toString(), b.calls.any { it.startsWith("answer 3 IndexedDB") })
+    }
+
     @Test fun aQuestionThatTakesSeveralIsAnsweredFromTheBoxWithTheChipsPicked() {
         val b = FakeOrbeChatBackend(thread + raw(3, "orb", "¿Dónde guardo el carrito?", questionMeta(multi = true)))
         screen(b)

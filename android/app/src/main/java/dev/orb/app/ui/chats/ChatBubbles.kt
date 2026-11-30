@@ -510,9 +510,13 @@ private fun OpenQuestion(m: ChatMessage, q: MsgCard.Question, online: Boolean, s
                 if (draft.typing) draft.picked.clear()
             })
         }
-        // What an option means, for the ones the person has chosen: the chips keep to a word.
-        if (mine) for (o in q.options) if (o.label in draft.picked && !o.description.isNullOrBlank()) {
-            Text(o.description, color = OrbKit.mutedForeground, fontSize = 12.sp, lineHeight = 16.sp)
+        // What an option means: the chips keep to a word. A question that is answered with one tap shows every description
+        // before the tap (nobody should answer without reading them); one with several shows the ones that are picked.
+        for (o in q.options) if (!o.description.isNullOrBlank() && (!q.multi || (mine && o.label in draft.picked))) {
+            Text(
+                if (q.multi) o.description else "${o.label}: ${o.description}",
+                color = OrbKit.mutedForeground, fontSize = 12.sp, lineHeight = 16.sp,
+            )
         }
         if (q.multi && !mine) Text(ChatTexts.ANSWER_MANY_HINT, color = OrbKit.faintForeground, fontSize = 12.sp, lineHeight = 16.sp)
         if (!online) Text(ChatTexts.NEEDS_PC_TO_ANSWER, color = OrbKit.mutedForeground, fontSize = 12.sp, lineHeight = 16.sp)
