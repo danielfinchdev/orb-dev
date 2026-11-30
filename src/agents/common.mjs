@@ -35,6 +35,15 @@ export function mcpEnvByRef(servers, ref) {
 // Matched loosely so a wording change in the CLI keeps working; only the stderr text is looked at, never a credential.
 export const isAuthFailure = (text) => /authentication required|not (?:logged|signed) in|(?:agent|cursor-agent) login/i.test(String(text ?? ''));
 
+// A text cut to `max` characters in all, the end of it saying how many were left out (es/en by `lang`). The count is never cut off
+// by a later slice to the same length: what comes out is never longer than `max`.
+export function clipCounted(text, max, lang = 'es') {
+  const s = String(text ?? '');
+  if (s.length <= max) return s;
+  const mark = (n) => `\n… [${lang === 'en' ? `${n} more characters not shown` : `faltan ${n} caracteres`}]`;
+  const head = max - mark(s.length).length;
+  return s.slice(0, head) + mark(s.length - head);
+}
 // Bounded text for the UI (tool inputs and outputs can be huge).
 export const clip = (value, max = 4000) => {
   const s = typeof value === 'string' ? value : JSON.stringify(value ?? '');

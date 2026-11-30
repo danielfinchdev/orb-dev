@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { IS_WIN, firstFile, inPath, npmPrefixes, userHome, cleanEnv, within, discoverDir, killTree } from '../platform/proc.mjs';
-import { clip, describeInput, mcpEnvByRef } from './common.mjs';
+import { clip, clipCounted, describeInput, mcpEnvByRef } from './common.mjs';
 import { Turn, Approvals } from './live.mjs';
 import { decide, describeAction } from '../domain/security/guard.mjs';
 import { tr } from '../platform/context.mjs';
@@ -44,10 +44,11 @@ export function subagentTask(m, tasks, background) {
 }
 const stepOf = (m) => (m.parent_tool_use_id ? { parent: m.parent_tool_use_id } : {});
 // The card's line: describeAction cuts a command at 400 characters, and the owner must be able to read all of what they allow.
-// A longer command is kept up to 4000, with its secrets redacted (the card is stored in the database as it is shown).
+// A longer command is kept up to 4000 in all, with its secrets redacted (the card is stored in the database as it is shown) and, when
+// it is cut, an ending that says how many characters are missing: the owner must know there is more than they read.
 export const APPROVAL_COMMAND_MAX = 4000;
 export const approvalTitle = ({ tool, command, paths, lang }) => (typeof command === 'string' && command.length > 400
-  ? clip(redactSecrets(command), APPROVAL_COMMAND_MAX) : describeAction({ tool, command, paths, lang }));
+  ? clipCounted(redactSecrets(command), APPROVAL_COMMAND_MAX, lang) : describeAction({ tool, command, paths, lang }));
 export const COORDINATOR_DENIED = ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Skill', 'PushNotification'];
 // Lighter processes: only the project's own settings, and only the MCP servers Orb passes (strict-mcp-config).
 const LEAN_SOURCES = ['project', 'local'];
