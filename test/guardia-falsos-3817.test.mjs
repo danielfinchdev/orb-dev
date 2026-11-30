@@ -327,3 +327,27 @@ test('3.8.17 patrón: lo que no es el patrón sigue siendo una ruta', () => {
     'grep x | cat ../../core/orb.json',
   ]) for (const permission of ['auto', 'editar']) assert.equal(inBots(permission, c), 'deny', `${permission}: ${c}`);
 });
+
+// ---- item 4c: the project's own certificate named through $(pwd)
+const FAR = '../'.repeat(14); // up to the root of the drive, outside every project and temporary folder
+test('3.8.17 pwd: un certificado propio nombrado con $(pwd) no es un secreto de otro proyecto', () => {
+  for (const c of [
+    'cd target/v32 && NODE_EXTRA_CA_CERTS="$(pwd -W)/home/tls/cert.pem" node s2.mjs',
+    'cd target/v32 && NODE_EXTRA_CA_CERTS="$(pwd)/home/tls/cert.pem" node s2.mjs',
+    'NODE_EXTRA_CA_CERTS="$PWD/home/tls/cert.pem" node s2.mjs',
+    'NODE_EXTRA_CA_CERTS="${PWD}/home/tls/cert.pem" node s2.mjs',
+    'cat "$(pwd -W)/home/tls/cert.pem"',
+  ]) for (const permission of ['auto', 'editar']) assert.equal(inBots(permission, c), 'allow', `${permission}: ${c}`);
+});
+test('3.8.17 pwd: un secreto de otro proyecto sigue denegado, también si se llega con $(pwd)', () => {
+  for (const c of [
+    'cat /home/tls/cert.pem',
+    `cat "$(pwd)/${FAR}other/key.pem"`,
+    `cat $(pwd)/${FAR}other/.env`,
+    `cat "$PWD/${FAR}other/id_rsa"`,
+    `cat "$(pwd -W)/${FAR}other/cert.pem" ; ls`,
+    'cat "$(cd / && pwd)/other/.env"',
+    'cat "$X/home/tls/cert.pem"',
+    String.raw`cat C:\other\project\.env`,
+  ]) for (const permission of ['auto', 'editar']) assert.equal(inBots(permission, c), 'deny', `${permission}: ${c}`);
+});

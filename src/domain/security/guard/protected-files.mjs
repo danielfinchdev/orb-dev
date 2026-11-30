@@ -43,13 +43,16 @@ const SECRET_SAMPLES = ['.env', '.env.local', 'id_rsa', 'id_ed25519', 'x.pem', '
 const globSecret = (w) => { const name = String(w ?? '').replace(/["']/g, '').replace(/[\\/]+$/, '').split(/[\\/]/).pop(); return GLOB.test(name) && SECRET_SAMPLES.some((s) => globRe(name).test(s)); };
 // Programs that only list names (a wildcard there shows no file's content).
 const NAME_ONLY = /^(ls|dir|get-childitem|gci|tree|find|test-path|resolve-path|du|stat|where|which)$/i;
+// The folder the part runs in, as a shell writes it: $(pwd), $(pwd -W), $PWD, ${PWD}, $(Get-Location). A path that begins with one
+// is relative to that folder, not a path from the root (`"$(pwd -W)/home/tls/cert.pem"` is the project's own certificate).
+const HERE = /\$\(\s*pwd(?:\s+-[WLP]+)?\s*\)|\$\{PWD\}|\$PWD(?![\w:])|\$\(\s*Get-Location\s*\)|\$\(\s*\(Get-Location\)\.Path\s*\)/gi;
 export function otherSecret({ command, paths, patterns, cwd, roots, names = false }) {
   const abs = (w) => path.isAbsolute(winPath(w)) || path.win32.isAbsolute(winPath(w)) || /^~[\\/]/.test(w) || String(w).startsWith('\\\\');
   const away = (w, dir) => (roots ? !insideProject(w, dir, roots) : abs(w));
   // The word, or where it really leads (a link inside the project named config.txt that points at another project's .env).
   const out = (w, dir) => { const f = resolveTarget(w, dir); return (isSecretFile(w) || (f && isSecretFile(f)) || (!names && globSecret(w))) && (roots ? !insideProject(w, dir, roots) : abs(w) || Boolean(f && isSecretFile(f))); };
   if ([...paths, ...patterns].some((p) => out(p, cwd))) return true;
-  const c = expandEnv(withoutSearchPatterns(command));
+  const c = expandEnv(withoutSearchPatterns(command)).replace(HERE, '.');
   if (pathWords(c).some((w) => !globSecret(w) && out(w, cwd))) return true;
   return workDirs(c, cwd).some((part) => {
     const exe = String(part.words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '');
