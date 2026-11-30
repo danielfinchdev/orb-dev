@@ -19,34 +19,64 @@ export function redactSecrets(text) {
 }
 
 // For a card the owner reads before allowing a command: only what is recognised is hidden, never the text around it.
-// A key block is hidden line by line while the line is base64 (one run of 32+ characters that is not all lowercase letters,
-// so a command word is not taken for key material); the first other line ends it and stays visible (a command could hide there).
-// The note says how many characters are hidden.
+// After a BEGIN marker only provable key material is hidden: runs of base64 that open with the prefix of a key format, all of
+// one fixed width (the last one may be shorter, and only it ends in =), each with something besides lowercase letters, and
+// none that reads like a path. The first line that is not so ends it and stays visible, as does every header, END marker
+// and anything in a block that is not proven. The note says how many characters are hidden.
 const PEM_BEGIN = /-----BEGIN [A-Z ]*(?:PRIVATE KEY|CERTIFICATE|PGP[A-Z ]*)-----/g;
-const B64_LINE = /^[A-Za-z0-9+/=]{32,}$/;
+const KEY_PREFIX = /^(?:MI|MH|MC|MF|MG|b3BlbnNzaC1rZXkt|LS0t|mQ|lQ)/;
+const LINE_SEP = /^(?:\r\n|\n|\r|\\r\\n|\\n|\\r)/;
+const LINE_OPEN = /^[ \t]*(?:>[ \t]*)*["']?/;
+const KEY_HEADER = /^(?:Proc-Type|DEK-Info|Version|Comment|Charset|Hash|MessageID):[^\r\n\\]*/i;
+const B64_RUN = /^[A-Za-z0-9+/]+={0,2}/;
+const MIN_WIDTH = 32;
+// a base64 run that is a path (/c/Users/me/x) or a drive path is not a key line
+const looksLikePath = (s) => /^\/[a-z][a-z0-9._-]{0,30}\/[A-Za-z0-9._-]+/.test(s) || /^[A-Za-z]:[\\/]/.test(s);
 export function redactSecretsForCard(text, lang = 'es') {
-  const lines = String(text ?? '').split('\n');
-  const out = [];
-  for (let i = 0; i < lines.length; i++) {
-    const begin = PEM_BEGIN.exec(lines[i]);
-    PEM_BEGIN.lastIndex = 0;
-    if (!begin) { out.push(lines[i]); continue; }
-    // the body may start on the marker's own line
-    const head = lines[i].slice(0, begin.index + begin[0].length);
-    const rest = lines[i].slice(head.length);
-    let n = 0;
-    const body = (s) => { const t = s.trim(); if (!B64_LINE.test(t) || !/[^a-z]/.test(t)) return false; n += t.length; return true; };
-    let tail = '';
-    let j = i;
-    if (rest.trim() && !body(rest)) tail = rest;
-    else if (!rest.trim() || n) {
-      while (j + 1 < lines.length && (body(lines[j + 1]) || (n === 0 && !lines[j + 1].trim()))) j++;
+  const src = String(text ?? '');
+  let out = '';
+  let at = 0;
+  PEM_BEGIN.lastIndex = 0;
+  for (let begin = PEM_BEGIN.exec(src); begin; begin = PEM_BEGIN.exec(src)) {
+    const from = begin.index + begin[0].length;
+    if (from < at) continue;
+    const runs = [];
+    let p = from;
+    for (let first = true; ; first = false) {
+      const sep = LINE_SEP.exec(src.slice(p));
+      if (!sep && !first) break;
+      let q = p + (sep ? sep[0].length : 0);
+      q += LINE_OPEN.exec(src.slice(q))[0].length;
+      const rest = src.slice(q);
+      if (!runs.length) {
+        const header = KEY_HEADER.exec(rest);
+        if (header) { p = q + header[0].length; continue; }
+        if (!rest) break;
+        if (LINE_SEP.test(rest)) { p = q; continue; } // a blank line before the body
+      }
+      const run = B64_RUN.exec(rest);
+      if (!run) break;
+      const body = run[0];
+      const width = runs.length ? runs[0].text.length : body.length;
+      if (runs.at(-1)?.short) break;
+      if (!runs.length && (!KEY_PREFIX.test(body) || body.length < MIN_WIDTH)) break;
+      if (!/[^a-z]/.test(body) || (runs.length && looksLikePath(body))) break;
+      const padded = body.endsWith('=');
+      const short = body.length < width;
+      if (body.length > width || (short && body.length % 4 !== 0)) break;
+      runs.push({ s: q, e: q + body.length, text: body, short: short || padded });
+      p = q + body.length;
+      // anything but a line break after it (a closing quote, a command, the END marker) ends the body there
+      if (!LINE_SEP.test(src.slice(p))) break;
     }
-    out.push(head + (n ? (lang === 'en' ? ` [${n} characters of key hidden]` : ` [${n} caracteres de la clave ocultos]`) : '') + tail);
-    i = j;
+    if (!runs.length) continue;
+    const n = runs.reduce((sum, r) => sum + r.text.length, 0);
+    out += `${src.slice(at, runs[0].s)}${lang === 'en' ? `[${n} characters of key hidden]` : `[${n} caracteres de la clave ocultos]`}`;
+    at = runs.at(-1).e;
   }
+  out += src.slice(at);
   const word = lang === 'en' ? '[secret hidden]' : '[secreto oculto]';
-  return SECRET_PATTERNS.slice(1).reduce((s, re) => s.replace(re, word), out.join('\n'));
+  return SECRET_PATTERNS.slice(1).reduce((s, re) => s.replace(re, word), out);
 }
 
 // Files that must never be committed automatically (a task may create them; the user decides what to do).
