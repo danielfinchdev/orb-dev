@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Asked only when the QR scanner opens. Not required: a phone without a camera still links with the short code. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- A short timed wake lock so a chat or approval notice lights the screen for a few seconds (a setting, on by default). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 

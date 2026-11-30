@@ -36,6 +36,8 @@ class ManifestPermissionsTest {
             "android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING",
             // Bringing that service back after a restart of the phone or an update of the app.
             "android.permission.RECEIVE_BOOT_COMPLETED",
+            // A chat or approval notice lights the screen for a few seconds: a timed wake lock, never held longer.
+            "android.permission.WAKE_LOCK",
             // The QR scanner only; the short code works without it.
             "android.permission.CAMERA",
             // The app lock (androidx.biometric: the second one is for Android 8 and 9).
@@ -93,7 +95,7 @@ class ManifestPermissionsTest {
         val forbidden = listOf(
             "RECORD_AUDIO", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "MANAGE_EXTERNAL_STORAGE", "READ_MEDIA_IMAGES",
             "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "READ_CONTACTS", "REQUEST_INSTALL_PACKAGES",
-            "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "QUERY_ALL_PACKAGES", "SYSTEM_ALERT_WINDOW", "VIBRATE", "WAKE_LOCK",
+            "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "QUERY_ALL_PACKAGES", "SYSTEM_ALERT_WINDOW", "VIBRATE",
         ).map { "android.permission.$it" }
         assertEquals(emptyList<String>(), requested().filter { it in forbidden })
     }

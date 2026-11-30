@@ -109,6 +109,7 @@ fun ThisPhoneScreen(
                             )
                         }
                         SwitchRow(ThisPhoneTexts.KEEP, ThisPhoneTexts.KEEP_HINT, state.keepConnected, vm::setKeepConnected)
+                        SwitchRow(ThisPhoneTexts.wake(), ThisPhoneTexts.wakeHint(), state.wakeScreen, vm::setWakeScreen)
                         OrbSettingRow(
                             ThisPhoneTexts.LOCK_SCREEN, onClick = { lockScreenSheet = true },
                             subtitle = if (state.appLock) ThisPhoneTexts.LOCK_SCREEN_WITH_LOCK else ThisPhoneTexts.lockScreenChoice(state.lockScreen),

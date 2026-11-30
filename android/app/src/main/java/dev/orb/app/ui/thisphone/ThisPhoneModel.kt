@@ -54,6 +54,7 @@ interface ThisPhoneBackend {
     fun fingerprint(): String?
     fun setKeepConnected(on: Boolean)
     fun setLockScreen(mode: LockScreenNotice)
+    fun setWakeScreen(on: Boolean)
 
     /** Android's permission dialog, or the app's notice settings when the dialog can no longer be shown. */
     fun requestNotifications()
@@ -111,6 +112,7 @@ class RuntimeThisPhoneBackend(private val container: AppContainer) : ThisPhoneBa
     override fun fingerprint(): String? = container.runtime.value?.client?.currentSession?.pc
     override fun setKeepConnected(on: Boolean) = container.notifyPrefs.setKeepConnected(on)
     override fun setLockScreen(mode: LockScreenNotice) = container.notifyPrefs.setLockScreen(mode)
+    override fun setWakeScreen(on: Boolean) = container.notifyPrefs.setWakeScreen(on)
     override fun requestNotifications() = container.notificationAccess.request()
     override fun openNoticeSettings() = container.noticeSettings.openApp()
     override fun openChannelSettings(channel: NoteChannel) = container.noticeSettings.openChannel(channel)
@@ -157,6 +159,7 @@ data class ThisPhoneState(
     val measuring: Boolean = false,
     val keepConnected: Boolean = true,
     val lockScreen: LockScreenNotice = LockScreenNotice.Generic,
+    val wakeScreen: Boolean = true,
     val notices: NoticeStatus = NoticeStatus.On,
     val camera: CameraState = CameraState.Allowed,
     val batteryRestricted: Boolean = false,
@@ -194,7 +197,7 @@ class ThisPhoneViewModel(
         ThisPhoneState(
             pcName = name, connection = conn, fingerprint = backend.fingerprint(),
             route = (conn as? ConnectionState.Online)?.let { RouteKind.of(it.base) },
-            keepConnected = s.keepConnected, lockScreen = s.lockScreen, notices = enabled, unlinking = b, unlinked = d,
+            keepConnected = s.keepConnected, lockScreen = s.lockScreen, wakeScreen = s.wakeScreen, notices = enabled, unlinking = b, unlinked = d,
         )
     }.combine(combine(backend.lock, lockAvailable, lockMessage) { l, a, m -> Triple(l, a, m) }) { st, (l, a, m) ->
         st.copy(appLock = l.enabled, lockDelay = l.delay, lockAvailable = a, lockMessage = m ?: ThisPhoneTexts.lockAutoOff().takeIf { l.autoOff })
@@ -223,6 +226,7 @@ class ThisPhoneViewModel(
 
     fun setKeepConnected(on: Boolean) = backend.setKeepConnected(on)
     fun setLockScreen(mode: LockScreenNotice) = backend.setLockScreen(mode)
+    fun setWakeScreen(on: Boolean) = backend.setWakeScreen(on)
 
     /**
      * The switch reflects what Android really allows: off asks for the permission (or opens the settings when Android will not
@@ -346,6 +350,11 @@ object ThisPhoneTexts {
     const val KEEP = "Mantener conectado"
     const val KEEP_HINT = "Avisos aunque cierres la app"
     const val KEEP_NOTE = "«Mantener conectado» muestra un aviso fijo discreto y no usa servicios de Google."
+    const val WAKE = "Encender la pantalla"
+    const val WAKE_HINT = "Un aviso de chat o aprobación la enciende unos segundos"
+    fun wake(language: String = Locale.getDefault().language) = if (language == "en") "Wake the screen" else WAKE
+    fun wakeHint(language: String = Locale.getDefault().language) =
+        if (language == "en") "A chat or approval notice lights the screen for a few seconds" else WAKE_HINT
     const val LOCK_SCREEN = "En la pantalla de bloqueo"
     const val LOCK_SCREEN_FULL = "Nombre del chat y texto"
     const val LOCK_SCREEN_GENERIC = "Solo «Orb»"

@@ -72,6 +72,7 @@ class FakeThisPhoneBackend : ThisPhoneBackend {
     override fun fingerprint() = fingerprintValue
     override fun setKeepConnected(on: Boolean) { settings.value = settings.value.copy(keepConnected = on) }
     override fun setLockScreen(mode: LockScreenNotice) { settings.value = settings.value.copy(lockScreen = mode) }
+    override fun setWakeScreen(on: Boolean) { settings.value = settings.value.copy(wakeScreen = on) }
     override fun requestNotifications() { requested++ }
     override fun openNoticeSettings() { noticeSettingsOpened++ }
     override fun openChannelSettings(channel: NoteChannel) { channels += channel }
@@ -212,6 +213,19 @@ class ThisPhoneTest {
         rule.onNodeWithText("Mantener conectado").assertIsOn().performClick()
         assertFalse(backend.settings.value.keepConnected)
         rule.onNodeWithText("Mantener conectado").assertIsOff()
+    }
+
+    @Test fun theWakeTextsExistInBothLanguages() {
+        assertEquals("Encender la pantalla", ThisPhoneTexts.wake("es"))
+        assertEquals("Wake the screen", ThisPhoneTexts.wake("en"))
+        assertTrue(ThisPhoneTexts.wakeHint("en").startsWith("A chat"))
+    }
+
+    @Test fun wakeScreenIsASwitchOnByDefault() {
+        show()
+        rule.onNodeWithText(ThisPhoneTexts.wake()).performScrollTo().assertIsOn().performClick()
+        assertFalse(backend.settings.value.wakeScreen)
+        rule.onNodeWithText(ThisPhoneTexts.wake()).assertIsOff()
     }
 
     @Test fun theLockScreenHasThreeChoicesAndKeepsTheOneChosen() {

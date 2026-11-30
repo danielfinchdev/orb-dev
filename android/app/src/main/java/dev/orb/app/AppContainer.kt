@@ -121,6 +121,7 @@ class AppContainer(private val app: Application) {
     private val notePoster = AndroidNotePoster(
         app, noteJobs, { notifyPrefs.settings.value.lockScreen },
         deviceLocked = { app.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == true },
+        screenWake = dev.orb.app.notify.AndroidScreenWake(app) { notifyPrefs.settings.value.wakeScreen },
     ) { lockPrefs.settings.value.enabled }
     /** Opens Android's own notice settings of the app and of each channel (their sound lives there). */
     val noticeSettings: NoticeSettings = AndroidNoticeSettings(app)
@@ -371,6 +372,7 @@ class AppContainer(private val app: Application) {
         chatListPrefs.clear()
         notifyPrefs.setKeepConnected(true)
         notifyPrefs.setLockScreen(dev.orb.app.notify.LockScreenNotice.Generic)
+        notifyPrefs.setWakeScreen(true)
         SecureStore.remove(app, SESSION_KEY)
         wipe.wipe()
         outboxLock.withLock { outboxFor = null; outboxRepo = null }

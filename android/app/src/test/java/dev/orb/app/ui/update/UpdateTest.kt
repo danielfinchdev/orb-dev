@@ -82,7 +82,7 @@ class UpdateViewTest {
             setOf(
                 "android.permission.INTERNET", "android.permission.POST_NOTIFICATIONS", "android.permission.ACCESS_NETWORK_STATE", "android.permission.ACCESS_LOCAL_NETWORK",
                 "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING",
-                "android.permission.RECEIVE_BOOT_COMPLETED", "android.permission.CAMERA",
+                "android.permission.RECEIVE_BOOT_COMPLETED", "android.permission.CAMERA", "android.permission.WAKE_LOCK",
             ),
             permissions,
         )
