@@ -137,7 +137,10 @@ function describeItem(item) {
 
 // whether a permission request could be a task stopping its own processes by number (only then is the process list
 // asked, asynchronously, before showing the card).
-const mayBeOwnKill = (command) => process.platform === 'win32' && Boolean(pidKills(unwrapShell(command))?.length);
+// Judged on the whole command the agent sent (request.raw), never on the card's text, which may be clipped or redacted:
+// no raw command, or a long one, is never auto-allowed.
+const RAW_KILL_MAX = 1000;
+export const mayBeOwnKill = (raw) => process.platform === 'win32' && typeof raw === 'string' && raw.length <= RAW_KILL_MAX && Boolean(pidKills(unwrapShell(raw))?.length);
 
 // Two folders of the same repository (one inside the other, or under the same git root): what one writes is in the other's photos.
 // The git root of a folder is asked once a minute: two synchronous git calls per running chat would block the engine at every turn start.
@@ -600,8 +603,8 @@ export class Sessions {
       }
       // a task stopping its own test server by its number needs nobody: allowed at once, and said in its conversation.
       // checked asynchronously (the process list takes ~0.8 s); the card appears only if it is not the task's own.
-      if (run && s?.kind === 'task' && mayBeOwnKill(r.title)) {
-        this.ownProcesses(r.title, s.cwd, run.startedAt, { roots: [this.lives.get(id)?.live.pid].filter(Boolean) }).catch(() => false).then((own) => {
+      if (run && s?.kind === 'task' && mayBeOwnKill(r.raw)) {
+        this.ownProcesses(r.raw, s.cwd, run.startedAt, { roots: [this.lives.get(id)?.live.pid].filter(Boolean) }).catch(() => false).then((own) => {
           if (own && this.lives.get(id)?.live.respond(r.id, 'allow')) this.addItem(id, 'system', 'approval', { id: r.id, tool: r.tool, title: r.title, reason: tr('msg.sessions.ownProcess'), input: r.input, status: 'allowed' });
           else if (this.running.has(id)) this.askApproval(id, r, this.running.get(id));
         }).catch((error) => this.log(`permiso: ${error.message}`));
@@ -641,9 +644,9 @@ export class Sessions {
   // after the turn began from the task's own folder (Windows). Anything else (by name, someone else's process, a
   // command cut short in the card) asks as always. Asynchronous (resolves with true or false).
   async ownProcesses(command, cwd, since, { roots = [] } = {}) {
-    if (process.platform !== 'win32' || !cwd) return false;
+    if (process.platform !== 'win32' || !cwd || typeof command !== 'string') return false;
     // Codex sends the whole command wrapped in powershell -Command and may keep the number in a variable
-    // (`$p = 11188; Stop-Process -Id $p`); pidKills unwraps and resolves that, so no 400-char cap applies.
+    // (`$p = 11188; Stop-Process -Id $p`); pidKills unwraps and resolves that.
     const pids = pidKills(unwrapShell(command));
     if (!pids?.length || pids.length > 8) return false;
     const out = await powershell(`Get-CimInstance Win32_Process -Filter "${pids.map((p) => `ProcessId=${Number(p)}`).join(' OR ')}" | ForEach-Object { [pscustomobject]@{ id = $_.ProcessId; cmd = $_.CommandLine; at = $_.CreationDate.ToUniversalTime().ToString('o') } } | ConvertTo-Json -Compress`, { timeout: 15_000 });

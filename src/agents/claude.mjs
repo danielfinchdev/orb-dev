@@ -214,7 +214,9 @@ export function createLive(o) {
     get busy() { return Boolean(turn && !turn.done); }
   };
 
-  const canUseTool = async (toolName, toolInput, ctx = {}) => {
+  // Whatever fails while deciding is a denial.
+  const canUseTool = (toolName, toolInput, ctx) => judge(toolName, toolInput, ctx).catch(() => ({ behavior: 'deny', message: 'Orb no pudo evaluarlo.' }));
+  const judge = async (toolName, toolInput, ctx = {}) => {
     const command = toolInput?.command ?? '';
     const paths = [toolInput?.file_path, toolInput?.path, toolInput?.notebook_path].filter(Boolean);
     const patterns = toolPatterns(toolName, toolInput);
@@ -224,7 +226,7 @@ export function createLive(o) {
     if (verdict.decision === 'allow') return { behavior: 'allow', updatedInput: toolInput };
     if (verdict.decision === 'deny') return { behavior: 'deny', message: `Orb no lo permite: ${verdict.reason}.` };
     // summary: what the agent itself says the command is for (Claude's Bash tool asks it for a description).
-    const answer = await approvals.ask({ id: ctx.toolUseID ?? `${toolName}-${Date.now()}`, tool: toolName, title: approvalTitle({ tool: toolName, command, paths, lang: o.lang }), reason: verdict.reason, input: describeInput(toolInput), summary: typeof toolInput?.description === 'string' ? toolInput.description.slice(0, 200) : undefined });
+    const answer = await approvals.ask({ id: ctx.toolUseID ?? `${toolName}-${Date.now()}`, tool: toolName, title: approvalTitle({ tool: toolName, command, paths, lang: o.lang }), raw: typeof command === 'string' ? command : null, reason: verdict.reason, input: describeInput(toolInput), summary: typeof toolInput?.description === 'string' ? toolInput.description.slice(0, 200) : undefined });
     if (answer === 'deny') return { behavior: 'deny', message: 'El usuario no lo ha permitido. Busca otra forma o explica qué necesitas.' };
     return { behavior: 'allow', updatedInput: toolInput, ...(answer === 'always' && ctx.suggestions ? { updatedPermissions: ctx.suggestions } : {}) };
   };

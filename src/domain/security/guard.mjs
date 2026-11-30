@@ -72,7 +72,12 @@ function namesPersonal({ command, paths, patterns, cwd }) {
 // project; not given: cwd). userAsked: what the user's own message for this turn or task asked for in so many words
 // (['publish']: «súbelo», «haz push»), never taken from an agent's text (src/domain/security/approval.mjs › askedByUser).
 // The checks look at the same paths over and over (real path, volume id), so one call keeps what it has found (guard/roots.mjs).
-export const decide = (action) => withFsCache(() => decideNow(action));
+// A guard that fails never lets anything through: an error while judging is a denial.
+export const decide = (action) => {
+  try { return withFsCache(() => decideNow(action)); } catch {
+    return { decision: 'deny', reason: action?.lang === 'en' ? 'the guard could not judge it' : 'la guardia no pudo evaluarlo' };
+  }
+};
 function decideNow({ permission = 'editar', tool, kind, command = '', paths = [], patterns = [], internalDir, cwd, lang = 'es', android = false, projectDir, userAsked = [] }) {
   const T = (k) => translate(lang, `msg.guard.${k}`);
   const cls = toolClass(tool, kind);

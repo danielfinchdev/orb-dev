@@ -264,10 +264,11 @@ export function createLive(o) {
   const stopTurn = (why) => { releaseAll(); tellStopped(why); live.interrupt?.(); };
 
   // judged: what the guard reads, when it is not the text shown (codexScript).
-  const guardAsk = async ({ itemId, command, judged = command, paths = [], tool, kind }) => {
+  const guardAsk = (request) => guardAskNow(request).catch(() => 'deny');
+  const guardAskNow = async ({ itemId, command, judged = command, paths = [], tool, kind }) => {
     const verdict = decide({ permission, tool, kind, command: judged, paths, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir, userAsked: o.userAsked?.() ?? [] });
     if (verdict.auto) onEvent({ type: 'auto', title: command || paths.join(', ') || tool, reason: verdict.reason });
-    const d = verdict.decision !== 'ask' ? verdict.decision : await approvals.ask({ id: itemId, tool, title: command || paths.join(', ') || tool, reason: verdict.reason, input: clip(command || paths.join(', '), 400) });
+    const d = verdict.decision !== 'ask' ? verdict.decision : await approvals.ask({ id: itemId, tool, title: command || paths.join(', ') || tool, raw: judged, reason: verdict.reason, input: clip(command || paths.join(', '), 400) });
     // Codex's protocol carries no reason with a decline; Claude gets one in canUseTool. Said here as a steer,
     // so the agent does not try the same thing in another spelling (the denied reason is the guard's, a user's has none).
     if (d === 'deny') live.steer?.({ text: tr('sys.agents.deniedHint', { title: clip(command || paths.join(', ') || tool, 200), reason: verdict.decision === 'deny' ? `: ${verdict.reason}` : '' }) });

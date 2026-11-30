@@ -150,7 +150,10 @@ export function onProcessEnd(child, done, { graceMs = PIPE_GRACE_MS } = {}) {
 // resolves it. Requests are cleared (denied) when the turn is interrupted or the process ends.
 export class Approvals {
   constructor(onEvent) { this.onEvent = onEvent; this.waiting = new Map(); }
-  ask(request) {
+  // request.raw: the whole command as the agent sent it, kept in memory only (never enumerable, so never stored or sent) for
+  // the engine to judge; what the card shows may be clipped or redacted.
+  ask({ raw, ...shown }) {
+    const request = Object.defineProperty(shown, 'raw', { value: typeof raw === 'string' ? raw : null, enumerable: false });
     return new Promise((resolve) => {
       this.waiting.set(request.id, resolve);
       this.onEvent({ type: 'approval', request });
