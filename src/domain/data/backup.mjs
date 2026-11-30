@@ -679,7 +679,10 @@ export function applyPendingRestore(home, { onlyMissing = false, io = fs } = {})
   const ready = pendingDir(home);
   const note = path.join(ready, 'listo.json');
   let info; try { info = JSON.parse(fs.readFileSync(note, 'utf8')); } catch { return null; }
-  const aside = path.join(paths(home).internal, `antes-de-restaurar-${stamp()}`);
+  // Two restores within the same second must not share a folder: moving onto one that already holds the same names fails.
+  const asideBase = path.join(paths(home).internal, `antes-de-restaurar-${stamp()}`);
+  let aside = asideBase;
+  for (let n = 2; fs.existsSync(aside); n++) aside = `${asideBase}-${n}`;
   const units = new Set();
   for (const f of walkFiles(ready)) units.add(unitOf(rel(ready, f)));
   units.delete('listo.json'); // the restore's own note, not part of the copy
