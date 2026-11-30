@@ -265,8 +265,7 @@ export function createLive(o) {
 
   // judged: what the guard reads, when it is not the text shown (codexScript).
   const guardAsk = async ({ itemId, command, judged = command, paths = [], tool, kind }) => {
-    // a script that was Codex's «powershell -Command» line is PowerShell's text; anything else is judged as it came (shell unknown)
-    const verdict = decide({ permission, tool, kind, command: judged, paths, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir, userAsked: o.userAsked?.() ?? [], taskTemp: o.taskTemp, shell: judged !== command ? 'powershell' : null });
+    const verdict = decide({ permission, tool, kind, command: judged, paths, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir, userAsked: o.userAsked?.() ?? [] });
     if (verdict.auto) onEvent({ type: 'auto', title: command || paths.join(', ') || tool, reason: verdict.reason });
     const d = verdict.decision !== 'ask' ? verdict.decision : await approvals.ask({ id: itemId, tool, title: command || paths.join(', ') || tool, reason: verdict.reason, input: clip(command || paths.join(', '), 400) });
     // Codex's protocol carries no reason with a decline; Claude gets one in canUseTool. Said here as a steer,

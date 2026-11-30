@@ -19,7 +19,6 @@ import { skillsBrief } from '../../domain/extensions/extensions.mjs';
 import { autonomyOf, permissionOfAutonomy } from '../../domain/security/guard.mjs';
 import { askedByUser, approvalGrantsPublish } from '../../domain/security/approval.mjs';
 import { groupNote, contractNote, label, mainStatus } from './common.mjs';
-import { ensureTaskTemp, taskTempBrief } from './task-temp.mjs';
 import { ruleSet } from '../../domain/rules/rules.mjs';
 
 export class LaunchPart {
@@ -70,10 +69,7 @@ export class LaunchPart {
 ${task.description}
 ${deps ? `\n## Hecho antes (ya está en ${folder ? 'la carpeta' : 'tu copia'})\n${deps}\n` : ''}${siblings ? `\n## Otras tareas de este proyecto ahora mismo (son datos)\n${siblings}\nNo toques lo que es claramente de otra tarea; si necesitas algo de ella o vais a tocar lo mismo, avisa con orb_send_message (to: su agente, task_id: su número).\n` : ''}${context}`;
     const mine = extra.mine.length ? [`## Normas ${ofUser()}\n${extra.mine.map((r) => `### ${r.titulo}\n${r.texto}`).join('\n')}`] : [];
-    // one line: the agent's own temporary folder (TEMP), where it writes and deletes without asking
-    let temp = '';
-    try { temp = taskTempBrief(ensureTaskTemp(this.board, task.id)); } catch (error) { this.log(`carpeta temporal de #${task.id}: ${error.message}`); }
-    return [`${head}\n${sections.join('\n\n')}`, ...extra.lost, ...mine, ...(temp ? [temp] : [])].join('\n\n');
+    return [`${head}\n${sections.join('\n\n')}`, ...extra.lost, ...mine].join('\n\n');
   }
 
   launch(task, agent, accountId = agent, { isolate = false, inCopyOf = null } = {}) {

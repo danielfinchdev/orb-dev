@@ -17,7 +17,6 @@ import { scheduleEndMeta } from '../../domain/schedules/schedules.mjs';
 import { phoneNoticeAllowed, reviewedDoneOf } from '../../domain/notes/announce.mjs';
 import { verdictOf, isVerification } from '../../domain/tasks/verdict.mjs';
 import { STATUS_ES, whoRan, mainStatusAsync } from './common.mjs';
-import { dropTaskTemp } from './task-temp.mjs';
 
 // The reason shown in the chat line and the notice: an agent that closed on its own is told in plain words and the
 // exit code stays in the task's result. Anything else is the agent's own message, with a capital letter.
@@ -247,10 +246,6 @@ export class FinishPart {
       try { await this.integratePending({ own: taskId }); task = board.task(task.id); } catch (error) { this.log(`unir #${task.id}: ${error.stack}`); }
     }
     this.log(`tarea #${taskId} terminó (código ${code}, estado ${task.status}${stopped ? ', detenida' : ''})`);
-    // its temporary folder goes when the task is over for good; one that may be resumed (blocked, limited, queued, a message waiting) keeps it
-    if (['done', 'failed', 'cancelled'].includes(task.status) && (task.status === 'cancelled' || !board.settingJson(`followup:${task.id}`))) {
-      try { dropTaskTemp(board, task.id); } catch (error) { this.log(`carpeta temporal de #${taskId}: ${error.message}`); }
-    }
     if (task.status === 'queued' || task.status === 'limited') return; // handed to another agent, or waiting for the reset (already told)
     const icon = { done: '✅', failed: '❌', blocked: '⛔', cancelled: '🚫' }[task.status] ?? 'ℹ️';
     let spent = '';

@@ -36,7 +36,6 @@ import { rememberModels, modelCatalog, levelsOf, nearestLevel } from './usage/ca
 import { snapshotBeforeTurn, snapshotAfterTurn, dropTurns } from '../domain/conversations/turns.mjs';
 import { dropRescues } from '../domain/conversations/rewind.mjs';
 import { changedFiles, logDirect } from '../domain/journal/journal.mjs';
-import { ensureTaskTemp, taskTempEnv } from './scheduler/task-temp.mjs';
 import { ATTACH_DIR, placeAttachments as copyAttachments, prepareAttachments } from './host/attachments.mjs';
 import { goalAfterTurn, goalFailed, goalSteered, debugOn } from './modes.mjs';
 import { SideChats } from './side.mjs';
@@ -490,13 +489,8 @@ export class Sessions {
 
   getLive(s, acc, { taskId, budgetUsd } = {}) {
     const key = this.liveKey(s, acc);
-    // A task run's own temporary folder (src/engine/scheduler/task-temp.mjs): the agent's TEMP, and the folder the guard lets it use freely.
-    let taskTemp = null;
-    if (taskId) { try { taskTemp = ensureTaskTemp(this.board, taskId); } catch (error) { this.log(`carpeta temporal de #${taskId}: ${error.message}`); } }
     const existing = this.lives.get(s.id);
-    // a live made for another folder (or whose folder is gone) is not reused: its TEMP would point nowhere
-    const sameTemp = taskTemp ? existing?.temp === taskTemp : !existing?.temp || fs.existsSync(existing.temp);
-    if (existing && existing.key === key && sameTemp && !existing.live.isClosed?.()) { existing.lastUsed = Date.now(); return existing; }
+    if (existing && existing.key === key && !existing.live.isClosed?.()) { existing.lastUsed = Date.now(); return existing; }
     if (existing) this.closeLive(s.id);
     const a = adapter(s.agent);
     const exe = executable(s.agent);
@@ -511,7 +505,7 @@ export class Sessions {
     // Claude keeps the id the app chooses; the other agents (and forks) report theirs in their first events.
     const newSessionId = !s.cli_session && !forkFrom && s.agent === 'claude' ? crypto.randomUUID() : null;
     if (newSessionId) this.update(s.id, { cli_session: newSessionId });
-    const entry = { key, lastUsed: Date.now(), logFile, live: null, account: acc.id, temp: taskTemp };
+    const entry = { key, lastUsed: Date.now(), logFile, live: null, account: acc.id };
     // Long instructions Cursor gets in a file go to the attachments folder (out of git), not among the project's files.
     const promptDir = path.join(s.cwd, ATTACH_DIR);
     if (s.agent === 'cursor') keepOutOfGit(s.cwd, [`${ATTACH_DIR}/`, ...CURSOR_FILES]);
@@ -523,8 +517,7 @@ export class Sessions {
       exe, cwd: s.cwd, model: s.model, reasoning: s.reasoning, permission: s.permission,
       resumeId: forkFrom || s.cli_session || null, forkSession: Boolean(forkFrom), newSessionId,
       mcpServers: mcpServersOf(a, s.agent, { taskId, session: s.id, project: s.project || null }), budgetUsd,
-      env: { ...accountEnv(acc), ...keyEnv, ORB_AGENT: s.agent, ...(taskId ? { ORB_TASK_ID: String(taskId) } : {}), ...taskTempEnv(taskTemp) },
-      taskTemp,
+      env: { ...accountEnv(acc), ...keyEnv, ORB_AGENT: s.agent, ...(taskId ? { ORB_TASK_ID: String(taskId) } : {}) },
       internalDir: ctx.paths.internal, lang: ctx.config.language, log: writeLog, cfg: ctx.config.agents[s.agent] ?? {},
       // the project's folder for the guard's inside/outside rules (none in a chat without a project), and what the
       // user's own message of the turn asked for (read on every action: «súbelo» lets «Auto» push).

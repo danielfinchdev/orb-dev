@@ -24,7 +24,6 @@ import { ReportsPart } from './reports.mjs';
 import { ReviewsPart } from './reviews.mjs';
 import { LaunchPart } from './launch.mjs';
 import { FinishPart } from './finish.mjs';
-import { cleanLeftoverTaskTemps } from './task-temp.mjs';
 export { contractNote } from './common.mjs';
 
 export class Scheduler {
@@ -64,7 +63,6 @@ export class Scheduler {
     const clean = () => {
       try { this.pruneCheckpoints(); } catch (error) { this.log(`limpiar fotos: ${error.message}`); }
       try { this.pruneCopies(); } catch (error) { this.log(`limpiar copias: ${error.message}`); }
-      try { cleanLeftoverTaskTemps(this.board); } catch (error) { this.log(`limpiar carpetas temporales: ${error.message}`); }
     };
     if (closes.length) this.ready = Promise.allSettled(closes).then(clean);
     else { clean(); this.ready = Promise.resolve(); }
