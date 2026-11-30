@@ -65,8 +65,14 @@ export function buildNote({ chat, line, preview = 'chat', muted = false, assista
     note.card = { method: 'sessions.approve', id: String(line.meta.session), request: String(line.meta.request) };
     // A task's permission note says what it does in plain words and keeps the command in meta.detail: «Aprobar» acts right
     // there only when that whole command is in the text shown; otherwise it opens the chat. «Rechazar» loses nothing by acting.
-    const whole = line.meta.kind !== 'task-approval' || (Boolean(flat(line.meta.detail)) && flat(line.body).includes(flat(line.meta.detail)));
-    note.actions = [{ id: 'deny', title: w.deny }, { id: 'allow', title: w.allow }].map((a) => (shown && !clipped && (a.id === 'deny' || whole) ? a : { ...a, open: true }));
+    // The command must stand in the text as a delimited whole («…»), on one line: a substring of a longer text proves nothing.
+    const detail = String(line.meta.detail ?? '');
+    // The tail of such a note (why it asks, how long it waits) may be cut; the command may not be.
+    const isTask = line.meta.kind === 'task-approval';
+    const mark = `«${flat(detail)}»`;
+    const end = flat(line.body).indexOf(mark) + mark.length;
+    const whole = !isTask || (Boolean(flat(detail)) && !/[\r\n«»]/.test(detail.trim()) && end >= mark.length && end < BODY_MAX);
+    note.actions = [{ id: 'deny', title: w.deny }, { id: 'allow', title: w.allow }].map((a) => (shown && (isTask || !clipped) && (a.id === 'deny' || whole) ? a : { ...a, open: true }));
   } else if (kind === 'task') {
     // Approving a task signs its exact version (what, where, why): always in the app, with its confirmation.
     note.card = { method: 'tasks.approve', task: Number(line.meta.task) };

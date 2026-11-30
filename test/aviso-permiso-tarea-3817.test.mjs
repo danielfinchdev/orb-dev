@@ -14,9 +14,26 @@ test('3.8.17 task permission note: plain summary only, Allow opens the chat, Den
   assert.ok(!act(note, 'deny').open);
 });
 test('3.8.17 task permission note: with the whole command in the body Allow acts', () => {
-  const note = buildNote({ chat, line: line(`The task asks to run: ${CMD}`, CMD) });
+  const note = buildNote({ chat, line: line(`The task asks to run «${CMD}»`, CMD) });
   assert.ok(!act(note, 'allow').open);
 });
 test('3.8.17 task permission note: no command at all opens the chat for Allow', () => {
   assert.equal(act(buildNote({ chat, line: line('The task needs something.') }), 'allow').open, true);
+});
+test('3.8.17 task permission note: the command as a bare substring does not enable Allow', () => {
+  const note = buildNote({ chat, line: line(`The task asks to run ${CMD} and more`, CMD) });
+  assert.equal(act(note, 'allow').open, true);
+});
+test('3.8.17 task permission note: a command with a line break never enables Allow', () => {
+  const multi = 'git status\nnode evil.js';
+  assert.equal(act(buildNote({ chat, line: line(`The task asks to run «${multi}»`, multi) }), 'allow').open, true);
+  assert.equal(act(buildNote({ chat, line: line(`The task asks to run «git status node evil.js»`, multi) }), 'allow').open, true);
+});
+test('3.8.17 task permission note: a cut tail does not matter while the whole command is in the shown part', () => {
+  const tail = ' Why it asks and how long it waits. '.repeat(8);
+  const near = buildNote({ chat, line: line(`The task asks to run «git push origin main».${tail}`, 'git push origin main') });
+  assert.ok(!act(near, 'allow').open);
+  assert.ok(!act(near, 'deny').open);
+  const far = buildNote({ chat, line: line(`${'x '.repeat(110)}«git push origin main»`, 'git push origin main') });
+  assert.equal(act(far, 'allow').open, true);
 });

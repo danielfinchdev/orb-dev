@@ -397,13 +397,16 @@ async function run(board, { home, version, restored, restoreFailed = null, repai
     const wait = approvalWaitMinutes();
     // What it does comes from the command itself; what the agent says it is for is shown as its words, not as a fact.
     const what = plainAction(item.body?.title ?? '', { lang: ctx.config.language });
+    // A short one-line command is shown whole between « »: the note on the phone offers «Allow» only for a command it shows in full.
+    const rawCommand = String(item.body?.title ?? '');
+    const inline = rawCommand.trim() && rawCommand.length <= 100 && !/[\r\n`«»]/.test(rawCommand) ? ` «${rawCommand.trim()}»` : '';
     // cut at a word, and not quoted when it is in English and the app is not (Claude describes its commands in
     // English: «Start Vite dev server»).
     const summary = String(item.body?.summary ?? '').trim();
     const shown = summary && !(ctx.config.language !== 'en' && looksEnglish(summary)) ? (summary.length > 160 ? `${summary.slice(0, 160).replace(/\s+\S*$/, '')}…` : summary) : '';
     const says = shown ? tr('msg.engine.agentSays', { text: shown }) : '';
     let agent = s.agent; try { agent = adapter(s.agent).label; } catch { /* id */ }
-    board.addChat('system', tr(wait > 0 ? (approvalWaitAction() === 'deny' ? 'msg.engine.taskNeedsPermissionWait' : 'msg.engine.taskNeedsPermissionRemind') : 'msg.engine.taskNeedsPermission', { id: s.task_id, agent, what, reason: item.body?.reason ?? '', min: wait }) + says,
+    board.addChat('system', tr(wait > 0 ? (approvalWaitAction() === 'deny' ? 'msg.engine.taskNeedsPermissionWait' : 'msg.engine.taskNeedsPermissionRemind') : 'msg.engine.taskNeedsPermission', { id: s.task_id, agent, what: what + inline, reason: item.body?.reason ?? '', min: wait }) + says,
       { kind: 'task-approval', session: s.id, task: s.task_id, request: item.body?.id, detail: clipCounted(item.body?.title ?? '', 4000, ctx.config.language) });
   };
   // the chat line of a task's permission shows how it ended (answered here or in the task, nobody answered, the task
