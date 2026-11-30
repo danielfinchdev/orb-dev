@@ -282,3 +282,48 @@ test('3.8.17 cd: desde una copia aislada dentro de core, solo mientras la ruta s
   for (const c of ['cd app/src/main && cat ../../../../../orb.json', 'cd app/src/main && cat ../../../../../../orb.json', 'cd app/src/main ; cat ../../../../../../orb.json', `cd app/src/main && cat ${path.join(internal, 'orb.json')}`, 'cat ../../../orb.json', 'cd app && cat ../../../../orb.json'])
     assert.equal(inCopy('auto', c), 'deny', c);
 });
+
+// ---- item 4b: the pattern of grep and rg is text, not a path
+test('3.8.17 patrón: el patrón de grep y rg no se toma por una ruta', () => {
+  for (const c of [
+    String.raw`grep -rnE '^\s*(//|\*|/\*).*\b(el|la)\b' app/src --include=*.kt | head -20`,
+    String.raw`grep -rn '//' app/src`,
+    String.raw`grep -rn '/' app/src`,
+    String.raw`rg -n '/\*' app/src`,
+    String.raw`rg -n '^\s*(//|\*)' app/src --glob '*.kt'`,
+    String.raw`rg -e '//' -e '\*' app/src`,
+    String.raw`rg --regexp='//' app/src`,
+    String.raw`grep -e '//' -r app/src`,
+    String.raw`grep -rn -A2 -B 1 '//' app/src`,
+    String.raw`grep -nr --include '*.kt' '//' app/src`,
+    String.raw`grep -- '//' app/src/a.kt`,
+    String.raw`grep -rnE "^\s*(//|\*)" app/src`,
+  ]) for (const permission of ['auto', 'editar', 'probar']) assert.equal(inBots(permission, c), 'allow', `${permission}: ${c}`);
+});
+test('3.8.17 patrón: lo que no es el patrón sigue siendo una ruta', () => {
+  const core = path.join(internal, 'orb.json');
+  for (const c of [
+    `grep -r x ${internal}`,
+    'grep x ../../core/orb.json',
+    'grep -f ../../core/orb.json x',
+    'grep -f ../../core/orb.json ../../core/orb.json',
+    'rg -e x ../../core',
+    'grep -e a -e b ../../core',
+    'rg --files ../../core',
+    'grep -- x ../../core',
+    'grep -rn x ../../core',
+    'grep -rnE "(a|b)" ../../core',
+    "rg '//' ../../core",
+    "grep -r '//' ../../core",
+    'rg -g "*.json" x ../../core',
+    'rg --glob "*.json" x ../../core',
+    `grep -n x ${core}`,
+    `grep -n '//' ${core}`,
+    `grep -n x ${posix(core)}`,
+    "grep -r --exclude-dir '.git' x ../../core",
+    "grep --unknown-option x ../../core",
+    'grep x ../../core $(echo a)',
+    'cat ../../core/orb.json | grep x',
+    'grep x | cat ../../core/orb.json',
+  ]) for (const permission of ['auto', 'editar']) assert.equal(inBots(permission, c), 'deny', `${permission}: ${c}`);
+});

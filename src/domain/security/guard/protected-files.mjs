@@ -5,6 +5,7 @@ import { DEFAULT_PROTECTED } from '../../../platform/paths.mjs';
 import { expandEnv, lastName, pathWords, winPath, workDirs } from './shell-text.mjs';
 import { GLOB, globRe } from './core-access.mjs';
 import { insideProject, resolveTarget } from './project-writes.mjs';
+import { withoutSearchPatterns } from './search-pattern.mjs';
 
 // the project's agent settings: a task could leave there rules or programs that later agents in the same folder
 // (other conversations) would take as the user's (Claude's permissions.allow skips Orb's guard; env, apiKeyHelper and the
@@ -48,7 +49,7 @@ export function otherSecret({ command, paths, patterns, cwd, roots, names = fals
   // The word, or where it really leads (a link inside the project named config.txt that points at another project's .env).
   const out = (w, dir) => { const f = resolveTarget(w, dir); return (isSecretFile(w) || (f && isSecretFile(f)) || (!names && globSecret(w))) && (roots ? !insideProject(w, dir, roots) : abs(w) || Boolean(f && isSecretFile(f))); };
   if ([...paths, ...patterns].some((p) => out(p, cwd))) return true;
-  const c = expandEnv(command);
+  const c = expandEnv(withoutSearchPatterns(command));
   if (pathWords(c).some((w) => !globSecret(w) && out(w, cwd))) return true;
   return workDirs(c, cwd).some((part) => {
     const exe = String(part.words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '');
