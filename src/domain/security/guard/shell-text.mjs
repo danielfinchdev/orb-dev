@@ -44,11 +44,13 @@ export function workDirs(command, cwd, read = words) {
   const out = [];
   const start = cwd ? path.resolve(cwd) : null;
   let dir = start; let prev = dir; const stack = [];
+  // The same walk as if every `command cd` / `builtin cd` had not moved (it may fail and leave the shell where it was).
+  let stay = start; let stayPrev = stay;
   let S = { dirs: start ? [start] : [], unknown: false };
-  const resolveFrom = (base, target) => {
+  const resolveFrom = (base, target, back = prev) => {
     const t = winPath(bare(target));
     if (!t) return base;
-    if (t === '-') return prev;
+    if (t === '-') return back;
     if (t === '~') return os.homedir();
     if (path.isAbsolute(t) || path.win32.isAbsolute(t)) return path.resolve(t);
     return base ? path.resolve(base, t) : null;
@@ -70,7 +72,7 @@ export function workDirs(command, cwd, read = words) {
     let w = toks.map((t) => t.b);
     const rawWords = toks.map((t) => t.r);
     const alts = [...new Set([...(start ? [start] : []), ...S.dirs])];
-    out.push({ dir, words: w, moved: dir !== start, alts, unknown: S.unknown, rawWords, at: partAt, end: partAt + part.length });
+    out.push({ dir, stay, words: w, moved: dir !== start, alts, unknown: S.unknown, rawWords, at: partAt, end: partAt + part.length });
     // command cd / builtin cd: the same move, but where it goes cannot be read here
     let hidden = false;
     if (/^(command|builtin)$/i.test(w[0]) && w[1] && (CD_CMD.test(w[1]) || POP_CMD.test(w[1]))) { hidden = true; w = w.slice(1); }
@@ -90,20 +92,22 @@ export function workDirs(command, cwd, read = words) {
       if (target === null) target = '~';
       const next = resolveFrom(dir, target);
       const unplaced = hidden || UNPLACED.test(bare(target)) || /[$`]/.test(part);
-      if (/^(pushd|push-location)$/i.test(cmd)) stack.push({ dir, S });
+      if (/^(pushd|push-location)$/i.test(cmd)) stack.push({ dir, S, stay });
       prev = dir; dir = next;
+      if (!hidden) { const to = resolveFrom(stay, target, stayPrev); stayPrev = stay; stay = to; }
       // where it may leave the shell: a cd that cannot be placed leaves the folders as they are and marks them unknown
       const moved = unplaced ? S.dirs : S.dirs.map((d) => resolveFrom(d, target)).filter(Boolean);
       const unk = unplaced || (!isAbs(target) && S.unknown);
       if (sep === '&&') S = { dirs: moved.slice(0, MAX_ALTS), unknown: unk || moved.length > MAX_ALTS };
       else { const j = join(S.dirs, moved); S = { dirs: j.dirs, unknown: S.unknown || unk || Boolean(j.over) }; }
-      out.push({ dir, words: [], moved: true });
+      out.push({ dir, stay, words: [], moved: true });
     } else if (POP_CMD.test(cmd)) {
       const back = stack.pop();
       prev = dir; dir = back ? back.dir : dir;
+      if (!hidden) { stayPrev = stay; stay = back ? back.stay : stay; }
       const j = join(S.dirs, back ? back.S.dirs : []);
       S = { dirs: j.dirs, unknown: S.unknown || Boolean(back?.S.unknown) || hidden || Boolean(j.over) };
-      out.push({ dir, words: [], moved: true });
+      out.push({ dir, stay, words: [], moved: true });
     }
   }
   return out;
@@ -150,6 +154,7 @@ export function statements(command) {
   if (cur.trim()) out.push(cur.trim());
   return out;
 }
-// Every folder a part may really run in: the one it gets when every cd worked, and each one a cd that may have failed leaves
-// (a hidden `command cd` moves nothing readable, so the folder it left is what counts).
-export const partDirs = (part) => [...new Set([part.dir, ...(part.alts ?? [])])];
+// The folders the closed-folder rules judge a part from: the one it gets when every cd worked, and the one it has if the
+// hidden `command cd`s before it moved nothing. Not the folders of a plain cd that may have failed: `cd src && grep x ..`
+// would then read the project's parent, which may hold Orb's data, and be denied.
+export const partDirs = (part) => [...new Set([part.dir, part.stay])];

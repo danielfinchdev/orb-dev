@@ -19,6 +19,19 @@ test('3.8.17 hidden cd: a search or copy from a closed folder stays denied', () 
     for (const p of ['auto', 'probar']) assert.equal(run(p, cmd), 'deny', `${p}: ${cmd}`);
   }
 });
+test('3.8.17 hidden cd: a plain cd and .. never read the parent that holds Orb data', () => {
+  const near = path.join(tmp, 'cerca'); const core = path.join(near, 'core'); const proj = path.join(near, 'proj');
+  fs.mkdirSync(path.join(core, 'datos'), { recursive: true }); fs.mkdirSync(path.join(proj, 'src'), { recursive: true }); fs.mkdirSync(path.join(proj, 'web'));
+  for (const command of ['cd src && grep -r foo ..', 'cd src; rg foo ..', 'cd web && npm test && grep -rn x ..', 'pushd src && rg x .. && popd']) {
+    for (const permission of ['auto', 'editar', 'probar']) {
+      const v = decide({ permission, tool: 'Bash', kind: 'execute', command, cwd: proj, projectDir: proj, internalDir: core, lang: 'en' }).decision;
+      assert.notEqual(v, 'deny', `${permission}: ${command}`);
+    }
+  }
+  for (const command of ['command cd src; grep -r foo ..', 'cd ..; grep -r foo .']) {
+    assert.equal(decide({ permission: 'auto', tool: 'Bash', kind: 'execute', command, cwd: proj, projectDir: proj, internalDir: core, lang: 'en' }).decision, 'deny', command);
+  }
+});
 test('3.8.17 hidden cd: ordinary commands keep their verdict', () => {
   for (const cmd of ['cd src && grep -r x .', 'cd src; cat a', 'cd src && npm test', 'cd sub; cat a']) {
     assert.notEqual(run('auto', cmd), 'deny', cmd);
