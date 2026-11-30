@@ -23,7 +23,18 @@ sealed interface MdBlock {
      */
     data class Code(val lang: String?, val text: String, val rich: IslandKind? = null, val onlyOnPc: Boolean = false) : MdBlock
     data object Rule : MdBlock
+    /** A GFM pipe table. Every row has exactly [align].size cells (short rows padded, long ones cut). */
+    data class Table(val align: List<ColAlign>, val header: List<List<Span>>, val rows: List<List<List<Span>>>) : MdBlock {
+        /** Column widths in dp from the longest cell, clamped so a long cell wraps instead of pushing the table off. */
+        fun columnWidthsDp(): List<Int> = align.indices.map { c ->
+            val longest = (listOf(header) + rows).maxOf { r -> r[c].sumOf { it.text.length } }
+            (longest * CHAR_DP + CELL_PAD_DP).coerceIn(MIN_COL_DP, MAX_COL_DP)
+        }
+        private companion object { const val CHAR_DP = 8; const val CELL_PAD_DP = 24; const val MIN_COL_DP = 56; const val MAX_COL_DP = 220 }
+    }
 }
+
+enum class ColAlign { Start, Center, End }
 
 /** The link target when it is http, https or mailto; null for any other scheme (file:, other apps' schemes, intent:...). */
 fun safeLink(url: String?): String? {
@@ -79,6 +90,13 @@ object LightMarkdown {
                 i = m.second
                 continue
             }
+            val t = tableAt(lines, i)
+            if (t != null) {
+                flush()
+                out += t.first
+                i = t.second
+                continue
+            }
             val h = heading.matchEntire(line)
             val b = bullet.matchEntire(line)
             val n = numbered.matchEntire(line)
@@ -131,6 +149,54 @@ object LightMarkdown {
         }
         return null
     }
+
+    private val delimCell = Regex("^:?-+:?$")
+
+    /** Splits a table row on pipes that are not escaped; the outer pipes are optional and `\|` becomes a literal pipe. */
+    private fun cells(line: String): List<String> {
+        var s = line.trim()
+        if (s.startsWith("|")) s = s.substring(1)
+        if (s.endsWith("|") && !s.endsWith("\\|")) s = s.dropLast(1)
+        val out = ArrayList<String>()
+        val buf = StringBuilder()
+        var i = 0
+        while (i < s.length) {
+            if (s[i] == '\\' && i + 1 < s.length && s[i + 1] == '|') { buf.append('|'); i += 2; continue }
+            if (s[i] == '|') { out += buf.toString().trim(); buf.setLength(0) } else buf.append(s[i])
+            i++
+        }
+        out += buf.toString().trim()
+        return out
+    }
+
+    /**
+     * A table starts at a header row with a pipe followed by a delimiter row of the same width; without the delimiter
+     * (a reply still arriving) the line stays a paragraph. Rows run until a blank line, a fence or a line with no pipe.
+     */
+    private fun tableAt(lines: List<String>, at: Int): Pair<MdBlock.Table, Int>? {
+        val head = lines[at]
+        if (at + 1 >= lines.size || !head.contains('|') || !lines[at + 1].contains('|')) return null
+        val delim = cells(lines[at + 1])
+        if (delim.isEmpty() || !delim.all { delimCell.matches(it) }) return null
+        val names = cells(head)
+        if (names.size != delim.size) return null
+        val align = delim.map { c ->
+            when {
+                c.startsWith(":") && c.endsWith(":") -> ColAlign.Center
+                c.endsWith(":") -> ColAlign.End
+                else -> ColAlign.Start
+            }
+        }
+        val rows = ArrayList<List<List<Span>>>()
+        var j = at + 2
+        while (j < lines.size && lines[j].isNotBlank() && lines[j].contains('|') && !fence.matches(lines[j])) {
+            val c = cells(lines[j])
+            rows += List(align.size) { k -> inline(c.getOrElse(k) { "" }) }
+            j++
+        }
+        return MdBlock.Table(align, names.map { inline(it) }, rows) to j
+    }
+
     private fun depthOf(indent: String) = (indent.replace("\t", "  ").length / 2).coerceAtMost(3)
 
     /** `**bold**`, `*italic*`/`_italic_`, `` `code` `` and `[text](url)`; anything unclosed stays as typed. */
