@@ -227,3 +227,14 @@ test('3.8.17 search: the null redirection keeps the masked text for the system r
   assert.equal(run('auto', "rg -n 'x' src 2>/dev/null; shutdown -h now"), 'ask');
 });
 
+// ---- read-only git in another folder
+test('3.8.17 git: more read-only forms outside the project', () => {
+  for (const c of ['git -C /outside-orb-x check-ignore a', 'git -C /outside-orb-x merge-base a b', 'git -C /outside-orb-x ls-tree HEAD', 'git -C /outside-orb-x for-each-ref refs/heads', 'git -C /outside-orb-x shortlog -sn HEAD', 'git -C /outside-orb-x rev-list --count HEAD', 'cd /outside-orb-x && git rev-list HEAD']) {
+    for (const p of ['auto', 'editar']) assert.equal(run(p, c), 'allow', `${p}: ${c}`);
+  }
+  for (const c of ['git -C /outside-orb-x rev-list --output=f HEAD', 'git -C /outside-orb-x rev-list --outp=f HEAD', 'git -C /outside-orb-x rev-list --ou f HEAD', 'git -C /outside-orb-x rev-list --"output"=f HEAD',
+    'git -C /outside-orb-x shortlog --format=%GS', 'git -C /outside-orb-x for-each-ref --format=%(signature)', "git -C /outside-orb-x for-each-ref --format='%(SIGNATURE:grade)'", 'git -C /outside-orb-x rev-list $A HEAD',
+    'git -C /outside-orb-x gc', 'git -C /outside-orb-x update-ref -d x', 'git -C /outside-orb-x worktree add x', 'git -C /outside-orb-x commit-tree x', 'git -C /outside-orb-x cat-file -p x']) {
+    for (const p of ['auto', 'editar']) assert.equal(run(p, c), 'ask', `${p}: ${c}`);
+  }
+});
