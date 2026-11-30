@@ -385,12 +385,12 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
       const out = usageHistory(board, { days: oneOf(days, [1, 7, 30, 90], 'días', 30) });
       // the same ledger rows by the project of their task, agent session or chat ('' = none), for «Por proyecto»
       const byProject = board.all(`SELECT COALESCE(t.project, s.project, c.project, '') AS project, COALESCE(SUM(u.tokens_in), 0) AS tin, COALESCE(SUM(u.tokens_out), 0) AS tout, COALESCE(SUM(u.usd), 0) AS usd
-        FROM usage_ledger u LEFT JOIN tasks t ON t.id = u.task_id LEFT JOIN sessions s ON s.id = u.session_id LEFT JOIN conversations c ON c.id = u.conversation_id
+        FROM usage_spend u LEFT JOIN tasks t ON t.id = u.task_id LEFT JOIN sessions s ON s.id = u.session_id LEFT JOIN conversations c ON c.id = u.conversation_id
         WHERE u.day >= ? AND u.day <= ? GROUP BY 1`, out.from, out.to);
       const projects = byProject.map((p) => ({ project: p.project, tokensIn: p.tin, tokensOut: p.tout, usd: p.usd })).filter((p) => p.tokensIn + p.tokensOut || p.usd)
         .sort((a, b) => b.usd - a.usd || (b.tokensIn + b.tokensOut) - (a.tokensIn + a.tokensOut));
       // the same rows by account, only where an agent has several (the mark says which is which)
-      const byAccount = board.all('SELECT account_id AS account, COALESCE(SUM(turns), 0) AS turns, COALESCE(SUM(tokens_in), 0) AS tin, COALESCE(SUM(tokens_out), 0) AS tout, COALESCE(SUM(usd), 0) AS usd FROM usage_ledger WHERE day >= ? AND day <= ? AND account_id IS NOT NULL GROUP BY 1', out.from, out.to)
+      const byAccount = board.all('SELECT account_id AS account, COALESCE(SUM(turns), 0) AS turns, COALESCE(SUM(tokens_in), 0) AS tin, COALESCE(SUM(tokens_out), 0) AS tout, COALESCE(SUM(usd), 0) AS usd FROM usage_spend WHERE day >= ? AND day <= ? AND account_id IS NOT NULL GROUP BY 1', out.from, out.to)
         .map((r) => ({ r, acc: (ctx.config.accounts ?? []).find((a) => a.id === r.account) })).filter(({ acc }) => acc && (ctx.config.accounts ?? []).filter((a) => a.agent === acc.agent).length > 1)
         .map(({ r, acc }) => ({ account: acc.id, agent: acc.agent, label: acc.label, turns: r.turns, tokensIn: r.tin, tokensOut: r.tout, usd: r.usd })).filter((x) => x.tokensIn + x.tokensOut || x.usd)
         .sort((a, b) => b.usd - a.usd || (b.tokensIn + b.tokensOut) - (a.tokensIn + a.tokensOut));

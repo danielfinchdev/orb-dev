@@ -364,15 +364,37 @@ export function accountSwitchText(sw, to) {
 
 // What one turn spent (usage_ledger; the day in the owner's time zone). usage: what the agent reported ({ inputTokens,
 // outputTokens, costUsd } or the snake_case names); one turn per call unless usage.userTurns says.
+// Claude's costUsd is a running total of its session (usage.costCumulative), so the row keeps the difference from the last
+// total seen for the same chat or session and Claude session: a total that is lower (a /clear, a new session) counts whole,
+// and the first one of a chat counts whole, which can only overstate. Claude's input also holds what it wrote to the cache.
 export function recordSpend(board, { account = null, conversation = null, session = null, task = null, usage = {} } = {}) {
   const at = new Date();
   const day = localDay(at, ownerTz(ctx.config));
   const u = usage ?? {};
   const n = (v) => (v != null && Number.isFinite(Number(v)) ? Number(v) : null);
+  const sessionId = session == null ? null : String(session);
+  const conversationId = conversation == null ? null : Number(conversation);
+  const written = n(u.cacheWriteTokens ?? u.cache_write_tokens ?? u.cache_creation_input_tokens);
+  const input = n(u.tokens_in ?? u.input_tokens ?? u.inputTokens);
+  const tokensIn = input == null && written == null ? null : (input ?? 0) + (written ?? 0);
+  let usd = n(u.usd ?? u.cost_usd ?? u.costUsd); let total = null; const scope = u.costScope == null ? null : String(u.costScope);
   try {
-    board.run('INSERT INTO usage_ledger (at, day, account_id, conversation_id, session_id, task_id, turns, tokens_in, tokens_out, usd, tokens_cache) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      at.toISOString(), day, account, conversation == null ? null : Number(conversation), session == null ? null : String(session), task == null ? null : Number(task),
-      n(u.userTurns) ?? 1, n(u.tokens_in ?? u.input_tokens ?? u.inputTokens), n(u.tokens_out ?? u.output_tokens ?? u.outputTokens), n(u.usd ?? u.cost_usd ?? u.costUsd), n(u.tokens_cache ?? u.cacheReadTokens ?? u.cache_read_tokens ?? u.cache_read_input_tokens));
+    // A zero is what a failed start reports, not a real total: it neither counts nor becomes the base of the next turn.
+    if (u.costCumulative && usd != null && usd > 0) {
+      const where = sessionId != null ? 'session_id = ?' : 'session_id IS NULL AND conversation_id = ?';
+      const key = sessionId ?? conversationId;
+      let base = 0;
+      if (key != null) {
+        const last = board.one(`SELECT cost_total, cost_scope FROM usage_ledger WHERE ${where} AND cost_total IS NOT NULL ORDER BY id DESC LIMIT 1`, key);
+        if (last) base = (last.cost_scope ?? null) === scope ? Number(last.cost_total) : 0;
+        // rows from before the totals were kept hold the raw total: the last one is the base
+        else base = Number(board.one(`SELECT usd FROM usage_ledger WHERE ${where} AND usd IS NOT NULL ORDER BY id DESC LIMIT 1`, key)?.usd) || 0;
+      }
+      total = usd; usd = total >= base ? total - base : total;
+    } else if (u.costCumulative) usd = null;
+    board.run('INSERT INTO usage_ledger (at, day, account_id, conversation_id, session_id, task_id, turns, tokens_in, tokens_out, usd, tokens_cache, cost_total, cost_scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      at.toISOString(), day, account, conversationId, sessionId, task == null ? null : Number(task),
+      n(u.userTurns) ?? 1, tokensIn, n(u.tokens_out ?? u.output_tokens ?? u.outputTokens), usd, n(u.tokens_cache ?? u.cacheReadTokens ?? u.cache_read_tokens ?? u.cache_read_input_tokens), total, total == null ? null : scope);
   } catch { /* a database before 3.6 */ }
   return { day };
 }
@@ -388,7 +410,7 @@ export function usageHistory(board, { days = 30, now = new Date() } = {}) {
   const agentOf = new Map(accounts().map((a) => [a.id, a.agent]));
   const rows = board.all(`SELECT u.day, u.account_id AS account, u.turns, u.tokens_in AS tin, u.tokens_out AS tout, u.tokens_cache AS tcache, u.usd,
       COALESCE(s.agent, t.assigned_to, t.agent, c.agent) AS agent, COALESCE(s.model, t.model, c.model) AS model
-    FROM usage_ledger u LEFT JOIN sessions s ON s.id = u.session_id LEFT JOIN tasks t ON t.id = u.task_id LEFT JOIN conversations c ON c.id = u.conversation_id
+    FROM usage_spend u LEFT JOIN sessions s ON s.id = u.session_id LEFT JOIN tasks t ON t.id = u.task_id LEFT JOIN conversations c ON c.id = u.conversation_id
     WHERE u.day >= ? AND u.day <= ?`, list[0], list.at(-1));
   const zero = () => ({ usd: 0, tokensIn: 0, tokensOut: 0, turns: 0 });
   const add = (into, r) => { into.usd += r.usd ?? 0; into.tokensIn += r.tin ?? 0; into.tokensOut += r.tout ?? 0; into.turns += r.turns ?? 0; return into; };
@@ -424,7 +446,7 @@ export function usageRecords(board, { days = 30, now = new Date() } = {}) {
       SUM(u.turns) AS turns, SUM(u.tokens_in) AS tin, SUM(u.tokens_out) AS tout, SUM(u.tokens_cache) AS tcache, SUM(u.usd) AS usd,
       MAX(COALESCE(s.agent, t.assigned_to, t.agent, c.agent)) AS agent, MAX(COALESCE(s.model, t.model, c.model)) AS model,
       MAX(COALESCE(t.project, s.project, c.project, '')) AS project, MAX(t.title) AS ttitle, MAX(s.title) AS stitle, MAX(c.title) AS ctitle
-    FROM usage_ledger u LEFT JOIN sessions s ON s.id = u.session_id LEFT JOIN tasks t ON t.id = u.task_id LEFT JOIN conversations c ON c.id = u.conversation_id
+    FROM usage_spend u LEFT JOIN sessions s ON s.id = u.session_id LEFT JOIN tasks t ON t.id = u.task_id LEFT JOIN conversations c ON c.id = u.conversation_id
     WHERE u.day >= ? AND u.day <= ? GROUP BY u.day, u.account_id, u.conversation_id, u.session_id, u.task_id`, from, to);
   const records = rows.map((r) => {
     const kind = r.task != null ? 'task' : r.session ? 'session' : r.conv != null ? 'chat' : 'other';

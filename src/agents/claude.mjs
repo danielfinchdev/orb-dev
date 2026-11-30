@@ -267,7 +267,7 @@ export function createLive(o) {
     // it as the answer, a task resumed after a close passed as done in seconds while Claude was still working.
     if (m.type === 'result' && !answersOrb(m)) { log(`resultado de ${m.origin.kind}: no es la respuesta al mensaje de Orb`); return; }
     if (m.type === 'result') {
-      const usage = { costUsd: m.total_cost_usd ?? null, inputTokens: m.usage?.input_tokens ?? null, outputTokens: m.usage?.output_tokens ?? null, cacheReadTokens: m.usage?.cache_read_input_tokens ?? null, cacheWriteTokens: m.usage?.cache_creation_input_tokens ?? null, turns: m.num_turns ?? null };
+      const usage = { costUsd: m.total_cost_usd ?? null, inputTokens: m.usage?.input_tokens ?? null, outputTokens: m.usage?.output_tokens ?? null, cacheReadTokens: m.usage?.cache_read_input_tokens ?? null, cacheWriteTokens: m.usage?.cache_creation_input_tokens ?? null, turns: m.num_turns ?? null, costCumulative: true, costScope: m.session_id ?? null };
       onEvent({ type: 'item', role: 'system', kind: 'usage', body: usage });
       const isError = Boolean(m.is_error) || Boolean(m.subtype && m.subtype !== 'success');
       const final = typeof m.result === 'string' && m.result ? m.result : turn?.text ?? '';

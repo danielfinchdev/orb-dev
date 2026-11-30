@@ -278,6 +278,9 @@ const ADDED = [['tasks', 'account', 'TEXT'], ['tasks', 'run_account', 'TEXT'], [
   ['tasks', 'level', 'TEXT'],
   // tokens an agent read from its cache in a turn (usage_ledger), apart from the ones it paid for.
   ['usage_ledger', 'tokens_cache', 'INTEGER'],
+  // the running cost total Claude reported in a turn and the Claude session it belongs to: `usd` of such a row is only what
+  // that turn added (src/domain/usage/budget.mjs › recordSpend). Rows without it hold the raw running total (usage_spend).
+  ['usage_ledger', 'cost_total', 'REAL'], ['usage_ledger', 'cost_scope', 'TEXT'],
   // the task's permission level («auto» or «preguntar»; null = the global one) and what the user's own message asked
   // for (JSON list: ["publish"]), src/domain/tasks/board.mjs › createTask.
   ['tasks', 'autonomy', 'TEXT'], ['tasks', 'user_asked', 'TEXT'],
@@ -342,6 +345,14 @@ export function migrate(db) {
       db.exec(`UPDATE ${table} SET account_fixed = 1 WHERE account IS NOT NULL AND account != agent`);
     }
   }
+  // What each ledger row spent. Rows from before `cost_total` existed hold Claude's running total, not the turn's cost, so
+  // here they are turned into differences per chat or session (a total that drops starts over); newer rows are as stored.
+  db.exec(`CREATE VIEW IF NOT EXISTS usage_spend AS
+    SELECT id, at, day, account_id, conversation_id, session_id, task_id, turns, tokens_in, tokens_out, tokens_cache,
+      CASE WHEN raw = 0 OR prev IS NULL THEN usd WHEN usd >= prev THEN usd - prev ELSE usd END AS usd
+    FROM (SELECT l.*, (cost_total IS NULL AND usd IS NOT NULL AND COALESCE(session_id, conversation_id) IS NOT NULL) AS raw,
+        LAG(usd, 1, 0) OVER (PARTITION BY (cost_total IS NULL AND usd IS NOT NULL AND COALESCE(session_id, conversation_id) IS NOT NULL),
+          COALESCE(session_id, 'c' || conversation_id) ORDER BY at, id) AS prev FROM usage_ledger l)`);
   // indexes for lookups that run on every refresh of an open task or at start (on columns that may have just been
   // added above, so not in SCHEMA).
   db.exec(`CREATE INDEX IF NOT EXISTS messages_task ON messages (task_id, id);

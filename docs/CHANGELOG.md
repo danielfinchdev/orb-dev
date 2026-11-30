@@ -24,6 +24,7 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 
 ### Fixed
 
+- The cost of a Claude session is no longer counted again on every turn: Claude reports a running total, so the usage page, the day summary and the totals now add what each turn cost (the old entries are read the same way, as differences), and Claude's input tokens now include what it wrote to its cache.
 - Codex agents on Windows no longer give up or run write probes when Codex reports a read-only sandbox for a thread Orb asked to be workspace-write: the first turn of the thread (also after a resume) now starts with a short note saying that writing in the working folder is allowed and every action is still checked by Orb.
 - The permission card of a long Claude command (over 400 characters) shows it whole, in a scrollable box and with secrets redacted, so you can read all of it before allowing; the chat line keeps up to 4000 characters of it for the phone.
 - A prohibition or postponement such as "Nada de push", "Prohibido: git push, deploy", "Todavía no" or "El git push lo hago yo" no longer counts as the owner asking to publish, and a closed list such as "No commits, push, tags or releases" no longer raises a publish approval; approving a task whose publish tag only came from keywords no longer lets it push.
