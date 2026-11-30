@@ -22,15 +22,15 @@ export function contentHash(task) {
   if (task.autonomy === 'preguntar') extra.push('preguntar');
   const asked = asList(task.user_asked);
   if (asked.length) extra.push([...asked].sort());
+  if (task.publish_tagged) extra.push('publish_tagged');
   return crypto.createHash('sha256').update(JSON.stringify([task.description, task.agent, task.model ?? null, task.project_path ?? null,
     [...task.sensitivity].sort(), task.reasoning ?? null, Boolean(task.fast), task.mode ?? 'carpeta', Boolean(task.readonly), ...(extra.length ? [extra] : [])])).digest('hex');
 }
 const asList = (v) => { if (Array.isArray(v)) return v; try { const j = JSON.parse(v ?? '[]'); return Array.isArray(j) ? j : []; } catch { return []; } };
-// user_asked marker: the creator itself tagged the task «publish» (as opposed to the keyword net), so its approval may grant a push.
-export const PUBLISH_TAGGED = 'publish_tagged';
-// Whether the user's approval of a task lets it push: only when the task carries the explicit publish tag and the approval verified.
-export const approvalGrantsPublish = (task, approved) => Boolean(approved && asList(task.sensitivity).includes('publish') && asList(task.user_asked).includes(PUBLISH_TAGGED));
-export const sign = (key, id, hash) => crypto.createHmac('sha256', key).update(`${id}:${hash}`).digest('hex');
+// Whether the user's approval of a task lets it push: only when its creator tagged it «publish» itself (publish_tagged, set by
+// createTask, covered by the signature) and the approval verified. A tag the keyword net found, or an old task, grants nothing.
+export const approvalGrantsPublish = (task, approved) => Boolean(approved && asList(task.sensitivity).includes('publish') && task.publish_tagged);
+export const sign =(key, id, hash) => crypto.createHmac('sha256', key).update(`${id}:${hash}`).digest('hex');
 export function verify(key, task) {
   if (!key || !task.approval_sig || !task.approval_hash || task.approval_hash !== contentHash(task)) return false;
   const a = Buffer.from(sign(key, task.id, task.approval_hash)); const b = Buffer.from(String(task.approval_sig));
@@ -59,52 +59,70 @@ export function filesToDelete(taskText) {
   return [...new Set(sentences.filter((s) => DELETE_RE.test(s)).flatMap(filesIn))];
 }
 export function deletionAskedByUser(userText, taskText) {
-  if (!detectSensitivity(userText, { strict: true }).includes('destructive')) return false;
+  if (!detectSensitivity(userText).includes('destructive')) return false;
   const named = new Set(filesIn(userText));
   return filesToDelete(taskText).every((f) => named.has(f));
 }
 
-// The text without what a negation covers ("no hagas push", "sin borrar nada", "Nada de push, tags ni releases").
-// A negation covers the rest of its segment and the whole enumeration it opens (segments split by commas and y/o/and/or/ni/nor
-// that are bare nouns). It stops at a sentence end or at a segment that starts a new clause: one that begins with an imperative
-// verb or with «pero/but/luego…». A segment that is neither clearly an item nor clearly an order is ambiguous: `ambiguousNegated`
-// says which side is safe for the caller (false: the words stay visible, so a sensitivity is still flagged; true: they are
-// dropped, so nothing is granted from them).
-const NEGATOR = /(^|[^\p{L}])(no|nada\s+de|nunca|jam[aá]s|sin|ni|nor|not|don'?t|never|without|prohibido)(?![\p{L}])/iu;
-const CONJ = /\s+(?=(?:y|e|o|u|and|or|nor|ni|pero|but|then|luego|despu[eé]s|entonces|adem[aá]s|tambi[eé]n)\s)/iu;
-const BREAKER = /^(?:pero|but|then|luego|despu[eé]s|entonces|adem[aá]s|tambi[eé]n)(?![\p{L}])/iu;
-const LEAD_CONJ = /^(?:y|e|o|u|and|or|nor)\s+/iu;
-const VERB = /^(?:haz|hagas?|hacer|sube\w*|s[uú]bel\w*|publ[ií]ca\w*|publish|despl[ií]ega\w*|deploy|borra\w*|elimina\w*|cambia\w*|toca\w*|modifica\w*|arregla\w*|a[ñn]ade\w*|agrega\w*|crea\w*|ejecuta\w*|usa\w*|escribe\w*|lee|abre\w*|cierra\w*|revisa\w*|prueba\w*|corre|lanza\w*|mueve\w*|renombra\w*|instala\w*|actualiza\w*|limpia\w*|formatea\w*|env[ií]a\w*|manda\w*|pasa\w*|deja\w*|pon\w*|quita\w*|guarda\w*|edita\w*|implementa\w*|refactoriza\w*|do|make|run|fix|add|update|create|remove|delete|drop|write|read|open|close|change|edit|modify|touch|use|send|move|rename|install|please|just|also|let|ensure|check|test|build|merge|release)(?![\p{L}])/iu;
-const BARE_NOUN_VERBS = /^(?:publish|deploy|release|build|test|merge|push)$/i;
-function segmentKind(seg, joined) {
-  const body = seg.trim().replace(LEAD_CONJ, '');
-  if (BREAKER.test(body)) return 'clause';
-  const words = body.split(/\s+/).filter(Boolean);
-  if (!words.length) return 'item';
-  const verb = VERB.test(body) && !(words.length === 1 && BARE_NOUN_VERBS.test(words[0]));
-  // «don't push or publish it»: a verb joined by a bare y/o/and/or may belong to the negation.
-  if (verb) return joined && LEAD_CONJ.test(seg.trim()) ? 'ambiguous' : 'clause';
-  return words.length <= 2 || (words.length === 3 && /^(?:el|la|los|las|un|una|the|a|an|git|any|all|todo|todos|todas)$/i.test(words[0])) ? 'item' : 'ambiguous';
-}
-function affirmed(text, ambiguousNegated = false) {
-  const kept = [];
-  for (const sentence of String(text ?? '').split(/[;:\n!?()]+|\.(?=\s|$)/)) {
-    let negated = false;
-    for (const [seg, joined] of sentence.split(',').flatMap((part) => part.split(CONJ).map((s, i) => [s, i > 0]))) {
-      if (negated) {
-        const kind = segmentKind(seg, joined);
-        if (kind === 'clause' || (kind === 'ambiguous' && !ambiguousNegated)) negated = false;
-      }
-      if (negated) continue;
-      const m = NEGATOR.exec(seg);
-      if (m) { negated = true; kept.push(seg.slice(0, m.index + m[1].length)); } else kept.push(seg);
-    }
+// The text without its negated clauses ("no hagas push", "sin borrar nada").
+const affirmed = (text) => {
+  const NEG = /(^|[^\p{L}])(no|nunca|jam[aá]s|sin|ni|don'?t|never|without)(?![\p{L}])/iu;
+  const clauses = String(text ?? '').split(/[.;,:\n!?()]+|\s(?:y|e|o|pero|luego|después|entonces|además|and|then|but)\s/i);
+  return clauses.filter((c) => !NEG.test(c)).join(' . ');
+};
+const PUBLISH_KEYWORD = KEYWORDS[0][1];
+
+// Text normalised for the parsers below: typographic apostrophes and whitespace runs collapsed (so a long run of spaces costs
+// nothing), keeping line breaks because they end a list item.
+const squeeze = (text) => String(text ?? '').replace(/[’‘´]/g, "'").replace(/[^\S\n]+/g, ' ').replace(/ ?\n[\s]*/g, '\n');
+
+// A closed enumeration of publishing words under a nominal prohibition: «No commits, push, tags ni releases», «Nada de push».
+// Only these words and the usual joiners may follow the opener up to the end of the sentence; any other word means the
+// list says something else too, and the publish tag stays.
+const OPENER = /^(?:no|sin|ni|nor|without)$/i;
+const ITEM = /^(?:push(?:es)?|commits?|tags?|etiquetas?|releases?|merges?|prs?|ramas?|branch(?:es)?|deploys?|despliegues?|adb|publicaci(?:ón|on|ones))$/i;
+const ARTICLE = /^(?:el|la|los|las|un|una|unos|unas|the|a|an|any|todo|todos|todas|all)$/i;
+const JOINER = /^(?:y|e|o|u|and|or|ni|nor)$/i;
+// Index (in tokens) after the closed list that starts at `i` and runs to the end of the sentence, or -1.
+function closedList(tokens, i) {
+  let at = i;
+  const word = (k) => tokens[k]?.text.toLowerCase();
+  const opener = (k) => (OPENER.test(tokens[k]?.text ?? '') ? 1 : word(k) === 'nada' && word(k + 1) === 'de' ? 2 : word(k) === 'not' && word(k + 1) === 'any' ? 2 : 0);
+  const first = opener(at); if (!first) return -1;
+  at += first; let items = 0;
+  for (;;) {
+    if (ARTICLE.test(tokens[at]?.text ?? '')) at += 1;
+    if (word(at) === 'git' && word(at + 1) === 'push') at += 2;
+    else if (word(at) === 'pull' && /^requests?$/.test(word(at + 1) ?? '')) at += 2;
+    else if (tokens[at] && ITEM.test(tokens[at].text)) at += 1;
+    else return -1;
+    items += 1;
+    if (at >= tokens.length) return items ? at : -1;
+    if (tokens[at].text === ',') at += 1;
+    if (at >= tokens.length) return -1;
+    if (JOINER.test(tokens[at].text)) at += 1;
+    const n = opener(at); if (n) at += n;
   }
-  return kept.join(' . ');
 }
-export function detectSensitivity(text, { strict = false } = {}) {
-  const clean = affirmed(text, strict);
-  return KEYWORDS.filter(([, re]) => re.test(clean)).map(([tag]) => tag);
+// The text with every closed prohibition list cut off, sentence by sentence.
+function withoutClosedLists(text) {
+  const out = [];
+  for (const sentence of text.split(/[;!?\n]+|\.(?=\s|$)/)) {
+    const tokens = [...sentence.matchAll(/[^\s,]+|,/g)].map((m) => ({ text: m[0], at: m.index }));
+    let cut = sentence.length;
+    for (let i = 0; i < tokens.length; i += 1) {
+      if (closedList(tokens, i) >= 0) { cut = tokens[i].at; break; }
+    }
+    out.push(sentence.slice(0, cut));
+  }
+  return out.join(' . ');
+}
+export function detectSensitivity(text) {
+  const clean = affirmed(text);
+  const found = KEYWORDS.filter(([, re]) => re.test(clean)).map(([tag]) => tag);
+  // Only ever removes the publish tag, and only when what is left outside the closed prohibition lists does not mention it.
+  if (found.includes('publish') && !PUBLISH_KEYWORD.test(affirmed(withoutClosedLists(squeeze(text))))) return found.filter((t) => t !== 'publish');
+  return found;
 }
 
 // «Auto»: what the user's OWN message asks for in so many words, which «Auto» then does without another click:
@@ -128,6 +146,57 @@ function ownWords(text) {
     return !/^\s*>/.test(line) && !/^(?: {4}|\t)/.test(line);
   }).join('\n');
 }
+
+// The grant above (PUBLISH_ASK on the affirmed text) is only ever narrowed by this veto, never widened: any mention of publishing
+// that sits under a prohibition, a restriction or a postponement of the owner («Nada de push», «Prohibido: git push, deploy»,
+// «Solo si te lo pido, haz push», «El git push lo hago yo») denies the whole grant. Ambiguity vetoes: the cost is one more question.
+const TOKEN = /[\p{L}\p{N}_'-]+(?:\.[\p{L}\p{N}_'-]+)*|[,;:()!?\n]|\./gu;
+const NEGATOR_WORD = /^(?:no|not|sin|ni|nor|nada|nunca|jam[aá]s|never|without|tampoco|ning[uú]n[oa]?s?|ninguna|prohibid[oa]s?|evit(?:a|ar|e|es|ando)|avoid(?:ing)?|excepto|except|menos|don't|dont|can't|cannot|mustn't|won't|shouldn't|wouldn't|couldn't|doesn't|didn't)$/;
+const MENTION = /^(?:push\p{L}*|publi(?:c|qu)\p{L}*|publish\p{L}*|deploy\p{L}*|despleg\p{L}*|despliegu\p{L}*|release\p{L}*|sube\p{L}*|subas|subir\p{L}*|s[uú]bel\p{L}*)$/u;
+// A second-person order that starts a new clause ends a prohibition («No cambies el diseño, publica la web»). Subjunctives
+// («publiques»), infinitives and English bare verbs («don't commit, publish it») never do.
+const ORDER = /^(?:haz|publica|public[aá]l[oa]s?|sube|s[uú]bel[oa]s?|despliega|despl[ií]egal[oa]s?)$/;
+const CLAUSE_START = new Set([',', ';', '(', '\n', '-', 'y', 'e', 'pero', 'luego', 'despues', 'después', 'entonces', 'ya', 'ahora', 'tambien', 'también', 'ademas', 'además', 'por', 'favor']);
+const CLAUSE_END = new Set([',', ';', ':', '(', ')', '\n', 'y', 'e', 'o', 'u', 'pero', 'and', 'or', 'but', 'then', 'luego']);
+// The owner keeps the decision or sets a condition on it; it covers its whole line.
+const POSTPONE = /(^|[^\p{L}])(antes\s+de|before|solo\s+si|s[oó]lo\s+si|only\s+if|only\s+when|solo\s+cuando|si\s+te\s+lo\s+(?:pido|digo)|cuando\s+(?:yo\s+)?(?:te\s+lo\s+|te\s+)?(?:diga|digo|pida|pido|indique|autorice|apruebe|avise|d[eé])|when\s+i\s+(?:say|tell|ask|approve|let|give)|once\s+i|until\s+i|hasta\s+que\s+te|espera\w*|wait\w*|a\s+menos\s+que|unless|lo\s+hago\s+yo|yo\s+(?:lo\s+)?hago|lo\s+har[eé]\s+yo|i(?:'ll|\s+will)\s+(?:do|push|publish|deploy|handle)|myself|yo\s+mismo|preg[uú]ntame|ask\s+me|consult(?:a|e)me|conf[ií]rmame|confirm\s+with\s+me|check\s+with\s+me)(?![\p{L}])/iu;
+function publishVetoed(text) {
+  const tokens = [...squeeze(text).toLowerCase().matchAll(TOKEN)].map((m) => m[0].replace(/^'+|'+$/g, '') || m[0]);
+  const vetoed = new Array(tokens.length).fill(false);
+  const isEnd = (i) => {
+    const t = tokens[i];
+    if (t === ';' || t === '!' || t === '?') return true;
+    if (t !== '.') return false;
+    if (/^\d+$/.test(tokens[i - 1] ?? '') && (i < 2 || tokens[i - 2] === '\n' || tokens[i - 2] === '-')) return false;
+    return !(tokens[i + 1] === '\n' && tokens[i + 2] === '-');
+  };
+  // Forward: a prohibition holds until an order starts a new clause, and across commas, colons, brackets and list lines.
+  let veto = false;
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (isEnd(i)) { veto = false; continue; }
+    if (NEGATOR_WORD.test(t)) { veto = true; continue; }
+    if (veto && ORDER.test(t) && (i === 0 || CLAUSE_START.has(tokens[i - 1]))) veto = false;
+    if (veto && MENTION.test(t)) vetoed[i] = true;
+  }
+  // Backward: a negator or restrictor after the mention in its own clause («git push todavía no», «git push prohibido»).
+  let after = false;
+  for (let i = tokens.length - 1; i >= 0; i -= 1) {
+    const t = tokens[i];
+    if (isEnd(i) || CLAUSE_END.has(t)) after = false;
+    else if (NEGATOR_WORD.test(t)) after = true;
+    else if (after && MENTION.test(t)) vetoed[i] = true;
+  }
+  // Postponements and owner-only conditions cover their line.
+  let line = []; let mentions = [];
+  const flush = () => { if (mentions.length && POSTPONE.test(line.join(' '))) for (const k of mentions) vetoed[k] = true; line = []; mentions = []; };
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (tokens[i] === '\n' || isEnd(i)) flush(); else { line.push(tokens[i]); if (MENTION.test(tokens[i])) mentions.push(i); }
+  }
+  flush();
+  return vetoed.some(Boolean);
+}
 export function askedByUser(userText) {
-  return PUBLISH_ASK.test(affirmed(ownWords(userText), true)) ? ['publish'] : [];
+  const own = ownWords(userText);
+  return PUBLISH_ASK.test(affirmed(own)) && !publishVetoed(own) ? ['publish'] : [];
 }

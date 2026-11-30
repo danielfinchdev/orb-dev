@@ -3,7 +3,7 @@ import { openDb, taskOptions, checkPolicy } from '../data/db.mjs';
 import { ctx, tr } from '../../platform/context.mjs';
 import { CATEGORIES } from '../../platform/paths.mjs';
 import { oneLine, MAX_DESCRIPTION } from '../../shared/text.mjs';
-import { contentHash, sign, verify, detectSensitivity, deletionAskedByUser, askedByUser, defaultApprovalKey, PUBLISH_TAGGED } from '../security/approval.mjs';
+import { contentHash, sign, verify, detectSensitivity, deletionAskedByUser, askedByUser, defaultApprovalKey } from '../security/approval.mjs';
 import { AUTONOMY, globalAutonomy, autonomyOf } from '../security/guard.mjs';
 import { BoardProjects } from './board-projects.mjs';
 import { BoardConversations } from './board-conversations.mjs';
@@ -24,7 +24,7 @@ const parse = (task) => {
   const list = (v) => { try { const j = JSON.parse(v ?? '[]'); return Array.isArray(j) ? j : []; } catch { return []; } };
   task.depends_on = list(task.depends_on); task.sensitivity = list(task.sensitivity);
   // «Auto» or «Preguntar» (null: the global level now) and what the user asked for in so many words.
-  task.user_asked = list(task.user_asked);
+  task.user_asked = list(task.user_asked); task.publish_tagged = Boolean(task.publish_tagged);
   return task;
 };
 
@@ -242,8 +242,8 @@ export class Board {
       if (asked.includes('publish')) askedNote = eventKey('msg.board.askedByUser', { words: { k: 'msg.board.publishWords' } });
     }
     // A publish tag the creator set itself (not one the keyword net found) is the only one whose approval may grant a push; the
-    // marker rides in user_asked, which the approval signature covers, and old tasks without it grant nothing.
-    const stored = tags.includes('publish') && sensitivity.includes('publish') && !found.includes('publish') ? [...asked, PUBLISH_TAGGED] : asked;
+    // marker is its own column, covered by the approval signature, and old tasks without it grant nothing.
+    const publishTagged = sensitivity.includes('publish') ? 1 : 0;
     if (found.length) reasons.push(tr('msg.board.reasonKeywords', { words: tagWords(found) }));
     if (policy.approval && !auto) { tags.push('razonamiento_alto'); reasons.push(tr('msg.board.reasonHighReasoning', { who: model ?? agent })); }
     // A subtask an agent delegates from its own task (orb_delegate) goes straight to the queue when the user trusts
@@ -260,9 +260,9 @@ export class Board {
     if (actor !== 'orb' && actor !== 'usuario' && !trusted) { tags.push('creada_por_agente'); reasons.push(tr('msg.board.reasonByAgent', { actor, name: assistantName() })); }
     const status = tags.length ? 'awaiting_approval' : 'queued';
     const at = now();
-    const { lastInsertRowid } = this.run(`INSERT INTO tasks (project, title, description, agent, account, model, reasoning, fast, launch, priority, depends_on, sensitivity, status, created_by, project_path, created_at, updated_at, mode, readonly, parent_id, review_of, schedule_id, level, conversation_id, autonomy, user_asked)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, proj.name, title, String(description), agent, account || null, model, reasoning, Number(fast), launch, Math.min(Math.max(Number(priority) || 2, 1), 3),
-      JSON.stringify(depends_on.map(Number)), JSON.stringify([...new Set(tags)]), status, String(actor), proj.path, at, at, mode, Number(Boolean(readonly)), parent_id ? Number(parent_id) : null, review_of ? Number(review_of) : null, schedule_id ? Number(schedule_id) : null, ['simple', 'normal', 'complejo'].includes(level) ? level : null, convId ?? null, mine, stored.length ? JSON.stringify(stored) : null);
+    const { lastInsertRowid } = this.run(`INSERT INTO tasks (project, title, description, agent, account, model, reasoning, fast, launch, priority, depends_on, sensitivity, status, created_by, project_path, created_at, updated_at, mode, readonly, parent_id, review_of, schedule_id, level, conversation_id, autonomy, user_asked, publish_tagged)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, proj.name, title, String(description), agent, account || null, model, reasoning, Number(fast), launch, Math.min(Math.max(Number(priority) || 2, 1), 3),
+      JSON.stringify(depends_on.map(Number)), JSON.stringify([...new Set(tags)]), status, String(actor), proj.path, at, at, mode, Number(Boolean(readonly)), parent_id ? Number(parent_id) : null, review_of ? Number(review_of) : null, schedule_id ? Number(schedule_id) : null, ['simple', 'normal', 'complejo'].includes(level) ? level : null, convId ?? null, mine, asked.length ? JSON.stringify(asked) : null, publishTagged);
     const id = Number(lastInsertRowid);
     // A label only (the Ficha of a chat lists the tasks made from it): kept just for a chat of the task's own project, and
     // nothing reads it to decide about permissions or approval.

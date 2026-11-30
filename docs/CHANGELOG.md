@@ -19,7 +19,7 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 
 ### Fixed
 
-- A negation such as "No commits, push, tags or releases" or "Nada de push" now covers the whole list it opens, so it is no longer read as an order to publish; approving a task whose publish tag only came from keywords no longer lets it push.
+- A prohibition or postponement such as "Nada de push", "Prohibido: git push, deploy", "Todavía no" or "El git push lo hago yo" no longer counts as the owner asking to publish, and a closed list such as "No commits, push, tags or releases" no longer raises a publish approval; approving a task whose publish tag only came from keywords no longer lets it push.
 
 ## What's new in 3.8.16
 

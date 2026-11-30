@@ -281,6 +281,8 @@ const ADDED = [['tasks', 'account', 'TEXT'], ['tasks', 'run_account', 'TEXT'], [
   // the task's permission level («auto» or «preguntar»; null = the global one) and what the user's own message asked
   // for (JSON list: ["publish"]), src/domain/tasks/board.mjs › createTask.
   ['tasks', 'autonomy', 'TEXT'], ['tasks', 'user_asked', 'TEXT'],
+  // 1 when the task's creator tagged it «publish» itself (not the keyword net): only then may an approval grant a push.
+  ['tasks', 'publish_tagged', 'INTEGER'],
   // the multiplatform group a project belongs to (tienda-android and tienda-ios share «tienda»).
   ['projects', 'grupo', 'TEXT'],
   // the token that proves Orb made the folder (its twin is the .orb-creada file: src/domain/projects/created-marks.mjs).
