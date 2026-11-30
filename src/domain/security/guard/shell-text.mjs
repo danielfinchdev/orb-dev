@@ -62,7 +62,7 @@ export function workDirs(command, cwd, read = words) {
     const partAt = pos; pos += part.length + sep.length;
     let toks = read(part).map((r) => ({ r, b: bare(r) })).filter((t) => t.b);
     // A shell inside the command: what it runs is read as part of this one.
-    for (let i = 0; i < 4 && toks.length && SHELL_CMD.test(toks[0].b.replace(/^.*[\/]/, '').replace(/\.exe$/i, '')); i++) {
+    for (let i = 0; i < 4 && toks.length && SHELL_CMD.test(toks[0].b.replace(/^.*[\\/]/, '').replace(/\.exe$/i, '')); i++) {
       const at = toks.findIndex((x, j) => j > 0 && RUN_FLAG.test(x.b));
       toks = at > 0 ? toks.slice(at + 1) : toks.slice(1).filter((x) => !x.b.startsWith('-'));
     }
@@ -75,7 +75,7 @@ export function workDirs(command, cwd, read = words) {
     let hidden = false;
     if (/^(command|builtin)$/i.test(w[0]) && w[1] && (CD_CMD.test(w[1]) || POP_CMD.test(w[1]))) { hidden = true; w = w.slice(1); }
     const first = w[0].replace(/^@/, '');
-    const glued = /^(cd|chdir)([\/.].*)$/i.exec(first); // cmd: cd.. and cd\folder
+    const glued = /^(cd|chdir)([\\/.].*)$/i.exec(first); // cmd: cd.. and cd\folder
     const cmd = glued ? glued[1] : first;
     if (CD_CMD.test(cmd)) {
       const args = glued ? [glued[2]] : w.slice(1);

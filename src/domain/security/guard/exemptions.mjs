@@ -94,9 +94,9 @@ const bare = (t) => (t && t.t === 'w' && t.segs.length === 1 && t.segs[0].q === 
 // ---------------------------------------------------------------------------------------------- heredoc grammar
 const NAME_BLOCK = /^(PATH|IFS|ENV|HOME|CDPATH|SHELL|PWD|OLDPWD|USER|TMPDIR|TEMP|TMP|(?:LD|BASH|NODE|PYTHON|GIT|PS|PROMPT|SHELLOPTS|GLOBIGNORE|MAIL|HIST)[A-Z0-9_]*)$/;
 const ENV_OK = new Set(['NODE_NO_WARNINGS', 'NODE_TLS_REJECT_UNAUTHORIZED', 'NODE_EXTRA_CA_CERTS', 'PYTHONIOENCODING', 'PYTHONUTF8', 'NO_COLOR']);
-const WRITE_EXT = /[^\/]\.(?:mjs|js|cjs|ts|json|md|txt|html|css|xml|svg|kt|rs|toml|yml|yaml|py)$/i;
-const NODE_EXT = /[^\/]\.(?:mjs|js|cjs)$/i;
-const PY_EXT = /[^\/]\.py$/i;
+const WRITE_EXT = /[^\\/]\.(?:mjs|js|cjs|ts|json|md|txt|html|css|xml|svg|kt|rs|toml|yml|yaml|py)$/i;
+const NODE_EXT = /[^\\/]\.(?:mjs|js|cjs)$/i;
+const PY_EXT = /[^\\/]\.py$/i;
 const BAD_BODY = /child_process|execSync|execFile|spawn|exec\(|system\(|subprocess|popen|os\.system|Function\(|eval\(|shell|Bun\.\$|\$`|worker_threads|process\.binding|dlopen/i;
 const bodyIsPlain = (body) => {
   if (BAD_BODY.test(body)) return false;
