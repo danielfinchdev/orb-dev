@@ -25,14 +25,46 @@ const capSentence = (x) => { const v = oneLine(x, 160); return v ? `${v.charAt(0
 // Whether a folder holds a repository of its own inside (two levels down at most, vendored folders left out): git of the
 // outer one does not see what changes in it.
 const SKIP_DIRS = new Set(['node_modules', '.git', 'target', 'dist', 'build']);
-export function hasNestedRepo(root, depth = 2) {
+export function nestedRepos(root, depth = 2) {
   let entries;
-  try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { return false; }
+  try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { return []; }
+  const found = [];
   for (const e of entries) {
     if (!e.isDirectory() || SKIP_DIRS.has(e.name)) continue;
     const sub = path.join(root, e.name);
-    if (fs.existsSync(path.join(sub, '.git'))) return true;
-    if (depth > 1 && hasNestedRepo(sub, depth - 1)) return true;
+    if (fs.existsSync(path.join(sub, '.git'))) found.push(sub);
+    else if (depth > 1) found.push(...nestedRepos(sub, depth - 1));
+  }
+  return found;
+}
+export const hasNestedRepo = (root, depth = 2) => nestedRepos(root, depth).length > 0;
+// Whether none of the nested repositories changed since the run began (nothing uncommitted, no commit since): then what
+// the outer git says about the folder is all there is. Any doubt (git failing) counts as changed.
+async function nestedQuiet(repos, since) {
+  for (const repo of repos.slice(0, 8)) {
+    const status = await gitAsync(repo, {}, 'status', '--porcelain=v1');
+    if (status.status !== 0 || status.stdout.trim()) return false;
+    if (since) { const log = await gitAsync(repo, {}, 'log', '-1', '--format=%H', `--since=${since}`); if (log.status !== 0 || log.stdout.trim()) return false; }
+  }
+  return true;
+}
+// Whether the run's record shows a file written inside the project: a file change item, or an edit tool that did not
+// fail, on a path under one of the roots (a tool that failed, or wrote elsewhere, changed nothing of the project).
+function editedInRun(board, sessionId, since, roots) {
+  const inside = (p) => {
+    const raw = String(p ?? '').trim();
+    if (!raw) return true; // no path to judge by: it may be one
+    return roots.some((r) => { const rel = path.relative(path.resolve(r), path.resolve(r, raw)); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); });
+  };
+  const rows = board.all("SELECT kind, body FROM session_items WHERE session_id = ? AND at >= ? AND (kind = 'file' OR (kind = 'tool' AND CASE WHEN json_valid(body) THEN json_extract(body, '$.name') END IN ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'))) LIMIT 400", sessionId, since);
+  for (const row of rows) {
+    let body = {}; try { body = JSON.parse(row.body) ?? {}; } catch { body = {}; }
+    if (row.kind === 'file') { if (inside(body.path)) return true; continue; }
+    const failed = body.id != null && board.one("SELECT 1 AS x FROM session_items WHERE session_id = ? AND kind = 'tool_result' AND CASE WHEN json_valid(body) THEN json_extract(body, '$.id') END = ? AND CASE WHEN json_valid(body) THEN json_extract(body, '$.error') END = 1 LIMIT 1", sessionId, String(body.id));
+    if (failed) continue;
+    let target = String(body.input ?? '');
+    if (target.startsWith('{')) { try { const j = JSON.parse(target); target = String(j.file_path ?? j.path ?? j.notebook_path ?? ''); } catch { target = ''; } }
+    if (inside(target)) return true;
   }
   return false;
 }
@@ -112,12 +144,17 @@ export class FinishPart {
     const project = board.project(task.project);
     if (!project?.path) return null;
     const launched = board.one("SELECT MAX(id) AS id FROM events WHERE task_id = ? AND kind = 'task.launched'", task.id)?.id ?? 0;
-    // A nested repository hides its changes from this one's git, and an edit tool in the run's own record says it did write:
-    // either way «no files changed» is not known, so the task is not held for it.
-    const dir = task.workdir && fs.existsSync(task.workdir) ? task.workdir : project.path;
-    if (hasNestedRepo(dir)) return null;
+    // In an isolated copy its own git answers (below). In a folder, an edit tool in the run's own record that succeeded on a
+    // path of the project says it did write, and a nested repository with changes hides them from this one's git: either way
+    // «no files changed» is not known.
+    const isolated = Boolean(task.branch && task.workdir && fs.existsSync(task.workdir));
+    const dir = isolated ? task.workdir : task.workdir && fs.existsSync(task.workdir) ? task.workdir : project.path;
     const since = board.one("SELECT at FROM events WHERE id = ?", launched)?.at ?? '';
-    if (task.session_id && board.one("SELECT 1 AS x FROM session_items WHERE session_id = ? AND at >= ? AND (kind = 'file' OR (kind = 'tool' AND CASE WHEN json_valid(body) THEN json_extract(body, '$.name') END IN ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'))) LIMIT 1", task.session_id, since)) return false;
+    if (!isolated) {
+      const nested = nestedRepos(dir);
+      if (nested.length && !(await nestedQuiet(nested, since))) return null;
+      if (task.session_id && editedInRun(board, task.session_id, since, [dir, project.path])) return false;
+    }
     if (task.mode === 'carpeta' && !task.branch) {
       const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
       if (task.workdir && !same(task.workdir, project.path)) return null;
