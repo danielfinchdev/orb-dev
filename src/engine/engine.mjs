@@ -24,6 +24,7 @@ import { appMethods } from './api/app.mjs';
 import { locateHome, setupHome, switchHome, secretCopy, secretsCopy, adoptOldKeyNames, secretDir } from './desktop-home.mjs';
 import { loadConfig } from '../platform/config-file.mjs';
 import { homeKey } from '../platform/paths.mjs';
+import { clipCounted } from '../agents/common.mjs';
 import es from '../shared/locales/es.mjs';
 import en from '../shared/locales/en.mjs';
 
@@ -403,7 +404,7 @@ async function run(board, { home, version, restored, restoreFailed = null, repai
     const says = shown ? tr('msg.engine.agentSays', { text: shown }) : '';
     let agent = s.agent; try { agent = adapter(s.agent).label; } catch { /* id */ }
     board.addChat('system', tr(wait > 0 ? (approvalWaitAction() === 'deny' ? 'msg.engine.taskNeedsPermissionWait' : 'msg.engine.taskNeedsPermissionRemind') : 'msg.engine.taskNeedsPermission', { id: s.task_id, agent, what, reason: item.body?.reason ?? '', min: wait }) + says,
-      { kind: 'task-approval', session: s.id, task: s.task_id, request: item.body?.id, detail: String(item.body?.title ?? '').slice(0, 4000) });
+      { kind: 'task-approval', session: s.id, task: s.task_id, request: item.body?.id, detail: clipCounted(item.body?.title ?? '', 4000, ctx.config.language) });
   };
   // the chat line of a task's permission shows how it ended (answered here or in the task, nobody answered, the task
   // stopped), instead of staying «pending» with buttons that no longer work.
