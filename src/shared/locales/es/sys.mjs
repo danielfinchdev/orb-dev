@@ -42,6 +42,8 @@ export default {
   'sys.feedback.offline': 'Sin conexión',
   'sys.feedback.failed': 'No se pudo enviar el mensaje',
   // Terminal (Ctrl+J)
+  'sys.scheduler.agentBusyOther': '{name} está ocupado con otro trabajo; empezará cuando acabe',
+  'sys.scheduler.noAccountNow': 'no hay ninguna cuenta de {name} disponible ahora (comprueba que está instalado y con la sesión iniciada)',
   'sys.terminal.notInstalled': '{name} no está instalado en este PC',
   'sys.terminal.none': 'no se ha encontrado ninguna terminal en este PC',
   'sys.terminal.folderOnly': 'solo se puede abrir una terminal en una carpeta',

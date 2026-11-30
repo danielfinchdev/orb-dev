@@ -59,7 +59,7 @@ interface TasksBackend {
     suspend fun agents(): Result<List<AgentChoice>>
 
     /** → whether the queue stays paused for the others. */
-    suspend fun launchAnyway(id: Long): Result<Boolean>
+    suspend fun launchAnyway(id: Long): Result<LaunchAnswer>
     suspend fun reassign(id: Long, agent: String, reasoning: String): Result<Unit>
     suspend fun followup(id: Long, text: String): Result<Unit>
     suspend fun retry(id: Long): Result<Unit>
@@ -152,8 +152,8 @@ class RuntimeTasksBackend(private val container: AppContainer, private val runti
 
     override suspend fun agents(): Result<List<AgentChoice>> = api.models.catalog().map { TasksParser.agents(it) }
 
-    override suspend fun launchAnyway(id: Long): Result<Boolean> =
-        api.tasks.launchAnyway(idOf(id)).map { (it as? JsonObject)?.bool("paused") == true }
+    override suspend fun launchAnyway(id: Long): Result<LaunchAnswer> =
+        api.tasks.launchAnyway(idOf(id)).map { launchAnswerOf(it) }
 
     override suspend fun reassign(id: Long, agent: String, reasoning: String) =
         api.tasks.reassign(buildJsonObject { put("id", id); put("agent", agent); put("reasoning", reasoning) }).unit()
@@ -181,4 +181,16 @@ class RuntimeTasksBackend(private val container: AppContainer, private val runti
             put("hash", hash)
         },
     ).unit()
+}
+
+/**
+ * What the PC answered to «start anyway»: whether the queue stays paused and, when the task did not start yet
+ * (outcome «waiting»), the reason in the PC's words. An engine without `outcome` only said `paused`: it counts as started.
+ */
+data class LaunchAnswer(val paused: Boolean, val waitingReason: String? = null)
+
+internal fun launchAnswerOf(raw: JsonElement?): LaunchAnswer {
+    val o = raw as? JsonObject ?: return LaunchAnswer(false)
+    val reason = if (o.str("outcome") == "waiting") ((o["reason"] as? JsonObject)?.str("text")?.takeIf { it.isNotBlank() } ?: "") else null
+    return LaunchAnswer(o.bool("paused"), reason)
 }

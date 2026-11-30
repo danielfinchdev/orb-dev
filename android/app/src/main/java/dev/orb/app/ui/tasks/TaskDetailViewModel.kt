@@ -241,8 +241,14 @@ class TaskDetailViewModel(
             val r = backend.launchAnyway(id)
             ui.update { it.copy(busy = false) }
             r.fold(
-                onSuccess = { stillPaused ->
-                    _messages.trySend(if (stillPaused) TaskTexts.LAUNCH_PAUSED_NOTE else TaskTexts.LAUNCH_STARTED)
+                onSuccess = { answer ->
+                    _messages.trySend(
+                        when {
+                            answer.waitingReason != null -> TaskTexts.launchWaiting(answer.waitingReason)
+                            answer.paused -> TaskTexts.LAUNCH_PAUSED_NOTE
+                            else -> TaskTexts.LAUNCH_STARTED
+                        },
+                    )
                     load()
                 },
                 onFailure = { _messages.trySend("${TaskTexts.ACTION_FAILED}. ${linkErrorText(it)}") },

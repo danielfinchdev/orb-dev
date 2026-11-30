@@ -259,6 +259,10 @@ object TaskTexts {
     const val NO_CONTENT_CHANGES = "Sin cambios de contenido en este archivo"
     const val LAUNCH_STARTED = "Se inicia ahora"
     const val LAUNCH_PAUSED_NOTE = "Se inicia ahora. El resto de la cola sigue en pausa."
+    const val LAUNCH_WAITING = "Todavía no puede empezar; empezará sola."
+
+    /** The PC's reason, when it gave one: «Claude está ocupado con la #34; empezará cuando acabe». */
+    fun launchWaiting(reason: String): String = reason.trim().ifEmpty { LAUNCH_WAITING }
     const val REASSIGN = "Reasignar"
     const val FOLLOWUP = "Seguir"
     const val RETRY_TASK = "Reintentar"

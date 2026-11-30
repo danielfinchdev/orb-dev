@@ -11,6 +11,7 @@ import { buildApi } from '../src/engine/api/index.mjs';
 import { DESKTOP } from '../src/domain/security/permissions.mjs';
 import { DELETING_PROJECTS } from '../src/platform/state.mjs';
 import { recordRate } from '../src/domain/usage/budget.mjs';
+import { ctx } from '../src/platform/context.mjs';
 
 const home = tempHome({ maxParallel: 5, perAgent: 1, oneAtATime: false });
 after(() => home.cleanup());
@@ -18,6 +19,10 @@ after(() => home.cleanup());
 // A scheduler whose launch only marks the task running (no agent process), as the folder tests do.
 function setup() {
   const board = new Board();
+  // the database is shared by the tests of this file: what an earlier test left open is not this one's, and a new scheduler
+  // would take it up as a restart does
+  board.run("UPDATE tasks SET status = 'cancelled', pid = NULL WHERE status IN ('queued', 'running')");
+  recordRate(board, 'claude', { utilization: 0.1, resetAt: Date.now() + 3_600_000, window: 'five_hour', status: 'allowed' });
   const sched = new Scheduler(board, { closeLive() {}, stop() {} }, { log: () => {} });
   const launched = [];
   sched.launch = (task, agent, account) => {
@@ -111,4 +116,55 @@ test('an automatic task over the usage limit starts, as before', async () => {
   const answer = await go(one.id);
   assert.equal(answer.outcome, 'started');
   assert.deepEqual(launched, [one.id]);
+});
+
+test('a manual task started anyway and running at a restart goes on by itself, one agent-claimed task is still released', async () => {
+  const { board, launched, mk, go, sched } = setup();
+  const one = mk('Forzada', { launch: 'manual' });
+  await go(one.id);
+  assert.deepEqual(launched, [one.id]);
+  const claimed = mk('Cogida por un agente', { launch: 'manual' });
+  board.patch(claimed.id, { status: 'running', assigned_to: 'claude' }, 'claude', 'task.claimed');
+  assert.deepEqual(board.releaseUnclaimed(), [claimed.id], 'only the one an agent took goes back to the queue');
+  assert.equal(board.task(one.id).status, 'running');
+  // the engine starts again: a new scheduler finds it running and continues it
+  const again = new Scheduler(board, { closeLive() {}, stop() {} }, { log: () => {} });
+  const second = [];
+  again.launch = (task) => { second.push(task.id); board.patch(task.id, { status: 'running', workdir: board.project(task.project).path }, 'orb', 'task.launched'); again.running.set(task.id, { agent: 'claude', account: 'claude' }); };
+  assert.equal(board.task(one.id).status, 'queued');
+  assert.equal(board.setting(`start_now:${one.id}`), '1');
+  again.tick();
+  assert.deepEqual(second, [one.id], 'it is launched again without anyone pressing the button');
+  assert.equal(board.task(claimed.id).status, 'queued');
+  assert.notDeepEqual(second.includes(claimed.id), true, 'the released manual task still waits for a conversation');
+  again.tick();
+  assert.deepEqual(second, [one.id], 'only once');
+  assert.ok(sched);
+});
+
+test('when what holds the agent is not a task the reason does not say «#undefined»', async () => {
+  const { sched, mk, go, board } = setup();
+  const busy = mk('Ocupa'); sched.tick();
+  const slot = sched.running.get(busy.id); sched.running.delete(busy.id); sched.running.set('chat-x', slot);
+  board.patch(busy.id, { status: 'done' }, 'orb', 'task.done');
+  const next = mk('Espera', { launch: 'manual' });
+  const answer = await go(next.id);
+  assert.equal(answer.outcome, 'waiting');
+  assert.equal(answer.reason.code, 'agentBusy');
+  assert.doesNotMatch(answer.reason.text, /undefined|#/);
+  assert.match(answer.reason.text, /Claude/);
+});
+
+test('with no account usable now the reason says so instead of naming a holder', async () => {
+  const { sched, mk, go } = setup();
+  const limit = ctx.config.perAgent; ctx.config.perAgent = 0;
+  try {
+    const next = mk('Sin cuenta', { launch: 'manual' });
+    const answer = await go(next.id);
+    assert.equal(answer.outcome, 'waiting');
+    assert.equal(answer.reason.code, 'noAccount');
+    assert.doesNotMatch(answer.reason.text, /undefined|#/);
+    assert.match(answer.reason.text, /cuenta/);
+  } finally { ctx.config.perAgent = limit; }
+  assert.ok(sched);
 });

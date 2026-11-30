@@ -554,7 +554,8 @@ export class Board {
   // manual tasks an agent took (running, claimed by no direct conversation) go back to the queue: only
   // the conversation that claimed a manual task may work on it, and these have none. Called when the engine starts.
   releaseUnclaimed() {
-    return this.all("SELECT id FROM tasks WHERE status = 'running' AND launch = 'manual' AND claimed_session IS NULL")
+    // One Orb launched itself («Iniciar de todos modos») is not an agent's: the scheduler continues it like an automatic task.
+    return this.all("SELECT id FROM tasks WHERE status = 'running' AND launch = 'manual' AND claimed_session IS NULL AND COALESCE((SELECT kind FROM events WHERE task_id = tasks.id AND kind IN ('task.launched', 'task.claimed') ORDER BY id DESC LIMIT 1), '') <> 'task.launched'")
       .map((t) => this.patch(t.id, { status: 'queued', assigned_to: null, pid: null }, 'orb', 'task.updated', 'running').id);
   }
 

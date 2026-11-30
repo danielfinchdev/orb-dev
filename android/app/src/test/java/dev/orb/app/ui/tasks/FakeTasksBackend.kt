@@ -48,7 +48,7 @@ class FakeTasksBackend(initial: List<TaskRow> = emptyList(), paused: Boolean = f
     val joinCheckpoints = ArrayList<String?>()
     val acceptCheckpoints = ArrayList<String?>()
     var actionResult: Result<Unit> = Result.success(Unit)
-    var launchResult: Result<Boolean> = Result.success(false)
+    var launchResult: Result<LaunchAnswer> = Result.success(LaunchAnswer(false))
     var searchResult: Result<List<SearchTask>> = Result.success(emptyList())
     val searches = ArrayList<String>()
     var projectList: Result<List<String>> = Result.success(listOf("api-pagos", "app-movil"))
@@ -88,7 +88,7 @@ class FakeTasksBackend(initial: List<TaskRow> = emptyList(), paused: Boolean = f
     override suspend fun get(id: Long): Result<TaskDetail> { reads += "get"; return details[id] ?: Result.failure(LinkException(LinkError.Offline)) }
     override suspend fun diff(id: Long): Result<TaskDiff> { reads += "diff"; diffGate?.await(); return diffs[id] ?: Result.failure(LinkException(LinkError.Offline)) }
     override suspend fun agents() = agentList
-    override suspend fun launchAnyway(id: Long): Result<Boolean> { calls += "launch $id"; gate?.await(); return launchResult }
+    override suspend fun launchAnyway(id: Long): Result<LaunchAnswer> { calls += "launch $id"; gate?.await(); return launchResult }
     override suspend fun reassign(id: Long, agent: String, reasoning: String) = act("reassign $id $agent $reasoning")
     override suspend fun followup(id: Long, text: String) = act("followup $id $text")
     override suspend fun retry(id: Long) = act("retry $id")

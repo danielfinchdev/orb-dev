@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -161,7 +162,7 @@ class TaskDetailViewModelTest {
 
     @Test fun launchAnywaySaysWhenTheQueueStaysPaused() = runTest(dispatcher) {
         val b = backend(queued)
-        b.launchResult = Result.success(true)
+        b.launchResult = Result.success(LaunchAnswer(paused = true))
         val vm = vm(b)
         val seen = ArrayList<String>()
         backgroundScope.launch { vm.messages.collect { seen += it } }
@@ -169,6 +170,28 @@ class TaskDetailViewModelTest {
         runCurrent()
         assertEquals(listOf("launch 7"), b.calls)
         assertEquals(listOf(TaskTexts.LAUNCH_PAUSED_NOTE), seen)
+    }
+
+    @Test fun launchAnywayShowsTheReasonWhenTheTaskStillWaits() = runTest(dispatcher) {
+        val b = backend(queued)
+        b.launchResult = Result.success(LaunchAnswer(paused = false, waitingReason = "Claude está ocupado con la #34; empezará cuando acabe"))
+        val vm = vm(b)
+        val seen = ArrayList<String>()
+        backgroundScope.launch { vm.messages.collect { seen += it } }
+        vm.launchAnyway()
+        runCurrent()
+        assertEquals(listOf("Claude está ocupado con la #34; empezará cuando acabe"), seen)
+    }
+
+    @Test fun theLaunchAnswerReadsTheOutcomeAndKeepsOldEnginesWorking() {
+        val waiting = Json.parseToJsonElement("""{"outcome":"waiting","paused":false,"reason":{"code":"agentBusy","text":"ocupado","willStart":true}}""")
+        assertEquals(LaunchAnswer(false, "ocupado"), launchAnswerOf(waiting))
+        val bare = Json.parseToJsonElement("""{"outcome":"waiting","paused":true,"reason":{}}""")
+        assertEquals(LaunchAnswer(true, ""), launchAnswerOf(bare))
+        assertEquals(LaunchAnswer(true, null), launchAnswerOf(Json.parseToJsonElement("""{"outcome":"started","paused":true}""")))
+        assertEquals(LaunchAnswer(true, null), launchAnswerOf(Json.parseToJsonElement("""{"paused":true}""")))
+        assertEquals(LaunchAnswer(false, null), launchAnswerOf(null))
+        assertEquals(TaskTexts.LAUNCH_WAITING, TaskTexts.launchWaiting(" "))
     }
 
     @Test fun aSecondTapOnAcceptWhileThePcAnswersDoesNothing() = runTest(dispatcher) {

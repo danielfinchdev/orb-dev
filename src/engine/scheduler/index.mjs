@@ -42,7 +42,11 @@ export class Scheduler {
       if (ctx.config.continuity?.resumeAfterRestart !== false) {
         board.patch(t.id, { status: 'blocked', pid: null }, 'orb', 'task.interrupted');
         board.settingJson(`followup:${t.id}`, { text: `${assistantName()} se cerró mientras trabajabas en esta tarea. Continúa donde lo dejaste (revisa el estado de la carpeta antes).`, images: [], resume: true });
-        try { board.requeue(t.id, 'orb', 'task.resumed'); } catch (error) { this.log(`continuar #${t.id}: ${error.message}`); }
+        try {
+          board.requeue(t.id, 'orb', 'task.resumed');
+          // a manual task the user started anyway has no conversation to claim it again: it goes on by itself, once
+          if (t.launch === 'manual') board.setting(`start_now:${t.id}`, '1');
+        } catch (error) { this.log(`continuar #${t.id}: ${error.message}`); }
         // Stays in the chat: it is said while the app is starting, before the window can show a notification.
         board.addChat('system', tr('msg.scheduler.resumedAfterClose', { id: t.id, title: oneLine(t.title), name: PRODUCT.name }), { task: t.id });
       } else {
@@ -336,9 +340,12 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
       if (!pick) {
         // forced skips the usage check, so only the per-agent limit is left: name who holds it
         if (forced) {
-          const holder = [...this.running.entries()].find(([, r]) => ranked.some((x) => x.account === r.account))?.[0];
-          const text = tr('sys.scheduler.agentBusy', { name: label(ranked[0].agent), by: holder });
-          this.notice(task, text, { text, code: 'agentBusy' });
+          const busyOn = ranked.filter((r) => this.busyWith(r.account) >= limits.perAgent);
+          const holder = [...this.running.entries()].find(([, r]) => busyOn.some((x) => x.account === r.account))?.[0];
+          const name = label(ranked[0].agent);
+          // what holds the agent may not be a task (a chat of its own); with nothing holding it, no account is usable now
+          const text = holder === undefined ? tr('sys.scheduler.noAccountNow', { name }) : Number.isInteger(holder) ? tr('sys.scheduler.agentBusy', { name, by: holder }) : tr('sys.scheduler.agentBusyOther', { name });
+          this.notice(task, text, { text, code: holder === undefined ? 'noAccount' : 'agentBusy' });
         } else if (ranked.every((r) => !r.check.ok)) this.waitFor(task, ranked);
         continue;
       }
