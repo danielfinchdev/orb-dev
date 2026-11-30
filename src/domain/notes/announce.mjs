@@ -3,6 +3,7 @@
 // when the notice is the one that goes out (the phone gets one message per fact, not one per line).
 import { scheduleEndMeta } from '../schedules/schedules.mjs';
 import { isMuted } from '../conversations/inbox.mjs';
+import { verdictOf } from '../tasks/verdict.mjs';
 
 export function phoneNoticeAllowed(board, task) {
   if (!task) return false;
@@ -16,7 +17,7 @@ export function phoneNoticeAllowed(board, task) {
 
 // The reviewed task a «correct» verdict of this finished review announces as done, or null.
 export function reviewedDoneOf(board, task) {
-  if (!task?.review_of || !/VEREDICTO:\s*CORRECTO/i.test(task.result ?? '')) return null;
+  if (!task?.review_of || verdictOf(task.result) !== 'correcto') return null;
   const reviewed = board.task(task.review_of);
   return reviewed?.status === 'done' ? reviewed : null;
 }

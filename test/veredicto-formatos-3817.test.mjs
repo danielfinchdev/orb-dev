@@ -26,3 +26,30 @@ const TABLE = [
   ['', NONE],
 ];
 for (const [text, want] of TABLE) test(`3.8.17 verdict: ${JSON.stringify(text).slice(0, 60)} -> ${want}`, () => assert.equal(verdictOf(text), want));
+const MORE = [
+  ['VEREDICTO:\nCON FALLOS\n\n> VEREDICTO: CORRECTO', KO],
+  ['> VEREDICTO: CORRECTO', NONE],
+  ['Antes dijo VEREDICTO: CORRECTO. Ahora: VEREDICTO: CON FALLOS', KO],
+  ['VEREDICTO: CORRECTO, aunque CON FALLOS', KO],
+  ['No puedo dar VEREDICTO: CORRECTO', NONE],
+  ['VEREDICTO:\nCORRECTO', OK],
+  ['VEREDICTO:\n\n> CORRECTO', NONE],
+  ['- VEREDICTO: "CORRECTO"', OK],
+  ['1. **VEREDICTO:** [CORRECTO]', OK],
+  ['VEREDICTO: CORRECTO\rVEREDICTO: CON RIESGOS', KO],
+  ['VEREDICTO: CORRECTO o VEREDICTO: CON FALLOS', KO],
+  ['VEREDICTO:   «  SEGURO  »', OK],
+  ['Dice VEREDICTO: CORRECTO', NONE],
+  ['VERDICT: CORRECT', NONE],
+];
+for (const [text, want] of MORE) test(`3.8.17 verdict (strict): ${JSON.stringify(text).slice(0, 60)} -> ${want}`, () => assert.equal(verdictOf(text), want));
+
+import { reviewedDoneOf } from '../src/domain/notes/announce.mjs';
+test('3.8.17 verdict: the announcement of a reviewed task reads the same strict verdict', () => {
+  const board = { task: () => ({ status: 'done' }) };
+  const of = (result) => reviewedDoneOf(board, { review_of: 1, result });
+  assert.ok(of('VEREDICTO: CORRECTO'));
+  assert.equal(of('No puedo dar VEREDICTO: CORRECTO'), null);
+  assert.equal(of('VEREDICTO: CORRECTO, aunque CON FALLOS'), null);
+  assert.equal(of('> VEREDICTO: CORRECTO'), null);
+});
