@@ -121,8 +121,8 @@ test('motor: con la cola en pausa, «Iniciar de todos modos» inicia esa tarea y
   const { call } = engine;
   await call('projects.create', { name: 'web' });
   await call('control.pause');
-  const one = await call('tasks.create', { project: 'web', title: 'Esta sí', description: 'algo', agent: 'claude' });
-  const two = await call('tasks.create', { project: 'web', title: 'Esta espera', description: 'algo', agent: 'claude' });
+  const one = await call('tasks.create', { project: 'web', title: 'Esta sí', description: 'algo ESCRIBE_NUEVO', agent: 'claude' });
+  const two = await call('tasks.create', { project: 'web', title: 'Esta espera', description: 'algo ESCRIBE_NUEVO', agent: 'claude' });
   await new Promise((r) => setTimeout(r, 2000));
   assert.equal((await call('tasks.get', { id: one.id })).status, 'queued', 'paused: nothing starts by itself');
   assert.equal((await call('tasks.get', { id: two.id })).waiting.kind, 'paused');

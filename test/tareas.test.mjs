@@ -24,7 +24,7 @@ test('límite de uso: la tarea queda «limitada» y sigue sola al reiniciarse el
   const { call } = await fresh();
   // The reset is one hour away, so the test cannot miss «limited» however slowly a loaded machine starts the task; the
   // reset itself is fast-forwarded below by moving the stored dates into the past instead of waiting for real time.
-  const task = await call('tasks.create', { project: 'web', title: 'Con límite', description: 'LIMITE', agent: 'claude' });
+  const task = await call('tasks.create', { project: 'web', title: 'Con límite', description: 'LIMITE ESCRIBE_NUEVO', agent: 'claude' });
   const limited = await status(call, task.id, ['limited'], 60_000);
   assert.ok(Date.parse(limited.limited_until) > Date.now() - 1000, 'guarda cuándo se reinicia');
   assert.match(limited.result, /ha alcanzado su límite de uso\. La tarea se reanudará automáticamente a las/);
@@ -49,7 +49,7 @@ test('límite de uso: la tarea queda «limitada» y sigue sola al reiniciarse el
 
 test('límite de uso con «seguir al reiniciarse» desactivado: espera al usuario, que puede reintentarla', async () => {
   const { call } = await fresh({ continuity: { resumeAtReset: false } });
-  const task = await call('tasks.create', { project: 'web', title: 'Sin seguir', description: 'LIMITE 300', agent: 'codex' });
+  const task = await call('tasks.create', { project: 'web', title: 'Sin seguir', description: 'LIMITE 300 ESCRIBE_NUEVO', agent: 'codex' });
   await status(call, task.id, ['limited']);
   await wait(3500); // the reset passed and several ticks went by
   assert.equal((await call('tasks.get', { id: task.id })).status, 'limited');
@@ -61,7 +61,7 @@ test('límite de uso con «seguir al reiniciarse» desactivado: espera al usuari
 
 test('continuar tras reiniciar: la tarea que trabajaba al cerrarse la app sigue en la misma conversación', async () => {
   let { call } = await fresh();
-  const task = await call('tasks.create', { project: 'web', title: 'Larga', description: 'DUERME mucho rato', agent: 'claude' });
+  const task = await call('tasks.create', { project: 'web', title: 'Larga', description: 'DUERME mucho rato ESCRIBE_NUEVO', agent: 'claude' });
   await until(async () => (await call('tasks.get', { id: task.id })).status === 'running', 'tarea en marcha');
   await until(() => fakeLog(t.home, task.id).length, 'el agente empezó');
   await engine.kill(); // the app closes without a goodbye (crash, power cut, Windows update)
@@ -120,7 +120,7 @@ test('tarea cerrada por su agente con el proceso aún vivo cuando se cae Orb: al
 
 test('delegación: el agente reparte una subtarea, espera su resultado y la subtarea cuelga de la suya', async () => {
   const { call } = await fresh();
-  const parent = await call('tasks.create', { project: 'web', title: 'Principal', description: 'DELEGA 1 codex ESPERA', agent: 'claude' });
+  const parent = await call('tasks.create', { project: 'web', title: 'Principal', description: 'DELEGA 1 codex ESPERA ESCRIBE_NUEVO', agent: 'claude' });
   const done = await status(call, parent.id, ['done'], 45000);
   const [child] = done.children;
   assert.ok(child, 'la subtarea aparece colgando de la principal');
@@ -151,7 +151,7 @@ test('Task Review: lo revisa otro proveedor en solo lectura y el veredicto queda
   assert.ok(reviewed.events.some((e) => e.kind === 'review.verdict' && /correcto \(Task Review #\d+\)/.test(e.detail)));
   assert.ok(reviewed.children.some((c) => c.id === review.id), 'la revisión aparece con la tarea');
   // A review that finds problems.
-  const bad = await call('tasks.create', { project: 'web', title: 'Formulario', description: 'Haz el formulario (con FALLOS a propósito)', agent: 'claude' });
+  const bad = await call('tasks.create', { project: 'web', title: 'Formulario', description: 'Haz el formulario (con FALLOS a propósito) ESCRIBE_NUEVO', agent: 'claude' });
   await status(call, bad.id, ['done']);
   const r2 = await call('tasks.review', { id: bad.id });
   await status(call, r2.id, ['done']);
@@ -160,7 +160,7 @@ test('Task Review: lo revisa otro proveedor en solo lectura y el veredicto queda
 
 test('Task Review automático, del proyecto entero y con el mismo agente (otro modelo)', async () => {
   const { call } = await fresh({ review: { auto: true } });
-  const task = await call('tasks.create', { project: 'web', title: 'Cabecera', description: 'algo sencillo', agent: 'codex' });
+  const task = await call('tasks.create', { project: 'web', title: 'Cabecera', description: 'algo sencillo ESCRIBE_NUEVO', agent: 'codex' });
   await status(call, task.id, ['done']);
   const auto = await until(async () => (await call('tasks.list')).find((x) => x.review_of === task.id), 'revisión automática');
   assert.equal(auto.agent, 'claude', 'el trabajo de Codex lo revisa Claude');
@@ -172,7 +172,7 @@ test('Task Review automático, del proyecto entero y con el mismo agente (otro m
   assert.equal(whole.readonly, true);
   assert.equal(whole.agent, 'claude', 'otro que el que hizo las últimas tareas (Codex)');
   // The same agent reviews with another model than the one that did the work (its default one when none was chosen).
-  const mine = await call('tasks.create', { project: 'web', title: 'Pie', description: 'algo', agent: 'claude' });
+  const mine = await call('tasks.create', { project: 'web', title: 'Pie', description: 'algo ESCRIBE_NUEVO', agent: 'claude' });
   await status(call, mine.id, ['done']);
   const same = await call('tasks.review', { id: mine.id, agent: 'claude' });
   assert.equal(same.agent, 'claude');
@@ -184,12 +184,12 @@ test('uso real: al pasar de budget.stopAt la cuenta no recibe trabajo nuevo, y s
   const s = await call('sessions.create', { agent: 'codex', project: 'web' });
   await call('sessions.send', { id: s.id, text: 'RATE 95' });
   await until(async () => (await call('usage.get')).find((u) => u.account === 'codex').real?.utilization === 0.95, 'uso real de Codex');
-  const task = await call('tasks.create', { project: 'web', title: 'Espera uso', description: 'algo', agent: 'codex' });
+  const task = await call('tasks.create', { project: 'web', title: 'Espera uso', description: 'algo ESCRIBE_NUEVO', agent: 'codex' });
   await until(async () => (await call('chat.list')).some((m) => m.body.includes(`#${task.id}`) && /ya ha gastado el 95 % de su uso real/.test(m.body)), 'aviso de espera');
   assert.equal((await call('tasks.get', { id: task.id })).status, 'queued');
   await call('config.save', { patch: { budget: { stopAt: 0.99 } }, unlock: await railsToken(call) });
   assert.equal((await status(call, task.id, ['done'])).status, 'done');
   // An "any" task goes to the account with more room left (Claude has used nothing).
-  const any = await call('tasks.create', { project: 'web', title: 'Cualquiera', description: 'algo', agent: 'any' });
+  const any = await call('tasks.create', { project: 'web', title: 'Cualquiera', description: 'algo ESCRIBE_NUEVO', agent: 'any' });
   assert.equal((await status(call, any.id, ['done'])).assigned_to, 'claude');
 });

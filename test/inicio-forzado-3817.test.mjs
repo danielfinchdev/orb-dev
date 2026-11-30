@@ -23,7 +23,7 @@ function setup() {
   // would take it up as a restart does
   board.run("UPDATE tasks SET status = 'cancelled', pid = NULL WHERE status IN ('queued', 'running')");
   recordRate(board, 'claude', { utilization: 0.1, resetAt: Date.now() + 3_600_000, window: 'five_hour', status: 'allowed' });
-  const sched = new Scheduler(board, { closeLive() {}, stop() {} }, { log: () => {} });
+  const sched = new Scheduler(board, { closeLive() {}, stop() {}, pendingApprovals: () => [] }, { log: () => {} });
   const launched = [];
   sched.launch = (task, agent, account) => {
     launched.push(task.id);
@@ -128,7 +128,7 @@ test('a manual task started anyway and running at a restart goes on by itself, o
   assert.deepEqual(board.releaseUnclaimed(), [claimed.id], 'only the one an agent took goes back to the queue');
   assert.equal(board.task(one.id).status, 'running');
   // the engine starts again: a new scheduler finds it running and continues it
-  const again = new Scheduler(board, { closeLive() {}, stop() {} }, { log: () => {} });
+  const again = new Scheduler(board, { closeLive() {}, stop() {}, pendingApprovals: () => [] }, { log: () => {} });
   const second = [];
   again.launch = (task) => { second.push(task.id); board.patch(task.id, { status: 'running', workdir: board.project(task.project).path }, 'orb', 'task.launched'); again.running.set(task.id, { agent: 'claude', account: 'claude' }); };
   assert.equal(board.task(one.id).status, 'queued');

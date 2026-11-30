@@ -3,6 +3,7 @@
 // account is needed. Each turn answers according to keywords in the message, the same ones the old fake CLIs used:
 //
 //   ESCRIBE            writes hecho-por-<agente>.txt in its folder
+//   ESCRIBE_NUEVO      writes a file of its own name each time (a folder that already holds the one of ESCRIBE sees a change)
 //   CREA_TAREA <p>     creates a task in project <p> through Orb's real MCP server (orb_create_task)
 //   CREA_BORRADO <p>   (3.8.3) the same, a task that deletes every file of its folder (ZAP_TODO): Orb holds it for review
 //   ZAP_TODO         deletes every file and folder of its folder but the hidden ones
@@ -165,6 +166,7 @@ function createFakeLive(agent, label, caps, o) {
     item('tool', 'tool_result', { id: `t${seq}`, output: 'a.txt', error: false });
     if (agent === 'codex') item('tool', 'file', { path: 'a.txt', change: 'update' });
     if (/ESCRIBE/.test(scan) && !/Task Review/.test(scan)) fs.writeFileSync(path.join(o.cwd, `hecho-por-${agent}.txt`), 'hola\n');
+    if (/ESCRIBE_NUEVO/.test(scan) && !/Task Review/.test(scan)) fs.writeFileSync(path.join(o.cwd, `nuevo-${agent}-${Date.now()}.txt`), 'hola'+String.fromCharCode(10));
     if (/ZAP_TODO/.test(scan) && !/Task Review/.test(scan)) for (const e of fs.readdirSync(o.cwd)) if (!e.startsWith('.')) fs.rmSync(path.join(o.cwd, e), { recursive: true, force: true });
     const notes = [];
     const proj = scan.match(/CREA_TAREA (\S+)/);

@@ -253,18 +253,20 @@ test('a la vez: la segunda tarea que escribe trabaja en su copia, Orb la une a l
 
 test('con «Denegar», un permiso que nadie responde se deniega solo, el agente sigue y el aviso del chat lo dice', async () => {
   await call('config.save', { patch: { approvalWaitAction: 'deny' } });
-  const task = await call('tasks.create', { project: 'web', title: 'Permiso sin respuesta', description: 'PIDE_PERMISO', agent: 'codex' });
-  const done = await engine.taskDone(task.id, 20000);
-  assert.equal(done.status, 'done');
-  assert.match(done.result, /permiso denegado/);
-  const line = (await call('chat.list')).find((m) => m.meta?.kind === 'task-approval' && m.meta.task === task.id);
-  assert.equal(line?.meta?.status, 'timeout', 'la línea del chat ya no ofrece botones');
-  await call('config.save', { patch: { approvalWaitAction: 'wait' } });
+  try {
+    // ESCRIBE_NUEVO: the fake writes a file nobody wrote before, so the task counts as finished work (a writing task that changes nothing is held)
+    const task = await call('tasks.create', { project: 'web', title: 'Permiso sin respuesta', description: 'PIDE_PERMISO ESCRIBE_NUEVO', agent: 'codex' });
+    const done = await engine.taskDone(task.id, 20000);
+    assert.equal(done.status, 'done');
+    assert.match(done.result, /permiso denegado/);
+    const line = (await call('chat.list')).find((m) => m.meta?.kind === 'task-approval' && m.meta.task === task.id);
+    assert.equal(line?.meta?.status, 'timeout', 'la línea del chat ya no ofrece botones');
+  } finally { await call('config.save', { patch: { approvalWaitAction: 'wait' } }); }
 });
 
 test('por defecto un permiso que nadie responde no se deniega: la tarea espera, un solo aviso, y se puede contestar después', async () => {
   assert.equal((await call('app.state')).approvalWaitAction, 'wait', 'por defecto espera');
-  const task = await call('tasks.create', { project: 'web', title: 'Espera al dueño', description: 'PIDE_PERMISO', agent: 'codex' });
+  const task = await call('tasks.create', { project: 'web', title: 'Espera al dueño', description: 'PIDE_PERMISO ESCRIBE_NUEVO', agent: 'codex' });
   const reminders = async () => (await call('chat.list')).filter((m) => m.meta?.kind === 'task-permission-wait' && m.meta.task === task.id);
   await until(async () => (await reminders()).length === 1, 'el aviso al pasar el tiempo', 20000);
   await wait(2000); // another 2 s (several ticks): no second one before the 4 s between reminders
