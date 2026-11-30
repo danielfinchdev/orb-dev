@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { ctx } from '../../../platform/context.mjs';
 import { DEFAULT_PROTECTED } from '../../../platform/paths.mjs';
-import { expandEnv, lastName, pathWords, winPath, workDirs } from './shell-text.mjs';
+import { expandEnv, lastName, pathWords, partDirs, winPath, workDirs } from './shell-text.mjs';
 import { GLOB, globRe } from './core-access.mjs';
 import { insideProject, resolveTarget } from './project-writes.mjs';
 
@@ -50,13 +50,13 @@ export function otherSecret({ command, paths, patterns, cwd, roots, names = fals
   if ([...paths, ...patterns].some((p) => out(p, cwd))) return true;
   const c = expandEnv(command);
   if (pathWords(c).some((w) => !globSecret(w) && out(w, cwd))) return true;
-  return workDirs(c, cwd).some((part) => {
+  return workDirs(c, cwd).some((part) => partDirs(part).some((dir) => {
     const exe = String(part.words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '');
     // git show / cat-file of a secret at a revision (HEAD:.env) of a repository outside the project.
     if (/^git$/i.test(exe)) {
       const at = part.words.indexOf('-C'); const repo = at > 0 ? part.words[at + 1] ?? '' : '.';
-      if (part.words.some((w) => /^[^\s:\\/]*:(?![\\/])./.test(w) && isSecretFile(w.slice(w.indexOf(':') + 1))) && away(repo, part.dir)) return true;
+      if (part.words.some((w) => /^[^\s:\\/]*:(?![\\/])./.test(w) && isSecretFile(w.slice(w.indexOf(':') + 1))) && away(repo, dir)) return true;
     }
-    return part.words.some((w, i) => !/^-/.test(w) && (globSecret(w) ? i > 0 && !NAME_ONLY.test(exe) && away(w, part.dir) : out(w, part.dir)));
-  });
+    return part.words.some((w, i) => !/^-/.test(w) && (globSecret(w) ? i > 0 && !NAME_ONLY.test(exe) && away(w, dir) : out(w, dir)));
+  }));
 }

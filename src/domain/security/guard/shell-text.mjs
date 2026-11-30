@@ -150,3 +150,6 @@ export function statements(command) {
   if (cur.trim()) out.push(cur.trim());
   return out;
 }
+// Every folder a part may really run in: the one it gets when every cd worked, and each one a cd that may have failed leaves
+// (a hidden `command cd` moves nothing readable, so the folder it left is what counts).
+export const partDirs = (part) => [...new Set([part.dir, ...(part.alts ?? [])])];
