@@ -227,6 +227,21 @@ test('3.8.17 search: the null redirection keeps the masked text for the system r
   assert.equal(run('auto', "rg -n 'x' src 2>/dev/null; shutdown -h now"), 'ask');
 });
 
+// ---- a command that is only read-only searches cannot write: its words are not parts that run elsewhere
+test('3.8.17 search: alternation and separators inside quotes, with or without a cd', () => {
+  for (const c of ["cd /c/Users/x/Desktop; grep -E 'x|y' a.md", "rg 'x|y' a.md", "grep 'x;y' a.md", "cd /c/Users/x/Desktop && rg -n 'a|b' a.md | head -5", "cd C:/outside-orb-x; rg 'x|y' a.md 2>/dev/null"]) {
+    for (const p of ['auto', 'editar']) assert.equal(run(p, c), 'allow', `${p}: ${c}`);
+  }
+});
+test('3.8.17 search: whatever else the command does keeps asking outside the project', () => {
+  for (const c of ["cd /c/Users/x/Desktop; grep -E 'x|y' a.md; touch b", "cd /c/Users/x/Desktop; grep -E 'x|y' a.md > /c/Users/x/b.md", "cd /c/Users/x/Desktop; sort -o b a.md", "cd /c/Users/x/Desktop; cat a.md > /c/Users/x/b.md", "cd /c/Users/x/Desktop; grep 'x|y' a.md && rm b"]) {
+    assert.equal(run('auto', c), 'ask', c);
+  }
+});
+test('3.8.17 search: the reading rules still apply to a search', () => {
+  assert.equal(run('auto', `rg 'x|y' ${internal.split(path.sep).join('/')}/datos`), 'deny');
+});
+
 // ---- read-only git in another folder
 test('3.8.17 git: more read-only forms outside the project', () => {
   for (const c of ['git -C /outside-orb-x check-ignore a', 'git -C /outside-orb-x merge-base a b', 'git -C /outside-orb-x ls-tree HEAD', 'git -C /outside-orb-x for-each-ref refs/heads', 'git -C /outside-orb-x shortlog -sn HEAD', 'git -C /outside-orb-x rev-list --count HEAD', 'cd /outside-orb-x && git rev-list HEAD']) {
