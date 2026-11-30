@@ -11,6 +11,12 @@ installer gets it). Since it isn't signed yet, SmartScreen warns you the first t
 `Orb-3.8.16-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
 the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](docs/ANDROID.md).
 
+## What's new in 3.8.17
+
+### Changed
+
+- The chat menu has one "Continue with another agent…" entry instead of two: pick the agent and whether to carry on in this chat or in a new one (a task session only offers the new chat).
+
 ## What's new in 3.8.16
 
 ### Fixed

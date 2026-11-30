@@ -130,8 +130,8 @@ test('step 6C1: the ⋯ menu is 250 px wide with the mock-up texts', async () =>
   assert.match(session, /<DropdownMenuContent align="end" className="w-\[250px\]">/);
   const { createT } = await import('../src/shared/i18n.mjs');
   const es = createT('es');
-  assert.equal(es('session.menu.switchAgent'), 'Cambiar de agente');
+  assert.equal(es('session.menu.continueAgent'), 'Continuar con otro agente…');
   assert.equal(es('session.menu.terminalShow'), 'Mostrar el terminal');
   assert.equal(es('session.menu.delete'), 'Eliminar el chat…');
-  for (const k of ['terminalShow', 'terminalHide', 'switchAgent', 'delete']) assert.notEqual(createT('en')(`session.menu.${k}`), `session.menu.${k}`);
+  for (const k of ['terminalShow', 'terminalHide', 'continueAgent', 'delete']) assert.notEqual(createT('en')(`session.menu.${k}`), `session.menu.${k}`);
 });

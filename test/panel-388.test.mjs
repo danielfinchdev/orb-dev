@@ -61,7 +61,27 @@ test('«Hacer commit…» is the first item of the ⋯ menu, not a header button
   assert.match(dialog, /data-testid="commit-open"/);
   assert.match(dialog, /export function CommitDialog/);
   // the rest of the menu stays
-  for (const id of ['open-folder', 'session-terminal', 'details', 'fork', 'switch-agent', 'handoff', 'archive', 'bar-games', 'delete']) assert.match(menu, new RegExp(`data-testid="${id}"`), id);
+  for (const id of ['open-folder', 'session-terminal', 'details', 'fork', 'continue-agent', 'archive', 'bar-games', 'delete']) assert.match(menu, new RegExp(`data-testid="${id}"`), id);
+  // one entry replaces «Cambiar de agente» and «Pasar este chat a otro agente»
+  assert.doesNotMatch(menu, /data-testid="(switch-agent|handoff)"/);
+  assert.equal(menu.match(/Shuffle/g).length, 1);
+});
+
+test('«Continuar con otro agente…» offers this chat or a new one; a task session only the new chat', () => {
+  const a = session.indexOf('const continueAgent = async');
+  const body = session.slice(a, session.indexOf('const editQueued', a));
+  assert.match(body, /isChat = s\.kind === 'chat'/);
+  assert.match(body, /where: isChat \? 'here' : 'new'/);
+  assert.match(body, /\{isChat \? <Segmented/);
+  assert.match(body, /isChat && v\.where === 'here' \? call\('sessions\.handoff', \{ id: s\.id, agent: v\.agent \}\) : call\('sessions\.fork', \{ id: s\.id, agent: v\.agent \}\)/);
+  assert.match(body, /!\(isChat && out\.id === s\.id\)\) go\(/);
+  assert.match(session, /disabled=\{running\} onSelect=\{continueAgent\} data-testid="continue-agent"/);
+  for (const lg of ['es', 'en']) {
+    const tt = createT(lg);
+    for (const k of ['session.continueAgentPick', 'session.continueWhere', 'session.continueHere', 'session.continueNew', 'session.handoffDesc', 'session.switchAgentDesc']) assert.notEqual(tt(k), k, `${lg} ${k}`);
+    assert.match(tt('session.handoffDesc'), lg === 'es' ? /acceso total.*resumen/ : /full access.*summary/);
+  }
+
 });
 
 test('«Vigilar la CI» is a row of the PR list, with its switch', () => {

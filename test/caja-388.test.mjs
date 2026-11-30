@@ -102,7 +102,7 @@ const TESTIDS = {
   'components/context-slot.jsx': ['context-slot'],
   'components/conversation/attach-menu.jsx': ['attach', 'capture-window'],
   'components/rich-blocks.jsx': ['mermaid'],
-  'views/session.jsx': ['approval-card', 'approve-allow', 'approve-deny', 'archive', 'attach-open', 'bar-games', 'delete', 'details', 'fork', 'handoff', 'handoff-line', 'handoff-pick', 'open-folder', 'opti-old', 'partial', 'pending-comments', 'queue', 'session-fullpc', 'session-more', 'session-terminal', 'subagent', 'switch-agent', 'switch-agent-pick', 'tool-group', 'turn-changes-toggle']
+  'views/session.jsx': ['approval-card', 'approve-allow', 'approve-deny', 'archive', 'attach-open', 'bar-games', 'delete', 'continue-agent', 'continue-agent-pick', 'details', 'fork', 'handoff-line', 'open-folder', 'opti-old', 'partial', 'pending-comments', 'queue', 'session-fullpc', 'session-more', 'session-terminal', 'subagent', 'tool-group', 'turn-changes-toggle']
 };
 test('every test id these files had is still there', () => {
   for (const [file, ids] of Object.entries(TESTIDS)) {

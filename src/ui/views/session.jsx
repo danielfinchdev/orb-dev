@@ -63,7 +63,7 @@ import { onOpenChanges, onOpenPanel } from '@/lib/open-changes.js';
 import { AttachMenu } from '@/components/conversation/attach-menu.jsx';
 import { TaskStatus } from '@/components/task-state.jsx';
 import { quiet } from '@/lib/quiet.js';
-import { MoreButton, IconButton } from '@/components/ui/primitives.jsx';
+import { MoreButton, IconButton, Segmented } from '@/components/ui/primitives.jsx';
 import { ConversationTrail, useTrailScroll } from '@/components/conversation/trail.jsx';
 
 // An icon that says what the tool does (reading, writing, searching, the web, a command…).
@@ -495,24 +495,27 @@ export function SessionView({ route }) {
   // the same «Renombrar» as the list's ⋯ (views/orb/inbox.jsx).
   const rename = () => renameChat({ kind: 'session', id: s.id, title: s.title }, t);
   const fork = async () => { const copy = await act(call('sessions.fork', { id: s.id }), t('session.forked')); if (copy) { await refresh().catch(quiet); go({ view: 'session', id: copy.id }); } };
-  // «Continuar con otro agente»: a copy with the agent chosen, which gets a summary of this conversation.
+  // «Continuar con otro agente…»: one entry, two outcomes. In a chat the same chat can carry on with the other agent
+  // (handoff: same folder and permission, the summary travels in the next message) or a new chat can open with a summary
+  // (fork). A task session has no chat to hand over, so it only offers the new chat.
   const others = (app?.agentsAvailable ?? Object.keys(app?.config?.agents ?? {})).filter((a) => a !== s.agent && AGENT[a]);
-  const switchAgent = async () => {
-    const copy = await form(t('session.switchAgent'), {
-      description: t('session.switchAgentDesc'), initial: { agent: others[0] },
-      body: (v, set) => <Select className="w-full" value={v.agent} onValueChange={(agent) => set({ agent })} options={others.map((a) => ({ value: a, label: AGENT[a] }))} data-testid="switch-agent-pick" />,
-      ok: t('session.switchAgentOk'), onOk: (v) => call('sessions.fork', { id: s.id, agent: v.agent })
+  const continueAgent = async () => {
+    const isChat = s.kind === 'chat';
+    const out = await form(t('session.switchAgent'), {
+      initial: { agent: others[0], where: isChat ? 'here' : 'new' },
+      body: (v, set) => (
+        <div className="flex flex-col gap-3">
+          <Select className="w-full" value={v.agent} onValueChange={(agent) => set({ agent })} options={others.map((a) => ({ value: a, label: AGENT[a] }))} title={t('session.continueAgentPick')} data-testid="continue-agent-pick" />
+          {isChat ? <Segmented aria-label={t('session.continueWhere')} value={v.where} onChange={(where) => set({ where })} options={[{ value: 'here', label: t('session.continueHere'), testid: 'continue-agent-here' }, { value: 'new', label: t('session.continueNew'), testid: 'continue-agent-new' }]} /> : null}
+          <p className="text-muted-foreground text-sm" data-testid="continue-agent-desc">{t(v.where === 'here' ? 'session.handoffDesc' : 'session.switchAgentDesc')}</p>
+        </div>
+      ),
+      ok: t('session.switchAgentOk'),
+      onOk: (v) => (isChat && v.where === 'here' ? call('sessions.handoff', { id: s.id, agent: v.agent }) : call('sessions.fork', { id: s.id, agent: v.agent }))
     });
-    if (copy?.id) { await refresh().catch(quiet); go({ view: 'session', id: copy.id }); }
-  };
-  // «Pasar este chat a otro agente»: the same chat, the same folder and permission; the summary travels in the next message.
-  const handoff = async () => {
-    const out = await form(t('session.handoff'), {
-      description: t('session.handoffDesc'), initial: { agent: others[0] },
-      body: (v, set) => <Select className="w-full" value={v.agent} onValueChange={(agent) => set({ agent })} options={others.map((a) => ({ value: a, label: AGENT[a] }))} data-testid="handoff-pick" />,
-      ok: t('session.handoffOk'), onOk: (v) => call('sessions.handoff', { id: s.id, agent: v.agent })
-    });
-    if (out?.id) await refresh().catch(quiet);
+    if (!out?.id) return;
+    await refresh().catch(quiet);
+    if (!(isChat && out.id === s.id)) go({ view: 'session', id: out.id });
   };
   const editQueued = (q, patch) => act(call('sessions.editQueued', { id: s.id, queueId: q.id, ...patch }));
   // «Compactar» in the composer's slot when the context is at 70 % or more and the agent can compact (Claude, Codex).
@@ -552,8 +555,7 @@ export function SessionView({ route }) {
             {fullPc() ? <DropdownMenuItem onSelect={() => setTerminal(!terminal)} data-testid="session-terminal"><SquareTerminal />{terminal ? t('session.menu.terminalHide') : t('session.menu.terminalShow')}</DropdownMenuItem> : null}
             <DropdownMenuItem onSelect={() => showDetails(s, task)} data-testid="details"><Info />{t('session.detailsShort')}</DropdownMenuItem>
             <DropdownMenuItem disabled={running} onSelect={fork} data-testid="fork"><GitFork />{t('session.fork')}</DropdownMenuItem>
-            {others.length ? <DropdownMenuItem disabled={running} onSelect={switchAgent} data-testid="switch-agent"><Shuffle />{t('session.menu.switchAgent')}</DropdownMenuItem> : null}
-            {others.length && s.kind === 'chat' ? <DropdownMenuItem disabled={running} onSelect={handoff} data-testid="handoff"><Shuffle />{t('session.handoff')}</DropdownMenuItem> : null}
+            {others.length ? <DropdownMenuItem disabled={running} onSelect={continueAgent} data-testid="continue-agent"><Shuffle />{t('session.menu.continueAgent')}</DropdownMenuItem> : null}
             {s.kind === 'chat' ? <DropdownMenuItem onSelect={async () => { const ok = await act(call('sessions.update', { id: s.id, archived: !s.archived })); if (!s.archived) { if (ok) await offerWorktreeRemoval(s, t); go('chat'); } }} data-testid="archive"><Archive />{s.archived ? t('session.restore') : t('session.archive')}</DropdownMenuItem> : null}
             {fullPc() ? <DropdownMenuItem onSelect={openGames} data-testid="bar-games"><Gamepad2 />{t('bar.games')}</DropdownMenuItem> : null}
             {s.kind === 'chat' ? <>
