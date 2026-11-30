@@ -53,5 +53,8 @@ export default {
   'cold.dismiss': 'Carry on with this chat without compacting',
   'htmlpage.choices': 'Suggested answers',
   'htmlpage.choiceTip': 'This text is sent as your message',
+  'htmlpage.choicesWait': 'You can choose when it finishes',
+  'htmlpage.fold': 'Fold the page',
+  'htmlpage.unfold': 'Unfold the page',
   'finder.chooseHint': 'Enter: put the path in the chat box.'
 };

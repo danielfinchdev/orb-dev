@@ -3,11 +3,11 @@
 // top navigation), served from the engine's loopback server whose CSP is also sandboxed. The title is plain text.
 // The internet switch is the engine's state (list + events), never a local copy: it is written by htmlPages.setInternet.
 import { useEffect, useState } from 'react';
-import { Globe, Maximize2, ShieldAlert, X } from 'lucide-react';
+import { ChevronRight, Globe, Maximize2, ShieldAlert, X } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
 import { Switch, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/overlay.jsx';
 import { cn } from '@/lib/utils.js';
-import { call, act, bridge, fullPc } from '@/lib/store.js';
+import { call, act, bridge, fullPc, useStore } from '@/lib/store.js';
 import { useT } from '@/lib/i18n.js';
 import { quiet } from '@/lib/quiet.js';
 import { mountable } from '@/lib/html-mount.js';
@@ -26,33 +26,47 @@ function PageFrame({ p, className, testid }) {
 function Choices({ pageId, sessionId, choices }) {
   const t = useT();
   const [sent, setSent] = useState(null);
+  // The engine refuses an answer while the turn runs (htmlPages.choose), so the buttons wait for the end of it, with the reason in view.
+  // They only change `disabled`: the frame above is never remounted by this.
+  const working = useStore((st) => (st.sessions ?? []).some((x) => String(x.id) === String(sessionId) && x.status === 'running'));
   if (!choices?.length) return null;
   // only the page and the button's index travel: the engine sends the text it registered, never one typed by the page or the agent
   const send = async (text, index) => { setSent(text); if ((await act(call('htmlPages.choose', { id: String(pageId), session: String(sessionId), index }))) === undefined) setSent(null); };
   return (
     <div role="group" aria-label={t('htmlpage.choices')} className="flex flex-wrap items-center gap-2" data-testid="html-choices">
-      {choices.map((c, i) => <Button key={c} type="button" size="sm" variant="outline" className="h-auto max-w-full py-1.5 whitespace-normal" disabled={sent !== null} aria-pressed={sent === c} title={t('htmlpage.choiceTip')} onClick={() => send(c, i)} data-testid="html-choice">{c}</Button>)}
+      {choices.map((c, i) => <Button key={c} type="button" size="sm" variant="outline" className="h-auto max-w-full py-1.5 whitespace-normal" disabled={sent !== null || working} aria-pressed={sent === c} title={t('htmlpage.choiceTip')} onClick={() => send(c, i)} data-testid="html-choice">{c}</Button>)}
+      {working ? <span className="text-muted-foreground w-full text-xs" role="status" data-testid="html-choices-wait">{t('htmlpage.choicesWait')}</span> : null}
     </div>
   );
 }
 
+// Folded or not, per page, while the app is open (a page that was folded stays so when the chat is left and entered again).
+const folds = new Map();
+
 function HtmlPage({ p, paused, sessionId, withChoices }) {
   const t = useT();
   const [big, setBig] = useState(false);
+  const [folded, setFolded] = useState(() => folds.get(p.id) === true);
+  const fold = () => { folds.set(p.id, !folded); setFolded(!folded); };
   const internet = p.internet === true;
   // a page that went to sleep must not pop its enlarged view back open when it wakes
   useEffect(() => { if (paused) setBig(false); }, [paused]);
   return (
     <div className={cn('bg-card grid gap-2.5 rounded-xl border px-3.5 py-3 text-control', internet && 'border-warning/50')} data-testid="html-page">
       <div className="flex items-center gap-2 font-medium">
-        <Globe className="text-muted-foreground size-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate" data-testid="html-title"><bdi>{p.title}</bdi></span>
+        <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded text-left font-medium" aria-expanded={!folded} title={folded ? t('htmlpage.unfold') : t('htmlpage.fold')} onClick={fold} data-testid="html-fold">
+          <ChevronRight className={cn('text-muted-foreground size-4 shrink-0 transition-transform', !folded && 'rotate-90')} />
+          <Globe className="text-muted-foreground size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate" data-testid="html-title"><bdi>{p.title}</bdi></span>
+        </button>
         <Button type="button" size="icon-sm" variant="ghost" disabled={paused} aria-label={t('htmlpage.expand')} title={t('htmlpage.expand')} onClick={() => setBig(true)} data-testid="html-expand"><Maximize2 className="size-4" /></Button>
         <Button type="button" size="icon-sm" variant="ghost" aria-label={t('htmlpage.close')} title={t('htmlpage.close')} onClick={() => act(call('htmlPages.close', refOf(p)))} data-testid="html-close"><X className="size-4" /></Button>
       </div>
+      {/* folded with `hidden`, not unmounted: the page inside keeps running and its state */}
+      <div className={cn('grid gap-2.5', folded && 'hidden')} data-testid="html-body">
       {paused
         ? <div className="text-muted-foreground bg-muted/40 rounded-md border px-3 py-6 text-center text-xs" data-testid="html-paused">{t('htmlpage.pausedNote')}</div>
-        : <PageFrame p={p} className="h-[320px]" testid="html-frame" />}
+        : <PageFrame p={p} className="h-48 max-h-[28vh] min-h-24" testid="html-frame" />}
       {paused || !withChoices ? null : <Choices pageId={p.id} sessionId={sessionId} choices={p.choices} />}
       <div className="flex items-center justify-between gap-3">
         <label className="flex items-center gap-2 text-xs font-medium" title={t('htmlpage.internetHint')}>
@@ -60,8 +74,9 @@ function HtmlPage({ p, paused, sessionId, withChoices }) {
           {t('htmlpage.internet')}
         </label>
       </div>
-      {internet ? <p className="text-warning-ink flex items-start gap-1.5 text-xs font-medium" role="status" data-testid="html-internet-warn"><ShieldAlert className="mt-px size-3.5 shrink-0" />{t('htmlpage.internetOn')}</p> : null}
       <p id={`html-help-${p.id}`} className="text-muted-foreground text-xs" data-testid="html-help">{t('htmlpage.sandboxHelp')}</p>
+      </div>
+      {internet ? <p className="text-warning-ink flex items-start gap-1.5 text-xs font-medium" role="status" data-testid="html-internet-warn"><ShieldAlert className="mt-px size-3.5 shrink-0" />{t('htmlpage.internetOn')}</p> : null}
       {/* the enlarged view mounts a second frame only while open and only if this page is the live one */}
       <Dialog open={big && !paused} onOpenChange={setBig}>
         <DialogContent className="h-[85vh] max-w-[min(1100px,92vw)] grid-rows-[auto_1fr]" data-testid="html-big">
@@ -94,5 +109,5 @@ export function HtmlPages({ sessionId, sessionIds, choices = true }) {
   }, [key]);
   if (!list.length) return null;
   const live = mountable(list);
-  return <div className="mx-auto grid w-full max-w-3xl shrink-0 gap-2 px-5 pb-2">{list.map((p) => <HtmlPage key={p.id} p={p} paused={!live.has(p.id)} sessionId={p.session} withChoices={choices} />)}</div>;
+  return <div className="mx-auto grid max-h-1/2 w-full max-w-3xl shrink-0 gap-2 overflow-y-auto px-5 pb-2" data-testid="html-pages">{list.map((p) => <HtmlPage key={p.id} p={p} paused={!live.has(p.id)} sessionId={p.session} withChoices={choices} />)}</div>;
 }

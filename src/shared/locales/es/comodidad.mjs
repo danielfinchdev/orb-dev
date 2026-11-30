@@ -53,5 +53,8 @@ export default {
   'cold.dismiss': 'Seguir con este chat sin compactar',
   'htmlpage.choices': 'Respuestas sugeridas',
   'htmlpage.choiceTip': 'Se envía este texto como mensaje tuyo',
+  'htmlpage.choicesWait': 'Podrás elegir cuando termine',
+  'htmlpage.fold': 'Plegar la página',
+  'htmlpage.unfold': 'Desplegar la página',
   'finder.chooseHint': 'Intro: poner la ruta en la caja del chat.'
 };
