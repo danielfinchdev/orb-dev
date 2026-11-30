@@ -73,4 +73,19 @@ class LightMarkdownTableTest {
         val t = table("| a | b |\n|---|---|\n| ${"x".repeat(500)} | y |")
         assertEquals(listOf(220, 56), t.columnWidthsDp())
     }
+
+    @Test fun aTableWiderThanThirtyColumnsIsPlainText() {
+        val wide = (1..31).joinToString("|", "|", "|") { "h$it" }
+        val delim = (1..31).joinToString("|", "|", "|") { "---" }
+        assertTrue(LightMarkdown.parse("$wide\n$delim\n$wide").none { it is MdBlock.Table })
+        val ok = (1..30).joinToString("|", "|", "|") { "h$it" }
+        val okDelim = (1..30).joinToString("|", "|", "|") { "---" }
+        assertEquals(1, LightMarkdown.parse("$ok\n$okDelim\n$ok").filterIsInstance<MdBlock.Table>().size)
+    }
+
+    @Test fun aTableWithMoreThanThreeHundredRowsIsPlainText() {
+        fun rows(n: Int) = (1..n).joinToString("\n") { "| r$it | x |" }
+        assertEquals(300, table("| a | b |\n|---|---|\n${rows(300)}").rows.size)
+        assertTrue(LightMarkdown.parse("| a | b |\n|---|---|\n${rows(301)}").none { it is MdBlock.Table })
+    }
 }

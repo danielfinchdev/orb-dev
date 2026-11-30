@@ -169,6 +169,10 @@ object LightMarkdown {
         return out
     }
 
+    // A table beyond these sizes is shown as plain paragraphs: a runaway reply cannot ask for thousands of cells.
+    private const val MAX_TABLE_COLS = 30
+    private const val MAX_TABLE_ROWS = 300
+
     /**
      * A table starts at a header row with a pipe followed by a delimiter row of the same width; without the delimiter
      * (a reply still arriving) the line stays a paragraph. Rows run until a blank line, a fence or a line with no pipe.
@@ -177,7 +181,7 @@ object LightMarkdown {
         val head = lines[at]
         if (at + 1 >= lines.size || !head.contains('|') || !lines[at + 1].contains('|')) return null
         val delim = cells(lines[at + 1])
-        if (delim.isEmpty() || !delim.all { delimCell.matches(it) }) return null
+        if (delim.isEmpty() || delim.size > MAX_TABLE_COLS || !delim.all { delimCell.matches(it) }) return null
         val names = cells(head)
         if (names.size != delim.size) return null
         val align = delim.map { c ->
@@ -190,6 +194,7 @@ object LightMarkdown {
         val rows = ArrayList<List<List<Span>>>()
         var j = at + 2
         while (j < lines.size && lines[j].isNotBlank() && lines[j].contains('|') && !fence.matches(lines[j])) {
+            if (rows.size >= MAX_TABLE_ROWS) return null
             val c = cells(lines[j])
             rows += List(align.size) { k -> inline(c.getOrElse(k) { "" }) }
             j++
