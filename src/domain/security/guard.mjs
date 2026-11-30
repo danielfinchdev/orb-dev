@@ -27,6 +27,7 @@ import { deletesProjectOrGit, insideProject, isGitRunsFile, projectRoots, resolv
 import { copiesClosedParent, linkIntoCore, runsSkillScript, searchesClosedParent, touchesInternal } from './guard/core-access.mjs';
 import { aliasesDrive, cleansIgnored, escalates, readsCredentialStore, risksOf, runsAdb } from './guard/risks.mjs';
 import { heredocExempt, searchExempt } from './guard/exemptions.mjs';
+import { deletesOnlyInTaskTemp, gluedRedirect, insideTaskTemp, placedWritesAreOk, shellOf, taskTempRoot, variants } from './guard/task-scope.mjs';
 import { AGENT_CONFIG_IN, isAgentConfig, otherSecret, protectedHitRail } from './guard/protected-files.mjs';
 export { risksOf, riskOf, riskCategories, readsCredentialStore, escalates, aliasesDrive, runsAdb, pidKills } from './guard/risks.mjs';
 export { localPath, setGuardedRoots, guardedRootsNow, setAppRoots, appRootsNow, defaultPersonalRoots, setPersonalRoots, personalRootsNow, isOrbData } from './guard/roots.mjs';
@@ -72,8 +73,14 @@ function namesPersonal({ command, paths, patterns, cwd }) {
 // project; not given: cwd). userAsked: what the user's own message for this turn or task asked for in so many words
 // (['publish']: «súbelo», «haz push»), never taken from an agent's text (src/domain/security/approval.mjs › askedByUser).
 // The checks look at the same paths over and over (real path, volume id), so one call keeps what it has found (guard/roots.mjs).
-export const decide = (action) => withFsCache(() => decideNow(action));
-function decideNow({ permission = 'editar', tool, kind, command = '', paths = [], patterns = [], internalDir, cwd, lang = 'es', android = false, projectDir, userAsked = [] }) {
+// taskTemp: the temporary folder the engine made for this task run (never taken from the agent: src/engine/scheduler/task-temp.mjs);
+// absent or not what it says it is: nothing changes. shell: the shell the command runs in when the adapter knows it
+// ('bash', 'powershell'; null: unknown), otherwise the tool's own name tells.
+export const decide = (action) => {
+  const tt = action?.taskTemp ? taskTempRoot(action.taskTemp) : null;
+  return withFsCache(() => decideNow(action, tt));
+};
+function decideNow({ permission = 'editar', tool, kind, command = '', paths = [], patterns = [], internalDir, cwd, lang = 'es', android = false, projectDir, userAsked = [], shell }, tt = null, isVariant = false) {
   const T = (k) => translate(lang, `msg.guard.${k}`);
   const cls = toolClass(tool, kind);
   const text = [command, ...paths, ...patterns].join(' ');
@@ -101,6 +108,15 @@ function decideNow({ permission = 'editar', tool, kind, command = '', paths = []
   if (hit) return { decision: 'deny', reason: translate(lang, 'msg.guard.protected', { name: hit }) };
   const project = projectDir === undefined ? cwd : projectDir;
   const roots = projectRoots({ projectDir: project, internalDir });
+  // The command with the variables it uses written out (guard/task-scope.mjs): read by the rules that place a write and, as
+  // if the agent had typed those paths, by the ones that refuse. Every other rule reads what the agent wrote.
+  const sh = shellOf(tool, shell);
+  const vt = cls === 'exec' && !isVariant && (tt || command.includes('$')) ? variants(command, { shell: sh, cwd, tt }) : null;
+  const lits = vt && !vt.same ? vt.lits : null;
+  if (lits) {
+    const again = { permission: 'total', tool, kind, paths, patterns, internalDir, cwd, lang, android, projectDir, userAsked, shell };
+    for (const lit of lits) { const v = decideNow({ ...again, command: lit }, tt, true); if (v.decision === 'deny') return v; }
+  }
   // another project's .env, keys or certificates: never (in every mode).
   const names = /^(glob|ls)$/i.test(String(tool ?? '').replace(/^mcp__[^_]+__/, ''));
   if (cls !== 'orb' && cls !== 'mcp' && otherSecret({ command, paths, patterns, cwd, roots, names })) return { decision: 'deny', reason: T('otherSecret') };
@@ -118,15 +134,20 @@ function decideNow({ permission = 'editar', tool, kind, command = '', paths = []
   const search = cls === 'exec' ? searchExempt(command, tool) : null;
   let allRisks = cls === 'exec' ? risksOf(command, lang) : [];
   if (search && !risksOf(search.masked, lang).some((r) => r.category === 'system')) allRisks = allRisks.filter((r) => r.category !== 'system');
-  const risks = allRisks.filter((r) => !railsRelax || r.category === 'diskWipe' || riskRailOn(r.category));
-  if (cls === 'exec' && !risks.some((r) => r.category === 'gitRuns') && writesGitRunsFile(command, cwd, asRedirected)) risks.push({ category: 'gitRuns', reason: T('gitRuns') });
+  let risks = allRisks.filter((r) => !railsRelax || r.category === 'diskWipe' || riskRailOn(r.category));
+  // The texts the placing rules read: the command itself, or each variant of it with its heredoc body left out as in asRedirected.
+  const redirectsOf = hd && lits ? variants(asRedirected, { shell: sh, cwd, tt }).lits : null;
+  const placed = (lits ?? [command]).map((text, i) => ({ text, redirected: lits ? (hd ? (redirectsOf?.length === lits.length ? redirectsOf[i] : null) : text) : asRedirected }));
+  if (cls === 'exec' && !risks.some((r) => r.category === 'gitRuns') && (writesGitRunsFile(command, cwd, asRedirected) || (lits && placed.some((p) => writesGitRunsFile(p.text, cwd, p.redirected ?? p.text))))) risks.push({ category: 'gitRuns', reason: T('gitRuns') });
+  // deleting folders inside the task's own temporary folder is what it is for: not «elimina carpetas completas»
+  if (tt && risks.some((r) => r.category === 'deleteFolders') && placed.every((p) => deletesOnlyInTaskTemp(p.text, cwd, tt))) risks = risks.filter((r) => r.category !== 'deleteFolders');
   const wipe = risks.find((r) => r.category === 'diskWipe');
   // wiping a disk: denied in «Auto», asked in the others (also «total»).
   if (wipe && permission !== 'leer') return auto && riskRailOn('diskWipe') ? { decision: 'deny', reason: wipe.reason } : { decision: 'ask', reason: wipe.reason };
   if (permission === 'total') return { decision: 'allow', reason: T('full') };
   if (cls === 'read' || cls === 'orb') return { decision: 'allow', reason: T('readOnlyTool') };
   if (permission === 'leer') return { decision: 'deny', reason: T('readOnlyChat') };
-  if (permission === 'probar' && cls === 'edit') return { decision: 'deny', reason: T('testOnly') };
+  if (permission === 'probar' && cls === 'edit' && !(tt && paths.length && paths.every((p) => insideTaskTemp(p, cwd, tt)))) return { decision: 'deny', reason: T('testOnly') };
   if (cls === 'edit' && paths.some(isAgentConfig)) return { decision: 'ask', reason: T('agentConfig') };
   if (cls === 'edit' && paths.some((p) => isGitRunsFile(p, cwd))) return { decision: 'ask', reason: T('gitRuns') };
   // writing outside the project asks first in «Auto», «Preguntar» and «Preguntar todo».
@@ -138,7 +159,9 @@ function decideNow({ permission = 'editar', tool, kind, command = '', paths = []
   }
   if (cls === 'exec') {
     // a command that is only read-only searches (exemptions.mjs) cannot write: its words are not parts that run elsewhere
-    const away = permission === 'probar' || search ? null : writesOutside(command, cwd, roots, asRedirected);
+    let away = permission === 'probar' || search ? null : writesOutside(command, cwd, roots, asRedirected);
+    // A target that was a variable is judged as the path it names; one that still is, stays as it was.
+    if (away && lits) away = placed.map((p) => (p.redirected == null || gluedRedirect(p.text) ? away : writesOutside(p.text, cwd, roots, p.redirected))).find(Boolean) ?? null;
     // «away» also keeps folder deletes and git rewrites inside the project in «Auto», so only the question is gated.
     const askAway = isRailOn('fuera-del-proyecto') ? away : null;
     if (auto) {
@@ -151,7 +174,7 @@ function decideNow({ permission = 'editar', tool, kind, command = '', paths = []
       // what the checkpoint cannot bring back still asks: the project folder itself or its .git
       // (where the snapshots live), and git clean -x (ignored files, .env among them, are never in the snapshot).
       // Moving or renaming them too (`mv .git x` leaves no repository to undo from), whatever the command's risks.
-      if (deletesProjectOrGit(command, cwd, project)) return { decision: 'ask', reason: T('checkpoint') };
+      if (deletesProjectOrGit(command, cwd, project) || (lits && lits.some((l) => deletesProjectOrGit(l, cwd, project)))) return { decision: 'ask', reason: T('checkpoint') };
       // (checked on the unfiltered risks: pausing «reescribir-git» must not drop this question)
       if (allRisks.some((r) => r.category === 'gitRewrite') && cleansIgnored(command)) return { decision: 'ask', reason: T('ignoredFiles') };
       if (AGENT_CONFIG_IN.test(command)) return { decision: 'ask', reason: T('agentConfig') };
@@ -164,7 +187,7 @@ function decideNow({ permission = 'editar', tool, kind, command = '', paths = []
     // a read-only task must not write files. Running the tests or the build is fine, but a command that redirects
     // into a project file (echo >> BITACORA.md, Set-Content, Out-File…) outside a build folder asks first: with nobody to
     // answer, a task's permission times out and is denied, so the write never happens.
-    if (permission === 'probar' && writesProjectFile(command, asRedirected)) return { decision: 'ask', reason: T('testWrite') };
+    if (permission === 'probar' && writesProjectFile(command, asRedirected) && !placed.every((p) => p.redirected != null && placedWritesAreOk(p.text, p.redirected, cwd, tt))) return { decision: 'ask', reason: T('testWrite') };
     if (permission === 'preguntar') return { decision: 'ask', reason: T('runs') };
     if (askAway) return { decision: 'ask', reason: outsideReason(askAway.what) };
     return { decision: 'allow', reason: T('normalCommand') };

@@ -218,7 +218,7 @@ export function createLive(o) {
     const command = toolInput?.command ?? '';
     const paths = [toolInput?.file_path, toolInput?.path, toolInput?.notebook_path].filter(Boolean);
     const patterns = toolPatterns(toolName, toolInput);
-    const verdict = decide({ permission, tool: toolName, command, paths, patterns, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir, userAsked: o.userAsked?.() ?? [] });
+    const verdict = decide({ permission, tool: toolName, command, paths, patterns, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir, userAsked: o.userAsked?.() ?? [], taskTemp: o.taskTemp });
     // what «Auto» lets through that «Preguntar» would have asked is said in the chat (one quiet line).
     if (verdict.auto) onEvent({ type: 'auto', title: typeof toolInput?.description === 'string' && toolInput.description.trim() ? toolInput.description : describeAction({ tool: toolName, command, paths, lang: o.lang }), reason: verdict.reason });
     if (verdict.decision === 'allow') return { behavior: 'allow', updatedInput: toolInput };

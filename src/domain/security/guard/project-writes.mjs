@@ -13,7 +13,7 @@ const BUILD_DIR = /(^|[\\/])(dist|build|out|coverage|\.vite|\.next|\.turbo|\.cac
 const NULLISH = /^(\$null|\/dev\/null|nul|con|\/dev\/tty|\/dev\/stdout|\/dev\/stderr|&\d)$/i;
 // Every `>` is a file redirection whatever precedes it (`2>f`, `&>f`, `*>f`, `a1>f`, `>|f`, `>&f`), so none is skipped by
 // what comes before. Only a stream copy (`>&1`, `>&-`) names no file: `&` followed by a digit or `-` never starts a target.
-const REDIRECT = />>?(?:\||&(?![\d-]))?\s*("[^"]+"|'[^']+'|[^\s|&;<>]+)/g;
+export const REDIRECT = />>?(?:\||&(?![\d-]))?\s*("[^"]+"|'[^']+'|[^\s|&;<>]+)/g;
 // The target may carry what closes the construct around it (`$(ls 2>/dev/null)`, `'npm test 2>/dev/null'`): those are
 // cut before comparing, and what is left must be exactly a null device.
 const isNullTarget = (t) => NULLISH.test(String(t).replace(/[)"'`}\],]+$/, ''));
@@ -43,7 +43,8 @@ function redirectTargets(text) {
   return out;
 }
 // `redirectText`: the command as the redirections are read from (a quoted heredoc's body dropped); every other rule reads the whole command.
-export function writesProjectFile(command, redirectText = command) {
+// Every file a command writes by those shapes (null devices left out); a build folder is only judged by projectWriteTargets.
+export function rawWriteTargets(command, redirectText = command) {
   const c = String(command ?? '');
   const to = [];
   // A redirection into a file, whatever fd or prefix it has; stream copies (`2>&1`) and null devices are not files.
@@ -54,8 +55,12 @@ export function writesProjectFile(command, redirectText = command) {
     if (named) to.push(named[1]);
     else { const cand = (c.match(/"[^"]+"|'[^']+'|[^\s|&;<>]+/g) ?? []).map(unq).reverse().find((t) => !t.startsWith('-') && /[.\\/]/.test(t) && !/^(Out-File|Set-Content|Add-Content|tee|tee-object|New-Item)$/i.test(t)); if (cand) to.push(cand); }
   }
-  return to.map(unq).some((t) => t && !isNullTarget(t) && !BUILD_DIR.test(t));
+  return to.map(unq).filter((t) => t && !isNullTarget(t));
 }
+export const inBuildDir = (t) => BUILD_DIR.test(t);
+export const projectWriteTargets = (command, redirectText = command) => rawWriteTargets(command, redirectText).filter((t) => !BUILD_DIR.test(t));
+export const writesProjectFile = (command, redirectText = command) => projectWriteTargets(command, redirectText).length > 0;
+
 // ---- inside or outside the project («Auto» and «Preguntar»).
 // The project: the folder of the chat or the task (or its isolated copy), core\preparacion (what an agent makes for the
 // user to turn on) and the system's temporary folders. Compared by RESOLVED path (links and junctions followed, 8.3 names
@@ -95,7 +100,7 @@ const GIT_LOOK = /^(status|log|diff|show|branch|rev-parse|ls-files|remote|descri
 const GIT_LOOK_GUARDED = /^(for-each-ref|shortlog|rev-list)$/i;
 const gitLooks = (command, sub) => GIT_LOOK.test(sub) || (GIT_LOOK_GUARDED.test(sub) && !/--ou|%G|%\(signature|\$/i.test(unescaped(command).replace(/\\/g, '')));
 const WIN_TOOLS = /^(xcopy|robocopy|copy|move|del|erase|rd|rmdir|md|mkdir|ren|rename|attrib|icacls|takeown|mklink)$/i;
-const targetsOf = (exe, ws) => {
+export const targetsOf = (exe, ws) => {
   const args = []; let dest = null;
   for (let i = 0; i < ws.length; i++) {
     if (/^-(destination|d|t|target-directory)$/i.test(ws[i]) && COPY_DEST.test(exe)) { dest = ws[i + 1] ?? null; i++; continue; }
@@ -202,7 +207,7 @@ function withoutExcludes(command) {
 const GIT_RUNS_TEXT = /(^|[\\/\s"'`(=,]|\s-[A-Za-z])\.git(?:[\\/]+(?:(?:worktrees|modules)[\\/]+(?:[^\\/\s"'`]+[\\/]+)+)?(?:config|commondir|gitdir|hooks|info[\\/]+attributes)(?![\w.-])|(?![\w.\\/-]))/i;
 // a deletion that takes the project folder itself, a folder that holds it, its .git (where Orb's
 // snapshots live) or everything at its top (`*`, which in PowerShell takes .git too): «Deshacer» could not bring it back.
-const DELETERS = /^(rm|rmdir|rd|del|erase|remove-item|ri|unlink|shred|mv|move|move-item|mi|rename-item|rni|ren|rename)$/i;
+export const DELETERS = /^(rm|rmdir|rd|del|erase|remove-item|ri|unlink|shred|mv|move|move-item|mi|rename-item|rni|ren|rename)$/i;
 export function deletesProjectOrGit(command, cwd, projectDir) {
   const top = projectDir ? resolveTarget(projectDir) : null;
   return workDirs(expandEnv(unwrapShell(command)), cwd).some((part) => {
