@@ -162,6 +162,6 @@ test('E: a permission title cut at 4000 ends saying how many characters are miss
   const exact = 'b'.repeat(4000);
   assert.equal(approvalTitle({ tool: 'Bash', command: exact, paths: [], lang: 'en' }), exact, 'not cut, nothing added');
   assert.equal(clipCounted('short', 10, 'en'), 'short');
-  // what goes to the phone (the chat meta's detail) is the title as it is: the slice to 4000 cannot cut the ending
-  assert.match(read('src', 'engine', 'engine.mjs'), /detail: String\(item\.body\?\.title \?\? ''\)\.slice\(0, 4000\)/);
+  // what goes to the phone (the chat meta's detail) is cut the same way, saying how many characters are missing
+  assert.match(read('src', 'engine', 'engine.mjs'), /detail: clipCounted\(item\.body\?\.title \?\? '', 4000, ctx\.config\.language\)/);
 });
