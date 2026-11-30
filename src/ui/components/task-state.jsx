@@ -44,6 +44,8 @@ export function waitText(t, task) {
   if (w?.kind === 'deps' && w.on?.length) {
     const ids = w.on.map((d) => `#${d.id}`).join(', ');
     const held = w.on.find((d) => d.held); const stuck = w.on.find((d) => ['failed', 'blocked', 'cancelled'].includes(d.status));
+    const verdict = w.on.find((d) => d.verdict);
+    if (verdict && !held && !stuck) return t(verdict.verdict === 'failed' ? 'tasks.wait.depsVerdictFailed' : 'tasks.wait.depsVerdictNone', { id: verdict.id });
     return held ? t('tasks.wait.depsHeld', { ids, id: held.id }) : stuck ? t('tasks.wait.depsStuck', { ids, id: stuck.id }) : t('tasks.wait.deps', { ids });
   }
   if (w?.kind === 'notice' && w.text) return t('tasks.wait.notice');

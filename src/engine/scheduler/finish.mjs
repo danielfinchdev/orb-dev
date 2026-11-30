@@ -14,6 +14,7 @@ import { ATTACH_DIR } from '../sessions.mjs';
 import { logTask } from '../../domain/journal/journal.mjs';
 import { scheduleEndMeta } from '../../domain/schedules/schedules.mjs';
 import { phoneNoticeAllowed, reviewedDoneOf } from '../../domain/notes/announce.mjs';
+import { verdictOf, isVerification } from '../../domain/tasks/verdict.mjs';
 import { STATUS_ES, whoRan, mainStatusAsync } from './common.mjs';
 
 // The reason shown in the chat line and the notice: an agent that closed on its own is told in plain words and the
@@ -67,6 +68,23 @@ export class FinishPart {
     })();
     this.finishing.set(taskId, job);
     return job;
+  }
+
+  // A verification that did not end well (failures, or no verdict when it was asked for one) keeps back what waits for
+  // it (Board.verdictHold). The user hears it once, in the chat and on the phone, with the ways out: accept it anyway,
+  // repeat it, or cancel the tasks that wait.
+  holdOnVerdict(task) {
+    const { board } = this;
+    if (!isVerification(task) || !['done', 'failed', 'blocked'].includes(task.status)) return;
+    board.setting(`accepted:${task.id}`, ''); // a new result needs its own OK
+    const why = board.verdictHold(task);
+    if (!why) return;
+    const waiting = board.all("SELECT id, depends_on FROM tasks WHERE status IN ('queued', 'awaiting_approval')")
+      .filter((r) => { try { return JSON.parse(r.depends_on).map(Number).includes(task.id); } catch { return false; } }).map((r) => r.id);
+    if (!waiting.length) return;
+    const key = why === 'failed' ? 'Failed' : 'None';
+    board.notice(tr(`msg.scheduler.verdictChat${key}`, { id: task.id, list: waiting.map((id) => `#${id}`).join(', ') }), 'warning');
+    if (phoneNoticeAllowed(board, task)) { try { this.announce({ kind: 'held', task: task.id, reasons: tr(`msg.scheduler.verdict${key}`) }); } catch (error) { this.log(`aviso #${task.id}: ${error.message}`); } }
   }
 
   async commitIsolated(task) {
@@ -222,11 +240,12 @@ export class FinishPart {
     if (task.status === 'done' && ctx.config.review?.auto && !task.readonly && !task.review_of) { try { this.createReview(task); } catch (error) { this.log(`Task Review de #${task.id}: ${error.message}`); } }
     // A finished Task Review leaves its verdict next to the reviewed task too.
     if (task.review_of && ['done', 'failed', 'blocked'].includes(task.status)) {
-      const verdict = /VEREDICTO:\s*CORRECTO/i.test(task.result ?? '') ? 'correcto' : /VEREDICTO:\s*CON FALLOS/i.test(task.result ?? '') ? 'con fallos' : 'sin veredicto claro';
+      const verdict = verdictOf(task.result);
       board.settingJson(`review:${task.review_of}`, { task: task.id, verdict, agent: task.assigned_to, at: new Date().toISOString() });
       board.event(task.review_of, task.assigned_to ?? 'agente', 'review.verdict', `${verdict} (Task Review #${task.id})`);
       if (verdict === 'correcto' && reviewedDoneOf(board, task) && phoneNoticeAllowed(board, board.task(task.review_of))) { try { this.announce({ kind: 'done', task: task.review_of }); } catch (error) { this.log(`aviso #${task.review_of}: ${error.message}`); } }
     }
+    this.holdOnVerdict(task);
     // The way back of the loop (person → assistant → tasks → agents → finished → assistant → person → OK).
     const reported = ['done', 'failed', 'blocked'].includes(task.status) && task.created_by === 'orb' ? this.queueReport(task) : false;
     // Blocked or failed for a reason other than the usage limit: the assistant looks at it once an hour per task.

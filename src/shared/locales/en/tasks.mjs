@@ -67,6 +67,8 @@ export default {
   'tasks.launchAnyway.started': 'Starting now',
   'tasks.launchAnyway.waiting': 'It has not started yet: {reason}',
   'tasks.launchAnyway.paused': 'Starting now. The rest of the queue stays paused',
+  'tasks.wait.depsVerdictFailed': 'Verification #{id} ended with failures',
+  'tasks.wait.depsVerdictNone': 'Verification #{id} ended without a verdict',
   'tasks.wait.paused': 'Paused',
   'tasks.wait.pausedNote': 'The task queue is paused: no task starts until you resume it.',
   'tasks.wait.resume': 'Resume',

@@ -7,6 +7,7 @@ import { contentHash, sign, verify, detectSensitivity, deletionAskedByUser, aske
 import { AUTONOMY, globalAutonomy, autonomyOf } from '../security/guard.mjs';
 import { BoardProjects } from './board-projects.mjs';
 import { BoardConversations } from './board-conversations.mjs';
+import { verdictOf, isVerification } from './verdict.mjs';
 import { now, same } from './board-common.mjs';
 import { AGENTS, assistantName, userName } from './board-common.mjs';
 export { AGENTS, assistantName, checkProjectPath, userName } from './board-common.mjs';
@@ -463,10 +464,17 @@ export class Board {
   // A dependency counts as done only once its process is gone too, so its automatic commit already happened.
   // and, for one that worked in its own copy alongside others, once its work is in the folder (integrate:<id>).
   depsDone(task) { return task.depends_on.every((dep) => this.depDone(this.task(dep))); }
-  depDone(d) { return d?.status === 'done' && d.pid == null && !this.setting(`integrate:${d.id}`); }
+  // A finished verification whose verdict is not «correct» (with failures, or none when it was asked for one) does not
+  // release what waits for it until the user accepts that task (tasks.accept: only the app). → 'failed' | 'none' | null
+  verdictHold(d) {
+    if (d?.status !== 'done' || !isVerification(d) || this.isAccepted(d.id)) return null;
+    const v = verdictOf(d.result);
+    return v === 'correcto' ? null : v === 'con fallos' ? 'failed' : 'none';
+  }
+  depDone(d) { return d?.status === 'done' && d.pid == null && !this.setting(`integrate:${d.id}`) && !this.verdictHold(d); }
   // why a queued task has not started, for the user (every list of tasks, PC and phone) and the coordinator.
   // → { kind: 'paused' } (the whole queue is paused) | { kind: 'manual' } (Ajustes: tasks do not start by themselves)
-  //   | { kind: 'deps', on: [{ id, status, held }] } (it waits for those)
+  //   | { kind: 'deps', on: [{ id, status, held, verdict? }] } (it waits for those; verdict: a verification that ended with failures or no verdict)
   //   | { kind: 'folder', by } (another task writes in its folder: `by` is that task's id)
   //   | { kind: 'notice', text, account?, until?, percent? } (what the scheduler said: usage limit, no agent…; for a
   //     usage limit also the account's label, when it comes back (ISO) and the usage percent, each null when unknown)
@@ -475,7 +483,7 @@ export class Board {
   waitReason(task, paused = this.setting('paused') === '1') {
     if (task?.status !== 'queued') return null;
     const deps = task.depends_on.map((id) => this.task(id)).filter((d) => d && !this.depDone(d));
-    const on = (list) => ({ kind: 'deps', on: list.map((d) => ({ id: d.id, status: d.status, held: Boolean(this.heldInfo(d)) })) });
+    const on = (list) => ({ kind: 'deps', on: list.map((d) => ({ id: d.id, status: d.status, held: Boolean(this.heldInfo(d)), ...(this.verdictHold(d) ? { verdict: this.verdictHold(d) } : {}) })) });
     const stuck = deps.filter((d) => ['failed', 'blocked', 'cancelled'].includes(d.status));
     if (stuck.length) return on(stuck);
     if (paused) return { kind: 'paused' };
@@ -572,7 +580,7 @@ export class Board {
   // a task's wait or hold in words for the agents' board (orb_board).
   explainForAgents(t) {
     const w = this.waitReason(t); const h = this.heldInfo(t);
-    const dep = (d) => `#${d.id} (${d.held ? `retenida: ${userName()} la tiene que aceptar o deshacer` : d.status})`;
+    const dep = (d) => `#${d.id} (${d.held ? `retenida: ${userName()} la tiene que aceptar o deshacer` : d.verdict ? `verificación ${d.verdict === 'failed' ? 'con fallos' : 'sin veredicto'}: solo ${userName()} puede soltar lo que espera (aceptarla, repetirla o cancelar)` : d.status})`;
     return { ...(w ? { waiting: w.kind === 'paused' ? `cola en pausa: no empieza hasta que ${userName()} pulse «Reanudar»` : w.kind === 'manual' ? `${userName()} inicia las tareas a mano (Ajustes): no empieza sola` : w.kind === 'deps' ? `espera a ${w.on.map(dep).join(', ')}` : w.kind === 'folder' ? tr('msg.board.waitFolder', { by: w.by }) : w.text } : {}),
       ...(h ? { held: `retenida para que ${userName()} la revise: ${h.reasons} en ${h.folder}` } : {}) };
   }

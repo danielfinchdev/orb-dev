@@ -67,6 +67,8 @@ export default {
   'tasks.launchAnyway.started': 'Se inicia ahora',
   'tasks.launchAnyway.waiting': 'Aún no empieza: {reason}',
   'tasks.launchAnyway.paused': 'Se inicia ahora. El resto de la cola sigue en pausa',
+  'tasks.wait.depsVerdictFailed': 'La verificación #{id} terminó con fallos',
+  'tasks.wait.depsVerdictNone': 'La verificación #{id} terminó sin veredicto',
   'tasks.wait.paused': 'En pausa',
   'tasks.wait.pausedNote': 'La cola de tareas está en pausa: ninguna tarea empieza hasta que la reanudes.',
   'tasks.wait.resume': 'Reanudar',

@@ -218,6 +218,8 @@ export function workMethods({ trash, project, cut, accept, taskRejected, modelLa
       if (!board.project(t.project) || board.isDeleting(t.project)) refuse('projectGone', tr('msg.projects.deleting', { name: t.project }));
       if (!board.approvalOk(t)) refuse('notApproved', tr('msg.api.notApproved'));
       const why = board.waitReason(t);
+      const failedCheck = why?.kind === 'deps' ? why.on.filter((d) => d.verdict) : [];
+      if (failedCheck.length) refuse('verdict', tr('msg.api.waitsForVerdict', { ids: failedCheck.map((d) => `#${d.id}`).join(', ') }));
       if (why?.kind === 'deps') refuse('deps', tr('msg.api.waitsForDeps', { ids: why.on.map((d) => `#${d.id}`).join(', ') }));
       const paused = why?.kind === 'paused' || why?.kind === 'manual';
       board.setting(`budget_ok:${t.id}`, '1');
