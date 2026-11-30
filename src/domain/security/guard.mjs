@@ -111,12 +111,13 @@ export function decide({ permission = 'editar', tool, kind, command = '', paths 
   const railsRelax = permission === 'auto';
   // A matching heredoc or search-only command is judged by the same rules with one narrow difference (guard/exemptions.mjs).
   const hd = cls === 'exec' ? heredocExempt(command, tool) : null;
+  // only the redirection rules read the command without a heredoc's body; every other rule sees all of it
   const asRedirected = hd ? hd.stripped : command;
   const search = cls === 'exec' ? searchExempt(command) : null;
   let allRisks = cls === 'exec' ? risksOf(command, lang) : [];
   if (search && !risksOf(search.masked, lang).some((r) => r.category === 'system')) allRisks = allRisks.filter((r) => r.category !== 'system');
   const risks = allRisks.filter((r) => !railsRelax || r.category === 'diskWipe' || riskRailOn(r.category));
-  if (cls === 'exec' && !risks.some((r) => r.category === 'gitRuns') && writesGitRunsFile(asRedirected, cwd)) risks.push({ category: 'gitRuns', reason: T('gitRuns') });
+  if (cls === 'exec' && !risks.some((r) => r.category === 'gitRuns') && writesGitRunsFile(command, cwd, asRedirected)) risks.push({ category: 'gitRuns', reason: T('gitRuns') });
   const wipe = risks.find((r) => r.category === 'diskWipe');
   // wiping a disk: denied in «Auto», asked in the others (also «total»).
   if (wipe && permission !== 'leer') return auto && riskRailOn('diskWipe') ? { decision: 'deny', reason: wipe.reason } : { decision: 'ask', reason: wipe.reason };
@@ -134,7 +135,7 @@ export function decide({ permission = 'editar', tool, kind, command = '', paths 
     return { decision: 'allow', reason: T('edits') };
   }
   if (cls === 'exec') {
-    const away = permission === 'probar' ? null : writesOutside(asRedirected, cwd, roots);
+    const away = permission === 'probar' ? null : writesOutside(command, cwd, roots, asRedirected);
     // «away» also keeps folder deletes and git rewrites inside the project in «Auto», so only the question is gated.
     const askAway = isRailOn('fuera-del-proyecto') ? away : null;
     if (auto) {
@@ -160,7 +161,7 @@ export function decide({ permission = 'editar', tool, kind, command = '', paths 
     // a read-only task must not write files. Running the tests or the build is fine, but a command that redirects
     // into a project file (echo >> BITACORA.md, Set-Content, Out-File…) outside a build folder asks first: with nobody to
     // answer, a task's permission times out and is denied, so the write never happens.
-    if (permission === 'probar' && writesProjectFile(asRedirected)) return { decision: 'ask', reason: T('testWrite') };
+    if (permission === 'probar' && writesProjectFile(command, asRedirected)) return { decision: 'ask', reason: T('testWrite') };
     if (permission === 'preguntar') return { decision: 'ask', reason: T('runs') };
     if (askAway) return { decision: 'ask', reason: outsideReason(askAway.what) };
     return { decision: 'allow', reason: T('normalCommand') };

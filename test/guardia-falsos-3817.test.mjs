@@ -175,3 +175,28 @@ test('3.8.17 perf: 20k characters under 100 ms', () => {
   assert.ok(heredocExempt(`cat > a.mjs <<'EOF'\n${'x'.repeat(20000)}\nEOF`, 'Bash'));
   assert.ok(Date.now() - t < 100, `${Date.now() - t} ms`);
 });
+
+// ---- the heredoc body is dropped only for the redirection rules
+const BODY_HOLES = [
+  "node - <<'EOF'\nrequire('fs').writeFileSync('.git/hooks/pre-commit','x')\nEOF",
+  "python - <<'EOF'\nopen('.git/config','a').write('[core]')\nEOF",
+  "node - <<'EOF'\nrequire('fs').rmSync('.git',{recursive:true})\nEOF",
+  "cat > m.js <<'EOF'\nrequire('fs').writeFileSync('.git/hooks/pre-commit','x')\nEOF\nnode m.js",
+  "cat > m.js <<'EOF'\nrequire('fs').writeFileSync('.git/config','x')\nEOF\nnode m.js",
+];
+test('3.8.17 heredoc: a body that writes into .git still asks', () => {
+  for (const c of BODY_HOLES) for (const p of ['auto', 'editar']) assert.equal(run(p, c), 'ask', `${p}: ${c}`);
+});
+test('3.8.17 heredoc: a body with comparisons and arrows still passes', () => {
+  const c = `node - <<'EOF'\nconst f = x => x > 1; console.log(1 > 0 ? 'a' : 'b');\nEOF`;
+  for (const p of ['auto', 'editar']) assert.equal(run(p, c), 'allow', p);
+});
+test('3.8.17 heredoc: the target of cat > is never in a folder of git, the agents or the editors, nor a stream', () => {
+  for (const t of ['.git/x.js', '.husky/x.js', '.vscode/x.js', '.codex/x.js', '.cursor/x.js', 'sub/.claude/x.js', 'a.js:s', 'a.js::$DATA']) {
+    assert.equal(heredocExempt(`cat > ${t} <<'EOF'\nx\nEOF`, 'Bash'), null, t);
+  }
+  assert.ok(heredocExempt("cat > a.js <<'EOF'\nx\nEOF", 'Bash'));
+  assert.ok(heredocExempt("cat > C:/x/a.js <<'EOF'\nx\nEOF", 'Bash'));
+  assert.equal(heredocExempt("cat > a.js <<'EOF'\nx\nEOF\nnode .husky/a.js", 'Bash'), null);
+  assert.equal(heredocExempt("cat > a.js <<'EOF'\nx\nEOF\nnode a.js:s", 'Bash'), null);
+});

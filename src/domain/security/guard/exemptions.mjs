@@ -98,7 +98,8 @@ const bodyIsPlain = (body) => {
 const isLit = (w, { opt = false } = {}) => w.t === 'w' && !w.segs.some((s) => s.v) && (opt || !w.value.startsWith('-')) && w.value !== '';
 // a literal or "$NAME" word; the variable must have been assigned earlier in the command
 const isArg = (w, assigned, { opt = true } = {}) => w.t === 'w' && w.value !== '' && w.segs.every((s) => !s.v || assigned.has(/^\$([A-Z0-9_]+)/.exec(s.text)[1])) && (opt || !w.value.startsWith('-'));
-const badDir = (v) => v.split('/').some((p) => /^\.(?:git|claude|github)$/i.test(p));
+// a path into git's, the agents' or the editors' own folders, or one with a `:` (an NTFS stream) other than a drive letter
+const badDir = (v) => v.split('/').some((p) => /^\.(?:git|claude|github|husky|vscode|codex|cursor)$/i.test(p)) || v.replace(/^[A-Za-z]:/, '').includes(':');
 
 // One pipeline part of the heredoc grammar. Returns 'asg' | 'cat' | 'stdin' | 'file' | 'plain' or null.
 function partA(toks, ctx, allowTail) {
