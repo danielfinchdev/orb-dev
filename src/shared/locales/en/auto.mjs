@@ -4,7 +4,6 @@ export default {
   'msg.guard.credentials': 'touches personal credentials (SSH keys, browsers, the agents’ logins or the Windows credential store), which Orb doesn’t allow',
   'msg.guard.otherSecret': 'reads another project’s secrets (.env, keys or certificates), which Orb doesn’t allow',
   'msg.guard.outside': 'writes outside the project folder ({what})',
-  'msg.guard.unknownTarget': 'it is not known where {what} points to, so it cannot be told whether it writes outside the project folder',
   'msg.guard.publishAsked': 'publishes because you asked for it in your message',
   'msg.guard.searchParent': 'searches a folder that holds Orb’s data or personal credentials, which Orb doesn’t allow',
   'msg.guard.checkpoint': 'deletes the project folder, its git history or Orb’s snapshots, which «Undo» could not bring back',

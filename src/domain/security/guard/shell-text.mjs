@@ -44,7 +44,7 @@ export function workDirs(command, cwd, read = words) {
     if (path.isAbsolute(t) || path.win32.isAbsolute(t)) return path.resolve(t);
     return dir ? path.resolve(dir, t) : null;
   };
-  for (const [seg, part] of String(command ?? '').split(/\r?\n|[;&|(){}]/).entries()) {
+  for (const part of String(command ?? '').split(/\r?\n|[;&|(){}]/)) {
     let w = read(part).map(bare).filter(Boolean);
     // A shell inside the command: what it runs is read as part of this one.
     for (let i = 0; i < 4 && w.length && SHELL_CMD.test(w[0].replace(/^.*[\\/]/, '').replace(/\.exe$/i, '')); i++) {
@@ -52,7 +52,7 @@ export function workDirs(command, cwd, read = words) {
       w = at > 0 ? w.slice(at + 1) : w.slice(1).filter((x) => !x.startsWith('-'));
     }
     if (!w.length) continue;
-    out.push({ dir, words: w, moved: dir !== (cwd ? path.resolve(cwd) : null), seg, text: part });
+    out.push({ dir, words: w, moved: dir !== (cwd ? path.resolve(cwd) : null) });
     const first = w[0].replace(/^@/, '');
     const glued = /^(cd|chdir)([\\/.].*)$/i.exec(first); // cmd: cd.. and cd\folder
     const cmd = glued ? glued[1] : first;

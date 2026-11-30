@@ -4,7 +4,6 @@ export default {
   'msg.guard.credentials': 'toca credenciales personales (claves SSH, navegadores, sesiones de los agentes o el almacén de Windows), que Orb no permite',
   'msg.guard.otherSecret': 'lee secretos de otro proyecto (.env, claves o certificados), que Orb no permite',
   'msg.guard.outside': 'escribe fuera de la carpeta del proyecto ({what})',
-  'msg.guard.unknownTarget': 'no se sabe a dónde apunta {what}: no se puede comprobar si escribe fuera de la carpeta del proyecto',
   'msg.guard.publishAsked': 'publica porque lo pediste en tu mensaje',
   'msg.guard.searchParent': 'busca dentro de una carpeta que contiene datos de Orb o credenciales personales, que Orb no permite',
   'msg.guard.checkpoint': 'borra la carpeta del proyecto, su historial de git o las fotos de Orb, que «Deshacer» no podría devolver',
