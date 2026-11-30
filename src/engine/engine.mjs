@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { useHome, ctx, tr } from '../platform/context.mjs';
 import { approvalWaitMinutes, approvalWaitAction } from '../domain/rules/rails.mjs';
+import { inlineCommand } from '../shared/notes.mjs';
 import { ensureLayout } from '../domain/workspace/home.mjs';
 import { paths } from '../platform/paths.mjs';
 import { keysOf, machineKeys } from '../platform/keys.mjs';
@@ -399,7 +400,7 @@ async function run(board, { home, version, restored, restoreFailed = null, repai
     const what = plainAction(item.body?.title ?? '', { lang: ctx.config.language });
     // A short one-line command is shown whole between « »: the note on the phone offers «Allow» only for a command it shows in full.
     const rawCommand = String(item.body?.title ?? '');
-    const inline = rawCommand.trim() && rawCommand.length <= 100 && !/[\r\n`«»]/.test(rawCommand) ? ` «${rawCommand.trim()}»` : '';
+    const inline = inlineCommand(rawCommand);
     // cut at a word, and not quoted when it is in English and the app is not (Claude describes its commands in
     // English: «Start Vite dev server»).
     const summary = String(item.body?.summary ?? '').trim();

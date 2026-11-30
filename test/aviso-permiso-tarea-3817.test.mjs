@@ -37,3 +37,12 @@ test('3.8.17 task permission note: a cut tail does not matter while the whole co
   const far = buildNote({ chat, line: line(`${'x '.repeat(110)}«git push origin main»`, 'git push origin main') });
   assert.equal(act(far, 'allow').open, true);
 });
+test('3.8.17 task permission note: a command with bidi or zero-width characters is never shown inline and never enables Allow', async () => {
+  const { inlineCommand } = await import('../src/shared/notes.mjs');
+  assert.equal(inlineCommand('git status'), ' «git status»');
+  for (const hidden of ['‮', '​', '⁦', '‏', '﻿', '⁠']) {
+    const cmd = `git push${hidden} origin`;
+    assert.equal(inlineCommand(cmd), '', JSON.stringify(cmd));
+    assert.equal(act(buildNote({ chat, line: line(`The task asks to run «${cmd}»`, cmd) }), 'allow').open, true, JSON.stringify(cmd));
+  }
+});

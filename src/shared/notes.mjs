@@ -11,6 +11,14 @@
 // task whose exact version is approved there, a hidden request, the app lock).
 
 export const PREVIEWS = ['all', 'chat', 'none'];
+// Characters that change how a text reads without showing (bidi controls and isolates, zero-width, soft hyphen, BOM): a
+// command that holds one is not shown inline for the phone to approve, since the owner cannot read what it really says.
+const HIDDEN_CHARS = /[­؜᠎​-‏‪-‮⁠-⁩﻿]/;
+// The short one-line command a task's permission note shows whole between « »; '' when it must not be.
+export function inlineCommand(raw) {
+  const text = String(raw ?? '');
+  return text.trim() && text.length <= 100 && !/[\r\n`«»]/.test(text) && !HIDDEN_CHARS.test(text) ? ` «${text.trim()}»` : '';
+}
 // The Android app's ids for the chats' notifications (one per chat, so new lines replace it).
 export const NOTE_IDS = { first: 20_000, size: 10_000 };
 const fnv = (text) => { let h = 2166136261; for (const c of String(text)) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
@@ -71,7 +79,7 @@ export function buildNote({ chat, line, preview = 'chat', muted = false, assista
     const isTask = line.meta.kind === 'task-approval';
     const mark = `«${flat(detail)}»`;
     const end = flat(line.body).indexOf(mark) + mark.length;
-    const whole = !isTask || (Boolean(flat(detail)) && !/[\r\n«»]/.test(detail.trim()) && end >= mark.length && end < BODY_MAX);
+    const whole = !isTask || (Boolean(flat(detail)) && !/[\r\n«»]/.test(detail.trim()) && !HIDDEN_CHARS.test(detail) && end >= mark.length && end < BODY_MAX);
     note.actions = [{ id: 'deny', title: w.deny }, { id: 'allow', title: w.allow }].map((a) => (shown && (isTask || !clipped) && (a.id === 'deny' || whole) ? a : { ...a, open: true }));
   } else if (kind === 'task') {
     // Approving a task signs its exact version (what, where, why): always in the app, with its confirmation.
