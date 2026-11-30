@@ -9,6 +9,7 @@ export default {
   'activity.tool.add_project': 'añadir un proyecto',
   'activity.tool.android': 'usar el emulador Android',
   'activity.tool.ask': 'preguntarte',
+  'activity.tool.notify_phone': 'avisar a tu móvil',
   'activity.tool.board': 'consultar el tablero',
   'activity.tool.browser': 'usar el navegador',
   'activity.tool.claim_next': 'coger la siguiente tarea',
