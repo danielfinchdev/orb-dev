@@ -163,7 +163,7 @@ test('copia aislada: trabaja en su rama, el motor hace el commit y se puede inte
   // Start from a clean folder (the previous test left the agent's file there, uncommitted).
   const main = (await call('projects.list'))[0].path;
   fs.rmSync(path.join(main, 'hecho-por-claude.txt'), { force: true });
-  const task = await call('tasks.create', { project: 'web', title: 'Rama', description: 'ESCRIBE en la copia', agent: 'claude', mode: 'aislada' });
+  const task = await call('tasks.create', { project: 'web', title: 'Rama', description: 'ESCRIBE_NUEVO en la copia', agent: 'claude', mode: 'aislada' });
   const done = await taskDone(task.id);
   assert.equal(done.status, 'done', done.result);
   assert.match(done.branch, /^orb\/\d+-rama$/);
@@ -182,7 +182,7 @@ test('copia aislada: trabaja en su rama, el motor hace el commit y se puede inte
 
 test('3.8.1: descartar la rama de una tarea aislada borra su copia y su rama, y la tarea deja de tener rama', async () => {
   const project = (await call('projects.list'))[0];
-  const task = await call('tasks.create', { project: 'web', title: 'Descartar', description: 'ESCRIBE en la copia', agent: 'claude', mode: 'aislada' });
+  const task = await call('tasks.create', { project: 'web', title: 'Descartar', description: 'ESCRIBE_NUEVO en la copia', agent: 'claude', mode: 'aislada' });
   const done = await taskDone(task.id);
   assert.equal(done.status, 'done', done.result);
   assert.ok(done.branch && fs.existsSync(done.workdir));
@@ -196,7 +196,7 @@ test('3.8.1: descartar la rama de una tarea aislada borra su copia y su rama, y 
 
 test('los archivos que parecen secretos no pasan a la copia aislada', async () => {
   const project = (await call('projects.list'))[0];
-  const task = await call('tasks.create', { project: 'web', title: 'Copia limpia', description: 'ESCRIBE algo', agent: 'claude', mode: 'aislada' });
+  const task = await call('tasks.create', { project: 'web', title: 'Copia limpia', description: 'ESCRIBE_NUEVO algo', agent: 'claude', mode: 'aislada' });
   // The copy is created at launch; drop a .env into it while the agent "works" is racy, so create it in the main folder
   // before: an isolated copy starts from the folder as it is, but secret-looking files never travel.
   fs.writeFileSync(path.join(project.path, '.env.local'), 'API_KEY=x');
