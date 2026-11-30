@@ -113,7 +113,7 @@ export function decide({ permission = 'editar', tool, kind, command = '', paths 
   const hd = cls === 'exec' ? heredocExempt(command, tool) : null;
   // only the redirection rules read the command without a heredoc's body; every other rule sees all of it
   const asRedirected = hd ? hd.stripped : command;
-  const search = cls === 'exec' ? searchExempt(command) : null;
+  const search = cls === 'exec' ? searchExempt(command, tool) : null;
   let allRisks = cls === 'exec' ? risksOf(command, lang) : [];
   if (search && !risksOf(search.masked, lang).some((r) => r.category === 'system')) allRisks = allRisks.filter((r) => r.category !== 'system');
   const risks = allRisks.filter((r) => !railsRelax || r.category === 'diskWipe' || riskRailOn(r.category));

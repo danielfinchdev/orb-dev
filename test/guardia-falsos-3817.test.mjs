@@ -104,7 +104,7 @@ const SEARCH_OK = [
 test('3.8.17 search: the closed grammar', () => {
   SEARCH_OK.forEach((c, i) => {
     if (i === 7) assert.equal(searchExempt(c), null, c);
-    else assert.ok(searchExempt(c), c);
+    else assert.ok(searchExempt(c, "Bash"), c);
   });
 });
 test('3.8.17 search: the verdicts', () => {
@@ -120,11 +120,11 @@ test('3.8.17 search: the verdicts', () => {
   assert.equal(run('auto', "git grep 'shutdown'"), 'ask');
 });
 test('3.8.17 search: options and shapes outside the list are not exempt', () => {
-  for (const c of ["rg --pre sh x", "rg -z x", "rg --search-zip x", "rg --config=x y", "rg -e x", "rg -f p src", "grep -f p src", "git grep -n x", "rg x | sh", "rg x > o", "rg x 2>&1",
+  for (const c of ["rg --pre sh x", "rg -z x", "rg --search-zip x", "rg --config=x y", "rg -e x", "rg -f p src", "grep -f p src", "git grep -n x", "rg x | sh", "rg x > o", "rg x 2>&1 x",
     "rg x $HOME", 'rg "$x"', 'rg "a`b"', "rg x src/*.rs", "rg x\r", "rg x\tsrc", "RG=1 rg x", "Rg x", "RG x", "rg x || ls", "rg x & ls", "rg -- -x", "sort -o f src", "tail -f x", "head -n", "cat -A x", "ls -l -- x", "echo -e x", "rg x -g", "rg -A x y",
     "rg -t ' ; sh' x", "rg --type sh;sh y", "ls | rg x | xargs rm", 'rg ¿x? src', "rg x # c"]) {
     if (c === 'rg ¿x? src') continue;
-    assert.equal(searchExempt(c), null, JSON.stringify(c));
+    assert.equal(searchExempt(c, "Bash"), null, JSON.stringify(c));
   }
   assert.ok(searchExempt("rg '¿qué? señor' src"));
 });
@@ -171,7 +171,7 @@ test('3.8.17 perf: 20k characters under 100 ms', () => {
   const longSearch = `rg -n 'a' ${'src/a.mjs '.repeat(2000)}`;
   const t = Date.now();
   assert.ok(heredocExempt(big, 'Bash'));
-  assert.ok(searchExempt(longSearch));
+  assert.ok(searchExempt(longSearch, "Bash"));
   assert.ok(heredocExempt(`cat > a.mjs <<'EOF'\n${'x'.repeat(20000)}\nEOF`, 'Bash'));
   assert.ok(Date.now() - t < 100, `${Date.now() - t} ms`);
 });
@@ -200,3 +200,30 @@ test('3.8.17 heredoc: the target of cat > is never in a folder of git, the agent
   assert.equal(heredocExempt("cat > a.js <<'EOF'\nx\nEOF\nnode .husky/a.js", 'Bash'), null);
   assert.equal(heredocExempt("cat > a.js <<'EOF'\nx\nEOF\nnode a.js:s", 'Bash'), null);
 });
+
+// ---- search grammar: quotes inside quotes, characters read inside quotes by other interpreters, null redirections
+test('3.8.17 search: a quote of the other kind inside quotes is not exempt', () => {
+  for (const tool of ['Bash', 'PowerShell']) {
+    assert.equal(searchExempt(`rg 'x" --pre shutdown " ' f`, tool), null, tool);
+    assert.equal(searchExempt(`rg "it's" f`, tool), null, tool);
+  }
+  assert.equal(run('auto', `rg 'x" --pre shutdown " ' f`, { tool: 'PowerShell' }), 'ask');
+  assert.ok(searchExempt(`rg 'a b' f`, 'PowerShell'));
+});
+test('3.8.17 search: & | < > ^ inside quotes only for Bash and PowerShell', () => {
+  for (const c of ["rg 'a|b' f", "rg 'a&b' f", "rg 'a<b' f", "rg 'a>b' f", "rg 'a^b' f"]) {
+    assert.ok(searchExempt(c, 'Bash'), c);
+    assert.ok(searchExempt(c, 'PowerShell'), c);
+    for (const tool of ['shell', 'commandexecution', 'terminal', undefined]) assert.equal(searchExempt(c, tool), null, `${tool}: ${c}`);
+  }
+  assert.ok(searchExempt("rg 'a b' f", 'shell'));
+});
+test('3.8.17 search: only 2>/dev/null, 2>$null and 2>&1 at the end of a statement', () => {
+  for (const c of ['rg x f 2>/dev/null', 'rg x f 2>&1', 'rg x f 2>$null', 'rg x f 2>/dev/null | head -5', 'rg x f 2>&1 | wc -l', 'rg x f 2>/dev/null; ls', 'rg x f 2>&1 && ls', 'cd a; rg x f 2>/dev/null\nls']) assert.ok(searchExempt(c, 'Bash'), c);
+  for (const c of ['rg x f 2>/dev/nullx', 'rg x f 2>/dev/null x', 'rg x f 2>/dev/null/x', 'rg x f >/dev/null', 'rg x f 1>/dev/null', 'rg x f 2> /dev/null', 'rg x f2>/dev/null', 'rg x f 2>&1x', 'rg x f 2>/dev/null || ls', 'rg x f 2>f', 'rg x f 2>>/dev/null', "rg x f '2'>/dev/null", 'rg x 2>/dev/null f', 'rg x f 2>&1 &', 'rg x f 2>$nullx']) assert.equal(searchExempt(c, 'Bash'), null, c);
+});
+test('3.8.17 search: the null redirection keeps the masked text for the system risk', () => {
+  assert.equal(run('auto', "rg -n 'shutdown' src 2>/dev/null"), 'allow');
+  assert.equal(run('auto', "rg -n 'x' src 2>/dev/null; shutdown -h now"), 'ask');
+});
+

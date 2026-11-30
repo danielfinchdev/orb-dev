@@ -9,9 +9,12 @@ const SPANISH = 'áéíóúüñÁÉÍÓÚÜÑ¿¡';
 const MAX_LEN = 400000;
 
 // Quoted text: A (heredoc grammar) keeps shell metacharacters out of quotes too; B (search grammar) only forbids what expands.
-const quoteOk = (mode, q, s) => {
+// B also keeps the other kind of quote out: PowerShell 5.1 hands a native program `x" --pre y "` as separate arguments.
+// Outside Bash and PowerShell (`strict`) the characters a command interpreter reads inside quotes are out too.
+const quoteOk = (mode, q, s, strict = false) => {
   for (const ch of s) {
     const c = ch.codePointAt(0);
+    if (mode === 'B' && (ch === (q === '"' ? "'" : '"') || (strict && /[&|<>^]/.test(ch)))) return false;
     if (mode === 'B' && SPANISH.includes(ch)) continue;
     if (c < 0x20 || c > 0x7e || ch === q || ch === '$' || ch === '`') return false;
     if (q === '"' && ch === '\\') return false;
@@ -22,7 +25,7 @@ const quoteOk = (mode, q, s) => {
 const VAR_IN_QUOTES = /^\$([A-Z][A-Z0-9_]*)(\/[A-Za-z0-9_.\/-]*)?$/;
 
 // Splits text into tokens; null when a character falls outside the grammar.
-function lex(text, mode) {
+function lex(text, mode, strict = false) {
   const A = mode === 'A';
   const toks = [];
   let segs = null;
@@ -38,7 +41,13 @@ function lex(text, mode) {
     if (ch === '&') { if (text[i + 1] !== '&' || text[i + 2] === '&') return null; flush(i); toks.push({ t: 'sep', v: '&&' }); i += 2; continue; }
     if (ch === '|') { if (text[i + 1] === '|') return null; flush(i); toks.push({ t: 'pipe' }); i++; continue; }
     if (ch === '>') {
-      if (!A) return null;
+      if (!A) {
+        // the only redirections of B: a lone `2` before `>/dev/null`, `>$null` or `>&1`, closing its statement
+        const tail = ['>/dev/null', '>$null', '>&1'].find((x) => text.startsWith(x, i));
+        const lone = segs && segs.length === 1 && segs[0].q === '' && segs[0].text === '2' && (start === 0 || ' \n;'.includes(text[start - 1]));
+        if (!tail || !lone || !/^ *(?:$|\n|;|&&|\|(?!\|))/.test(text.slice(i + tail.length))) return null;
+        segs = null; toks.push({ t: 'null' }); i += tail.length; continue;
+      }
       if (segs && segs.length === 1 && segs[0].q === '' && segs[0].text === '2' && text.startsWith('>&1', i) && (i + 3 === n || ' \n;|'.includes(text[i + 3]))) { segs = null; toks.push({ t: 'err' }); i += 3; continue; }
       if (segs || text[i - 1] !== ' ' || text[i + 1] !== ' ') return null;
       toks.push({ t: 'gt' }); i++; continue;
@@ -69,7 +78,7 @@ function lex(text, mode) {
         if (!VAR_IN_QUOTES.test(body)) return null;
         add(ch, body, i); segs[segs.length - 1].v = true; i = j + 1; continue;
       }
-      if (!quoteOk(mode, ch, body)) return null;
+      if (!quoteOk(mode, ch, body, strict)) return null;
       add(ch, body, i); i = j + 1; continue;
     }
     if (WORD_CH.test(ch)) { add('', ch, i); i++; continue; }
@@ -260,7 +269,7 @@ function argsOk(prog, words) {
 
 // Whether the whole command is read-only search/print statements. Returns { masked } (the command with the arguments of
 // the search programs replaced, to judge the «system» risk on) or null.
-export function searchExempt(command) {
+export function searchExempt(command, tool) {
   try {
     if (process.env.RIPGREP_CONFIG_PATH !== undefined || process.env.GREP_OPTIONS !== undefined) return null;
     const c = String(command ?? '');
@@ -268,14 +277,15 @@ export function searchExempt(command) {
     if (!new RegExp(`^[\\n\\x20-\\x7e${SPANISH}]*$`).test(c)) return null;
     // the Codex PowerShell wrapper's own settings, as whole statements of plain literals
     const text = c.replace(/(^|[;\n]|&&)( *)(\$null=\$null|\$env:(?:CARGO_HOME|RUSTUP_HOME|CARGO_BUILD_JOBS)='[A-Za-z0-9_.\/\\:-]*')(?= *(?:;|\n|&&|$))/g, '$1$2\u0003');
-    const toks = lex(text, 'B');
+    const toks = lex(text, 'B', !/^(?:bash|powershell)$/i.test(String(tool ?? '')));
     if (!toks) return null;
     const out = [];
     let searches = 0;
     for (const stmt of splitBy(toks, 'sep')) {
       if (!stmt.length) continue;
       if (stmt.length === 1 && stmt[0].t === 'ps') { out.push('x'); continue; }
-      for (const part of splitBy(stmt, 'pipe')) {
+      for (let part of splitBy(stmt, 'pipe')) {
+        if (part.length && part[part.length - 1].t === 'null') part = part.slice(0, -1);
         if (!part.length || part.some((t) => t.t !== 'w')) return null;
         const prog = bare(part[0]);
         if (prog === null || !(SEARCHERS.has(prog) || PLAIN.has(prog))) return null;
