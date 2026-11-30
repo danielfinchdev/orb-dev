@@ -206,14 +206,34 @@ export function workMethods({ trash, project, cut, accept, taskRejected, modelLa
       return { available: true, ...diffBetween(cp.before.repo, cp.before.commit, cp.after.commit), checkpointId };
     },
     // «Iniciar de todos modos» starts that task now, over the usage limit and also with the queue paused (only that
-    // one: scheduler.tick). One that waits for other tasks cannot: the answer says which. → { paused }
+    // one: scheduler.tick), a manual task included (start_now: one start, then it is used up). Nothing else is skipped:
+    // approval, dependencies, the project, the per-agent and parallel limits and the folder still apply.
+    // Three answers: it started { outcome: 'started', paused }; it waits and goes by itself { outcome: 'waiting', paused,
+    // reason: { code, text, willStart } }; or it cannot (an error with the reason, stable `code` on the Error).
     'tasks.launchAnyway': ({ id }) => {
-      const t = board.task(int(id, 'tarea')); if (t?.status !== 'queued') fail(tr('msg.api.onlyQueued'));
+      const t = board.task(int(id, 'tarea')) ?? fail(tr('msg.api.noTaskThat'));
+      const refuse = (code, message) => { const e = new Error(message); e.userFacing = true; e.code = code; throw e; };
+      if (t.status === 'awaiting_approval') refuse('needsApproval', tr('msg.api.needsApproval'));
+      if (t.status !== 'queued') refuse('notQueued', tr('msg.api.onlyQueued'));
+      if (!board.project(t.project) || board.isDeleting(t.project)) refuse('projectGone', tr('msg.projects.deleting', { name: t.project }));
+      if (!board.approvalOk(t)) refuse('notApproved', tr('msg.api.notApproved'));
       const why = board.waitReason(t);
-      if (why?.kind === 'deps') fail(tr('msg.api.waitsForDeps', { ids: why.on.map((d) => `#${d.id}`).join(', ') }));
-      board.setting(`budget_ok:${t.id}`, '1'); board.event(t.id, 'usuario', 'budget.authorised', 'lanzar ahora (aunque supere el límite de uso o la cola esté en pausa)');
+      if (why?.kind === 'deps') refuse('deps', tr('msg.api.waitsForDeps', { ids: why.on.map((d) => `#${d.id}`).join(', ') }));
+      const paused = why?.kind === 'paused' || why?.kind === 'manual';
+      board.setting(`budget_ok:${t.id}`, '1');
+      if (t.launch === 'manual') board.setting(`start_now:${t.id}`, '1');
+      board.event(t.id, 'usuario', 'budget.authorised', 'lanzar ahora (aunque supere el límite de uso o la cola esté en pausa)');
       board.changed('tasks');
-      return { paused: why?.kind === 'paused' || why?.kind === 'manual' };
+      if (!scheduler) return { outcome: 'started', paused };
+      try { scheduler.tick(); } catch (error) { log(`iniciar de todos modos: ${error.message}`); }
+      const now = board.task(t.id);
+      if (now?.status !== 'queued') return { outcome: 'started', paused };
+      // still in the queue after the tick: the scheduler (or the folder) said why, and it goes by itself when that ends
+      const wait = board.waitReason(now);
+      const reason = wait?.kind === 'folder' ? { code: 'folderBusy', text: tr('msg.api.startFolder', { by: wait.by }) }
+        : wait?.kind === 'notice' ? { code: wait.code ?? 'notice', text: wait.text }
+        : { code: 'soon', text: tr('msg.api.startSoon') };
+      return { outcome: 'waiting', paused, reason: { ...reason, willStart: true } };
     },
     // a task held for review is accepted as it is (its result stays; the tasks waiting for it go on), as the OK
     // to its report does.

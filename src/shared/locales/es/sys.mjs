@@ -250,6 +250,8 @@ export default {
   'sys.agents.tool.subagent': 'Agente de apoyo: {tool}',
   'sys.agents.tool.action': 'acción',
   // Ejecución de tareas
+  'sys.scheduler.agentBusy': '{name} está ocupado con la #{by}; empezará cuando acabe',
+  'sys.scheduler.parallelFull': 'Ya hay {n} tareas en marcha, el máximo; empezará cuando acabe una',
   'sys.scheduler.accountOff': 'la cuenta {account} está desactivada o ya no existe',
   'sys.scheduler.notInstalled': '{name} no está instalado en este PC (instálalo desde Agentes o reasigna la tarea)',
   'sys.scheduler.noAgents': 'no hay ningún agente activado e instalado en Agentes',

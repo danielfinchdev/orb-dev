@@ -294,7 +294,7 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
     const enabled = enabledAgents();
     const order = [...new Set([...(ctx.config.agentOrder ?? []), ...enabled])];
     const limits = parallelLimits();
-    for (const task of board.readyTasks('auto')) {
+    for (const task of board.startable()) {
       if (this.running.has(task.id) || (only && !only.has(task.id))) continue;
       board.folderWaits.delete(task.id);
       // a subtask whose parent is running is what that parent waits for (orb_wait_tasks): it does not wait for a free
@@ -302,7 +302,12 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
       // With «Una tarea cada vez», only one of those subtasks at a time.
       const forParent = Boolean(task.parent_id && this.running.has(task.parent_id))
         && !(limits.oneAtATime && [...this.running.keys()].some((id) => board.task(id)?.parent_id === task.parent_id));
-      if (this.running.size >= (limits.oneAtATime ? 1 : limits.maxParallel) && !forParent) continue;
+      const cap = limits.oneAtATime ? 1 : limits.maxParallel;
+      if (this.running.size >= cap && !forParent) {
+        // a task the user started on purpose says why it does not start; the rest keep waiting for their turn as before
+        if (board.setting(`budget_ok:${task.id}`) === '1') this.notice(task, tr('sys.scheduler.parallelFull', { n: cap }), { text: tr('sys.scheduler.parallelFull', { n: cap }), code: 'parallelFull' });
+        continue;
+      }
       // Only agents whose program is on this PC take work (an "any" task never goes to one that is not installed).
       const types = (task.agent === 'any' ? order.filter((a) => enabled.includes(a) && !UNGUARDED_AGENTS.includes(a)) : [task.agent].filter((a) => enabled.includes(a))).filter((a) => installed(a));
       // Every enabled account of those agents; a task pinned to an account only goes there.
@@ -328,7 +333,15 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
       const forced = board.setting(`budget_ok:${task.id}`) === '1'; // "Lanzar igualmente" in the app
       const pick = ranked.find((r) => (forced || r.check.ok) && (forParent || this.busyWith(r.account) < limits.perAgent));
       if (pick && forced) board.event(task.id, 'usuario', 'budget.override', 'lanzada aunque superaba el límite de uso');
-      if (!pick) { if (ranked.every((r) => !r.check.ok)) this.waitFor(task, ranked); continue; }
+      if (!pick) {
+        // forced skips the usage check, so only the per-agent limit is left: name who holds it
+        if (forced) {
+          const holder = [...this.running.entries()].find(([, r]) => ranked.some((x) => x.account === r.account))?.[0];
+          const text = tr('sys.scheduler.agentBusy', { name: label(ranked[0].agent), by: holder });
+          this.notice(task, text, { text, code: 'agentBusy' });
+        } else if (ranked.every((r) => !r.check.ok)) this.waitFor(task, ranked);
+        continue;
+      }
       // In its folder only one task that writes at a time (read-only tasks may run alongside); isolated copies run in parallel.
       const project = board.project(task.project);
       if (!project) continue;

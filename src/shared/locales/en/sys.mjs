@@ -246,6 +246,8 @@ export default {
   'sys.agents.tool.subagent': 'Support agent: {tool}',
   'sys.agents.tool.action': 'action',
   // Running tasks
+  'sys.scheduler.agentBusy': '{name} is busy with #{by}; it will start when that one ends',
+  'sys.scheduler.parallelFull': '{n} tasks are already running, the maximum; it will start when one ends',
   'sys.scheduler.accountOff': 'the account {account} is turned off or no longer exists',
   'sys.scheduler.notInstalled': '{name} is not installed on this PC (install it from Agents or reassign the task)',
   'sys.scheduler.noAgents': 'no agent is turned on and installed in Agents',

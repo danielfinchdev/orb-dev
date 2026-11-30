@@ -1,0 +1,114 @@
+// 3.8.17: «Iniciar de todos modos» starts a manual task too, says why it cannot start now, and never reports a start
+// that did not happen. Three outcomes: started, waiting (with the reason; it goes by itself) and an error.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { tempHome } from './helpers.mjs';
+import { Board } from '../src/domain/tasks/board.mjs';
+import { Scheduler } from '../src/engine/scheduler/index.mjs';
+import { buildApi } from '../src/engine/api/index.mjs';
+import { DESKTOP } from '../src/domain/security/permissions.mjs';
+import { DELETING_PROJECTS } from '../src/platform/state.mjs';
+import { recordRate } from '../src/domain/usage/budget.mjs';
+
+const home = tempHome({ maxParallel: 5, perAgent: 1, oneAtATime: false });
+after(() => home.cleanup());
+
+// A scheduler whose launch only marks the task running (no agent process), as the folder tests do.
+function setup() {
+  const board = new Board();
+  const sched = new Scheduler(board, { closeLive() {}, stop() {} }, { log: () => {} });
+  const launched = [];
+  sched.launch = (task, agent, account) => {
+    launched.push(task.id);
+    board.patch(task.id, { status: 'running', workdir: board.project(task.project).path }, 'orb', 'task.launched');
+    board.setting(`budget_ok:${task.id}`, ''); board.setting(`start_now:${task.id}`, ''); board.setting(`wait_notice:${task.id}`, '');
+    sched.running.set(task.id, { agent, account });
+  };
+  const api = buildApi({ board, sessions: { list: () => [] }, orchestrator: null, scheduler: sched, emit: () => {}, log: () => {}, version: 'test', remoteRef: { current: null, link: null } });
+  const dir = path.join(home.home, 'web', `forzado-${Math.random().toString(36).slice(2, 8)}`); fs.mkdirSync(dir, { recursive: true });
+  const project = path.basename(dir);
+  board.addProject({ name: project, path: dir }, 'usuario');
+  const other = path.join(home.home, 'web', `otro-${Math.random().toString(36).slice(2, 8)}`); fs.mkdirSync(other, { recursive: true });
+  board.addProject({ name: path.basename(other), path: other }, 'usuario');
+  const mk = (title, extra = {}) => board.createTask({ project, title, description: 'x', agent: 'claude', ...extra }, 'usuario');
+  const go = (id) => api.call('tasks.launchAnyway', { id }, DESKTOP);
+  return { board, sched, api, launched, mk, go, project, other: path.basename(other) };
+}
+
+test('a manual task started anyway launches once, and no other manual task does', async () => {
+  const { board, sched, launched, mk, go } = setup();
+  const one = mk('Manual uno', { launch: 'manual' }); const two = mk('Manual dos', { launch: 'manual' });
+  sched.tick();
+  assert.deepEqual(launched, [], 'a manual task never starts by itself');
+  const answer = await go(one.id);
+  assert.equal(answer.outcome, 'started');
+  assert.deepEqual(launched, [one.id]);
+  sched.tick(); sched.tick();
+  assert.deepEqual(launched, [one.id], 'not twice');
+  assert.equal(board.task(two.id).status, 'queued', 'the other manual task is untouched');
+});
+
+test('a manual task that goes back to the queue does not start again by itself', async () => {
+  const { board, sched, launched, mk, go } = setup();
+  const one = mk('Manual', { launch: 'manual' });
+  await go(one.id);
+  board.patch(one.id, { status: 'done' }, 'orb', 'task.done'); sched.running.delete(one.id);
+  board.requeue(one.id, 'usuario');
+  sched.tick();
+  assert.deepEqual(launched, [one.id]);
+  assert.equal(board.task(one.id).status, 'queued');
+  // a request left pending on a task that is cancelled before it starts does not survive either
+  const two = mk('Manual dos', { launch: 'manual' });
+  board.setting(`start_now:${two.id}`, '1');
+  board.patch(two.id, { status: 'cancelled' }, 'usuario', 'task.cancelled');
+  board.requeue(two.id, 'usuario');
+  sched.tick();
+  assert.deepEqual(launched, [one.id]);
+});
+
+test('with the agent busy it waits with the reason and starts by itself when the agent is free', async () => {
+  const { board, sched, launched, mk, go } = setup();
+  const busy = mk('Ocupa a Claude'); sched.tick();
+  assert.deepEqual(launched, [busy.id]);
+  const next = mk('Esperará', { launch: 'manual' });
+  const answer = await go(next.id);
+  assert.equal(answer.outcome, 'waiting');
+  assert.equal(answer.reason.code, 'agentBusy');
+  assert.equal(answer.reason.willStart, true);
+  assert.match(answer.reason.text, new RegExp(`#${busy.id}`));
+  assert.equal(board.waitReason(board.task(next.id)).kind, 'notice', 'the same place the other reasons are shown');
+  assert.match(board.waitReason(board.task(next.id)).text, new RegExp(`#${busy.id}`));
+  board.patch(busy.id, { status: 'done' }, 'orb', 'task.done'); sched.running.delete(busy.id);
+  sched.tick();
+  assert.deepEqual(launched, [busy.id, next.id]);
+});
+
+test('an unmet dependency, a missing approval and a project being deleted are errors', async () => {
+  const { board, sched, mk, go, other } = setup();
+  const dep = mk('Primero'); const waits = mk('Depende', { launch: 'manual', depends_on: [dep.id] });
+  await assert.rejects(go(waits.id), new RegExp(`#${dep.id}`));
+  const held = mk('Por aprobar', { launch: 'manual' });
+  board.run("UPDATE tasks SET status = 'awaiting_approval' WHERE id = ?", held.id);
+  await assert.rejects(go(held.id));
+  const unsigned = mk('Sin firma', { launch: 'manual' });
+  board.run('UPDATE tasks SET sensitivity = ? WHERE id = ?', JSON.stringify(['publish']), unsigned.id);
+  await assert.rejects(go(unsigned.id), /aprob/i);
+  const gone = board.createTask({ project: other, title: 'En proyecto borrado', description: 'x', agent: 'claude', launch: 'manual' }, 'usuario');
+  board.settingJson(DELETING_PROJECTS, [{ name: other }]);
+  await assert.rejects(go(gone.id), /eliminando/);
+  sched.tick();
+  assert.equal(board.task(gone.id).status, 'queued');
+});
+
+test('an automatic task over the usage limit starts, as before', async () => {
+  const { board, sched, launched, mk, go } = setup();
+  recordRate(board, 'claude', { utilization: 0.99, resetAt: Date.now() + 3_600_000, window: 'five_hour', status: 'allowed' });
+  const one = mk('Automática');
+  sched.tick();
+  assert.deepEqual(launched, [], 'over the limit it waits');
+  const answer = await go(one.id);
+  assert.equal(answer.outcome, 'started');
+  assert.deepEqual(launched, [one.id]);
+});

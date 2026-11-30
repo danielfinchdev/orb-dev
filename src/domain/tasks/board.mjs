@@ -292,6 +292,8 @@ export class Board {
     const res = this.run(`UPDATE tasks SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?${expect ? ' AND status = ?' : ''}`,
       ...keys.map((k) => fields[k] ?? null), now(), Number(id), ...(expect ? [expect] : []));
     if (expect && !res.changes) throw new Error(tr('msg.board.notInState', { id, expect }));
+    // «Iniciar de todos modos» on a manual task is good for one start: leaving the queue (launch, cancel…) uses it up.
+    if (fields.status && fields.status !== 'queued' && this.setting(`start_now:${id}`)) this.setting(`start_now:${id}`, '');
     this.event(Number(id), actor, kind, fields.status ?? fields.result ?? '');
     this.changed('tasks');
     return this.task(id);
@@ -484,7 +486,7 @@ export class Board {
     const notice = this.setting(`wait_notice:${task.id}`);
     if (!notice) return null;
     const info = this.noticeInfo.get(task.id);
-    return { kind: 'notice', text: notice, ...(info?.text === notice ? { account: info.account, until: info.until, percent: info.percent } : {}) };
+    return { kind: 'notice', text: notice, ...(info?.text === notice ? { account: info.account, until: info.until, percent: info.percent, ...(info.code ? { code: info.code } : {}) } : {}) };
   }
   // a task Orb stopped after it ran, for the user to review (a mass deletion, a changed remote, a read-only task
   // that wrote): blocked, with a «task.held» since its last launch. → { reasons, folder } or null. The reasons are the
@@ -522,6 +524,13 @@ export class Board {
 
   readyTasks(launch) {
     return this.all("SELECT * FROM tasks WHERE status = 'queued' AND launch = ? ORDER BY priority ASC, id ASC", launch).map(parse).filter((t) => this.approvalOk(t) && this.depsDone(t));
+  }
+
+  // What the scheduler may start: the automatic tasks that are ready, plus the manual ones the user asked to start now
+  // (start_now, set by «Iniciar de todos modos»). Any other manual task waits for a conversation to claim it.
+  startable() {
+    const asked = this.readyTasks('manual').filter((t) => this.setting(`start_now:${t.id}`) === '1');
+    return asked.length ? [...this.readyTasks('auto'), ...asked].sort((a, b) => a.priority - b.priority || a.id - b.id) : this.readyTasks('auto');
   }
 
   // session: the direct conversation that takes it (the only one that may work on it afterwards).

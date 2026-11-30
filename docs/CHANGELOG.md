@@ -21,6 +21,7 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 
 - A prohibition or postponement such as "Nada de push", "Prohibido: git push, deploy", "Todavía no" or "El git push lo hago yo" no longer counts as the owner asking to publish, and a closed list such as "No commits, push, tags or releases" no longer raises a publish approval; approving a task whose publish tag only came from keywords no longer lets it push.
 - The guard no longer asks for a few harmless commands: a `>` or `=>` inside quoted text, a PowerShell here-string or a quoted heredoc is not a redirection (still judged when a shell, `eval` or a substitution could run it); searching for `shutdown` (or `reg add`, `setx`…) with rg, grep, findstr, Select-String or git grep is not running it; relative paths after a plain `cd X &&` are resolved from X; the pattern of grep and rg is not a path; and `"$(pwd -W)/home/tls/cert.pem"` is the project's own certificate.
+- "Start anyway" now starts manual tasks too, and no longer says it did when nothing started: the answer is started, waiting with the reason (for example "Claude is busy with #34; it will start when that one ends") or an error (unmet dependency, no approval, project being deleted). It still respects the per-agent and parallel limits.
 
 ## What's new in 3.8.16
 

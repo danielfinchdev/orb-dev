@@ -121,7 +121,7 @@ function taskActions(task, tr) {
     reassign,
     createPr,
     accept: () => act(call('tasks.accept', { id: t.id }), tr('tasks.accepted')),
-    launch: async () => { const r = await act(call('tasks.launchAnyway', { id: t.id })); if (r) notifyOk(tr(r.paused ? 'tasks.launchAnyway.paused' : 'tasks.launchAnyway.done')); },
+    launch: async () => { const r = await act(call('tasks.launchAnyway', { id: t.id })); if (!r) return; if (r.outcome === 'waiting') notifyOk(tr('tasks.launchAnyway.waiting', { reason: r.reason?.text ?? '' })); else notifyOk(tr(r.paused ? 'tasks.launchAnyway.paused' : 'tasks.launchAnyway.started')); },
     retry: () => act(call('tasks.retry', { id: t.id }), tr('tasks.retry.done')),
     undo: () => undoTask(tr, t),
     merge: async () => { if (await confirm(tr('tasks.merge'), tr('tasks.merge.body', { branch: t.branch }), { ok: tr('tasks.merge.ok'), danger: true })) await act(call('projects.merge', { name: t.project, branch: t.branch }), tr('tasks.merge.done')); },
