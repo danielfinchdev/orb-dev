@@ -27,7 +27,7 @@ import { deletesProjectOrGit, insideProject, isGitRunsFile, projectRoots, resolv
 import { copiesClosedParent, linkIntoCore, runsSkillScript, searchesClosedParent, touchesInternal } from './guard/core-access.mjs';
 import { aliasesDrive, cleansIgnored, escalates, readsCredentialStore, risksOf, runsAdb } from './guard/risks.mjs';
 import { heredocExempt, searchExempt } from './guard/exemptions.mjs';
-import { deletesOnlyInTaskTemp, gluedRedirect, insideTaskTemp, placedWritesAreOk, shellOf, taskTempRoot, variants } from './guard/task-scope.mjs';
+import { deletesOnlyInTaskTemp, gluedRedirect, insideTaskTemp, placedWritesAreOk, shellOf, taskTempRoot, unknownVariable, variants } from './guard/task-scope.mjs';
 import { AGENT_CONFIG_IN, isAgentConfig, otherSecret, protectedHitRail } from './guard/protected-files.mjs';
 export { risksOf, riskOf, riskCategories, readsCredentialStore, escalates, aliasesDrive, runsAdb, pidKills } from './guard/risks.mjs';
 export { localPath, setGuardedRoots, guardedRootsNow, setAppRoots, appRootsNow, defaultPersonalRoots, setPersonalRoots, personalRootsNow, isOrbData } from './guard/roots.mjs';
@@ -151,7 +151,7 @@ function decideNow({ permission = 'editar', tool, kind, command = '', paths = []
   if (cls === 'edit' && paths.some(isAgentConfig)) return { decision: 'ask', reason: T('agentConfig') };
   if (cls === 'edit' && paths.some((p) => isGitRunsFile(p, cwd))) return { decision: 'ask', reason: T('gitRuns') };
   // writing outside the project asks first in «Auto», «Preguntar» and «Preguntar todo».
-  const outsideReason = (what) => translate(lang, 'msg.guard.outside', { what: String(what).slice(0, 120) });
+  const outsideReason = (what) => { const v = unknownVariable(what); return v ? translate(lang, 'msg.guard.unknownTarget', { what: v.slice(0, 120) }) : translate(lang, 'msg.guard.outside', { what: String(what).slice(0, 120) }); };
   if (cls === 'edit') {
     const away = isRailOn('fuera-del-proyecto') ? paths.find((p) => !insideProject(p, cwd, roots)) : undefined;
     if (away !== undefined) return { decision: 'ask', reason: outsideReason(away) };

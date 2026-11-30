@@ -182,6 +182,10 @@ function scanBash(text) {
 // The words the dynamic parts of a shell turn up: whatever evaluates text, sources a file or changes a variable by name.
 const DYNAMIC = /\b(?:eval|iex|invoke-expression|invoke-command|icm|start-job|set-variable|new-variable|clear-variable|remove-variable|get-variable|sv|nv|rv|clv|gv)\b|(?:^|[;&|(\n{]\s*)(?:source|\.)\s+\S|\|\s*(?:%|\?|foreach(?:-object)?|where(?:-object)?)\b|(?:^|[\s;(|])&(?!&)\s*\S/i;
 const MOVES = /(?:^|[;&|(\n{]\s*)(?:cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)(?=[\s;&|)}]|$)/i;
+// a variable's name must not be one the shell or the system gives meaning to
+const SPECIAL_BASH = /^(PATH|IFS|ENV|HOME|CDPATH|SHELL|PWD|OLDPWD|USER|UID|EUID|RANDOM|SECONDS|LINENO|OPTIND|OPTARG|REPLY|TMPDIR|TEMP|TMP|ORB_\w*|(?:LD|BASH|NODE|PYTHON|GIT|PS|PROMPT|SHELLOPTS|GLOBIGNORE|MAIL|HIST|LC)[A-Z0-9_]*)$/;
+const SPECIAL_PS = /^(_|args|input|psitem|this|true|false|null|pwd|psscriptroot|pscommandpath|myinvocation|matches|error|lastexitcode|profile|home|host|pid|psversiontable|executioncontext|shellid|stacktrace|foreach|switch|errorview|ofs|nestedpromptlevel|pshome|psboundparameters|psculture|psuiculture|psdefaultparametervalues|env|temp|tmp|tmpdir|orb_task_temp|\w*preference|maximum\w+|outputencoding|ioerror)$/i;
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Whether the command could change TEMP, TMP, TMPDIR or ORB_TASK_TEMP (or run text that might): then none is trusted.
 function tempTampered(text) {
@@ -194,9 +198,100 @@ function tempTampered(text) {
     || /SetEnvironmentVariable|\benv\s+-\S*\s*\w+=/i.test(text);
 }
 
-// ---- reading the variables
+// ---- reading the plain variables
 // Keys: Bash names as written; PowerShell names in lower case, and `env:name` for the environment's.
 const keyOf = (shell, name, env) => (shell === 'powershell' ? (env ? `env:${name}` : name).toLowerCase() : name);
+// What a quoted or bare literal says, with the variables it names taken from `env` → string or null.
+function literalValue(raw, env, shell) {
+  let body; let dq = false;
+  if (/^'[^']*'$/.test(raw)) body = raw.slice(1, -1);
+  else if (/^"[^"`]*"$/.test(raw)) { body = raw.slice(1, -1); dq = true; }
+  else if (shell === 'bash' && /^[A-Za-z0-9_.\/:@%+,-]+$/.test(raw)) body = raw;
+  else return null;
+  if (dq) {
+    let bad = false;
+    body = body.replace(/\$\{([^}]+)\}|\$((?:env:)?[A-Za-z_]\w*)/gi, (m, a, b) => {
+      const name = a ?? b; const isEnv = shell === 'powershell' && /^env:/i.test(name);
+      if (a !== undefined && !TEMP_NAMES.includes(name.replace(/^env:/i, '').toUpperCase())) { bad = true; return m; }
+      const v = env.get(keyOf(shell, isEnv ? name.slice(4) : name, isEnv));
+      if (v === undefined) { bad = true; return m; }
+      return v;
+    });
+    if (bad || /[$`]/.test(body) || (shell === 'bash' && body.includes('!'))) return null;
+  }
+  if (!body || /["'\r\n\x00]/.test(body) || /^~/.test(body)) return null;
+  return body;
+}
+
+// → [{ name, key, at (where the statement starts), from (where it ends), value(env) → string|null }]
+// Bash: only the first statements (`set -e` may come before), each `name=literal` once. A `T="$TEMP/x"` or `"$T/y"` names
+// what is known when it is read.
+function bashAssignments(text, scan) {
+  // a bare mention inside a single-quoted string or a comment is text, not the shell touching the name
+  const inert = (at) => scan.refs.some((r) => r.ctx === 'sq' && at > r.at && at < r.end) || scan.comments.some(([a, b]) => at >= a && at < b);
+  const found = []; let at = 0;
+  const GAP = /\s*/y; const SET = /set[ \t]+(?:-[a-zA-Z]+|-o[ \t]+[a-z]+)(?:[ \t]+(?:-[a-zA-Z]+|-o[ \t]+[a-z]+))*[ \t]*(?=;|\r?\n|$)/y;
+  const ASSIGN = /([A-Za-z_][A-Za-z0-9_]*)=("(?:[^"\\`$!]|\$\{?[A-Za-z_]\w*\}?)*"|'[^']*'|[A-Za-z0-9_.\/:@%+,-]+)[ \t]*(?=;|\r?\n|$)/y;
+  for (let guard = 0; guard < 40; guard++) {
+    GAP.lastIndex = at; GAP.exec(text); at = GAP.lastIndex;
+    if (text[at] === ';') { at++; continue; }
+    SET.lastIndex = at; if (SET.exec(text)) { at = SET.lastIndex; continue; }
+    ASSIGN.lastIndex = at; const m = ASSIGN.exec(text);
+    if (!m) break;
+    found.push({ name: m[1], key: m[1], at, from: ASSIGN.lastIndex, raw: m[2] });
+    at = ASSIGN.lastIndex;
+  }
+  // a special name set at the start (IFS, PATH…) changes how the rest is read: none of the variables is trusted then
+  if (found.some((a) => SPECIAL_BASH.test(a.name))) return [];
+  const out = [];
+  for (const a of found) {
+    if (SPECIAL_BASH.test(a.name) || found.filter((x) => x.name === a.name).length !== 1) continue;
+    // every other mention of the name is `$name` or `${name}`: a bare one could be `read name`, `unset name`, `name+=…`
+    const mentions = [...text.matchAll(new RegExp(`(?<![\\w])${esc(a.name)}(?![\\w])`, 'g'))];
+    if (!mentions.every((m) => m.index === a.at || inert(m.index) || text[m.index - 1] === '$' || (text.slice(m.index - 2, m.index) === '${' && text[m.index + a.name.length] === '}'))) continue;
+    out.push({ ...a, value: (env) => literalValue(a.raw, env, 'bash') });
+  }
+  return out;
+}
+// PowerShell: `$x = 'literal'`, `"literal"` (with `$known` names), `Join-Path (Get-Location).Path 'literal'` and the like, at
+// the start of a statement, once in the whole command, never before it is used. Anything that could bind or change a name
+// by another way (function, param, switch, -OutVariable, splatting, a scope prefix, `++`…) keeps the name out.
+function powershellAssignments(text, scan, cwd) {
+  if (/\b(?:function|filter|workflow|param|switch)\b/i.test(text)) return { assigns: [], loop: null };
+  const inString = (pos) => scan.strings.some(([a, b]) => pos > a && pos < b);
+  const counts = new Map();
+  for (const m of text.matchAll(/\$\{?([A-Za-z_]\w*)\}?[ \t]*(?:[-+*\/%]|\?\?)?=(?!=)/g)) counts.set(m[1].toLowerCase(), (counts.get(m[1].toLowerCase()) ?? 0) + 1);
+  const free = (name) => {
+    const n = esc(name);
+    return !SPECIAL_PS.test(name) && !new RegExp(`\\$\\w+:${n}\\b|\\[ref\\]\\s*\\$${n}\\b|@${n}\\b|\\$${n}(?:\\+\\+|--)|(?:\\+\\+|--)\\$${n}\\b|\\$${n}\\s+in\\b|-(?:\\w*variable|ov|ev|wv|iv|pv)[:\\s]+['"]?\\+?${n}\\b`, 'i').test(text);
+  };
+  const cwdValue = cwd ? path.resolve(cwd) : null;
+  const assigns = [];
+  for (const m of text.matchAll(/(^|[;\n{}]\s*)\$([A-Za-z_]\w*)[ \t]*=[ \t]*([^;\n}]+?)[ \t]*(?=[;\n}]|$)/g)) {
+    const name = m[2]; const at = m.index + m[1].length;
+    if (inString(at) || counts.get(name.toLowerCase()) !== 1 || !free(name)) continue;
+    const expr = m[3].trim();
+    const lit = (q) => (q && !/[:'"\r\n]/.test(q.slice(1, -1)) && q.slice(1, -1) && !/^[\\/]/.test(q.slice(1, -1)) && !/[$`]/.test(q) ? q.slice(1, -1) : null);
+    let value; let jp;
+    if ((jp = /^Join-Path[ \t]+(?:\(Get-Location\)\.Path|\(Get-Location\)|\$PWD)[ \t]+('[^']*'|"[^"`$]*")$/i.exec(expr))) {
+      const l = lit(jp[1]); value = cwdValue && l ? () => `${cwdValue}\\${l}` : () => null;
+    } else if ((jp = /^Join-Path[ \t]+(\$env:\w+|\$\{env:\w+\})[ \t]+('[^']*'|"[^"`$]*")$/i.exec(expr))) {
+      const l = lit(jp[2]); const k = `env:${jp[1].replace(/^\$\{?env:/i, '').replace(/\}$/, '')}`.toLowerCase();
+      value = (env) => (l && env.get(k) ? `${env.get(k)}\\${l}` : null);
+    } else value = (env) => literalValue(expr, env, 'powershell');
+    assigns.push({ name, key: name.toLowerCase(), at, from: m.index + m[0].length, value });
+  }
+  // one `foreach ($v in 'a','b')` over plain literals: each value is read in turn
+  let loop = null;
+  const heads = [...text.matchAll(/foreach[ \t]*\([ \t]*\$([A-Za-z_]\w*)[ \t]+in[ \t]+(?:@?\(\s*)?((?:'[A-Za-z0-9_.@\/\\-]+'\s*,\s*){0,5}'[A-Za-z0-9_.@\/\\-]+')\s*\)?[ \t]*\)\s*\{/gi)];
+  const anyLoop = [...text.matchAll(/\bfor(?:each)?\s*\(/gi)].length;
+  if (heads.length === 1 && anyLoop === 1) {
+    const h = heads[0];
+    if (!counts.has(h[1].toLowerCase()) && !SPECIAL_PS.test(h[1])) loop = { key: h[1].toLowerCase(), from: h.index + h[0].length, list: [...h[2].matchAll(/'([^']+)'/g)].map((x) => x[1]) };
+  } else if (anyLoop) return { assigns: [], loop: null };
+  return { assigns, loop };
+}
+
 // ---- the variants
 // → { lits: [text, …], same } : the command with the variables written out (one text per value of a loop over
 // literals), or the command itself (same: true) when nothing could be.
@@ -210,7 +305,16 @@ export function variants(text, { shell, cwd, tt }) {
   if (scan.unsafe || DYNAMIC.test(code) || text.includes('\0') || (shell === 'powershell' && MOVES.test(code))) return plain;
   const tempOk = Boolean(tt) && !tempTampered(code);
   const inBody = (pos) => scan.bodies.some(([a, b]) => pos >= a && pos < b);
-  const assigns = []; const loop = null;
+  let assigns; let loop = null;
+  if (shell === 'bash') {
+    assigns = bashAssignments(code, scan);
+    const fm = /(?:^|[;\n]\s*)for[ \t]+([A-Za-z_]\w*)[ \t]+in((?:[ \t]+[A-Za-z0-9_.\/:@%+,-]+){1,6})[ \t]*;?\s*do\b/.exec(code);
+    if (fm && !SPECIAL_BASH.test(fm[1]) && !assigns.some((a) => a.name === fm[1])) {
+      const head = fm.index + fm[0].length;
+      const bare = [...code.matchAll(new RegExp(`(?<![\\w])${esc(fm[1])}(?![\\w])`, 'g'))];
+      if (bare.every((m) => text[m.index - 1] === '$' || (text.slice(m.index - 2, m.index) === '${' && text[m.index + fm[1].length] === '}') || (m.index >= fm.index && m.index < head))) loop = { key: fm[1], from: head, list: fm[2].trim().split(/\s+/) };
+    }
+  } else ({ assigns, loop } = powershellAssignments(text, scan, cwd));
   if (!assigns.length && !loop && !tempOk) return plain;
   const build = (loopValue) => {
     const env = new Map();
@@ -315,3 +419,6 @@ export function deletesOnlyInTaskTemp(lit, cwd, tt) {
   for (const seg of aside) chunks[seg * 2] = ' true ';
   return !risksOf(chunks.join(''), 'es').some((r) => r.category === 'deleteFolders');
 }
+
+// The first variable a write target still names (`$x`, `${x}`, `$env:X`), to say that it is not known where it points.
+export const unknownVariable = (what) => /\$(?:\{[^}]+\}|[A-Za-z_][\w:]*)/.exec(String(what ?? ''))?.[0] ?? null;
