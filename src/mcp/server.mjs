@@ -22,6 +22,7 @@ import { mustOwnTask, ownsTask } from '../domain/security/permissions.mjs';
 import { globalAutonomy } from '../domain/security/guard.mjs';
 import { redeem, ticketFromArgs } from './auth-client.mjs';
 import { rpcHandler } from '../shared/mcp-protocol.mjs';
+import { notifyPhone, NOTIFY_LIMITS } from '../domain/notes/assistant-notify.mjs';
 import { draftExtension, requestActivation, fileList, REQUESTS, OPEN_PER_CONVERSATION, openRequestsOf } from '../domain/extensions/extensions.mjs';
 
 const AUTH = await redeem(process.env.ORB_AUTH_PIPE, ticketFromArgs());
@@ -561,6 +562,17 @@ if (!BOSS && SIGNED_SESSION) tools.push(
 // an HTML page shown inside this chat (src/engine/host/html-pages.mjs): sandboxed, no internet unless the user allows it.
 if (!BOSS && SIGNED_SESSION) tools.push(
   { name: 'orb_html_show', description: `Muestra una página HTML (máx. 512 KB, todo en un solo archivo: CSS y JS en línea) dentro del chat de ${USER}. La página corre en un sandbox sin acceso a Orb, archivos, claves ni internet; ${USER} puede activar internet para esa página con un interruptor. No puedes leer lo que hace la página ni activarle internet.`, inputSchema: { type: 'object', required: ['title', 'html'], properties: { title: { type: 'string', description: 'Título corto (texto plano, máx. 120 caracteres)' }, html: { type: 'string', description: 'El documento HTML completo' }, choices: { type: 'array', maxItems: 6, items: { type: 'string', maxLength: 120 }, description: `Opcional: hasta 6 respuestas cortas que Orb muestra como botones bajo la página. Al pulsar uno, ese texto exacto se envía como mensaje de ${USER}. La página no puede pulsarlos.` } } }, run: async (a) => (await AUTH.call('html', { title: a.title, html: a.html, ...(a.choices !== undefined ? { choices: a.choices } : {}) })).text }
+);
+
+// A short notice to the phone linked to this PC (only the assistant: it is the one that talks to the owner). The answer says
+// what really happened: handed to the phone link, no phone, phone access off, muted chat or too many in the last hour.
+if (BOSS) tools.push(
+  { name: 'orb_notify_phone', description: tr('msg.mcp.notifyPhone', { user: USER, title: NOTIFY_LIMITS.title, text: NOTIFY_LIMITS.text, perHour: NOTIFY_LIMITS.perHour }),
+    inputSchema: { type: 'object', required: ['text'], properties: { title: str(`Título muy corto (opcional, máx. ${NOTIFY_LIMITS.title} caracteres)`), text: str(`El aviso, en una frase (máx. ${NOTIFY_LIMITS.text} caracteres)`) } },
+    run: (a) => {
+      const r = notifyPhone(board, { title: a.title, text: a.text, conversation: CONV, config: ctx.config });
+      return { ok: r.status === 'sent', status: r.status, message: tr(`msg.mcp.notify.${r.status}`, { min: r.retryMin ?? 0, perHour: NOTIFY_LIMITS.perHour }) };
+    } }
 );
 
 const handle = rpcHandler({

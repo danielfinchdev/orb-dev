@@ -10,6 +10,7 @@ import { clip, describeInput, mcpEnvByRef } from './common.mjs';
 import { Turn, Approvals } from './live.mjs';
 import { decide, describeAction } from '../domain/security/guard.mjs';
 import { tr } from '../platform/context.mjs';
+import { redactSecrets } from '../shared/secrets-scan.mjs';
 import { identityFromClaude } from './identity.mjs';
 import { logJson } from '../platform/log.mjs';
 
@@ -42,7 +43,12 @@ export function subagentTask(m, tasks, background) {
   return { type: 'item', role: 'tool', kind: 'tool_result', body: { id: m.tool_use_id, output: clip(m.summary ?? '', 3000), error: m.status === 'failed', status: m.status, done: true } };
 }
 const stepOf = (m) => (m.parent_tool_use_id ? { parent: m.parent_tool_use_id } : {});
-export const COORDINATOR_DENIED = ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Skill'];
+// The card's line: describeAction cuts a command at 400 characters, and the owner must be able to read all of what they allow.
+// A longer command is kept up to 4000, with its secrets redacted (the card is stored in the database as it is shown).
+export const APPROVAL_COMMAND_MAX = 4000;
+export const approvalTitle = ({ tool, command, paths, lang }) => (typeof command === 'string' && command.length > 400
+  ? clip(redactSecrets(command), APPROVAL_COMMAND_MAX) : describeAction({ tool, command, paths, lang }));
+export const COORDINATOR_DENIED = ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Skill', 'PushNotification'];
 // Lighter processes: only the project's own settings, and only the MCP servers Orb passes (strict-mcp-config).
 const LEAN_SOURCES = ['project', 'local'];
 
@@ -217,7 +223,7 @@ export function createLive(o) {
     if (verdict.decision === 'allow') return { behavior: 'allow', updatedInput: toolInput };
     if (verdict.decision === 'deny') return { behavior: 'deny', message: `Orb no lo permite: ${verdict.reason}.` };
     // summary: what the agent itself says the command is for (Claude's Bash tool asks it for a description).
-    const answer = await approvals.ask({ id: ctx.toolUseID ?? `${toolName}-${Date.now()}`, tool: toolName, title: describeAction({ tool: toolName, command, paths, lang: o.lang }), reason: verdict.reason, input: describeInput(toolInput), summary: typeof toolInput?.description === 'string' ? toolInput.description.slice(0, 200) : undefined });
+    const answer = await approvals.ask({ id: ctx.toolUseID ?? `${toolName}-${Date.now()}`, tool: toolName, title: approvalTitle({ tool: toolName, command, paths, lang: o.lang }), reason: verdict.reason, input: describeInput(toolInput), summary: typeof toolInput?.description === 'string' ? toolInput.description.slice(0, 200) : undefined });
     if (answer === 'deny') return { behavior: 'deny', message: 'El usuario no lo ha permitido. Busca otra forma o explica qué necesitas.' };
     return { behavior: 'allow', updatedInput: toolInput, ...(answer === 'always' && ctx.suggestions ? { updatedPermissions: ctx.suggestions } : {}) };
   };
@@ -343,7 +349,9 @@ export function createLive(o) {
     const append = [o.systemPrompt, notes].filter(Boolean).join('\n\n');
     if (append) options.systemPrompt = { type: 'preset', preset: 'claude_code', append };
     if (o.tools?.allowed?.length) options.allowedTools = o.tools.allowed;
-    const disallowed = [...(o.tools?.disallowed ?? []), ...(permission === 'leer' ? ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : permission === 'probar' ? ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : [])];
+    // PushNotification is Claude Code's own push to the user's phone (it answers «not sent» while the terminal is active): the
+    // owner is told through Orb's notices, and the assistant has orb_notify_phone for it. No agent uses it.
+    const disallowed = [...new Set(['PushNotification', ...(o.tools?.disallowed ?? []), ...(permission === 'leer' ? ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : permission === 'probar' ? ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : [])])];
     if (disallowed.length) options.disallowedTools = disallowed;
     // no Claude in Chrome (it drives the user's own Chrome); every agent's browser is Orb's
     // (orb_browser_*), with Orb's browser rules. Under «Acceso total» the PC is used through the terminal.
