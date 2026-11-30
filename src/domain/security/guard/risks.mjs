@@ -159,8 +159,10 @@ export function pidKills(command) {
   const SWITCH = /^(?:\/\/|\/)[FT]$/i;
   const PIDFLAG = /^(?:\/\/|\/)PID$/i;
   const NETSTAT = /^netstat(?:\.exe)?(?:\s+-[a-z]+)*$/i;
-  const FILTER = /^(?:grep|findstr|select-string|wc|sort|head|tail)(?:\s+[\w"':.\-*^\\/[\]()]+)*$/i;
+  // Plain words only: PowerShell runs a parenthesis, a bracket or a brace, and sort -o writes a file (sort takes no options).
+  const FILTER = /^(?:(?:grep|findstr|select-string|wc|head|tail)(?:\s+[\w"':.\-*^\\/]+)*|sort)$/i;
   const pids = [];
+  const rest = [];
   for (const raw of statements) {
     if (DEF.test(raw)) continue;
     const s = raw.replace(/\$\{?(\w+)\}?/g, (whole, name) => vars.get(name.toLowerCase()) ?? whole);
@@ -186,12 +188,16 @@ export function pidKills(command) {
       if (/^-(?:9|15|kill|term|sigkill|sigterm)$/i.test(words[i] ?? '')) i++;
       for (; i < words.length; i++) { if (!/^\d{1,9}$/.test(words[i])) return null; found.push(Number(words[i])); }
     } else if (/^(?:start-)?sleep$/.test(head) && /^(?:-(?:seconds|milliseconds)\s+)?\d{1,4}$/i.test(words.slice(1).join(' '))) {
+      rest.push(s);
       continue;
     } else if (head === 'netstat' && !s.includes('$') && s.split('|').every((part, k) => (k === 0 ? NETSTAT : FILTER).test(part.trim()))) {
+      rest.push(s);
       continue;
     } else return null;
     if (!found.length) return null;
     pids.push(...found);
   }
+  // what is left of the command without its kills must have no risk of its own
+  if (rest.length && risksOf(rest.join('; ')).length) return null;
   return pids.length ? pids : null;
 }
