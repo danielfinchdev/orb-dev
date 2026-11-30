@@ -276,7 +276,7 @@ export function ApprovalCard({ sessionId, body, compact = false }) {
         <ShieldAlert className={cn('mt-0.5 size-4 shrink-0', done ? 'text-muted-foreground' : 'text-warning-ink')} />
         <div className="min-w-0 flex-1">
           <div className="font-medium">{done ? t('session.askedFor') : t('session.wantsThis')}</div>
-          <div className="bg-muted mt-1.5 rounded-md px-2.5 py-1.5 font-mono text-xs break-all whitespace-pre-wrap">{body.title}</div>
+          <div className="bg-muted mt-1.5 max-h-52 overflow-y-auto rounded-md px-2.5 py-1.5 font-mono text-xs break-all whitespace-pre-wrap" data-testid="approval-command">{body.title}</div>
           {body.reason ? <div className="text-muted-foreground mt-1.5 text-xs">{t('session.reason', { reason: body.reason })}</div> : null}
           {done ? <Badge variant={done[1]} className="mt-2">{done[0]}</Badge> : (
             <div className={cn('mt-2.5 flex flex-wrap gap-2', compact && 'gap-1.5')}>
