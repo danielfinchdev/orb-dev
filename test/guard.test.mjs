@@ -118,7 +118,9 @@ test('3.2.1 (hallazgo 25): una tarea de solo lectura no escribe archivos del pro
   assert.equal(writesProjectFile('"x" | Set-Content notas.md'), true);
   assert.equal(writesProjectFile('New-Item -ItemType File nuevo.txt'), true);
   assert.equal(writesProjectFile('npm run build'), false, 'compilar no redirige a un archivo');
-  assert.equal(writesProjectFile('cat a.js 2> errores.log'), false, 'redirigir stderr a un log no cuenta');
+  assert.equal(writesProjectFile('cat a.js 2> errores.log'), true, 'una redirección con descriptor escribe un archivo igual que >');
+  assert.equal(writesProjectFile('cat a.js 2> build/errores.log'), false, 'una carpeta de compilación no cuenta');
+  assert.equal(writesProjectFile('cat a.js 2>/dev/null 2>&1'), false, 'el dispositivo nulo y la copia de flujo no son archivos');
   assert.equal(writesProjectFile('vite build > dist/out.txt'), false, 'una carpeta de compilación no cuenta');
   // En una tarea de solo lectura (permiso «probar»), una escritura por el shell pide permiso (y sin nadie que responda, se deniega).
   assert.equal(decide({ permission: 'probar', tool: 'Bash', kind: 'execute', command: 'echo x >> BITACORA.md' }).decision, 'ask');

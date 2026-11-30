@@ -6,16 +6,19 @@ import { bare, expandEnv, lastName, pathWords, unq, unwrapShell, winPath, workDi
 import { localPath, norm, realOf, rootsOf } from './roots.mjs';
 import { GLOB, globRe } from './core-access.mjs';
 
-// whether a shell command writes a file of the project (for the read-only guard). A redirection (`>`, `>>`, not
-// `2>`/`>&`), or a cmdlet that writes a file (Out-File, Set-Content, Add-Content, New-Item -ItemType File, tee), to a
+// whether a shell command writes a file of the project (for the read-only guard). A redirection (`>`, `>>`, with or without an fd,
+// not a stream copy), or a cmdlet that writes a file (Out-File, Set-Content, Add-Content, New-Item -ItemType File, tee), to a
 // target that is not the null device and not inside a build folder (dist, build, out, coverage, .vite, .next, node_modules).
 const BUILD_DIR = /(^|[\\/])(dist|build|out|coverage|\.vite|\.next|\.turbo|\.cache|node_modules|tmp|temp)([\\/]|$)/i;
 const NULLISH = /^(\$null|\/dev\/null|nul|con|\/dev\/stdout|\/dev\/stderr|&\d)$/i;
+// Every `>` is a file redirection whatever precedes it (`2>f`, `&>f`, `*>f`, `a1>f`, `>|f`, `>&f`), so none is skipped by
+// what comes before. Only a stream copy (`>&1`, `>&-`) names no file: `&` followed by a digit or `-` never starts a target.
+const REDIRECT = />>?(?:\||&(?![\d-]))?\s*("[^"]+"|'[^']+'|[^\s|&;<>]+)/g;
 export function writesProjectFile(command) {
   const c = String(command ?? '');
   const to = [];
-  // A redirection `>`/`>>` into a file (not `2>` or `>&`, which redirect a stream, not a file the task means to keep).
-  for (const m of c.matchAll(/(?<![0-9&])>>?\s*("[^"]+"|'[^']+'|[^\s|&;<>]+)/g)) to.push(m[1]);
+  // A redirection into a file, whatever fd or prefix it has; stream copies (`2>&1`) and null devices are not files.
+  for (const m of c.matchAll(REDIRECT)) to.push(m[1]);
   // A cmdlet that writes a file: its -Path, or the first positional argument that looks like a file name.
   if (/\b(?:Out-File|Set-Content|Add-Content|tee|tee-object)\b/i.test(c) || /\bNew-Item\b[^|;&\n]*-ItemType\s+File\b/i.test(c)) {
     const named = c.match(/-(?:File)?Path\s+("[^"]+"|'[^']+'|[^\s|&;<>]+)/i);
@@ -77,7 +80,7 @@ const targetsOf = (exe, ws) => {
 export function writesOutside(command, cwd, roots) {
   if (!roots) return null;
   const c = expandEnv(unwrapShell(command));
-  for (const m of c.matchAll(/(?<![0-9&])>>?\s*("[^"]+"|'[^']+'|[^\s|&;<>]+)/g)) {
+  for (const m of c.matchAll(REDIRECT)) {
     const t = unq(m[1]);
     if (t && !NULLISH.test(t) && !insideProject(t, cwd, roots)) return { what: t };
   }
@@ -112,7 +115,7 @@ const GIT_RUNS_FILE = /(^|[\\/])\.git$|(^|[\\/])\.git[\\/]+(?:(?:worktrees|modul
 export const isGitRunsFile = (p, dir) => { const f = resolveTarget(p, dir); return GIT_RUNS_FILE.test(lastName(p)) || Boolean(f && GIT_RUNS_FILE.test(f)); };
 export function writesGitRunsFile(command, cwd) {
   const c = expandEnv(unwrapShell(command));
-  for (const m of c.matchAll(/(?<![0-9&])>>?\s*("[^"]+"|'[^']+'|[^\s|&;<>]+)/g)) if (isGitRunsFile(unq(m[1]), cwd)) return true;
+  for (const m of c.matchAll(REDIRECT)) if (isGitRunsFile(unq(m[1]), cwd)) return true;
   const exeOf = (part) => String(part.words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
   // Writers and redirections are judged on the full command; only the text scan of the other programs drops `--exclude .git`.
   if (workDirs(c, cwd).some((part) => WRITERS.test(exeOf(part)) && !DELETERS.test(exeOf(part)) && targetsOf(exeOf(part), part.words.slice(1)).some((t) => isGitRunsFile(bare(t), part.dir)))) return true;
