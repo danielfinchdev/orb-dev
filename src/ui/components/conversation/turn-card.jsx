@@ -112,7 +112,7 @@ function Worked({ entry, live, children }) {
 }
 
 // The blocks of a conversation with the turn cards, the row that closes each turn and the folded «Trabajó…» lines; the view says
-// how to draw one block. onFork: «Bifurcar» in the last turn's row (the chat is forked whole, so only the last turn offers it).
+// how to draw one block. onFork: «Duplicar chat» in the last turn's row (the chat is forked whole, so only the last turn offers it).
 export function TurnFlow({ blocks, session, running, renderBlock, onFork = null, forkDisabled = false }) {
   const enabled = session.kind === 'chat' && Boolean(session.project) && fullPc();
   const list = useTurns(session, enabled);

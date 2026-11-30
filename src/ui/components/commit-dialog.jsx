@@ -2,7 +2,7 @@
 // «Commit» and «Commit y push». The push is the engine's (never forced, nothing key-shaped leaves); only this PC's window.
 import { useEffect, useRef, useState } from 'react';
 import { GitCommitHorizontal, RefreshCw } from 'lucide-react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DropdownMenuItem, BubbleTip, Checkbox } from '@/components/ui/overlay.jsx';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DropdownMenuItem, MenuText, BubbleTip, Checkbox } from '@/components/ui/overlay.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Textarea, Spinner } from '@/components/ui/basic.jsx';
 import { call } from '@/lib/store.js';
@@ -87,7 +87,7 @@ export function CommitMenuItem({ onOpen }) {
   const t = useT();
   return (
     <BubbleTip title={t('commit.button')} text={t('commit.tip')} side="left">
-      <DropdownMenuItem onSelect={onOpen} data-testid="commit-open"><GitCommitHorizontal />{t('commit.button')}</DropdownMenuItem>
+      <DropdownMenuItem onSelect={onOpen} data-testid="commit-open"><GitCommitHorizontal /><MenuText label={t('commit.button')} hint={t('commit.tip')} /></DropdownMenuItem>
     </BubbleTip>
   );
 }

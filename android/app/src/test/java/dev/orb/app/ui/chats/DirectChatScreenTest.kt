@@ -167,7 +167,7 @@ class DirectChatScreenTest {
         val b = FakeDirectChatBackend(thread.take(4))
         screen(b)
         rule.onNodeWithText("Contexto 58 %").assertIsDisplayed()
-        rule.onNodeWithText("Bifurcar").performClick()
+        rule.onNodeWithText("Duplicar chat").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.toString(), b.calls.contains("fork"))
     }

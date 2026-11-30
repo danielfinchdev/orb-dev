@@ -41,7 +41,7 @@ import { readableInput, readableCommand } from '@/lib/tools.js';
 import { GeneratedImage, openImage } from '@/components/image-viewer.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Badge, Textarea, Empty } from '@/components/ui/basic.jsx';
-import { Select, Collapsible, CollapsibleTrigger, CollapsibleContent, Tip, BubbleTip, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/overlay.jsx';
+import { Select, Collapsible, CollapsibleTrigger, CollapsibleContent, Tip, BubbleTip, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, MenuText } from '@/components/ui/overlay.jsx';
 import { useStore, call, act, go, newChat, bridge, refresh, getState, fullPc, openGames, addPending, dropPending, pendingShown, usePending } from '@/lib/store.js';
 import { useShortcut } from '@/lib/keys.js';
 import { AGENT, PERMISSION, REASONING, DECISION, CAN_STEER as AGENT_CAN_STEER, CAN_COMPACT, options } from '@/lib/labels.js';
@@ -550,17 +550,17 @@ export function SessionView({ route }) {
         <DropdownMenu modal={false}>
           <BubbleTip title={t('chats.more')}><DropdownMenuTrigger asChild><MoreButton label={t('chats.more')} data-testid="session-more" /></DropdownMenuTrigger></BubbleTip>
           <DropdownMenuContent align="end" className="w-[250px]">
-            {s.kind === 'chat' && s.project && fullPc() ? <><CommitMenuItem onOpen={() => setCommitOpen(true)} />{copyState.where === 'local' ? <DropdownMenuItem onSelect={() => (running ? act(call('copy.wait', { id: s.id })) : askMoveToCopy(s.id))} data-testid="copy-move-menu"><FolderOutput />{running ? t('copy.afterTurn') : t('copy.menuMove')}</DropdownMenuItem> : null}<DropdownMenuSeparator /></> : null}
-            {bridge.mobile ? null : <DropdownMenuItem onSelect={() => act(bridge.openPath(s.cwd))} data-testid="open-folder"><FolderOpen />{t('session.openFolder')}</DropdownMenuItem>}
-            {fullPc() ? <DropdownMenuItem onSelect={() => setTerminal(!terminal)} data-testid="session-terminal"><SquareTerminal />{terminal ? t('session.menu.terminalHide') : t('session.menu.terminalShow')}</DropdownMenuItem> : null}
-            <DropdownMenuItem onSelect={() => showDetails(s, task)} data-testid="details"><Info />{t('session.detailsShort')}</DropdownMenuItem>
-            <DropdownMenuItem disabled={running} onSelect={fork} data-testid="fork"><GitFork />{t('session.fork')}</DropdownMenuItem>
-            {others.length ? <DropdownMenuItem disabled={running} onSelect={continueAgent} data-testid="continue-agent"><Shuffle />{t('session.menu.continueAgent')}</DropdownMenuItem> : null}
-            {s.kind === 'chat' ? <DropdownMenuItem onSelect={async () => { const ok = await act(call('sessions.update', { id: s.id, archived: !s.archived })); if (!s.archived) { if (ok) await offerWorktreeRemoval(s, t); go('chat'); } }} data-testid="archive"><Archive />{s.archived ? t('session.restore') : t('session.archive')}</DropdownMenuItem> : null}
-            {fullPc() ? <DropdownMenuItem onSelect={openGames} data-testid="bar-games"><Gamepad2 />{t('bar.games')}</DropdownMenuItem> : null}
+            {s.kind === 'chat' && s.project && fullPc() ? <><CommitMenuItem onOpen={() => setCommitOpen(true)} />{copyState.where === 'local' ? <DropdownMenuItem onSelect={() => (running ? act(call('copy.wait', { id: s.id })) : askMoveToCopy(s.id))} data-testid="copy-move-menu"><FolderOutput /><MenuText label={running ? t('copy.afterTurn') : t('copy.menuMove')} hint={running ? t('session.hint.copyWait') : t('copy.moveTip')} /></DropdownMenuItem> : null}<DropdownMenuSeparator /></> : null}
+            {bridge.mobile ? null : <DropdownMenuItem onSelect={() => act(bridge.openPath(s.cwd))} data-testid="open-folder"><FolderOpen /><MenuText label={t('session.openFolder')} hint={t('session.hint.openFolder')} /></DropdownMenuItem>}
+            {fullPc() ? <DropdownMenuItem onSelect={() => setTerminal(!terminal)} data-testid="session-terminal"><SquareTerminal /><MenuText label={terminal ? t('session.menu.terminalHide') : t('session.menu.terminalShow')} hint={terminal ? t('session.hint.terminalHide') : t('session.hint.terminalShow')} /></DropdownMenuItem> : null}
+            <DropdownMenuItem onSelect={() => showDetails(s, task)} data-testid="details"><Info /><MenuText label={t('session.detailsShort')} hint={t('session.hint.details')} /></DropdownMenuItem>
+            <DropdownMenuItem disabled={running} onSelect={fork} data-testid="fork"><GitFork /><MenuText label={t('session.fork')} hint={t('session.hint.fork')} /></DropdownMenuItem>
+            {others.length ? <DropdownMenuItem disabled={running} onSelect={continueAgent} data-testid="continue-agent"><Shuffle /><MenuText label={t('session.menu.continueAgent')} hint={t('session.hint.continueAgent')} /></DropdownMenuItem> : null}
+            {s.kind === 'chat' ? <DropdownMenuItem onSelect={async () => { const ok = await act(call('sessions.update', { id: s.id, archived: !s.archived })); if (!s.archived) { if (ok) await offerWorktreeRemoval(s, t); go('chat'); } }} data-testid="archive"><Archive /><MenuText label={s.archived ? t('session.restore') : t('session.archive')} hint={s.archived ? t('session.hint.restore') : t('session.hint.archive')} /></DropdownMenuItem> : null}
+            {fullPc() ? <DropdownMenuItem onSelect={openGames} data-testid="bar-games"><Gamepad2 /><MenuText label={t('bar.games')} hint={t('session.hint.games')} /></DropdownMenuItem> : null}
             {s.kind === 'chat' ? <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={async () => { if (await confirm(t('session.deleteTitle'), t('session.deleteBody') + (await hasWorktree(s) ? ` ${t('session.wt.deleteKept')}` : ''), { ok: t('session.delete'), danger: true })) { await act(call('sessions.remove', { id: s.id })); go('chat'); } }} data-testid="delete"><Trash2 />{t('session.menu.delete')}</DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onSelect={async () => { if (await confirm(t('session.deleteTitle'), t('session.deleteBody') + (await hasWorktree(s) ? ` ${t('session.wt.deleteKept')}` : ''), { ok: t('session.delete'), danger: true })) { await act(call('sessions.remove', { id: s.id })); go('chat'); } }} data-testid="delete"><Trash2 /><MenuText label={t('session.menu.delete')} hint={t('session.hint.delete')} /></DropdownMenuItem>
             </> : null}
           </DropdownMenuContent>
         </DropdownMenu>

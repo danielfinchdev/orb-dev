@@ -96,6 +96,6 @@ test('sessions.fork with another agent: only an available one; without it, the f
   board.settingJson('agents_available', ['claude', 'codex']);
   assert.equal((await call('sessions.fork', { id: s.id, agent: 'codex' })).agent, 'codex');
   const plain = await call('sessions.fork', { id: s.id });
-  assert.equal(plain.agent, 'claude'); assert.match(plain.title, /bifurcación/);
+  assert.equal(plain.agent, 'claude'); assert.match(plain.title, /· copia/);
   board.settingJson('agents_available', null);
 });

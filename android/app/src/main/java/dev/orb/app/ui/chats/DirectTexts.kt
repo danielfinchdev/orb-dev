@@ -22,7 +22,7 @@ object DirectTexts {
     const val WHY_AGENT = "No disponible"
 
     fun context(percent: Int) = "Contexto $percent %"
-    const val CONTEXT_FORK = "Bifurcar"
+    const val CONTEXT_FORK = "Duplicar chat"
     const val CONTEXT_COMPACT = "Compactar"
 
     const val COMPACT_ASK_TITLE = "¿Compactar el contexto?"

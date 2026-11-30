@@ -200,6 +200,10 @@ export function DropdownMenuItem({ className, variant, onPointerLeave, ...props 
   const leave = (e) => { onPointerLeave?.(e); if (!e.defaultPrevented && closing(e.currentTarget)) e.preventDefault(); };
   return <DropdownPrimitive.Item onPointerLeave={leave} className={cn("it focus:bg-accent focus:text-foreground relative flex cursor-pointer items-center gap-2 rounded-ctl px-2 py-1.5 text-control leading-[1.45] outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-45 [&_svg:not([class*='size-'])]:size-4 [&_svg]:text-muted-foreground", variant === 'destructive' && 'danger text-destructive focus:text-destructive [&_svg]:text-destructive', className)} {...props} />;
 }
+// The label of a menu item with a one-line hint under it saying what happens; the hint also reads as the item's description.
+export function MenuText({ label, hint }) {
+  return <span className="flex min-w-0 flex-col"><span>{label}</span>{hint ? <span className="text-muted-foreground text-xs leading-snug" data-testid="menu-hint">{hint}</span> : null}</span>;
+}
 // an item that is ticked or not (lists where several can be chosen); the menu stays open while ticking.
 export function DropdownMenuCheckboxItem({ className, children, checked, onCheckedChange, ...props }) {
   return (

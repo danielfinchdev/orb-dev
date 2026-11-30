@@ -270,13 +270,11 @@ test('step 6C1: one chip for agent, model and reasoning with one menu; the folde
   assert.match(session, /<ContextSlot className="ml-auto" items=\{\[compactable \? \{ key: 'compact'/);
   const top = session.slice(session.indexOf('        top={'), session.indexOf('        bottom={'));
   assert.doesNotMatch(top, /CompactButton/);
-  // a chat that started shows where it works but cannot change it
+  // a chat that started shows where it works as a plain label: no selector, no disabled buttons (3.8.17)
   const pills = ui('components', 'workspace-pills.jsx');
   assert.match(pills, /call\('worktrees\.status', \{ id: String\(chat\) \}\)/);
-  // the chosen segment is marked like any other (never dimmed by `disabled`) and the base branch always shows when it is known
-  const locked = pills.slice(pills.indexOf('data-locked'), pills.indexOf('const git ='));
-  assert.doesNotMatch(locked, /disabled/);
-  assert.match(locked, /aria-pressed=\{!info\.has\}/);
+  const locked = pills.slice(pills.indexOf('data-locked') - 200, pills.indexOf('const git ='));
+  assert.doesNotMatch(locked, /<Button|aria-pressed|disabled|chat\.workspace\.locked/);
   assert.match(pills, /const from = info\.has \? info\.base : branch/);
   assert.match(session, /<WorkspacePills project=\{s\.project\} chat=\{s\.id\} branch=\{s\.branch \?\? ''\}/);
   for (const id of ['workspace-pills', 'workspace-local', 'workspace-worktree', 'workspace-base']) assert.ok(pills.includes(`data-testid="${id}"`), id);
