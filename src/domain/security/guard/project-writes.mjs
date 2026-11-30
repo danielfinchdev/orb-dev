@@ -5,17 +5,18 @@ import { STAGING_DIR } from '../../../platform/paths.mjs';
 import { bare, expandEnv, lastName, pathWords, unq, unwrapShell, winPath, workDirs } from './shell-text.mjs';
 import { localPath, norm, realOf, rootsOf } from './roots.mjs';
 import { GLOB, globRe } from './core-access.mjs';
+import { redirections } from './redirects.mjs';
 
 // whether a shell command writes a file of the project (for the read-only guard). A redirection (`>`, `>>`, not
 // `2>`/`>&`), or a cmdlet that writes a file (Out-File, Set-Content, Add-Content, New-Item -ItemType File, tee), to a
 // target that is not the null device and not inside a build folder (dist, build, out, coverage, .vite, .next, node_modules).
 const BUILD_DIR = /(^|[\\/])(dist|build|out|coverage|\.vite|\.next|\.turbo|\.cache|node_modules|tmp|temp)([\\/]|$)/i;
 const NULLISH = /^(\$null|\/dev\/null|nul|con|\/dev\/stdout|\/dev\/stderr|&\d)$/i;
-export function writesProjectFile(command) {
+export function writesProjectFile(command, shell) {
   const c = String(command ?? '');
   const to = [];
   // A redirection `>`/`>>` into a file (not `2>` or `>&`, which redirect a stream, not a file the task means to keep).
-  for (const m of c.matchAll(/(?<![0-9&])>>?\s*("[^"]+"|'[^']+'|[^\s|&;<>]+)/g)) to.push(m[1]);
+  for (const m of redirections(c, shell)) to.push(m[1]);
   // A cmdlet that writes a file: its -Path, or the first positional argument that looks like a file name.
   if (/\b(?:Out-File|Set-Content|Add-Content|tee|tee-object)\b/i.test(c) || /\bNew-Item\b[^|;&\n]*-ItemType\s+File\b/i.test(c)) {
     const named = c.match(/-(?:File)?Path\s+("[^"]+"|'[^']+'|[^\s|&;<>]+)/i);
@@ -74,10 +75,11 @@ const targetsOf = (exe, ws) => {
 };
 // The first thing a command writes, or a part of it runs, outside the project: { what } or null. Hardening, not a
 // boundary (a script can write anywhere): what it names and where each of its parts runs.
-export function writesOutside(command, cwd, roots) {
+export function writesOutside(command, cwd, roots, shell) {
   if (!roots) return null;
-  const c = expandEnv(unwrapShell(command));
-  for (const m of c.matchAll(/(?<![0-9&])>>?\s*("[^"]+"|'[^']+'|[^\s|&;<>]+)/g)) {
+  const unwrapped = unwrapShell(command);
+  const c = expandEnv(unwrapped);
+  for (const m of redirections(c, unwrapped !== String(command ?? '').trim() ? 'ps' : shell)) {
     const t = unq(m[1]);
     if (t && !NULLISH.test(t) && !insideProject(t, cwd, roots)) return { what: t };
   }
@@ -110,9 +112,10 @@ const ownVariable = (t, command, dir, roots) => /^["']?\$[\w:.]+["']?$/.test(t) 
 // a worktree's root `.git` is a FILE that says where its git folder is: rewriting it points git at a config of the agent's own.
 const GIT_RUNS_FILE = /(^|[\\/])\.git$|(^|[\\/])\.git[\\/]+(?:(?:worktrees|modules)[\\/]+.+[\\/]+)?(?:config(?:\.worktree)?|commondir|gitdir|hooks(?:[\\/].*)?|info[\\/]+attributes)$/i;
 export const isGitRunsFile = (p, dir) => { const f = resolveTarget(p, dir); return GIT_RUNS_FILE.test(lastName(p)) || Boolean(f && GIT_RUNS_FILE.test(f)); };
-export function writesGitRunsFile(command, cwd) {
-  const c = expandEnv(unwrapShell(command));
-  for (const m of c.matchAll(/(?<![0-9&])>>?\s*("[^"]+"|'[^']+'|[^\s|&;<>]+)/g)) if (isGitRunsFile(unq(m[1]), cwd)) return true;
+export function writesGitRunsFile(command, cwd, shell) {
+  const unwrapped = unwrapShell(command);
+  const c = expandEnv(unwrapped);
+  for (const m of redirections(c, unwrapped !== String(command ?? '').trim() ? 'ps' : shell)) if (isGitRunsFile(unq(m[1]), cwd)) return true;
   const exeOf = (part) => String(part.words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
   // Writers and redirections are judged on the full command; only the text scan of the other programs drops `--exclude .git`.
   if (workDirs(c, cwd).some((part) => WRITERS.test(exeOf(part)) && !DELETERS.test(exeOf(part)) && targetsOf(exeOf(part), part.words.slice(1)).some((t) => isGitRunsFile(bare(t), part.dir)))) return true;

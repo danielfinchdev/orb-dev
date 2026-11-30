@@ -1,0 +1,145 @@
+// Guard false positives (3.8.17): `=>` and `>` inside text taken as redirection, `shutdown` named as an argument of a search,
+// relative paths after a `cd`, and a search pattern taken as a path. Each fix has the legitimate case that now passes and the
+// look-alikes that still ask or deny.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { decide, writesProjectFile } from '../src/domain/security/guard.mjs';
+import { redirections } from '../src/domain/security/guard/redirects.mjs';
+
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'orb-falsos-')));
+const project = path.join(tmp, 'proj');
+fs.mkdirSync(project, { recursive: true });
+const internal = path.join(tmp, 'Orb', 'core');
+fs.mkdirSync(internal, { recursive: true });
+
+const ctx = (extra = {}) => ({ cwd: project, projectDir: project, internalDir: internal, lang: 'en', ...extra });
+const run = (permission, command, { tool = 'Bash', ...extra } = {}) => decide({ permission, tool, kind: 'execute', command, ...ctx(extra) }).decision;
+// one command in the levels that read it: Auto, Preguntar (editar) and the read-only «probar»
+const levels = (command, extra) => ({ auto: run('auto', command, extra), editar: run('editar', command, extra), probar: run('probar', command, extra) });
+const OK = { auto: 'allow', editar: 'allow', probar: 'allow' };
+
+// ---- item 2: `>` inside text
+const OUT = String.raw`C:\outside\f`;
+const NIX = '/outside/f';
+const LEGIT = [
+  ['single quotes', String.raw`echo 'a => C:\outside\f'`],
+  ['single quotes, posix', `echo 'a => ${NIX}'`],
+  ['double quotes', String.raw`echo "a => C:\outside\f"`],
+  ['rg pattern', `rg -n '=> ${NIX}' src`],
+  ['grep pattern', String.raw`grep -n "=> C:\outside\f" src/a.rs`],
+  ['git commit message', `git commit -m "feat: map a => ${NIX}"`],
+  ['node -e', `node -e "const f = x => ${NIX}; console.log(f)"`],
+  ['two strings', `echo 'a => ${NIX}' 'b => ${NIX}'`],
+  ['PowerShell doubled quote', String.raw`Write-Output 'it''s => C:\outside\f'`],
+  ['quoted heredoc to node', `node - <<'EOF'\nconst f = x => ${NIX};\nEOF`],
+  ['quoted heredoc to cat piped to node', `cat <<'EOF' | node -\nconst f = x => ${NIX};\nEOF`],
+  ['unquoted heredoc without substitution', `cat <<EOF\na => ${NIX}\nEOF`],
+  ['<<-EOF with tabs', `cat <<-'EOF'\n\ta => ${NIX}\n\tEOF`],
+  ['heredoc then a command', `node - <<'EOF'\nconst f = x => ${NIX};\nEOF\nnpm test`],
+  ['assignment', `x='a => ${NIX}'; echo "$x" | node -`],
+];
+for (const [name, command] of LEGIT) test(`3.8.17 texto: ${name} no es una redirección`, () => assert.deepEqual(levels(command), OK, command));
+
+const HERE_STRING = (body, close = "'@") => `$s = @'\n${body}\n${close}\n$s | node -`;
+test('3.8.17 texto: here-string de PowerShell (Bash y PowerShell)', () => {
+  const body = String.raw`Err(e) => tracing::warn!(%bot_id, C:\outside\f`;
+  assert.deepEqual(levels(HERE_STRING(body), { tool: 'PowerShell' }), OK);
+  assert.deepEqual(levels(HERE_STRING(body), { tool: 'Bash' }), OK); // no quote in the body: both readings agree
+  assert.deepEqual(levels(`@'\n${body}\n'@ | node -`, { tool: 'PowerShell' }), OK);
+  assert.deepEqual(levels(`@"\n${body}\n"@ | node -`, { tool: 'PowerShell' }), OK);
+  // the wrapper Codex puts on every Windows command is unwrapped by the rules that write; the read-only one still sees a shell
+  assert.equal(run("auto", `powershell -Command "$s = @'
+${body}
+'@; $s | node -"`), "allow");
+  // a quote in the body: only PowerShell reads it as one text
+  assert.deepEqual(levels(HERE_STRING(`it's => ${NIX}`), { tool: 'PowerShell' }), OK);
+  assert.equal(run('auto', HERE_STRING(`it's => ${NIX}`), { tool: 'Bash' }), 'ask');
+});
+
+const STILL = [
+  ['plain redirect', String.raw`echo x > C:\outside\f`],
+  ['plain redirect, posix', `echo x > ${NIX}`],
+  ['single-quoted target', String.raw`echo 'a' >'C:\outside\f'`],
+  ['double-quoted target', String.raw`echo "a" > "C:\outside\f"`],
+  ['append', String.raw`echo x >> C:\outside\f`],
+  ['redirect after a text', String.raw`echo 'a => b' > C:\outside\f`],
+  ['redirect after a text with >', String.raw`echo 'a >' > C:\outside\f`],
+  ['the text target must not swallow the redirect', String.raw`echo 'a >' > C:\outside\f 'z'`],
+  ['PowerShell all streams *>', String.raw`echo x *> C:\outside\f`],
+  ['unquoted =>', String.raw`echo a =>C:\outside\f`],
+  ['unquoted => with space', String.raw`echo a => C:\outside\f`],
+  ['unbalanced single quote', String.raw`echo 'a => b > C:\outside\f`],
+  ['unbalanced double quote', String.raw`echo "a => b > C:\outside\f`],
+  ['quote trick', String.raw`echo 'a'\''> C:\out'`],
+  ['comment with a quote', `echo hi # it's\necho 'x => ${NIX}'`],
+  ['ANSI-C quoting', String.raw`echo $'a\'> C:\outside\f'`],
+  ['line continuation before the heredoc body', `cat <<'EOF' \\\n> ${NIX}\nbody\nEOF`],
+  ['text after the terminator is shell again', `cat <<'EOF'\nx\nEOF\necho y > ${NIX}`],
+  ['indented terminator is not a terminator', `cat <<'EOF'\n x\n  EOF\n> ${NIX}\nEOF`],
+  ['unterminated heredoc', `cat <<'EOF'\nx => ${NIX}`],
+  ['substitution in an unquoted heredoc', `cat <<EOF\n$(echo a > ${NIX})\nEOF`],
+  ['substitution in a double quote', `echo "$(echo a > ${NIX})"`],
+  ['backtick in a double quote', 'echo "`echo a > ' + NIX + '`"'],
+  ['smart quotes', `echo ‘a => ${NIX}’`],
+  ['here-string closed away from column 0', `$s = @'\na => ${NIX}\n '@\n$s | node -`],
+  ['here-string opener inside a string', `echo "@'" > ${NIX}`],
+  ['bash heredoc', `bash <<'EOF'\necho a > ${NIX}\nEOF`],
+  ['sh heredoc', `sh <<'EOF'\necho a > ${NIX}\nEOF`],
+  ['bash -c', `bash -c 'echo a > ${NIX}'`],
+  ['bash -c with =>', `bash -c "echo a => ${NIX}"`],
+  ['sh -c', `sh -c "echo a > ${NIX}"`],
+  ['powershell -Command', `powershell -Command "echo a => ${OUT}"`],
+  ['pwsh -c', `pwsh -c 'echo a => ${OUT}'`],
+  ['cmd /c', `cmd /c "echo a > ${OUT}"`],
+  ['wsl', `wsl sh -c 'echo a > ${NIX}'`],
+  ['ssh', `ssh host 'echo a > ${NIX}'`],
+  ['piped to bash', `echo 'echo a > ${NIX}' | bash`],
+  ['piped to sh through cat', `cat <<'EOF' | sh\necho a > ${NIX}\nEOF`],
+  ['piped to iex', `echo 'echo a > ${OUT}' | iex`],
+  ['iex', `iex 'echo a => ${OUT}'`],
+  ['Invoke-Expression', `Invoke-Expression "echo a => ${OUT}"`],
+  ['eval', `eval 'echo a > ${NIX}'`],
+  ['source', `echo 'a > ${NIX}' > x.sh; source x.sh`],
+  ['xargs sh -c', `echo a | xargs sh -c 'echo > ${NIX}'`],
+  ['Start-Process -ArgumentList', `Start-Process cmd -ArgumentList '/c echo a > ${OUT}'`],
+  ['find -exec sh -c', `find . -exec sh -c 'echo a > ${NIX}' \\;`],
+  ['quoted shell name', `'bash' -c 'echo a > ${NIX}'`],
+  ['shell name split by quotes', `ba''sh -c 'echo a > ${NIX}'`],
+  ['shell in a variable', `$sh -c 'echo a > ${NIX}'`],
+  ['unknown program gets the text', `./run.sh 'a => ${NIX}'`],
+  ['git with an alias that runs shell', `git -c alias.x='!sh -c "echo a > ${NIX}"' x`],
+  ['rg --pre', `rg --pre 'cmd => ${NIX}' x src`],
+  ['node code that starts a program', `node -e "require('child_process').execSync('echo a > ${NIX}')"`],
+  ['python code that starts a program', `python -c "import os; os.system('echo a > ${NIX}')"`],
+];
+for (const [name, command] of STILL) {
+  test(`3.8.17 texto: ${name} sigue preguntando`, () => {
+    for (const tool of ['Bash', 'PowerShell']) {
+      assert.equal(run('auto', command, { tool }), 'ask', `${tool}: ${command}`);
+      assert.equal(run('editar', command, { tool }), 'ask', `${tool}: ${command}`);
+    }
+  });
+}
+test('3.8.17 texto: en solo lectura («probar») una redirección real a un archivo del proyecto sigue pidiendo', () => {
+  for (const c of ['echo x > notes.md', `echo 'a => b' > notes.md`, `cat <<'EOF' > notes.md\na => b\nEOF`, `echo a >notes.md`])
+    assert.equal(run('probar', c), 'ask', c);
+  assert.equal(run('probar', `echo 'a => b'`), 'allow');
+  assert.equal(run('probar', `node - <<'EOF'\nconst f = x => y;\nEOF`), 'allow');
+  assert.equal(run('probar', `rg -n '=> x' src | head -20`), 'allow');
+});
+test('3.8.17 texto: bajo «total» y «leer» el veredicto no cambia', () => {
+  assert.equal(run('total', `echo 'a => ${NIX}'`), 'allow');
+  assert.equal(run('leer', `echo 'a => ${NIX}'`), 'deny');
+});
+test('3.8.17 texto: un comando de 20 000 caracteres se juzga en menos de 300 ms', () => {
+  const big = [`echo 'a => ${NIX}' `.repeat(900), `cat <<'EOF'\n${'x => y\n'.repeat(1500)}EOF`, `echo "${'a > b '.repeat(4000)}"`, `${"'".repeat(20000)}`, `@'\n${'a => b\n'.repeat(3000)}'@`];
+  // the exemption itself (the other rules of the guard take their own time on such commands)
+  for (const c of big) {
+    const t = Date.now();
+    for (const shell of [undefined, 'ps']) { redirections(c, shell); writesProjectFile(c, shell); }
+    assert.ok(Date.now() - t < 300, c.slice(0, 20) + ': ' + (Date.now() - t) + ' ms');
+  }
+});
