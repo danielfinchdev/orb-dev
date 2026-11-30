@@ -36,7 +36,7 @@ test('silenciado: ningún aviso', () => {
 });
 
 test('el permiso de un agente se contesta (sessions.approve); una tarea se aprueba en la app', () => {
-  const ap = buildNote({ chat: orbChat, line: { role: 'system', body: 'Quiere ejecutar npm test', meta: { kind: 'task-approval', session: 'abc', request: 'r1', status: 'pending' } }, preview: 'chat', words });
+  const ap = buildNote({ chat: orbChat, line: { role: 'system', body: 'Quiere ejecutar npm test', meta: { kind: 'task-approval', session: 'abc', request: 'r1', status: 'pending', detail: 'npm test' } }, preview: 'chat', words });
   assert.equal(ap.kind, 'approval');
   assert.deepEqual(actionRoute(ap, 'allow'), { call: ['sessions.approve', { id: 'abc', request: 'r1', decision: 'allow' }] });
   assert.deepEqual(actionRoute(ap, 'deny'), { call: ['sessions.approve', { id: 'abc', request: 'r1', decision: 'deny' }] });
