@@ -56,6 +56,7 @@ export function resolveTarget(word, dir) {
   if (local) p = local;
   else if (p.startsWith('\\\\') || p.startsWith('//')) return null;
   if (/[$%]/.test(p)) return null; // a variable the shell would expand
+  if (/^[A-Za-z]:$/.test(p)) p += '\\'; // /c is the root of C:, not the folder this drive was last left in
   if (!path.isAbsolute(p) && !path.win32.isAbsolute(p)) { if (!dir) return null; p = path.resolve(dir, p); }
   return norm(realOf(p));
 }
@@ -70,13 +71,15 @@ const COPY_DEST = /^(cp|copy|copy-item|cpi|xcopy)$/i;
 // Programs that only look: a part of a command that runs in a folder outside the project with one of these is fine.
 const LOOKERS = /^(ls|dir|cat|type|more|less|head|tail|wc|get-childitem|gci|get-content|gc|get-item|gi|select-string|sls|rg|grep|findstr|find|tree|pwd|echo|write-output|write-host|test-path|resolve-path|get-location|where|which|stat|file|du|cd|chdir|pushd|popd|set-location|sl|push-location|pop-location)$/i;
 const WIN_TOOLS = /^(xcopy|robocopy|copy|move|del|erase|rd|rmdir|md|mkdir|ren|rename|attrib|icacls|takeown|mklink)$/i;
-const targetsOf = (exe, ws) => {
+// shell: where `bash` is the tool, a word like /tmp or /c given to rm, rmdir, mv or cp is a path, not a switch.
+const targetsOf = (exe, ws, shell = null) => {
   const args = []; let dest = null;
+  const slashIsPath = shell === 'bash' && /^(rm|rmdir|mv|cp)$/i.test(exe);
   for (let i = 0; i < ws.length; i++) {
     if (/^-(destination|d|t|target-directory)$/i.test(ws[i]) && COPY_DEST.test(exe)) { dest = ws[i + 1] ?? null; i++; continue; }
     if (/^-(value|encoding|itemtype|type|filter|include|exclude|erroraction|ea|newname)$/i.test(ws[i])) { i++; continue; }
     // cmd tools take /X and /X:value (`xcopy /EXCLUDE:list`) as switches, never as a destination
-    if (/^-/.test(ws[i]) || /^\/[a-z0-9:]{1,8}$/i.test(ws[i]) || (WIN_TOOLS.test(exe) && /^\/[a-z]+(:.*)?$/i.test(ws[i]))) continue;
+    if (/^-/.test(ws[i]) || (!slashIsPath && /^\/[a-z0-9:]{1,8}$/i.test(ws[i])) || (!slashIsPath && WIN_TOOLS.test(exe) && /^\/[a-z]+(:.*)?$/i.test(ws[i]))) continue;
     args.push(ws[i]);
   }
   if (COPY_DEST.test(exe)) return dest ? [dest] : args.length > 1 ? args.slice(-1) : [];
@@ -109,7 +112,7 @@ function gitPointsElsewhere(g, dir, roots) {
   return null;
 }
 // gitOnly: a read-only task writes nothing else outside (build folders are judged by writesBuildOutside); only git in another repository is.
-export function writesOutside(command, cwd, roots, redirectText = command, gitOnly = false) {
+export function writesOutside(command, cwd, roots, redirectText = command, gitOnly = false, shell = null) {
   if (!roots) return null;
   const c = expandEnv(unwrapShell(command));
   const rt = expandEnv(unwrapShell(redirectText));
@@ -140,7 +143,7 @@ export function writesOutside(command, cwd, roots, redirectText = command, gitOn
     // only a variable of the command's own ($f, $_.FullName), never the shell's folders ($PROFILE,
     // $env:X, [Environment]::GetFolderPath…), and only when every path the command names is inside the project
     // (`$f = "C:\Users\…\.gitconfig"; Add-Content $f` or `gci ~ | % { Add-Content $_.FullName }` still ask).
-    for (const t of targetsOf(exe, part.words.slice(1))) { if (here && !DELETERS.test(exe) && ownVariable(t, c, part.dir, roots)) continue; if (!insideFrom(t, part, roots, cwd)) return { what: t }; }
+    for (const t of targetsOf(exe, part.words.slice(1), shell)) { if (here && !DELETERS.test(exe) && ownVariable(t, c, part.dir, roots)) continue; if (!insideFrom(t, part, roots, cwd)) return { what: t }; }
   }
   return null;
 }
