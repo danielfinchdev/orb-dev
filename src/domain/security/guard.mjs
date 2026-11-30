@@ -22,7 +22,7 @@ import { translate } from '../../shared/i18n.mjs';
 import { ctx } from '../../platform/context.mjs';
 import { isRailOn, riskRailOn } from '../rules/rails.mjs';
 import { expandEnv, pathWords, unquoted } from './guard/shell-text.mjs';
-import { personalRoots } from './guard/roots.mjs';
+import { personalRoots, withFsCache } from './guard/roots.mjs';
 import { deletesProjectOrGit, insideProject, isGitRunsFile, projectRoots, resolveTarget, writesGitRunsFile, writesOutside, writesProjectFile } from './guard/project-writes.mjs';
 import { copiesClosedParent, linkIntoCore, runsSkillScript, searchesClosedParent, touchesInternal } from './guard/core-access.mjs';
 import { aliasesDrive, cleansIgnored, escalates, readsCredentialStore, risksOf, runsAdb } from './guard/risks.mjs';
@@ -71,7 +71,9 @@ function namesPersonal({ command, paths, patterns, cwd }) {
 // projectDir: the project's folder (the chat's or the task's, or its isolated copy; null in a chat without a
 // project; not given: cwd). userAsked: what the user's own message for this turn or task asked for in so many words
 // (['publish']: «súbelo», «haz push»), never taken from an agent's text (src/domain/security/approval.mjs › askedByUser).
-export function decide({ permission = 'editar', tool, kind, command = '', paths = [], patterns = [], internalDir, cwd, lang = 'es', android = false, projectDir, userAsked = [] }) {
+// The checks look at the same paths over and over (real path, volume id), so one call keeps what it has found (guard/roots.mjs).
+export const decide = (action) => withFsCache(() => decideNow(action));
+function decideNow({ permission = 'editar', tool, kind, command = '', paths = [], patterns = [], internalDir, cwd, lang = 'es', android = false, projectDir, userAsked = [] }) {
   const T = (k) => translate(lang, `msg.guard.${k}`);
   const cls = toolClass(tool, kind);
   const text = [command, ...paths, ...patterns].join(' ');
