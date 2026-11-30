@@ -11,10 +11,12 @@
 //   SINPREGUNTA  announces FAKE_CMD and runs it unasked (SALIDA: with output; FIN: only its end; MUDA: nothing; TURNO:
 //            the turn just ends)
 // FAKE_HOOKS: hooks/list answers with the hook of the command line («otro»: without it; «error»: an error, as an older Codex).
+// FAKE_SANDBOX: JSON put as the effective "sandbox" in the answer of thread/start, resume and fork (a string or an object).
 // Every message received (and the command line) goes to FAKE_LOG when it is set.
 import fs from 'node:fs';
 import readline from 'node:readline';
 
+const sandbox = process.env.FAKE_SANDBOX ? { sandbox: JSON.parse(process.env.FAKE_SANDBOX) } : {};
 const log = (m) => { if (process.env.FAKE_LOG) fs.appendFileSync(process.env.FAKE_LOG, `${JSON.stringify(m)}\n`); };
 // FAKE_ONE_CHUNK: everything written in one go (the answer to turn/start and the whole turn), as a busy pipe delivers it.
 let pending = null;
@@ -94,9 +96,9 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     const hooks = process.env.FAKE_HOOKS === 'otro' ? [] : [{ key: 'sesion:pre_tool_use:0:0', source: 'sessionFlags', command, currentHash: 'sha256:falso' }];
     return write({ id, result: { data: [{ cwd: params.cwds?.[0], hooks }] } });
   }
-  if (method === 'thread/start') { threadId = 'hilo-nuevo'; return write({ id, result: { thread: { id: threadId }, model: params.model ?? 'gpt-falso' } }); }
+  if (method === 'thread/start') { threadId = 'hilo-nuevo'; return write({ id, result: { thread: { id: threadId }, model: params.model ?? 'gpt-falso', ...sandbox } }); }
   if (method === 'thread/resume' && process.env.FAKE_RESUME_ERROR) return write({ id, error: { code: -32600, message: process.env.FAKE_RESUME_ERROR } });
-  if (method === 'thread/resume') { threadId = params.threadId; return write({ id, result: { thread: { id: threadId }, model: 'gpt-falso' } }); }
+  if (method === 'thread/resume') { threadId = params.threadId; return write({ id, result: { thread: { id: threadId }, model: 'gpt-falso', ...sandbox } }); }
   if (method === 'thread/fork') { threadId = `copia-de-${params.threadId}`; return write({ id, result: { thread: { id: threadId }, model: 'gpt-falso' } }); }
   if (method === 'turn/start') { const turnId = `turno-${++n}`; write({ id, result: { turn: { id: turnId } } }); return void turn(turnId, params.input?.[0]?.text ?? ''); }
   // 3.6: compaction of the thread: answers at once, then works as a turn of its own with a contextCompaction item.

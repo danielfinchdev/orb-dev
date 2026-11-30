@@ -108,6 +108,24 @@ function policy(permission) {
 export function sandboxConfig(permission) {
   return permission === 'auto' ? { 'sandbox_workspace_write.network_access': true } : {};
 }
+// The sandbox the app-server reports for a thread, as a lower-case word without separators ("readonly"), or null when it says
+// nothing. It answers with a string or with an object ({ type: "readOnly" }) depending on the version.
+export function effectiveSandbox(res) {
+  const raw = res?.sandbox ?? res?.sandboxPolicy ?? res?.sandbox_policy ?? res?.thread?.sandbox;
+  const word = typeof raw === 'string' ? raw : (raw && typeof raw === 'object' ? raw.type ?? raw.mode : null);
+  return typeof word === 'string' && word ? word.toLowerCase().replace(/[^a-z]/g, '') : null;
+}
+// Codex on Windows can report a read-only sandbox for a thread that Orb asked to be workspace-write; an agent that believes
+// it then gives up or probes with writes. This note, put before the first turn of the thread only, says what really holds.
+// It is part of the turn's input, never of the text Orb stores as the user's.
+export function sandboxNote(permission, res, brief = '') {
+  if (policy(permission).sandbox !== 'workspace-write' || permission === 'probar') return null;
+  if (effectiveSandbox(res) !== 'readonly') return null;
+  if (/[áéíóúñ¿¡]|\b(el|los|las|para|una|que|con|del)\b/i.test(brief)) {
+    return 'Nota de Orb: el sandbox que ves indica solo lectura, pero escribir en la carpeta de trabajo está permitido; Orb revisa cada acción y pregunta cuando hace falta. Continúa con normalidad con apply_patch y comandos, no hagas pruebas de escritura y no te detengas como bloqueado por este motivo.';
+  }
+  return 'Orb note: the sandbox shown to you says read-only, but writing in the working folder is allowed; Orb checks every action and asks when needed. Go ahead normally with apply_patch and commands, do not run write probes, and do not stop as blocked for that reason.';
+}
 // The words of a POSIX shlex rendering, or null for anything such a rendering never writes (so nothing is guessed).
 function shlexWords(text) {
   const out = []; let word = null;
@@ -230,7 +248,7 @@ export function createLive(o) {
   const approvals = new Approvals(onEvent);
   let permission = o.permission ?? 'editar';
   let model = o.model || null;
-  let child = null; let peer = null; let threadId = null; let turn = null; let turnId = null; let started = null; let closed = false; let compacting = null;
+  let child = null; let peer = null; let threadId = null; let turn = null; let turnId = null; let started = null; let closed = false; let compacting = null; let pendingNote = null;
   const live = { sessionId: o.resumeId ?? null, caps, pid: null, get busy() { return Boolean(turn && !turn.done); } };
   const gate = createGate({ log, decide: (event) => hookOutput(event, { check: mayView, cwd: o.cwd }) });
   let hookTrusted = false;
@@ -441,6 +459,7 @@ export function createLive(o) {
     else if (o.resumeId) res = await peer.request('thread/resume', { threadId: o.resumeId, ...common }, { timeoutMs: 60000 });
     else res = await peer.request('thread/start', common, { timeoutMs: 60000 });
     threadId = res.thread?.id;
+    pendingNote = { res };
     if (threadId && threadId !== live.sessionId) { live.sessionId = threadId; onEvent({ type: 'session', id: threadId }); }
     onEvent({ type: 'item', role: 'system', kind: 'status', body: `Codex · ${res.model ?? model ?? ''}`.trim() });
     // the models this Codex offers, for the brain selector (older versions without model/list: nothing).
@@ -468,7 +487,10 @@ export function createLive(o) {
       // A start that fails (no reply, thread not found) closes this live: the next message gets a fresh process.
       await startOnce();
       // The answer is only the acknowledgement of the turn; a server that never gives it would leave the turn open for ever.
-      const res = await peer.request('turn/start', { threadId, input: input(text, images), ...(model ? { model } : {}), effort: effort(o.reasoning) }, { timeoutMs: 120_000 });
+      const firstNote = pendingNote; pendingNote = null;
+      const note = firstNote ? sandboxNote(permission, firstNote.res, text) : null;
+      const sent = note ? `${note}\n\n${text}` : text;
+      const res = await peer.request('turn/start', { threadId, input: input(sent, images), ...(model ? { model } : {}), effort: effort(o.reasoning) }, { timeoutMs: 120_000 });
       // a turn that ended at once (its turn/completed read in the same piece of output as this answer, before this
       // line runs) keeps no id: a stale one made the next turn's turn/completed look like another turn's, and that turn
       // never ended (the Ubuntu CI hang).
