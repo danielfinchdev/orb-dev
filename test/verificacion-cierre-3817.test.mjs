@@ -1,5 +1,5 @@
 // 3.8.17: a verification that ends with failures (or without the verdict it was asked for) keeps back what waits for
-// it until the user accepts it.
+// it until the user accepts it; a task that wrote nothing and was never closed by its agent waits for review.
 import { tempHome } from './helpers.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,6 +9,8 @@ import { execFileSync } from 'node:child_process';
 import { Board } from '../src/domain/tasks/board.mjs';
 import { Scheduler } from '../src/engine/scheduler/index.mjs';
 import { verdictOf, isVerification } from '../src/domain/tasks/verdict.mjs';
+import { prepareWorkdir } from '../src/domain/tasks/checkpoints.mjs';
+import { ctx } from '../src/platform/context.mjs';
 
 let t; let board; let facts; let sched;
 const runners = [];
@@ -124,4 +126,68 @@ test('with no dependants waiting nobody is told', () => {
   facts.length = 0;
   sched.holdOnVerdict(finishedWith(check.id, 'VEREDICTO: CON FALLOS'));
   assert.deepEqual(facts, []);
+});
+
+// ---- B: a task its agent never closed
+
+const ended = { code: 0, state: { final: 'te cuento lo que haré', text: 'te cuento lo que haré', isError: false }, stderr: '', stopped: false, timedOut: false, limit: null };
+const folderTask = (p, extra = {}) => {
+  const task = mk(p, 'Trabajo', extra);
+  sched.folderWorkspace(board.task(task.id), board.project(p.name));
+  board.patch(task.id, { status: 'running', pid: 4242, workdir: p.dir }, 'orb', 'task.launched');
+  return board.task(task.id);
+};
+const finish = async (id) => { sched.running.set(id, { sessionId: 's', agent: 'claude' }); await sched.finish(id, ended); };
+
+test('a writing task never closed that changed no file waits for review and holds its dependants', async () => {
+  const p = repo(); const task = folderTask(p); const next = mk(p, 'Sigue', { depends_on: [task.id] });
+  await finish(task.id);
+  assert.equal(board.task(task.id).status, 'blocked');
+  assert.ok(board.heldInfo(board.task(task.id)), 'a hold the user can accept');
+  assert.equal(board.depsDone(board.task(next.id)), false);
+  board.patch(task.id, { status: 'done' }, 'usuario', 'task.review_accepted');
+  assert.equal(board.depsDone(board.task(next.id)), true);
+});
+
+test('a task never closed that did change files, or a read-only one, stays done', async () => {
+  const p = repo();
+  const wrote = folderTask(p); fs.writeFileSync(path.join(p.dir, 'nuevo.txt'), 'n\n');
+  await finish(wrote.id);
+  assert.equal(board.task(wrote.id).status, 'done');
+  const reader = folderTask(p, { readonly: true });
+  await finish(reader.id);
+  assert.equal(board.task(reader.id).status, 'done');
+  const review = folderTask(p, { review_of: wrote.id, readonly: true });
+  await finish(review.id);
+  assert.equal(board.task(review.id).status, 'done');
+});
+
+test('a task closed by its agent is not held even with no files', async () => {
+  const p = repo(); const task = folderTask(p);
+  board.patch(task.id, { status: 'done', result: 'nada que cambiar: ya estaba' }, 'orb', 'task.updated');
+  await finish(task.id);
+  assert.equal(board.task(task.id).status, 'done');
+});
+
+test('a copy (isolated) task that wrote nothing is held; one that wrote is not; no repository keeps today', async () => {
+  const p = repo();
+  const copy = (file) => {
+    const task = mk(p, `copia ${file ?? 'vacía'}`, { mode: 'aislada' });
+    const wt = prepareWorkdir(board.task(task.id), board.project(p.name), ctx.paths.worktrees);
+    if (file) fs.writeFileSync(path.join(wt.workdir, file), 'n\n');
+    board.patch(task.id, { status: 'running', pid: 4242, branch: wt.branch, workdir: wt.workdir }, 'orb', 'task.launched');
+    return task;
+  };
+  const empty = copy(null); const wrote = copy('c.txt');
+  await finish(empty.id); await finish(wrote.id);
+  assert.equal(board.task(empty.id).status, 'blocked');
+  assert.equal(board.task(wrote.id).status, 'done');
+  // a folder that is not a repository: the answer is unknown and the task stays done
+  const plain = path.join(t.home, 'web', 'sinrepo'); fs.mkdirSync(plain, { recursive: true });
+  board.addProject({ name: 'sinrepo', path: plain }, 'usuario', { fromUser: true });
+  const noGit = board.createTask({ project: 'sinrepo', title: 'Sin git', description: 'x', agent: 'claude' }, 'usuario');
+  sched.folderWorkspace(board.task(noGit.id), board.project('sinrepo'));
+  board.patch(noGit.id, { status: 'running', pid: 4242, workdir: plain }, 'orb', 'task.launched');
+  await finish(noGit.id);
+  assert.equal(board.task(noGit.id).status, 'done');
 });

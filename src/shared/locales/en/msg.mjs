@@ -125,6 +125,7 @@ export default {
   "msg.board.noModel": "{agent} does not have the model {model}. Available models: {models}",
   "msg.board.noProject": "project {name} does not exist",
   "msg.scheduler.autoModel": "Orb chose {model} ({tier}) with {reasoning} reasoning, for a {level} task.",
+  "msg.scheduler.noCloseNoFiles": "the agent finished without closing the task and without changing any file",
   "msg.scheduler.verdictChatFailed": "Verification #{id} ended with failures. {list} waits: it does not start until you accept it, repeat it or cancel the tasks.",
   "msg.scheduler.verdictChatNone": "Verification #{id} ended without a verdict. {list} waits: it does not start until you accept it, repeat it or cancel the tasks.",
   "msg.scheduler.verdictFailed": "the verification ended with failures: what waits for it does not start until you accept it",

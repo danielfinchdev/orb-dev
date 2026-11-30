@@ -1,6 +1,7 @@
 // Closing a task: result, automatic commit on isolated copies, safety checks, project log and notices.
 // Part of the Scheduler (index.mjs adds these methods to it).
 import fs from 'node:fs';
+import path from 'node:path';
 import { ctx, tr } from '../../platform/context.mjs';
 import { PRODUCT } from '../../shared/product.mjs';
 import { assistantName, eventKey, userName } from '../../domain/tasks/board.mjs';
@@ -87,6 +88,32 @@ export class FinishPart {
     if (phoneNoticeAllowed(board, task)) { try { this.announce({ kind: 'held', task: task.id, reasons: tr(`msg.scheduler.verdict${key}`) }); } catch (error) { this.log(`aviso #${task.id}: ${error.message}`); } }
   }
 
+  // The agent ended its turn without closing the task. A task that had to write (not read-only, not a review) and
+  // changed no file did not do its work: it waits for review instead of releasing what depends on it. Whether it changed
+  // files is read from git; where that cannot be known (no repository, a folder that is not tracked, a run in another
+  // task's copy) the answer is null and the task stays done as before. A task that did other things (messages, MCP
+  // actions) is held as well: the run data does not tell them apart reliably, and accepting it is one click.
+  async changedNoFiles(task) {
+    const { board } = this;
+    const project = board.project(task.project);
+    if (!project?.path) return null;
+    const launched = board.one("SELECT MAX(id) AS id FROM events WHERE task_id = ? AND kind = 'task.launched'", task.id)?.id ?? 0;
+    if (task.mode === 'carpeta' && !task.branch) {
+      const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+      if (task.workdir && !same(task.workdir, project.path)) return null;
+      const ev = board.one("SELECT detail FROM events WHERE task_id = ? AND kind = 'files.changed' AND id > ? ORDER BY id DESC LIMIT 1", task.id, launched);
+      return ev ? ev.detail === 'ningún archivo' : null;
+    }
+    if (!task.branch || !task.workdir || !fs.existsSync(task.workdir)) return null;
+    const g = (...args) => gitAsync(task.workdir, {}, ...args);
+    const main = (...args) => gitAsync(project.path, {}, ...args); // HEAD of the copy is its own branch: the folder's is the reference
+    const tip = (await main('rev-parse', '--verify', '--quiet', task.branch)).stdout.trim();
+    const base = board.settingJson(`isolated:${task.id}`)?.base || (await main('merge-base', task.branch, 'HEAD')).stdout.trim();
+    if (!tip || !base) return null;
+    if ((await g('status', '--porcelain=v1', '-uall')).stdout.trim()) return false; // left uncommitted: it did write
+    return tip === base;
+  }
+
   async commitIsolated(task) {
     if (!task.branch || !task.workdir || !fs.existsSync(task.workdir)) return '';
     const g = (...args) => gitAsync(task.workdir, {}, ...args);
@@ -155,7 +182,10 @@ export class FinishPart {
       const emptyResume = resumed && status === 'done' && !String(state?.text ?? '').trim();
       if (emptyResume) { status = 'blocked'; board.event(taskId, 'orb', 'task.resumed_empty', 'la tarea se reanudó y terminó sin resultado nuevo'); }
       // the agent ended its turn without closing its task (orb_update_task): taken as done, but the review is told.
-      if (status === 'done') board.event(taskId, 'orb', 'task.unconfirmed', 'el agente terminó sin cerrar la tarea con orb_update_task');
+      if (status === 'done') {
+        board.event(taskId, 'orb', 'task.unconfirmed', 'el agente terminó sin cerrar la tarea con orb_update_task');
+        if (!held && !task.readonly && !task.review_of && await this.changedNoFiles(task).catch(() => null) === true) held = tr('msg.scheduler.needsReview', { reasons: tr('msg.scheduler.noCloseNoFiles') });
+      }
       task = board.patch(taskId, { status, result: redactSecrets(task.result ?? (emptyResume ? tr('msg.scheduler.resumedNoResult', { name: PRODUCT.name }) : timedOut ? tr('msg.scheduler.timedOut', { min: ctx.config.timeoutMinutes, summary }) : summary)).slice(0, 4000), pid: null }, 'orb', 'task.finished');
       // the usage limit of one model only (Cursor's API models): that model waits, the account does not. The task
       // goes back to the queue without a model (Cursor's own choice, or another model Orb picks), not paused for hours.

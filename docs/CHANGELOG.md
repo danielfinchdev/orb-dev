@@ -23,6 +23,7 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 - The guard no longer asks for two kinds of harmless commands, each matched by a closed grammar (anything else keeps its old verdict): the `>` inside the body of a quoted heredoc fed to `node -` or `python -` (or written to a plain source file with `cat >`) is not a redirection, and the words rg, grep or Select-String look for (`shutdown`, `reg add`, `setx`…) are not a system command.
 - "Start anyway" now starts manual tasks too, and no longer says it did when nothing started: the answer is started, waiting with the reason (for example "Claude is busy with #34; it will start when that one ends") or an error (unmet dependency, no approval, project being deleted). It still respects the per-agent and parallel limits.
 - A verification that ends with failures, or without the verdict it was asked for, no longer lets the tasks waiting for it start: they stay queued with the reason ("Verification #12 ended with failures"), Orb tells you once (chat and phone), and only you can release them by accepting that verification (or repeat it, or cancel them). Writing tasks that merely mention the words are not affected.
+- A writing task whose agent ended without closing it and that changed no file now waits for your review (accept it in one click) instead of counting as done and letting the tasks after it start. Read-only tasks, reviews, tasks the agent closed and runs where the files cannot be compared are unchanged.
 
 ## What's new in 3.8.16
 
