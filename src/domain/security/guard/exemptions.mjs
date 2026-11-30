@@ -267,6 +267,10 @@ function argsOk(prog, words) {
   return true;
 }
 
+// A search command that is one statement of rg or grep, with no pipe, separator, substitution or interpreter: its grammar
+// admits no file redirection, so a `>` in a quoted pattern (`rg '<h1>/' src`) is text, not a write.
+export const loneSearch = (command) => /^ *(?:rg|grep|egrep|fgrep) /.test(command) && !/[|;\n`$]|&&/.test(command);
+
 // Whether the whole command is read-only search/print statements. Returns { masked } (the command with the arguments of
 // the search programs replaced, to judge the «system» risk on) or null.
 export function searchExempt(command, tool) {

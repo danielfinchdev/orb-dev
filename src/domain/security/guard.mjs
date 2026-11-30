@@ -26,7 +26,7 @@ import { personalRoots, withFsCache } from './guard/roots.mjs';
 import { deletesProjectOrGit, insideProject, isGitRunsFile, projectRoots, resolveTarget, writesGitRunsFile, writesOutside, writesProjectFile } from './guard/project-writes.mjs';
 import { copiesClosedParent, linkIntoCore, runsSkillScript, searchesClosedParent, touchesInternal } from './guard/core-access.mjs';
 import { aliasesDrive, cleansIgnored, escalates, readsCredentialStore, risksOf, runsAdb } from './guard/risks.mjs';
-import { heredocExempt, searchExempt } from './guard/exemptions.mjs';
+import { heredocExempt, loneSearch, searchExempt } from './guard/exemptions.mjs';
 import { AGENT_CONFIG_IN, isAgentConfig, otherSecret, protectedHitRail } from './guard/protected-files.mjs';
 export { risksOf, riskOf, riskCategories, readsCredentialStore, escalates, aliasesDrive, runsAdb, pidKills } from './guard/risks.mjs';
 export { localPath, setGuardedRoots, guardedRootsNow, setAppRoots, appRootsNow, defaultPersonalRoots, setPersonalRoots, personalRootsNow, isOrbData } from './guard/roots.mjs';
@@ -114,8 +114,9 @@ function decideNow({ permission = 'editar', tool, kind, command = '', paths = []
   // A matching heredoc or search-only command is judged by the same rules with one narrow difference (guard/exemptions.mjs).
   const hd = cls === 'exec' ? heredocExempt(command, tool) : null;
   // only the redirection rules read the command without a heredoc's body; every other rule sees all of it
-  const asRedirected = hd ? hd.stripped : command;
+  let asRedirected = hd ? hd.stripped : command;
   const search = cls === 'exec' ? searchExempt(command, tool) : null;
+  if (search && loneSearch(command)) asRedirected = '';
   let allRisks = cls === 'exec' ? risksOf(command, lang) : [];
   if (search && !risksOf(search.masked, lang).some((r) => r.category === 'system')) allRisks = allRisks.filter((r) => r.category !== 'system');
   const risks = allRisks.filter((r) => !railsRelax || r.category === 'diskWipe' || riskRailOn(r.category));

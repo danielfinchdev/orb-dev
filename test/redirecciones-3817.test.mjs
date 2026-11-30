@@ -89,14 +89,25 @@ test('3.8.17 redirection: what is left after the closers must be exactly a null 
   }
 });
 
-// ---- a digit is an fd only at the start of a word; inside a quoted string a `>` after a word ending in a digit is text
-test('3.8.17 redirection: `>` after a word ending in a digit inside quotes is text, unquoted it is judged', () => {
-  for (const cmd of ["rg '<h1>/' src", 'git log --format="%an <%ae1>"', 'node -e "console.log(1>0)"']) {
-    assert.equal(writesProjectFile(cmd), false, cmd);
-    for (const p of ['auto', 'editar', 'probar']) assert.equal(run(p, cmd), 'allow', `${p}: ${cmd}`);
+// ---- every `>` is a redirection, quoted or not, whatever precedes it: a string run by another shell writes the file
+test('3.8.17 redirection: a `>` after a digit glued to a word inside quotes is still a write', () => {
+  for (const cmd of [`bash -c "echo a1>${O}"`, `eval "echo a1>${O}"`, `cmd //c "echo a1>C:/outside-orb-redir/f"`, `bash -c "cat f1>.git/hooks/pre-commit"`]) {
+    for (const p of ['auto', 'editar', 'probar']) assert.equal(run(p, cmd), 'ask', `${p}: ${cmd}`);
+  }
+  for (const cmd of [`cmd /c "echo a1>${W}"`, `iex "echo a1>${W}"`, `powershell -Command "echo a1>${W}"`]) {
+    for (const p of ['auto', 'editar', 'probar']) assert.equal(run(p, cmd, 'PowerShell'), 'ask', `${p}: ${cmd}`);
   }
   assert.equal(writesProjectFile('echo a1>O'), true);
   for (const p of ['auto', 'editar']) assert.equal(run(p, `echo a1>${O}`), 'ask', p);
+});
+// the one cost kept low: a lone rg or grep (no interpreter, pipe, substitution or separator) has a `>` only in its pattern
+test('3.8.17 redirection: a lone rg or grep with a `>` in its pattern stays allowed', () => {
+  for (const cmd of ["rg '<h1>/' src", "grep -rn '<h1>/' src", "rg '<h1>/' src 2>/dev/null"]) {
+    for (const p of ['auto', 'editar', 'probar']) assert.equal(run(p, cmd), 'allow', `${p}: ${cmd}`);
+  }
+  for (const cmd of [`rg '<h1>/' src; echo a1>${O}`, `rg "x$(echo a1>${O})" src`, `rg x src && echo a1>${O}`, `node -e "log(1>0)"; echo a1>${O}`]) {
+    for (const p of ['auto', 'editar']) assert.equal(run(p, cmd), 'ask', `${p}: ${cmd}`);
+  }
 });
 test('3.8.17 redirection: quotes do not hide a redirection the shell would run', () => {
   for (const cmd of [`echo "'"; echo a1>${O}`, `echo '"'; echo a1>${O}`, `echo \\"; echo a1>${O}`, `echo "$(echo a1>${O})"`, `echo 'x'; echo a1>${O}`, `echo "x" a1>${O}`, `echo a2>${O} 'x'`, `echo it's; echo a1>${O} ;'`]) {

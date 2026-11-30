@@ -17,31 +17,9 @@ const REDIRECT = />>?(?:\||&(?![\d-]))?\s*("[^"]+"|'[^']+'|[^\s|&;<>]+)/g;
 // The target may carry what closes the construct around it (`$(ls 2>/dev/null)`, `'npm test 2>/dev/null'`): those are
 // cut before comparing, and what is left must be exactly a null device.
 const isNullTarget = (t) => NULLISH.test(String(t).replace(/[)"'`}\],]+$/, ''));
-// Whether the text before `at` leaves it inside a quoted string of its own line, read the way Bash and PowerShell read
-// quotes. Anything that makes the two differ (an escape, a backtick, a `$(` inside double quotes) counts as outside.
-function insideQuotes(text, at) {
-  const pre = text.slice(text.lastIndexOf('\n', at - 1) + 1, at);
-  if (/[\\`]/.test(pre)) return false;
-  let q = null; let open = 0;
-  for (let i = 0; i < pre.length; i++) {
-    const ch = pre[i];
-    if (q) { if (ch === q) q = null; continue; }
-    // a quote glued to the end of a word (`it's`) is literal in PowerShell: only one that starts a word opens a string
-    if ((ch === '"' || ch === "'") && (i === 0 || !/\w/.test(pre[i - 1]))) { q = ch; open = i; }
-  }
-  return q !== null && !(q === '"' && pre.slice(open).includes('$('));
-}
-// The targets of the redirections of a text. A `>` that follows a digit glued to a word or a parenthesis (`<h1>/`, `%ae1>`,
-// `log(1>0)`) inside a quoted string is the string's own character, not a redirection (an fd is a digit at the start of a
-// word and is judged, quoted or not).
-function redirectTargets(text) {
-  const out = [];
-  for (const m of text.matchAll(REDIRECT)) {
-    if (/[\w(]\d$/.test(text.slice(Math.max(0, m.index - 2), m.index)) && insideQuotes(text, m.index)) continue;
-    out.push(m[1]);
-  }
-  return out;
-}
+// The targets of the redirections of a text: every `>` is one, whatever precedes it and whether it is quoted (a quoted
+// `bash -c "echo a1>f"` writes f). Only a lone search command is read differently, by its caller (guard.mjs).
+const redirectTargets = (text) => [...text.matchAll(REDIRECT)].map((m) => m[1]);
 // `redirectText`: the command as the redirections are read from (a quoted heredoc's body dropped); every other rule reads the whole command.
 export function writesProjectFile(command, redirectText = command) {
   const c = String(command ?? '');
