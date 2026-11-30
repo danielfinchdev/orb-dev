@@ -97,6 +97,7 @@ export function insideFrom(t, part, roots, cwd) {
   const dirs = part?.alts?.length ? part.alts : [part?.dir ?? cwd];
   return dirs.every((d) => insideProject(t, d, roots));
 }
+const unglue = (w) => String(w).replace(/["'`]/g, '').replace(/^[,;]+|[,;]+$/g, '');
 // The part of the text a redirection sits in (with the folders it may run in); when none is found, all of them together.
 export function partAt(parts, at) {
   const own = parts.find((p) => p.words.length && p.at <= at && at < p.end);
@@ -126,8 +127,12 @@ export function writesOutside(command, cwd, roots, redirectText = command, gitOn
   for (const part of cparts) {
     if (!part.words.length) continue;
     const exe = String(part.words[0]).replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
-    const here = Boolean(part.dir) && insideProject(part.dir, null, roots);
-    const g = parseGit(part.rawWords);
+    // Inside the project only when no cd may have left it elsewhere: a cd that cannot be placed (command cd, $VAR) or that
+    // may fail leaves other folders in alts, and any of them outside counts.
+    const here = Boolean(part.dir) && insideProject(part.dir, null, roots) && !part.unknown && (part.alts ?? []).every((d) => insideProject(d, null, roots));
+    // the words as the shell reads them: quotes, backticks and commas glued to the program or its options do not change what runs
+    const g = parseGit(part.rawWords.map(unglue));
+    if (!g && exe === 'git') return { what: part.dir ?? exe }; // git that cannot be read: it asks
     if (g) {
       // git in another repository (a folder outside the project by cd, -C, --git-dir, GIT_DIR…): only forms known to read
       const pointed = gitPointsElsewhere(g, part.dir, roots);

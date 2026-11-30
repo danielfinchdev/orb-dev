@@ -71,3 +71,20 @@ test('3.8.17 git elsewhere: the parser reads options, prefixes and wrappers', ()
   assert.equal(gitReadsOnly(parseGit(['git', '-c', 'a=b', 'status'])), false);
   assert.equal(gitReadsOnly(parseGit(['GIT_EXTERNAL_DIFF=x', 'git', 'diff'])), false);
 });
+
+// git hidden by quotes, backticks, commas or a wrapper's own quoting, and a cd that may not have run
+test('git written with glued quotes, backticks or commas, or inside a shell string, asks like the plain form', () => {
+  for (const g of ['commit -m x', 'add .', 'checkout main', 'pull', 'merge x', 'push']) {
+    for (const c of [
+      `bash -c "git -C ${O} ${g}; ls"`, `cmd /c "git -C ${O} ${g} & dir"`, `"C:/Program Files/Git/bin/bash.exe" -c "git -C ${O} ${g}; git status"`,
+      `\`git -C ${O} ${g}\``, `git, -C ${O} ${g}`, `"git" -C ${O} ${g}`, `git "-C" ${O} ${g}`, `'git' '-C' '${O}' ${g}`,
+    ]) for (const p of ['auto', 'editar']) for (const tool of ['Bash', 'PowerShell']) assert.equal(run(p, c, tool), 'ask', `${p} ${tool} ${c}`);
+  }
+  assert.equal(run('auto', `bash -c "git -C ${O} log; ls"`), 'allow', 'a read still passes inside a shell string');
+});
+test('a cd that cannot be placed leaves the later part outside the project: it asks', () => {
+  for (const p of ['auto', 'editar']) for (const tool of ['Bash', 'PowerShell']) {
+    assert.equal(run(p, 'command cd nosuch; cd ../other; node x.js', tool), 'ask', `${p} ${tool}`);
+    assert.equal(run(p, 'cd $NOWHERE; node x.js', tool), 'ask', `${p} ${tool} variable`);
+  }
+});
