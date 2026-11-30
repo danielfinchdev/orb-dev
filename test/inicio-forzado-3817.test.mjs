@@ -168,3 +168,11 @@ test('with no account usable now the reason says so instead of naming a holder',
   } finally { ctx.config.perAgent = limit; }
   assert.ok(sched);
 });
+
+test('a manual task a chat claimed and left running at a restart is not started by Orb', async () => {
+  const { board, mk } = setup();
+  const task = mk('Cogida por un chat', { launch: 'manual' });
+  board.patch(task.id, { status: 'running', assigned_to: 'claude', claimed_session: 'chat-1' }, 'claude', 'task.claimed');
+  new Scheduler(board, { closeLive() {}, stop() {}, pendingApprovals: () => [] }, { log: () => {} });
+  assert.notEqual(board.setting(`start_now:${task.id}`), '1', 'no start_now: the chat owns it');
+});

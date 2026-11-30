@@ -45,7 +45,9 @@ export class Scheduler {
         try {
           board.requeue(t.id, 'orb', 'task.resumed');
           // a manual task the user started anyway has no conversation to claim it again: it goes on by itself, once
-          if (t.launch === 'manual') board.setting(`start_now:${t.id}`, '1');
+          // only when Orb itself launched the last run: one a chat claimed goes back to that chat
+          const lastRun = board.one("SELECT kind FROM events WHERE task_id = ? AND kind IN ('task.launched', 'task.claimed') ORDER BY id DESC LIMIT 1", t.id)?.kind;
+          if (t.launch === 'manual' && lastRun === 'task.launched') board.setting(`start_now:${t.id}`, '1');
         } catch (error) { this.log(`continuar #${t.id}: ${error.message}`); }
         // Stays in the chat: it is said while the app is starting, before the window can show a notification.
         board.addChat('system', tr('msg.scheduler.resumedAfterClose', { id: t.id, title: oneLine(t.title), name: PRODUCT.name }), { task: t.id });
