@@ -13,6 +13,11 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 
 ## What's new in 3.8.17
 
+### Added
+
+- Android: tables in a chat are drawn as tables (alignment, sideways scrolling), also while the text is still arriving.
+- Android: chat and approval notices light the screen for a few seconds, with a setting to turn it off; never with Do Not Disturb, battery saver or the screen already on.
+
 ### Changed
 
 - The chat menu has one "Continue with another agent…" entry instead of two: pick the agent and whether to carry on in this chat or in a new one (a task session only offers the new chat).
@@ -38,6 +43,10 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 - The answer buttons of an HTML page are disabled with "You can choose when it finishes" while the agent's turn runs (the engine refuses them then) and enable themselves when it ends, without reloading the page.
 - A long permission command cut at 4000 characters now ends saying how many characters are missing (in the app's language), on the card and on the phone, instead of looking complete.
 - Security: the guard now judges a relative write from every folder a `cd` may have left the shell in (a `cd` can fail), asks after a `cd` it cannot place (`$VAR`, `cd -`, a substitution), reads every `>` inside quotes as a redirection (a lone `rg` or `grep` keeps a `>` in its pattern), lets git only read in another repository (after a `cd`, with `-C`, `--git-dir`, `--work-tree` or `GIT_DIR`: config writes, fetch options or paths, branch and remote changes, `--output` and `-c` ask), and reads a word like `/tmp` as a path for `rm`, `rmdir`, `mv` and `cp` under Bash.
+- The assistant's questions are never cut: a question, an option or its description over the limit is refused so the assistant rewrites it, a fifth option or a fourth pending question is no longer dropped in silence, and a phone notification that cannot show the whole text only opens the chat instead of answering.
+- On the phone, a single-choice question shows every option's description before you answer, and the command or details you approve are shown whole.
+- The agents' browser window closes with its X and hides by itself again.
+- Android: "Fork from here" is now "Duplicate chat from here".
 
 ## What's new in 3.8.16
 
