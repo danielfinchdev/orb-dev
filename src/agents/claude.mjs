@@ -10,7 +10,7 @@ import { clip, clipCounted, describeInput, mcpEnvByRef } from './common.mjs';
 import { Turn, Approvals } from './live.mjs';
 import { decide, describeAction } from '../domain/security/guard.mjs';
 import { tr } from '../platform/context.mjs';
-import { redactSecrets } from '../shared/secrets-scan.mjs';
+import { redactSecretsForCard } from '../shared/secrets-scan.mjs';
 import { identityFromClaude } from './identity.mjs';
 import { logJson } from '../platform/log.mjs';
 
@@ -48,7 +48,7 @@ const stepOf = (m) => (m.parent_tool_use_id ? { parent: m.parent_tool_use_id } :
 // it is cut, an ending that says how many characters are missing: the owner must know there is more than they read.
 export const APPROVAL_COMMAND_MAX = 4000;
 export const approvalTitle = ({ tool, command, paths, lang }) => (typeof command === 'string' && command.length > 400
-  ? clipCounted(redactSecrets(command), APPROVAL_COMMAND_MAX, lang) : describeAction({ tool, command, paths, lang }));
+  ? clipCounted(redactSecretsForCard(command, lang), APPROVAL_COMMAND_MAX, lang) : describeAction({ tool, command, paths, lang }));
 export const COORDINATOR_DENIED = ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Skill', 'PushNotification'];
 // Lighter processes: only the project's own settings, and only the MCP servers Orb passes (strict-mcp-config).
 const LEAN_SOURCES = ['project', 'local'];
