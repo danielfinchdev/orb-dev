@@ -32,6 +32,7 @@ import { useDay } from '@/lib/use-day.js';
 import { usePress } from '@/lib/use-press.js';
 import { AGENT } from '@/lib/labels.js';
 import { cn } from '@/lib/utils.js';
+import { completeChat } from '@/lib/chat-done.js';
 import { quiet } from '@/lib/quiet.js';
 import { useT, useLocale } from '@/lib/i18n.js';
 import { needsApproval } from '@/lib/task-approval.js';
@@ -152,7 +153,7 @@ function actionList(item, t, row = false) {
     : row ? [{ id: 'unread', icon: CircleDot, label: t('chats.markUnread'), run: () => orbAct('inbox.markUnread', ref) }] : [];
   const done = (method, args) => (item.done
     ? { id: 'reopen', icon: Undo2, label: t('orbchats.reopen'), run: () => act(call(method, { ...args, done: false })).then(refreshSoon) }
-    : { id: 'complete', icon: CircleCheck, label: row ? t('orbchats.rowComplete') : t('orbchats.complete'), run: () => act(call(method, { ...args, done: true })).then(refreshSoon) });
+    : { id: 'complete', icon: CircleCheck, label: row ? t('orbchats.rowComplete') : t('orbchats.complete'), run: () => completeChat(item) });
   const remove = { id: 'delete', icon: Trash2, label: row ? t('orbchats.rowDelete') : t('orbchats.delete'), danger: true, run: () => (item.kind === 'session' ? deleteSessionChat(item, t) : deleteChat(item, t)) };
   if (item.kind === 'session') return [info, rename, pin, snooze, mute, ...read, done('sidebar.complete', { key: `s${item.id}` }), remove];
   return [info, rename, pin, snooze, mute, ...read, done('conversations.update', { id: item.id }), remove];
@@ -270,12 +271,6 @@ function OrbSheet({ item, onClose }) {
 // ---- a row of the list
 // Memoised: the list is made again on every refresh of the app's state, and hundreds of rows drew again each time (and
 // every row whenever the screen changed). A row draws again when what it shows changes, or when it opens or closes.
-// a chat completed a moment ago, still in its place: «Deshacer» puts it back before the list lets it go
-export const undoDone = (item) => act(call(item.kind === 'session' ? 'sidebar.complete' : 'conversations.update', { ...(item.kind === 'session' ? { key: `s${item.id}` } : { id: item.id }), done: false })).then(refreshSoon);
-function UndoDone({ item, className }) {
-  const t = useT();
-  return <button type="button" onClick={() => undoDone(item)} className={cn('text-primary-text hover:bg-accent shrink-0 cursor-pointer rounded-md px-2 py-0.5 text-caption font-medium', className)} data-testid="orb-undo-done">{t('orbchats.undoDone')}</button>;
-}
 const OrbRow = memo(function OrbRow({ item, phone, onSheet, showProject = false, fade = null }) {
   const t = useT();
   const locale = useLocale();
@@ -327,7 +322,7 @@ const OrbRow = memo(function OrbRow({ item, phone, onSheet, showProject = false,
               )}
           </span>
         </button>
-        {fade ? <UndoDone item={item} className="absolute top-[3px] right-2" /> : <OrbMenu item={item} open={menu} setOpen={setMenu} className="absolute top-[5px] right-2" />}
+        {fade ? null : <OrbMenu item={item} open={menu} setOpen={setMenu} className="absolute top-[5px] right-2" />}
       </div>
     );
   }
@@ -357,7 +352,7 @@ const OrbRow = memo(function OrbRow({ item, phone, onSheet, showProject = false,
           </span>
         </span>
       </button>
-      {fade ? <UndoDone item={item} className="mr-1" /> : phone ? null : <OrbMenu item={item} open={menu} setOpen={setMenu} className="mr-1" />}
+      {fade || phone ? null : <OrbMenu item={item} open={menu} setOpen={setMenu} className="mr-1" />}
     </div>
   );
 }, (a, b) => a.phone === b.phone && a.showProject === b.showProject && a.onSheet === b.onSheet && a.day === b.day && a.fade === b.fade && sameItem(a.item, b.item));

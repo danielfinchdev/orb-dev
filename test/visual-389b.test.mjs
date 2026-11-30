@@ -47,7 +47,8 @@ test('49: a project with no open chat has no group; the completed ones live in o
   assert.equal(l.hidden, 2);
   const inbox = src('views', 'orb', 'inbox.jsx');
   assert.match(inbox, /function useLinger/);
-  assert.match(inbox, /data-testid="orb-undo-done"/);
+  assert.doesNotMatch(inbox, /orb-undo-done|UndoDone/, 'nothing is drawn over the row any more: «Deshacer» is a toast (lib/chat-done.js)');
+  assert.match(inbox, /run: \(\) => completeChat\(item\)/);
   assert.match(inbox, /parts\.completed\.map/);
 });
 

@@ -10,6 +10,8 @@ export default {
   'orbchats.activityTip': 'Bitácoras › Actividad',
   'orbchats.doneCount': 'Completados · {n}',
   'orbchats.undoDone': 'Deshacer',
+  'orbchats.doneToast': 'Chat completado',
+  'orbchats.doneMany': '{n} chats completados',
   'orbchats.places': 'Más sitios de Orb',
   'orbchats.noProject': 'Sin proyecto',
   'orbchats.empty': 'Aún no hay chats. Empieza uno con «Nuevo chat».',
