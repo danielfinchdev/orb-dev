@@ -84,7 +84,7 @@ export function QuestionCard({ m }) {
   if (done) return (
     <div className="chat-glass mx-auto w-full max-w-[92%]" data-testid="question-card">
       <div className="flex items-start gap-2 text-control">
-        <span className="min-w-0 flex-1"><span className="font-medium">{q.question}</span>
+        <span className="min-w-0 flex-1"><span className="font-medium break-words whitespace-pre-wrap">{q.question}</span>
           <span className="text-muted-foreground mt-1 flex items-center gap-1.5 text-control">{done.status === 'skipped' ? <><X className="size-3.5" />{t('chat.q.skipped')}</> : <><Check className="text-success size-3.5" />{done.answer}</>}</span>
         </span>
       </div>
@@ -95,21 +95,21 @@ export function QuestionCard({ m }) {
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           {q.header ? <div className="text-primary-text mb-0.5 text-micro font-semibold tracking-wide uppercase">{q.header}</div> : null}
-          <div className="text-body compact:text-body leading-snug font-semibold">{q.question}</div>
+          <div className="text-body compact:text-body max-h-[35vh] overflow-y-auto leading-snug font-semibold break-words whitespace-pre-wrap" data-testid="question-text" tabIndex={0}>{q.question}</div>
         </div>
         <Button size="icon-xs" variant="ghost" onClick={() => setFolded(!folded)} aria-label={folded ? t('chat.q.unfold') : t('chat.q.fold')} aria-expanded={!folded}><ChevronDown className={cn('transition-transform', folded && '-rotate-90')} /></Button>
         <Button size="icon-xs" variant="ghost" onClick={() => send(true)} aria-label={t('chat.q.skip')} disabled={busy}><X /></Button>
       </div>
       {folded ? null : (<>
-        <div className="mt-3 grid gap-1.5" role={q.multi ? 'group' : 'radiogroup'} aria-label={q.question}>
+        <div className="mt-3 grid max-h-[45vh] gap-1.5 overflow-y-auto" role={q.multi ? 'group' : 'radiogroup'} aria-label={q.question}>
           {q.options.map((o, i) => {
             const on = picked.includes(o.label);
             return (
               <button key={o.label} type="button" role={q.multi ? 'checkbox' : 'radio'} aria-checked={on} onClick={() => choose(o.label)} data-testid={`question-option-${i + 1}`}
                 className={cn('question-option flex w-full cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors', on ? 'border-primary-text bg-primary-soft ring-ring/25 ring-2' : 'bg-card/50 hover:bg-accent/50')}>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-control font-medium">{o.label}</span>
-                  {o.description ? <span className="text-muted-foreground mt-0.5 block text-caption leading-snug">{o.description}</span> : null}
+                  <span className="block text-control font-medium break-words">{o.label}</span>
+                  {o.description ? <span className="text-muted-foreground mt-0.5 block text-caption leading-snug break-words whitespace-pre-wrap">{o.description}</span> : null}
                 </span>
                 <kbd className={cn('mt-0.5 grid size-6 shrink-0 place-items-center rounded-md border text-micro font-semibold', on ? 'border-primary-text text-primary-text' : 'text-muted-foreground')}>{i + 1}</kbd>
               </button>

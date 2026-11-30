@@ -29,7 +29,9 @@ export function lineKind(line) {
   return 'message';
 }
 
-const cut = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const flat = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+const cut = (s, n) => { const t = flat(s); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const BODY_MAX = 200;
 
 // The notification of one line, or null (a muted chat; a line that needs none).
 // input: { chat, line: { id, role, body, meta }, preview, muted, assistantName, words }
@@ -48,7 +50,7 @@ export function buildNote({ chat, line, preview = 'chat', muted = false, assista
   const note = {
     key, id: noteId(key), route: routeOf(chat), kind,
     title: cut(shown ? chat.name || assistantName : assistantName, 80),
-    body: shown ? cut(line.body ?? '', 200) : w.hidden,
+    body: shown ? cut(line.body ?? '', BODY_MAX) : w.hidden,
     hidden: !shown,
     icon: '/icon.png',
     actions: [],
@@ -57,15 +59,18 @@ export function buildNote({ chat, line, preview = 'chat', muted = false, assista
   if (line.id != null) note.line = Number(line.id);
   // The actions: a permission request is answered right there (unless its text is hidden: then «Aprobar» opens the app);
   // a message gets «Responder».
+  // A text cut for the notification never has buttons that decide on it: they open the chat, where it shows whole.
+  const clipped = shown && flat(line.body).length > BODY_MAX;
   if (kind === 'approval') {
     note.card = { method: 'sessions.approve', id: String(line.meta.session), request: String(line.meta.request) };
-    note.actions = [{ id: 'deny', title: w.deny }, { id: 'allow', title: w.allow }].map((a) => (shown ? a : { ...a, open: true }));
+    note.actions = [{ id: 'deny', title: w.deny }, { id: 'allow', title: w.allow }].map((a) => (shown && !clipped ? a : { ...a, open: true }));
   } else if (kind === 'task') {
     // Approving a task signs its exact version (what, where, why): always in the app, with its confirmation.
     note.card = { method: 'tasks.approve', task: Number(line.meta.task) };
     note.actions = [{ id: 'allow', title: w.allow, open: true }];
   } else if (kind === 'message') {
-    note.actions = [{ id: 'reply', title: w.reply, input: true }];
+    // a question with options is answered on its card: a cut one only opens the chat, not a blind reply
+    note.actions = line.meta?.kind === 'question' && clipped ? [{ id: 'reply', title: w.open, open: true }] : [{ id: 'reply', title: w.reply, input: true }];
   }
   return note;
 }

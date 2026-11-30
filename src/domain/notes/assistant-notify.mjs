@@ -18,7 +18,9 @@ export function cleanText(value, max) {
     .replace(LINKS, '…')
     .replace(/\]\([^)]*\)/g, ']')
     .replace(/[<>`]/g, '');
-  return oneLine(plain, max);
+  // a summary that does not fit says so: it never ends as if it were whole
+  const line = oneLine(plain, 1e6);
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }
 
 // A phone the link would serve (same rule as the link's own: used in the last 30 days, a phone or a browser, no person).

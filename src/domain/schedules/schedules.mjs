@@ -55,9 +55,12 @@ export const getSchedule = (board, id) => parseRow(board.one('SELECT * FROM sche
 
 // `only` (an update) limits the checks to what the patch changes, so editing the title of a schedule whose agent is
 // away, or whose «once» date has passed, still works.
+const MAX_SCHEDULE_TEXT = 8000;
 function validate(board, a, only = { project: true, text: true, agent: true, timing: true }) {
   if (only.project && !board.project(a.project)) throw new Error(tr('msg.schedules.noProject', { project: a.project }));
   if (only.text && (!String(a.title ?? '').trim() || !String(a.description ?? '').trim())) throw new Error(tr('sys.board.titleAndDesc'));
+  // what the owner approves is the stored text: a long one is refused, never stored cut
+  if (only.text && String(a.description).length > MAX_SCHEDULE_TEXT) throw new Error(tr('sys.board.descTooLong', { n: String(a.description).length, max: MAX_SCHEDULE_TEXT }));
   if (only.timing) {
     if (!EVERY.includes(a.every)) throw new Error(tr('sys.schedules.badEvery', { list: EVERY.join(', ') }));
     if (a.tz && !validScheduleTz(a.tz)) throw new Error(tr('sys.schedules.badTz'));
@@ -98,7 +101,7 @@ export function createSchedule(board, a, actor, { desktop = false } = {}) {
   const approved = user ? 1 : 0;
   const conversation = a.same_chat && a.conversation_id != null && board.conversation(Number(a.conversation_id)) ? Number(a.conversation_id) : null;
   const { lastInsertRowid } = board.run(`INSERT INTO schedules (project, title, description, agent, model, readonly, every, at_time, weekdays, enabled, approved, next_run, created_at, same_chat, conversation_id, tz, month_day, autonomy, notify_mobile)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, board.project(a.project).name, oneLine(a.title, 120), String(a.description).slice(0, 8000), a.agent || 'any', a.model || null, Number(Boolean(a.readonly)), a.every, at, JSON.stringify(a.weekdays ?? []), approved, next.toISOString(), now().toISOString(), Number(Boolean(a.same_chat)), conversation,
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, board.project(a.project).name, oneLine(a.title, 120), String(a.description), a.agent || 'any', a.model || null, Number(Boolean(a.readonly)), a.every, at, JSON.stringify(a.weekdays ?? []), approved, next.toISOString(), now().toISOString(), Number(Boolean(a.same_chat)), conversation,
     tz, monthDay, clampAutonomy(a.autonomy, null, desktop), Number(!(user && a.notify_mobile === false)));
   const s = getSchedule(board, Number(lastInsertRowid));
   board.notice(tr('msg.schedules.created', { title: s.title, when: describe({ ...s, hours: at }), project: s.project }) + (approved ? '' : tr('msg.schedules.needsApproval')), 'success');
@@ -123,7 +126,10 @@ export function updateSchedule(board, id, patch, { desktop = false } = {}) {
     fields.approved = 1;
   }
   if (patch.title !== undefined) fields.title = oneLine(patch.title, 120);
-  if (patch.description !== undefined) fields.description = String(patch.description).slice(0, 8000);
+  if (patch.description !== undefined) {
+    if (String(patch.description).length > MAX_SCHEDULE_TEXT) throw new Error(tr('sys.board.descTooLong', { n: String(patch.description).length, max: MAX_SCHEDULE_TEXT }));
+    fields.description = String(patch.description);
+  }
   const edits = EDITABLE.filter((k) => given(patch, k));
   if (patch.title !== undefined || patch.description !== undefined || edits.length) {
     const timingEdit = TIMING.some((k) => given(patch, k));

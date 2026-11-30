@@ -193,13 +193,24 @@ function giveFiles({ task_id, files, from_task }) {
 
 // the coordinator's question with options. It waits in the board (pending_questions) and the assistant puts it in the
 // chat right after its answer of this turn, so the card comes below what it said.
+// The owner decides on what this card says, so nothing is cut: a text over its limit is refused and the agent shortens
+// it (or says it in the chat before asking). Only the header, a title, may be cut.
+export const ASK_LIMITS = { question: 1200, description: 500, label: 80, header: 14, options: 4, pending: 3 };
+// Several lines stay several lines (a question may list things); blanks at the ends of lines and runs of empty lines go.
+const multiLine = (s) => String(s ?? '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 function askUser(a) {
-  const clean = (s, n) => oneLine(String(s ?? ''), n).trim();
-  const question = clean(a.question, 300);
-  const options = (Array.isArray(a.options) ? a.options : []).map((o) => ({ label: clean(o?.label, 80), description: clean(o?.description, 240) })).filter((o) => o.label).slice(0, 4);
-  if (!question || options.length < 2) throw new Error(tr('sys.mcp.askNeedsOptions'));
+  const tooLong = (field, text, max) => { if (text.length > max) throw new Error(tr('sys.mcp.askTooLong', { field, n: text.length, max })); return text; };
+  const question = tooLong('question', multiLine(a.question), ASK_LIMITS.question);
+  const given = Array.isArray(a.options) ? a.options : [];
+  if (given.length > ASK_LIMITS.options) throw new Error(tr('sys.mcp.askTooManyOptions', { n: given.length, max: ASK_LIMITS.options }));
+  const options = given.map((o, i) => ({
+    label: tooLong(`options[${i}].label`, oneLine(o?.label, 1e6), ASK_LIMITS.label),
+    description: tooLong(`options[${i}].description`, multiLine(o?.description), ASK_LIMITS.description) }));
+  if (!question || options.length < 2 || options.some((o) => !o.label)) throw new Error(tr('sys.mcp.askNeedsOptions'));
   const list = board.settingJson(QUESTIONS) ?? [];
-  board.settingJson(QUESTIONS, [...list, { question, header: clean(a.header, 14), options, multi: a.multi === true }].slice(-3));
+  // an older question of this turn is never dropped to make room: the agent groups them or waits for the answers
+  if (list.length >= ASK_LIMITS.pending) throw new Error(tr('sys.mcp.askTooMany', { max: ASK_LIMITS.pending }));
+  board.settingJson(QUESTIONS, [...list, { question, header: oneLine(a.header, ASK_LIMITS.header), options, multi: a.multi === true }]);
   return `Pregunta mostrada a ${USER}. Termina tu turno ahora (una línea como mucho, sin repetir las opciones): su respuesta llegará como su próximo mensaje.`;
 }
 
@@ -430,8 +441,8 @@ const tools = [
     // wait: the answer comes as the user's next message.
     { name: 'orb_ask', description: `Pregunta a ${USER} con opciones (una tarjeta en el chat). Úsala cuando deba elegir entre 2-4 caminos claros. No espera: termina tu turno y su respuesta llegará como su próximo mensaje.`,
       inputSchema: { type: 'object', required: ['question', 'options'], properties: {
-        question: str('La pregunta, completa y clara, terminada en ?'), header: str('Etiqueta muy corta (máx. 14 caracteres), p. ej. «Enfoque»'),
-        options: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'object', required: ['label'], properties: { label: str('Opción (1-6 palabras); la recomendada primero, con «(Recomendado)»'), description: str('Qué implica, en una frase') } } },
+        question: str('La pregunta, completa y clara, terminada en ? (máx. 1200 caracteres; si hace falta más, explícalo antes en el chat)'), header: str('Etiqueta muy corta (máx. 14 caracteres), p. ej. «Enfoque»'),
+        options: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'object', required: ['label'], properties: { label: str('Opción (1-6 palabras, máx. 80 caracteres); la recomendada primero, con «(Recomendado)»'), description: str('Qué implica, en una frase (máx. 500 caracteres)') } } },
         multi: { type: 'boolean', description: 'true si puede elegir varias' } } },
       run: (a) => askUser(a) },
     // for a big request, the advice to define it on the project's Pizarra, with a button that opens it.
