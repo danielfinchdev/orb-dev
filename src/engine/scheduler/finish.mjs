@@ -22,6 +22,20 @@ import { STATUS_ES, whoRan, mainStatusAsync } from './common.mjs';
 // exit code stays in the task's result. Anything else is the agent's own message, with a capital letter.
 const CLOSED = /^(.{1,40}?) (?:se cerró|closed) \((?:código|code) -?\d+\)\.?\s*([\s\S]*)$/;
 const capSentence = (x) => { const v = oneLine(x, 160); return v ? `${v.charAt(0).toUpperCase()}${v.slice(1)}${/[.!?…]$/.test(v) ? '' : '.'}` : ''; };
+// Whether a folder holds a repository of its own inside (two levels down at most, vendored folders left out): git of the
+// outer one does not see what changes in it.
+const SKIP_DIRS = new Set(['node_modules', '.git', 'target', 'dist', 'build']);
+export function hasNestedRepo(root, depth = 2) {
+  let entries;
+  try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { return false; }
+  for (const e of entries) {
+    if (!e.isDirectory() || SKIP_DIRS.has(e.name)) continue;
+    const sub = path.join(root, e.name);
+    if (fs.existsSync(path.join(sub, '.git'))) return true;
+    if (depth > 1 && hasNestedRepo(sub, depth - 1)) return true;
+  }
+  return false;
+}
 export function plainWhy(result, minutes) {
   const closed = CLOSED.exec(result);
   if (!closed) return capSentence(result);
@@ -98,6 +112,12 @@ export class FinishPart {
     const project = board.project(task.project);
     if (!project?.path) return null;
     const launched = board.one("SELECT MAX(id) AS id FROM events WHERE task_id = ? AND kind = 'task.launched'", task.id)?.id ?? 0;
+    // A nested repository hides its changes from this one's git, and an edit tool in the run's own record says it did write:
+    // either way «no files changed» is not known, so the task is not held for it.
+    const dir = task.workdir && fs.existsSync(task.workdir) ? task.workdir : project.path;
+    if (hasNestedRepo(dir)) return null;
+    const since = board.one("SELECT at FROM events WHERE id = ?", launched)?.at ?? '';
+    if (task.session_id && board.one("SELECT 1 AS x FROM session_items WHERE session_id = ? AND at >= ? AND (kind = 'file' OR (kind = 'tool' AND CASE WHEN json_valid(body) THEN json_extract(body, '$.name') END IN ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'))) LIMIT 1", task.session_id, since)) return false;
     if (task.mode === 'carpeta' && !task.branch) {
       const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
       if (task.workdir && !same(task.workdir, project.path)) return null;
