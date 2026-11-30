@@ -145,15 +145,53 @@ export const cleansIgnored = (command) => new RegExp(`${GIT}clean\\b[^|;&]*\\s-[
 // by name or image, pipes into Stop-Process, or has another risk besides.
 // a number kept in a simple variable (`$p = 11188; Stop-Process -Id $p`, seen with Codex) is resolved first.
 export function pidKills(command) {
-  let c = String(command ?? '');
+  const c = String(command ?? '');
+  if (/[#<>`]|\$\(|\/IM\b|\s-name\b|\bpkill\b|\bkillall\b/i.test(c)) return null;
+  // The whole command must be nothing but statements that stop literal numbers, a pause, or reading netstat: anything
+  // else (a program, a redirect, a variable it does not define) is a risk of its own and asks.
+  const statements = c.split(/\s*(?:;|&&|\|\||\n|&)\s*/).map((s) => s.trim()).filter(Boolean);
+  const DEF = /^\$(\w+)\s*=\s*(\d{1,9})$/;
   const vars = new Map();
-  for (const m of c.matchAll(/\$(\w+)\s*=\s*(\d{1,9})\b/g)) vars.set(m[1].toLowerCase(), m[2]);
-  if (vars.size) c = c.replace(/\$\{?(\w+)\}?/g, (whole, name) => vars.get(name.toLowerCase()) ?? whole).replace(/\$(\w+)\s*=\s*\d{1,9}\s*;?/g, ' ');
-  if (/\/IM\b|\s-name\b|\bpkill\b|\bkillall\b|\|\s*(stop-process|kill)\b|\$\(|`/i.test(c)) return null;
+  for (const s of statements) {
+    const def = DEF.exec(s);
+    if (def) { if (vars.has(def[1].toLowerCase())) return null; vars.set(def[1].toLowerCase(), def[2]); }
+  }
+  const SWITCH = /^(?:\/\/|\/)[FT]$/i;
+  const PIDFLAG = /^(?:\/\/|\/)PID$/i;
+  const NETSTAT = /^netstat(?:\.exe)?(?:\s+-[a-z]+)*$/i;
+  const FILTER = /^(?:grep|findstr|select-string|wc|sort|head|tail)(?:\s+[\w"':.\-*^\\/[\]()]+)*$/i;
   const pids = [];
-  const rest = c.replace(/\btaskkill(?:\s+(?:\/\/|\/)(?:F|T))*\s+(?:\/\/|\/)PID\s+(\d+)(?:\s+(?:\/\/|\/)(?:F|T))*/gi, (m, pid) => { pids.push(Number(pid)); return ' '; })
-    .replace(/\bstop-process\s+(?:-(?:force|confirm:\$false)\s+)*-id\s+(\d+)(?:\s+-(?:force|confirm:\$false|erroraction\s+\w+))*/gi, (m, pid) => { pids.push(Number(pid)); return ' '; })
-    .replace(/\bkill\s+(?:-9\s+)?(\d+)\b/gi, (m, pid) => { pids.push(Number(pid)); return ' '; });
-  if (!pids.length || /\b(taskkill|stop-process|kill)\b/i.test(rest)) return null;
-  return riskOf(rest) ? null : pids;
+  for (const raw of statements) {
+    if (DEF.test(raw)) continue;
+    const s = raw.replace(/\$\{?(\w+)\}?/g, (whole, name) => vars.get(name.toLowerCase()) ?? whole);
+    const words = s.split(/\s+/);
+    const head = words[0].toLowerCase().replace(/\.exe$/, '');
+    const found = [];
+    if (head === 'taskkill') {
+      for (let i = 1; i < words.length; i++) {
+        if (SWITCH.test(words[i])) continue;
+        if (PIDFLAG.test(words[i]) && /^\d{1,9}$/.test(words[i + 1] ?? '')) { found.push(Number(words[++i])); continue; }
+        return null;
+      }
+    } else if (head === 'stop-process') {
+      for (let i = 1; i < words.length; i++) {
+        const w = words[i].toLowerCase();
+        if (w === '-force' || w === '-confirm:$false') continue;
+        if (w === '-erroraction' && /^\w+$/.test(words[i + 1] ?? '')) { i++; continue; }
+        if (w === '-id' && /^\d{1,9}(?:,\d{1,9})*$/.test(words[i + 1] ?? '')) { found.push(...words[++i].split(',').map(Number)); continue; }
+        return null;
+      }
+    } else if (head === 'kill') {
+      let i = 1;
+      if (/^-(?:9|15|kill|term|sigkill|sigterm)$/i.test(words[i] ?? '')) i++;
+      for (; i < words.length; i++) { if (!/^\d{1,9}$/.test(words[i])) return null; found.push(Number(words[i])); }
+    } else if (/^(?:start-)?sleep$/.test(head) && /^(?:-(?:seconds|milliseconds)\s+)?\d{1,4}$/i.test(words.slice(1).join(' '))) {
+      continue;
+    } else if (head === 'netstat' && !s.includes('$') && s.split('|').every((part, k) => (k === 0 ? NETSTAT : FILTER).test(part.trim()))) {
+      continue;
+    } else return null;
+    if (!found.length) return null;
+    pids.push(...found);
+  }
+  return pids.length ? pids : null;
 }

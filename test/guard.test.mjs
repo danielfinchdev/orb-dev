@@ -108,7 +108,7 @@ test('qué quiere hacer un comando, en palabras normales y sacado del propio com
 test('3.2.1 (hallazgo 40): parar por su número un proceso con el PID guardado en una variable', () => {
   assert.deepEqual(pidKills('$p = 11188; Stop-Process -Id $p'), [11188]);
   assert.deepEqual(pidKills('$pidToStop = 11188; Stop-Process -Id $pidToStop; Start-Sleep 1'), [11188]);
-  assert.deepEqual(pidKills('Stop-Process -Id 24976; Start-Process node server.js'), [24976]);
+  assert.equal(pidKills('Stop-Process -Id 24976; Start-Process node server.js'), null, 'starting a program is not stopping one: it asks');
   assert.equal(pidKills('Get-Process python | Where-Object { $_.Id -eq 8767 } | Stop-Process'), null, 'por nombre y tubería: pide permiso');
 });
 

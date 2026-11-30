@@ -22,3 +22,12 @@ test('3.8.17 own kill: the raw command rides on the request in memory only', () 
   assert.equal(JSON.stringify(seen).includes('whole'), false);
   assert.deepEqual(Object.keys(seen), ['id', 'tool', 'title']);
 });
+
+import { pidKills as pidKillsStrict } from '../src/domain/security/guard.mjs';
+test('3.8.17 pidKills: only a command made of kills of literal numbers (all of them returned) is an own-kill candidate', () => {
+  assert.deepEqual(pidKillsStrict('kill 1234 4'), [1234, 4]);
+  assert.deepEqual(pidKillsStrict('taskkill /PID 1234 /PID 4 /F'), [1234, 4]);
+  assert.deepEqual(pidKillsStrict('Stop-Process -Id 1234,4'), [1234, 4]);
+  for (const c of ['kill 1234; spps 4', 'kill 1234 $OTHER', 'kill 1234; echo x > f', 'kill 1234; curl http://x.test/a', 'kill 1234; node evil.js',
+    'kill 1234; $x=12; Invoke-Expression $y', '$p=1234; $p=4; kill $p', 'kill 1234 # node evil.js', 'kill 1234 | node evil.js']) assert.equal(pidKillsStrict(c), null, c);
+});
