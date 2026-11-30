@@ -21,7 +21,7 @@ before(async () => {
 after(() => { engine.send({ type: 'shutdown' }); t.cleanup(); });
 
 test('una tarea en marcha se ve en directo: tiempo, pasos, lo que hace y el porcentaje que informa el agente', async () => {
-  const task = await call('tasks.create', { project: 'web', title: 'Con progreso', description: 'PROGRESO', agent: 'claude' });
+  const task = await call('tasks.create', { project: 'web', title: 'Con progreso', description: 'PROGRESO ESCRIBE_NUEVO', agent: 'claude' });
   const live = await until(async () => (await call('tasks.live')).find((x) => x.id === task.id && x.percent != null), 'progreso en directo');
   assert.equal(live.percent, 40);
   assert.equal(live.note, 'probando el formulario');
@@ -36,8 +36,8 @@ test('una tarea en marcha se ve en directo: tiempo, pasos, lo que hace y el porc
 
 test('si el plan del agente no le deja trabajar, se explica claro, se pausa esa cuenta y la tarea pasa a otro agente', async () => {
   // Same use on both agents, so the task goes to Claude first (the order in Ajustes).
-  await taskDone((await call('tasks.create', { project: 'web', title: 'Codex antes', description: 'algo', agent: 'codex' })).id);
-  const task = await call('tasks.create', { project: 'web', title: 'Plan gratis', description: 'PLAN_GRATIS', agent: 'any' });
+  await taskDone((await call('tasks.create', { project: 'web', title: 'Codex antes', description: 'algo ESCRIBE_NUEVO', agent: 'codex' })).id);
+  const task = await call('tasks.create', { project: 'web', title: 'Plan gratis', description: 'PLAN_GRATIS ESCRIBE_NUEVO', agent: 'any' });
   const done = await taskDone(task.id);
   assert.equal(done.status, 'done', done.result);
   assert.equal(done.assigned_to, 'codex', 'la reintenta otro agente');
@@ -48,7 +48,7 @@ test('si el plan del agente no le deja trabajar, se explica claro, se pausa esa 
   const usage = await call('usage.get');
   assert.ok(usage.find((u) => u.account === 'claude').cooldownUntil > Date.now() + 3_600_000, 'Claude en pausa (un día)');
   // A task pinned to that agent waits with the reason instead of failing again.
-  const pinned = await call('tasks.create', { project: 'web', title: 'Fijada', description: 'algo', agent: 'claude' });
+  const pinned = await call('tasks.create', { project: 'web', title: 'Fijada', description: 'algo ESCRIBE_NUEVO', agent: 'claude' });
   await until(async () => (await call('chat.list')).some((m) => m.body.includes(`#${pinned.id}`) && /en pausa.*plan/.test(m.body)), 'espera con motivo');
   await call('tasks.cancel', { id: pinned.id });
 });
