@@ -1,4 +1,4 @@
-// Parts (src/domain/security/guard/): shell-text, roots, core-access, project-writes, protected-files, risks, describe.
+// Parts (src/domain/security/guard/): shell-text, exemptions, roots, core-access, project-writes, protected-files, risks, describe.
 // The guard of the live sessions: for every action an agent wants to take, allow it, ask the user or deny it.
 // A plain deny list on the command line would stop useful work too.
 // The balance: normal work flows without questions, risky actions wait for a click (Permitir / Denegar) and only
@@ -26,6 +26,7 @@ import { personalRoots } from './guard/roots.mjs';
 import { deletesProjectOrGit, insideProject, isGitRunsFile, projectRoots, resolveTarget, writesGitRunsFile, writesOutside, writesProjectFile } from './guard/project-writes.mjs';
 import { copiesClosedParent, linkIntoCore, runsSkillScript, searchesClosedParent, touchesInternal } from './guard/core-access.mjs';
 import { aliasesDrive, cleansIgnored, escalates, readsCredentialStore, risksOf, runsAdb } from './guard/risks.mjs';
+import { heredocExempt, searchExempt } from './guard/exemptions.mjs';
 import { AGENT_CONFIG_IN, isAgentConfig, otherSecret, protectedHitRail } from './guard/protected-files.mjs';
 export { risksOf, riskOf, riskCategories, readsCredentialStore, escalates, aliasesDrive, runsAdb, pidKills } from './guard/risks.mjs';
 export { localPath, setGuardedRoots, guardedRootsNow, setAppRoots, appRootsNow, defaultPersonalRoots, setPersonalRoots, personalRootsNow, isOrbData } from './guard/roots.mjs';
@@ -45,8 +46,6 @@ export const permissionOfAutonomy = (mode) => (mode === 'preguntar' ? 'editar' :
 const READ = /^(read|glob|grep|ls|search|find|view|notebookread|webfetch|websearch|fetch|think|todowrite|todoread|task|agent|exitplanmode|skill|toolsearch|listmcpresources|readmcpresource|bashoutput|monitor)$/i;
 const EDIT = /^(edit|write|multiedit|notebookedit|filechange|applypatch|edit_file|write_file|replace|move|delete|create)$/i;
 const EXEC = /^(bash|shell|execute|commandexecution|command|run_shell_command|powershell|killshell|killbash|terminal)$/i;
-// the shell a tool is known to run (the other tools may be bash, PowerShell or cmd: the guard reads both)
-const shellOf = (tool) => (/^(powershell|pwsh)$/i.test(String(tool ?? '').replace(/^mcp__[^_]+__/, '')) ? 'ps' : undefined);
 export function toolClass(tool, kind) {
   const k = String(kind ?? '').toLowerCase();
   if (k === 'read' || k === 'search' || k === 'think' || k === 'fetch') return 'read';
@@ -110,9 +109,14 @@ export function decide({ permission = 'editar', tool, kind, command = '', paths 
   // every risk (the first two ask anyway). Pausing «formatear-disco» never goes below asking, so that risk stays in the
   // list either way.
   const railsRelax = permission === 'auto';
-  const allRisks = cls === 'exec' ? risksOf(command, lang) : [];
+  // A matching heredoc or search-only command is judged by the same rules with one narrow difference (guard/exemptions.mjs).
+  const hd = cls === 'exec' ? heredocExempt(command, tool) : null;
+  const asRedirected = hd ? hd.stripped : command;
+  const search = cls === 'exec' ? searchExempt(command) : null;
+  let allRisks = cls === 'exec' ? risksOf(command, lang) : [];
+  if (search && !risksOf(search.masked, lang).some((r) => r.category === 'system')) allRisks = allRisks.filter((r) => r.category !== 'system');
   const risks = allRisks.filter((r) => !railsRelax || r.category === 'diskWipe' || riskRailOn(r.category));
-  if (cls === 'exec' && !risks.some((r) => r.category === 'gitRuns') && writesGitRunsFile(command, cwd, shellOf(tool))) risks.push({ category: 'gitRuns', reason: T('gitRuns') });
+  if (cls === 'exec' && !risks.some((r) => r.category === 'gitRuns') && writesGitRunsFile(asRedirected, cwd)) risks.push({ category: 'gitRuns', reason: T('gitRuns') });
   const wipe = risks.find((r) => r.category === 'diskWipe');
   // wiping a disk: denied in «Auto», asked in the others (also «total»).
   if (wipe && permission !== 'leer') return auto && riskRailOn('diskWipe') ? { decision: 'deny', reason: wipe.reason } : { decision: 'ask', reason: wipe.reason };
@@ -130,7 +134,7 @@ export function decide({ permission = 'editar', tool, kind, command = '', paths 
     return { decision: 'allow', reason: T('edits') };
   }
   if (cls === 'exec') {
-    const away = permission === 'probar' ? null : writesOutside(command, cwd, roots, shellOf(tool));
+    const away = permission === 'probar' ? null : writesOutside(asRedirected, cwd, roots);
     // «away» also keeps folder deletes and git rewrites inside the project in «Auto», so only the question is gated.
     const askAway = isRailOn('fuera-del-proyecto') ? away : null;
     if (auto) {
@@ -156,7 +160,7 @@ export function decide({ permission = 'editar', tool, kind, command = '', paths 
     // a read-only task must not write files. Running the tests or the build is fine, but a command that redirects
     // into a project file (echo >> BITACORA.md, Set-Content, Out-File…) outside a build folder asks first: with nobody to
     // answer, a task's permission times out and is denied, so the write never happens.
-    if (permission === 'probar' && writesProjectFile(command, shellOf(tool))) return { decision: 'ask', reason: T('testWrite') };
+    if (permission === 'probar' && writesProjectFile(asRedirected)) return { decision: 'ask', reason: T('testWrite') };
     if (permission === 'preguntar') return { decision: 'ask', reason: T('runs') };
     if (askAway) return { decision: 'ask', reason: outsideReason(askAway.what) };
     return { decision: 'allow', reason: T('normalCommand') };

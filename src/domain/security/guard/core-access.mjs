@@ -2,7 +2,6 @@
 import os from 'node:os';
 import path from 'node:path';
 import { expandEnv, literalQuoteEscapes, maskQuoted, pathWords, psWords, unescaped, unquoted, unwrapShell, winPath, words, workDirs } from './shell-text.mjs';
-import { withoutSearchPatterns } from './search-pattern.mjs';
 import { ADB_TEXT, OPEN_TEXT, appRoots, guardedRoots, isOrbData, localPath, norm, personalRoots, readText, realOf, rootsOf } from './roots.mjs';
 
 // A word with a wildcard (`pers*`, `C:/Orb/*/x`, `p?rsonal`) that could expand into a closed folder (core, the owner's
@@ -51,13 +50,10 @@ function globReaches(word, dir, roots) {
 // drops from it (`core.\`, `core \`, `core::$INDEX_ALLOCATION\`). Not `.orbx` or `core2`.
 const sameFolder = (after) => /^($|[\\"'\s;|&)])/.test(after) || /^[. ]*(:[^\\"'\s;|&)]*)?($|[\\"';|&)])/.test(after);
 export function touchesInternal(args) {
-  const given = String(args.command ?? ''); const masked = withoutSearchPatterns(given);
-  // the text of the command as it is, and the same with the patterns of grep and rg left out (they are not paths)
-  const variants = [[given, masked], [unquoted(given), unquoted(masked)], [unescaped(given), unescaped(masked)]];
-  const seen = new Set();
-  return variants.some(([command, pathCommand]) => { const key = `${command}\u0000${pathCommand}`; if (seen.has(key)) return false; seen.add(key); return touchesOnce({ ...args, command, pathCommand }); });
+  const variants = [...new Set([args.command, unquoted(args.command), unescaped(args.command)].map((c) => String(c ?? '')))];
+  return variants.some((command) => touchesOnce({ ...args, command }));
 }
-function touchesOnce({ command: given, pathCommand = given, paths, patterns, internalDir, cwd, read = false }) {
+function touchesOnce({ command: given, paths, patterns, internalDir, cwd, read = false }) {
   if (!internalDir) return false;
   const command = expandEnv(given);
   if ([...paths, ...patterns].some((p) => isOrbData(p, internalDir, cwd, { read }))) return true;
@@ -71,21 +67,14 @@ function touchesOnce({ command: given, pathCommand = given, paths, patterns, int
       if (!coreRoots.includes(r) || !(OPEN_TEXT.test(after) || readText(read, after) || (read === true && ADB_TEXT.test(after)))) return true;
     }
   }
-  // Relative words are resolved from the start folder, except in a part that runs after a plain `cd X &&` (it runs only
-  // if the cd worked): its words are resolved from X.
-  const pathText = expandEnv(pathCommand);
-  const parts = workDirs(pathText, cwd);
-  const placed = parts.filter((p) => p.sure && p.moved && p.text);
-  const fromStart = placed.length ? parts.filter((p) => !placed.includes(p)).map((p) => p.text).join(' ; ') : pathText;
-  if (pathWords(fromStart).some((w) => isOrbData(w, internalDir, cwd, { read }))) return true;
-  if (placed.some((p) => pathWords(p.text).some((w) => isOrbData(w, internalDir, p.dir, { read })))) return true;
+  if (pathWords(command).some((w) => isOrbData(w, internalDir, cwd, { read }))) return true;
   // each part of the command in the folder it really runs in (after its `cd`s): a part that runs in
   // core (but its open folders) is refused whatever it names, and each word, also one without a slash (a junction's
   // name), is resolved there. (An agent whose own folder is inside core, a run's: its plain words are not looked at.)
   const start = cwd ? norm(realOf(cwd)) : null;
   const startInCore = Boolean(start) && coreRoots.some((root) => start === root || start.startsWith(`${root}\\`));
   const roots = [...coreRoots, ...guardedRoots, ...personalRoots, ...(read === true ? [] : appRoots)];
-  for (const part of parts) {
+  for (const part of workDirs(command, cwd)) {
     if (part.moved && part.dir && isOrbData(part.dir, internalDir, null, { read })) return true;
     for (const w of part.words) {
       if (globReaches(w, part.dir, roots)) return true;
@@ -145,7 +134,7 @@ export function searchesClosedParent({ tool, cls, command, paths, cwd, internalD
     return (paths.length ? paths : [cwd]).some((p) => p && holds(p, cwd, closed));
   }
   if (cls !== 'exec') return false;
-  const c = literalQuoteEscapes(expandEnv(withoutSearchPatterns(command)));
+  const c = literalQuoteEscapes(expandEnv(command));
   return allSplits(c, cwd).some((part) => {
     const exe = String(part.words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.(exe|cmd)$/i, '').toLowerCase();
     const args = part.words.slice(1);

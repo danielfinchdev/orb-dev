@@ -1,7 +1,7 @@
 // Risky command patterns (git, network, privilege escalation, drive aliases, adb, credential store)
 // and the rules that spot process kills by PID.
 import { translate } from '../../../shared/i18n.mjs';
-import { cutStatements, unquoted, unwrapShell, words } from './shell-text.mjs';
+import { unquoted, unwrapShell, words } from './shell-text.mjs';
 
 // Commands that may be fine but need a human look: publishing, downloading and running things from the internet, wiping
 // files, touching the system. Matched on the whole command line (PowerShell and bash spellings).
@@ -98,48 +98,15 @@ const onlyLocal = (c) => {
 // what kind of risk each rule is (the «Auto» table of the permissions proposal decides by kind).
 const CATEGORY = { push: 'publish', github: 'publish', publish: 'publish', pipeToShell: 'pipeToShell', sendData: 'sendData', deleteFolders: 'deleteFolders',
   diskWipe: 'diskWipe', system: 'system', killProcesses: 'killProcesses', ssh: 'ssh', gitRewrite: 'gitRewrite', docker: 'docker', checkpoint: 'checkpoint', gitRuns: 'gitRuns' };
-// Programs that only look for text in what they are given: their arguments are not a command to run (`rg -n shutdown src`).
-const SEARCHERS = /^(rg|grep|egrep|fgrep|findstr|select-string|sls)$/i;
-// options that make a searcher run another program, or decompress through one (rg --pre, --search-zip, -z; git grep -O)
-const RUNS_PROGRAM = /^--(?:pre|pre-glob|hostname-bin|search-zip)(?:=|$)|^-[A-Za-z]*z|^--open-files-in-pager|^-[A-Za-z]*O/;
-const progOf = (w) => String(w).replace(/^["']|["']$/g, '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '');
-// The command with the arguments of searchers (rg, grep, findstr, Select-String, git grep) taken out. Only exact where
-// the line reads the same in bash and PowerShell: quotes balanced, no backtick, escaped quote, bracket or `$(` outside
-// single quotes; otherwise the command is returned as it is. The rest of each pipeline and the other statements stay.
-export function withoutSearchArgs(command) {
-  const c = String(command ?? '');
-  if (!/\b(rg|grep|egrep|fgrep|findstr|select-string|sls)\b/i.test(c)) return c;
-  const statements = cutStatements(c);
-  if (!statements) return c;
-  let out = ''; let at = 0;
-  for (const { to, words: found } of statements) {
-    let k = found.findIndex((x) => !/^[A-Za-z_]\w*=/.test(x.w));
-    if (k < 0) continue;
-    const name = progOf(found[k].w);
-    if (/^git$/i.test(name)) { // git [--no-pager] [-C dir] grep
-      k++;
-      if (found[k]?.w === '--no-pager') k++;
-      if (found[k]?.w === '-C') k += 2;
-      if (found[k]?.w !== 'grep') continue;
-    } else if (!SEARCHERS.test(name)) continue;
-    if (found.slice(k + 1).some((x) => RUNS_PROGRAM.test(x.w.replace(/^["']/, '')))) continue;
-    out += `${c.slice(at, found[k].end)} `; at = to;
-  }
-  return out + c.slice(at);
-}
 // Every risk a command carries, in the order of RISKY: [{ category, reason }].
 export function risksOf(command, lang = 'es') {
   const c = String(command ?? ''); const out = [];
   // also without its quotes and cmd's ^ (git "push", g^it pu^sh run as git push).
   // And with escaped quotes (\" ` ") turned into a plain char: an escaped quote is no opening quote, and stripping
   // quotes alone would break a real pair ("x y") that precedes it.
-  const variantsOf = (t) => [...new Set([t, unquoted(t), t.replace(/\\["']|`["']/g, '_')])];
-  const variants = variantsOf(c);
-  const looked = withoutSearchArgs(c);
-  const lookedVariants = looked === c ? variants : variantsOf(looked);
+  const variants = [...new Set([c, unquoted(c), c.replace(/\\["']|`["']/g, '_')])];
   for (const [re, why] of RISKY) {
-    // the system rule names programs by word: what a search looks for is not one of them
-    const v = (why === 'msg.guard.system' ? lookedVariants : variants).find((x) => re.test(x));
+    const v = variants.find((x) => re.test(x));
     if (v === undefined) continue;
     if (why === 'msg.guard.sendData' && onlyLocal(v)) continue;
     if (re === ORB_REF && readsOrbRefs(c)) continue;

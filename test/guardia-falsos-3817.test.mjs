@@ -1,353 +1,177 @@
-// Guard false positives (3.8.17): `=>` and `>` inside text taken as redirection, `shutdown` named as an argument of a search,
-// relative paths after a `cd`, and a search pattern taken as a path. Each fix has the legitimate case that now passes and the
-// look-alikes that still ask or deny.
+// Guard false positives (3.8.17): two closed-whitelist exemptions (src/domain/security/guard/exemptions.mjs).
+//   A. the body of a quoted heredoc fed to a non-shell program no longer counts as `>` redirections;
+//   B. the words a read-only search looks for no longer count for the «system» risk.
+// Anything that is not exactly the grammar keeps the verdict it always had: the holes below are checked as «not exempt».
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { decide, writesProjectFile } from '../src/domain/security/guard.mjs';
-import { redirections } from '../src/domain/security/guard/redirects.mjs';
+import { decide } from '../src/domain/security/guard.mjs';
+import { heredocExempt, searchExempt } from '../src/domain/security/guard/exemptions.mjs';
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'orb-falsos-')));
 const project = path.join(tmp, 'proj');
 fs.mkdirSync(project, { recursive: true });
 const internal = path.join(tmp, 'Orb', 'core');
 fs.mkdirSync(internal, { recursive: true });
-
 const ctx = (extra = {}) => ({ cwd: project, projectDir: project, internalDir: internal, lang: 'en', ...extra });
 const run = (permission, command, { tool = 'Bash', ...extra } = {}) => decide({ permission, tool, kind: 'execute', command, ...ctx(extra) }).decision;
-// one command in the levels that read it: Auto, Preguntar (editar) and the read-only «probar»
-const levels = (command, extra) => ({ auto: run('auto', command, extra), editar: run('editar', command, extra), probar: run('probar', command, extra) });
-const OK = { auto: 'allow', editar: 'allow', probar: 'allow' };
-
-// ---- item 2: `>` inside text
-const OUT = String.raw`C:\outside\f`;
 const NIX = '/outside/f';
-const LEGIT = [
-  ['single quotes', String.raw`echo 'a => C:\outside\f'`],
-  ['single quotes, posix', `echo 'a => ${NIX}'`],
-  ['double quotes', String.raw`echo "a => C:\outside\f"`],
-  ['rg pattern', `rg -n '=> ${NIX}' src`],
-  ['grep pattern', String.raw`grep -n "=> C:\outside\f" src/a.rs`],
-  ['git commit message', `git commit -m "feat: map a => ${NIX}"`],
-  ['node -e', `node -e "const f = x => ${NIX}; console.log(f)"`],
-  ['two strings', `echo 'a => ${NIX}' 'b => ${NIX}'`],
-  ['PowerShell doubled quote', String.raw`Write-Output 'it''s => C:\outside\f'`],
-  ['quoted heredoc to node', `node - <<'EOF'\nconst f = x => ${NIX};\nEOF`],
-  ['quoted heredoc to cat piped to node', `cat <<'EOF' | node -\nconst f = x => ${NIX};\nEOF`],
-  ['unquoted heredoc without substitution', `cat <<EOF\na => ${NIX}\nEOF`],
-  ['<<-EOF with tabs', `cat <<-'EOF'\n\ta => ${NIX}\n\tEOF`],
-  ['heredoc then a command', `node - <<'EOF'\nconst f = x => ${NIX};\nEOF\nnpm test`],
-  ['assignment', `x='a => ${NIX}'; echo "$x" | node -`],
-];
-for (const [name, command] of LEGIT) test(`3.8.17 texto: ${name} no es una redirección`, () => assert.deepEqual(levels(command), OK, command));
 
-const HERE_STRING = (body, close = "'@") => `$s = @'\n${body}\n${close}\n$s | node -`;
-test('3.8.17 texto: here-string de PowerShell (Bash y PowerShell)', () => {
-  const body = String.raw`Err(e) => tracing::warn!(%bot_id, C:\outside\f`;
-  assert.deepEqual(levels(HERE_STRING(body), { tool: 'PowerShell' }), OK);
-  assert.deepEqual(levels(HERE_STRING(body), { tool: 'Bash' }), OK); // no quote in the body: both readings agree
-  assert.deepEqual(levels(`@'\n${body}\n'@ | node -`, { tool: 'PowerShell' }), OK);
-  assert.deepEqual(levels(`@"\n${body}\n"@ | node -`, { tool: 'PowerShell' }), OK);
-  // the wrapper Codex puts on every Windows command is unwrapped by the rules that write; the read-only one still sees a shell
-  assert.equal(run("auto", `powershell -Command "$s = @'
-${body}
-'@; $s | node -"`), "allow");
-  // a quote in the body: only PowerShell reads it as one text
-  assert.deepEqual(levels(HERE_STRING(`it's => ${NIX}`), { tool: 'PowerShell' }), OK);
-  assert.equal(run('auto', HERE_STRING(`it's => ${NIX}`), { tool: 'Bash' }), 'ask');
-});
-
-const STILL = [
-  ['plain redirect', String.raw`echo x > C:\outside\f`],
-  ['plain redirect, posix', `echo x > ${NIX}`],
-  ['single-quoted target', String.raw`echo 'a' >'C:\outside\f'`],
-  ['double-quoted target', String.raw`echo "a" > "C:\outside\f"`],
-  ['append', String.raw`echo x >> C:\outside\f`],
-  ['redirect after a text', String.raw`echo 'a => b' > C:\outside\f`],
-  ['redirect after a text with >', String.raw`echo 'a >' > C:\outside\f`],
-  ['the text target must not swallow the redirect', String.raw`echo 'a >' > C:\outside\f 'z'`],
-  ['PowerShell all streams *>', String.raw`echo x *> C:\outside\f`],
-  ['unquoted =>', String.raw`echo a =>C:\outside\f`],
-  ['unquoted => with space', String.raw`echo a => C:\outside\f`],
-  ['unbalanced single quote', String.raw`echo 'a => b > C:\outside\f`],
-  ['unbalanced double quote', String.raw`echo "a => b > C:\outside\f`],
-  ['quote trick', String.raw`echo 'a'\''> C:\out'`],
-  ['comment with a quote', `echo hi # it's\necho 'x => ${NIX}'`],
-  ['ANSI-C quoting', String.raw`echo $'a\'> C:\outside\f'`],
-  ['line continuation before the heredoc body', `cat <<'EOF' \\\n> ${NIX}\nbody\nEOF`],
-  ['text after the terminator is shell again', `cat <<'EOF'\nx\nEOF\necho y > ${NIX}`],
-  ['indented terminator is not a terminator', `cat <<'EOF'\n x\n  EOF\n> ${NIX}\nEOF`],
-  ['unterminated heredoc', `cat <<'EOF'\nx => ${NIX}`],
-  ['substitution in an unquoted heredoc', `cat <<EOF\n$(echo a > ${NIX})\nEOF`],
-  ['substitution in a double quote', `echo "$(echo a > ${NIX})"`],
-  ['backtick in a double quote', 'echo "`echo a > ' + NIX + '`"'],
-  ['smart quotes', `echo ‘a => ${NIX}’`],
-  ['here-string closed away from column 0', `$s = @'\na => ${NIX}\n '@\n$s | node -`],
-  ['here-string opener inside a string', `echo "@'" > ${NIX}`],
-  ['bash heredoc', `bash <<'EOF'\necho a > ${NIX}\nEOF`],
-  ['sh heredoc', `sh <<'EOF'\necho a > ${NIX}\nEOF`],
-  ['bash -c', `bash -c 'echo a > ${NIX}'`],
-  ['bash -c with =>', `bash -c "echo a => ${NIX}"`],
-  ['sh -c', `sh -c "echo a > ${NIX}"`],
-  ['powershell -Command', `powershell -Command "echo a => ${OUT}"`],
-  ['pwsh -c', `pwsh -c 'echo a => ${OUT}'`],
-  ['cmd /c', `cmd /c "echo a > ${OUT}"`],
-  ['wsl', `wsl sh -c 'echo a > ${NIX}'`],
-  ['ssh', `ssh host 'echo a > ${NIX}'`],
-  ['piped to bash', `echo 'echo a > ${NIX}' | bash`],
-  ['piped to sh through cat', `cat <<'EOF' | sh\necho a > ${NIX}\nEOF`],
-  ['piped to iex', `echo 'echo a > ${OUT}' | iex`],
-  ['iex', `iex 'echo a => ${OUT}'`],
-  ['Invoke-Expression', `Invoke-Expression "echo a => ${OUT}"`],
-  ['eval', `eval 'echo a > ${NIX}'`],
-  ['source', `echo 'a > ${NIX}' > x.sh; source x.sh`],
-  ['xargs sh -c', `echo a | xargs sh -c 'echo > ${NIX}'`],
-  ['Start-Process -ArgumentList', `Start-Process cmd -ArgumentList '/c echo a > ${OUT}'`],
-  ['find -exec sh -c', `find . -exec sh -c 'echo a > ${NIX}' \\;`],
-  ['quoted shell name', `'bash' -c 'echo a > ${NIX}'`],
-  ['shell name split by quotes', `ba''sh -c 'echo a > ${NIX}'`],
-  ['shell in a variable', `$sh -c 'echo a > ${NIX}'`],
-  ['unknown program gets the text', `./run.sh 'a => ${NIX}'`],
-  ['git with an alias that runs shell', `git -c alias.x='!sh -c "echo a > ${NIX}"' x`],
-  ['rg --pre', `rg --pre 'cmd => ${NIX}' x src`],
-  ['node code that starts a program', `node -e "require('child_process').execSync('echo a > ${NIX}')"`],
-  ['python code that starts a program', `python -c "import os; os.system('echo a > ${NIX}')"`],
+// ---- A. heredoc body: shapes of the real commands (shortened)
+const BODY = `import fs from 'node:fs';\nconst f = x => ${NIX}; const g = (a) => a > 1 ? '>' : '<';\nconsole.log(\`done => \${f}\`);`;
+const HEREDOC_OK = [
+  ['cd, cat > file, then node file with a prefix', `cd sub && cat > s2.mjs <<'EOF'\n${BODY}\nEOF\nnode s2.mjs init && NODE_EXTRA_CA_CERTS=C:/x/cert.pem node s2.mjs`],
+  ['mkdir, node - with no arguments, then ls', `cd sub && mkdir -p docs/a && node - <<'EOF'\n${BODY}\nEOF\nls docs/a`],
+  ['mkdir, cat > file, echo', `mkdir -p app/build/p && cat > app/build/p/make.js <<'EOF'\n${BODY}\nEOF\necho ok`],
+  ['variable from a file, cat > "$D/file"', `D=$(cat /tmp/v32dir); cat > "$D/t.mjs" <<'EOF'\n${BODY}\nEOF\ncd "$D" && NODE_TLS_REJECT_UNAUTHORIZED=0 NODE_NO_WARNINGS=1 timeout 590 node t.mjs "$D" 2>&1 | cut -c1-900`],
+  ['node --input-type=module - "$D" with env, timeout, 2>&1 and a pipe', `D=$(cat /tmp/v32dir); NODE_TLS_REJECT_UNAUTHORIZED=0 NODE_NO_WARNINGS=1 timeout 280 node --input-type=module - "$D" <<'EOF' 2>&1 | cut -c1-900\n${BODY}\nEOF`],
+  ['python -', `python3 - <<'PY'\nprint(1 > 0)\nPY`],
+  ['set -e and several statements', `set -e\ncd sub\necho start; node - <<'EOF'\n${BODY}\nEOF`],
 ];
-for (const [name, command] of STILL) {
-  test(`3.8.17 texto: ${name} sigue preguntando`, () => {
-    for (const tool of ['Bash', 'PowerShell']) {
-      assert.equal(run('auto', command, { tool }), 'ask', `${tool}: ${command}`);
-      assert.equal(run('editar', command, { tool }), 'ask', `${tool}: ${command}`);
-    }
+for (const [name, command] of HEREDOC_OK) {
+  test(`3.8.17 heredoc: ${name} is exempt`, () => {
+    const r = heredocExempt(command, 'Bash');
+    assert.ok(r, command);
+    assert.ok(!r.stripped.includes('=>'), 'the body is gone from the text the redirection rules read');
+    assert.ok(r.stripped.includes("<<'EOF'") || r.stripped.includes("<<'PY'"));
   });
 }
-test('3.8.17 texto: en solo lectura («probar») una redirección real a un archivo del proyecto sigue pidiendo', () => {
-  for (const c of ['echo x > notes.md', `echo 'a => b' > notes.md`, `cat <<'EOF' > notes.md\na => b\nEOF`, `echo a >notes.md`])
-    assert.equal(run('probar', c), 'ask', c);
-  assert.equal(run('probar', `echo 'a => b'`), 'allow');
-  assert.equal(run('probar', `node - <<'EOF'\nconst f = x => y;\nEOF`), 'allow');
-  assert.equal(run('probar', `rg -n '=> x' src | head -20`), 'allow');
+test('3.8.17 heredoc: not PowerShell', () => assert.equal(heredocExempt(HEREDOC_OK[1][1], 'PowerShell'), null));
+
+test('3.8.17 heredoc: the verdicts', () => {
+  const node = `node - <<'EOF'\n${BODY}\nEOF`;
+  for (const p of ['auto', 'editar', 'probar']) assert.equal(run(p, node), 'allow', p);
+  // the `cat > file` statement itself is still judged as a write: a read-only task asks, «Auto» inside the project goes on
+  const cat = `cat > made.mjs <<'EOF'\n${BODY}\nEOF`;
+  assert.equal(run('probar', cat), 'ask');
+  assert.equal(run('auto', cat), 'allow');
+  // a write outside the project in the statement itself still asks
+  assert.equal(run('auto', `cat > ${os.platform() === 'win32' ? 'C:/outside-orb' : '/outside-orb'}/made.mjs <<'EOF'\n${BODY}\nEOF`), 'ask');
+  // every other rule still reads the body: a risky command inside it is still seen
+  assert.equal(run('auto', `node - <<'EOF'\nconsole.log(1) // git push origin main\nEOF`), 'ask');
 });
-test('3.8.17 texto: bajo «total» y «leer» el veredicto no cambia', () => {
-  assert.equal(run('total', `echo 'a => ${NIX}'`), 'allow');
-  assert.equal(run('leer', `echo 'a => ${NIX}'`), 'deny');
-});
-test('3.8.17 texto: un comando de 20 000 caracteres se juzga en menos de 300 ms', () => {
-  const big = [`echo 'a => ${NIX}' `.repeat(900), `cat <<'EOF'\n${'x => y\n'.repeat(1500)}EOF`, `echo "${'a > b '.repeat(4000)}"`, `${"'".repeat(20000)}`, `@'\n${'a => b\n'.repeat(3000)}'@`];
-  // the exemption itself (the other rules of the guard take their own time on such commands)
-  for (const c of big) {
-    const t = Date.now();
-    for (const shell of [undefined, 'ps']) { redirections(c, shell); writesProjectFile(c, shell); }
-    assert.ok(Date.now() - t < 300, c.slice(0, 20) + ': ' + (Date.now() - t) + ' ms');
+
+test('3.8.17 heredoc: bodies that could run something stay unexempt for node/python stdin', () => {
+  for (const b of ["import cp from 'node:child_process'", 'execSync("x")', 'spawn("x")', 'os.exec("x")', 'import os; os.system("x")', 'subprocess.run(1)', 'eval("1")', 'new Function("1")', "import('node:'+x)", 'Bun.$', 'const shell = 1']) {
+    assert.equal(heredocExempt(`node - <<'EOF'\n${b}\nEOF`, 'Bash'), null, b);
   }
+  assert.ok(heredocExempt(`node - <<'EOF'\nconst m = await import('node:fs');\nEOF`, 'Bash'));
+  // the same words in a file written with cat are only text (the file write is judged)
+  assert.ok(heredocExempt(`cat > a.mjs <<'EOF'\nimport cp from 'node:child_process'\nEOF`, 'Bash'));
 });
 
-// ---- item 3: `shutdown` (and the rest of the system rule) named as something to search for
-const SEARCHES = [
-  'rg -n shutdown src',
-  'rg -n "graceful_shutdown|shutdown" src',
-  "rg -n 'reg add|schtasks|netsh' docs",
-  'grep -rn shutdown src --include=*.mjs | head -20',
-  'grep -rnE "(shutdown|setx)" src',
-  'egrep -n restart-computer README.md',
-  'findstr /s /i shutdown *.md',
-  'Select-String -Path src/*.mjs -Pattern shutdown',
-  'sls shutdown src/a.mjs',
-  'git grep -n shutdown -- src',
-  'git --no-pager grep -n restart-computer',
-  'rg shutdown src 2>&1 | head',
-  'rg -n shutdown src && npm test',
-  'FOO=1 rg shutdown src',
-  'C:/tools/rg.exe shutdown src',
+// ---- the holes of the previous attempt, as «same verdict as before»: neither exemption applies
+const HOLES = [
+  'cat <<< EOF', 'echo $((1<<X))', 'echo ${#x}', "cat > a.mjs <<'EOF'\nx > y\nEOF\u00a0\nnode a.mjs", "cat > a.mjs <<'EOF'\nx\nEOF\u00a0",
+  "cat <<-'EOF' > a.mjs\nx\nEOF", "cat > a.mjs <<'EOF' > b.mjs\nx\nEOF", "cat > a.mjs <<'A' <<'B'\nx\nA\ny\nB",
+  "node - <<'EOF' |\n$SHELL\nx\nEOF", "node - <<'EOF'\nx\nEOF\n$SHELL", "(echo 'x > O') | bas\\h", 'x=\'echo a > O\'; $SHELL -c "$x"', "trap 'echo a > O' EXIT", 'echo ${x@P}',
+  'GIT_EXTERNAL_DIFF=x git diff', 'GIT_EDITOR=x git commit', 'printf -v x y', "git grep -nO'..' x", 'function echo() { :; }; echo x',
+  "$a=#'\nrg x", 'rg x --% y', "${echo '}", "@' \nx\n'@", '[scriptblock]::Create($s)',
+  'rg \\" ; shutdown -h now ; echo \\"', "rg x # it's\nshutdown -h now\n# '", "rg $'\\'' ; shutdown", 'rg \u2018x\u2019 shutdown', "rg --p're' shutdown x", 'X=--pre; rg $X',
+  "Set-Alias rg iex; rg 'shutdown /s'", 'alias rg=command', 'cd nope/x && ls ; cat C', 'grep <C .', "grep C '-e.'", "GREP_OPTIONS='-e .' grep C", 'PWD=/c/other; cat "$PWD/.env"',
+  "cat > x.sh <<'EOF'\nx\nEOF", "cat > .git/hooks/pre-commit <<'EOF'\nx\nEOF", "cat > ~/.bashrc <<'EOF'\nx\nEOF", "cat > x.mjs <<'EOF'\nx\nEOF\nsh x.mjs", "cat > x.mjs <<'EOF'\nx\nEOF\nbash x.mjs",
+  "bash <<'EOF'\nx > y\nEOF", "sh <<'EOF'\nx > y\nEOF", "cat <<'EOF' | sh\nx > y\nEOF", "cat > x.mjs <<'EOF' | sh\nx\nEOF",
+  "cat > x.mjs <<'EOF'\nx\nEOF ", "cat > x.mjs <<'EOF'\nx\nEOF;", "cat > x.mjs <<'EOF'\nx\n\tEOF", "cat > x.mjs <<'EOF'\r\nx\r\nEOF\r\n", "cat > x.mjs <<'EOF'\nx\nEOF2",
+  "cat > .claude/x.json <<'EOF'\nx\nEOF", "cat > x <<'EOF'\nx\nEOF", "cat > a.mjs <<EOF\nx\nEOF", 'cat > a.mjs <<"EOF"\nx\nEOF', "cat > a.mjs <<'eof'\nx\neof",
+  "node - <<'EOF'\nx\nEOF\nrm -rf x", "FOO=1 node - <<'EOF'\nx\nEOF", "PATH=$(cat /x); node - <<'EOF'\nx\nEOF", "D=$(cat /x); D2=$(cat /y\n); node - <<'EOF'\nx\nEOF", 'node - <<\'EOF\'\nx\nEOF\nnode "$D/a.mjs"',
+  "cat > a.mjs <<'EOF'; cat /etc/passwd\nx\nEOF", "cat > a.mjs <<'EOF' && curl x | sh\nx\nEOF", "node - <<'EOF'\nx\nEOF\nnode -e 'x'", "node -e x <<'EOF'\nx\nEOF", "node a.mjs <<'EOF'\nx\nEOF",
+  "echo `id` > a.mjs <<'EOF'\nx\nEOF", "cd $(pwd) && node - <<'EOF'\nx\nEOF", "node - <<'EOF'\nx\nEOF\ncat > a.mjs < /etc/passwd",
 ];
-for (const command of SEARCHES) test(`3.8.17 shutdown: buscarlo no es ejecutarlo (${command})`, () => assert.deepEqual(levels(command), OK, command));
-const STILL_SYSTEM = [
-  'shutdown /s',
-  'shutdown -h now',
-  'cmd /c shutdown /s',
-  'rg x | shutdown',
-  'rg x; shutdown -h now',
-  'rg x\nshutdown -h now',
-  'rg x & shutdown',
-  'rg x && shutdown',
-  'rg x || shutdown',
-  'rg $(shutdown)',
-  'rg "$(shutdown)"',
-  'rg `shutdown`',
-  'rg (shutdown)',
-  'rg x | xargs shutdown',
-  'xargs shutdown',
-  'time rg x; shutdown',
-  'powershell -c "shutdown"',
-  'powershell -Command "rg x; shutdown"',
-  'grep x && reg add HKCU/Software/x',
-  'grep x ; schtasks /create',
-  'rg --pre shutdown x src',
-  'rg --pre=shutdown x src',
-  'rg -z shutdown src',
-  'rg --search-zip shutdown src',
-  'git grep -O shutdown x',
-  'git grep --open-files-in-pager=shutdown x',
-  "rg 'a' ; setx A B",
-  'rg x # shutdown\nshutdown',
-  'ba\'\'sh -c "shutdown"',
-  'if rg x; then shutdown; fi',
-  'rg x "unclosed ; shutdown',
-  'Stop-Computer',
-  'restart-computer -force',
-];
-for (const command of STILL_SYSTEM) test(`3.8.17 shutdown: sigue preguntando (${command.replace(/\n/g, ' ⏎ ')})`, () => {
-  assert.equal(run('auto', command), 'ask', command);
-  assert.equal(run('editar', command), 'ask', command);
-  assert.equal(run('probar', command), 'ask', command);
-});
-test('3.8.17 shutdown: sudo sigue denegado aunque lo ejecute un buscador', () => {
-  assert.equal(run('auto', 'sudo rg shutdown src'), 'deny');
-  assert.equal(run('auto', 'rg x ; sudo shutdown'), 'deny');
-});
-
-// ---- item 4a: relative paths after a plain `cd X &&` are resolved from X
-const orbRoot = path.join(tmp, 'Orb');
-const bots = path.join(orbRoot, 'multi', 'orb-bots');
-fs.mkdirSync(path.join(bots, 'target', 'v32'), { recursive: true });
-fs.mkdirSync(path.join(bots, 'sub', 'inner'), { recursive: true });
-fs.mkdirSync(path.join(bots, 'core'), { recursive: true });
-const copy = path.join(internal, 'copias', 'aisladas', 'macr0droid-24');
-fs.mkdirSync(path.join(copy, 'app', 'src', 'main'), { recursive: true });
-fs.writeFileSync(path.join(internal, 'orb.json'), '{}');
-const inBots = (permission, command, extra = {}) => run(permission, command, { cwd: bots, projectDir: bots, ...extra });
-const inCopy = (permission, command) => run(permission, command, { cwd: copy, projectDir: copy });
-const posix = (p) => `/${p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_m, d) => d.toLowerCase())}`;
-
-test('3.8.17 cd: tras un cd literal con && las rutas relativas parten de su destino', () => {
-  for (const permission of ['auto', 'editar', 'leer', 'probar']) {
-    const want = permission === 'leer' ? 'deny' : 'allow';
-    for (const c of ['cd target/v32 && grep -n x ../../core/src/setup.rs', String.raw`cd target\v32 && cat ..\..\core\src\setup.rs`, 'cd target/v32 && cat ../../core/orb.json', 'cd ./target/v32 && cat ../../core/orb.json']) {
-      if (permission === 'leer' && !/^cd/.test(c)) continue;
-      const got = inBots(permission, c);
-      if (permission !== 'leer') assert.equal(got, want, `${permission}: ${c}`);
+test('3.8.17 holes: none of them is exempt (the old verdict stands)', () => {
+  for (const c of HOLES) {
+    for (const tool of ['Bash', 'PowerShell']) {
+      assert.equal(heredocExempt(c, tool), null, `heredoc: ${JSON.stringify(c)}`);
+      if (tool === 'Bash') assert.equal(searchExempt(c), null, `search: ${JSON.stringify(c)}`);
     }
   }
-  assert.equal(inBots('auto', 'cd sub && cd inner && cat ../../core/x'), 'allow'); // inner/../../core = bots/core
-  assert.equal(inBots('auto', `cd ${bots} && cat ../../core/orb.json`), 'deny'); // absolute cd: bots/../../core is the real core
 });
-test('3.8.17 cd: sin cd, o con un cd que puede haber fallado, se juzga desde los dos sitios', () => {
-  for (const c of [
-    'cat ../../core/orb.json',
-    'cd target/v32 ; cat ../../core/orb.json',
-    'cd target/v32 || cat ../../core/orb.json',
-    'cd target/v32\ncat ../../core/orb.json',
-    'cd target/v32 | cat ../../core/orb.json',
-    'cd target/v32 & cat ../../core/orb.json',
-    '(cd target/v32) && cat ../../core/orb.json',
-    'cd target/v32 && cd ../.. && cat ../../core/orb.json',
-    'cd sub && cd .. && cat ../../core/orb.json',
-    'cd $X && cat ../../core/orb.json',
-    'cd "$X" && cat ../../core/orb.json',
-    'cd target/v32 && cd - && cat ../../core/orb.json',
-    'cd && cat ../../core/orb.json',
-    'cd ~ && cat ../../core/orb.json',
-    'cd /d target/v32 && cat ../../core/orb.json',
-    'Set-Location target/v32 && cat ../../core/orb.json',
-    'pushd target/v32 && cat ../../core/orb.json',
-    'cd target/v32 && popd && cat ../../core/orb.json',
-    'f() { cd target/v32; }; f && cat ../../core/orb.json',
-    'cd target/v32 && echo "a;b" ; cat ../../core/orb.json',
-    'echo "x ; cd target && " ../../core/orb.json',
-    'bash -c "cd target/v32 && cat ../../core/orb.json"',
-    'cd target/v32 && cat ../../../../core/orb.json',
-    'cd target/v32 && cat ../../../../core/x',
-    `cat ${path.join(internal, 'orb.json')}`,
-    `cd target/v32 && cat ${path.join(internal, 'orb.json')}`,
-    `cd target/v32 && cat ${posix(path.join(internal, 'orb.json'))}`,
-    `cd ${internal} && cat orb.json`,
-    `cd ${posix(internal)} && cat orb.json`,
-    'cd ../../core && cat orb.json',
-    String.raw`cd ..\..\core && cat orb.json`,
-  ]) for (const permission of ['auto', 'editar']) assert.equal(inBots(permission, c), 'deny', `${permission}: ${c}`);
-});
-test('3.8.17 cd: un enlace o una carpeta que no es la que dice el texto se juzga desde los dos sitios', (t) => {
-  const link = path.join(bots, 'ln');
-  try { fs.symlinkSync(internal, link, 'junction'); } catch { t.skip('no junctions here'); return; }
-  assert.equal(inBots('auto', 'cd ln && cat orb.json'), 'deny');
-  assert.equal(inBots('auto', 'cd ln && cat ../../core/orb.json'), 'deny');
-  assert.equal(inBots('auto', 'cd ln/.. && cat ../../core/orb.json'), 'deny');
-});
-test('3.8.17 cd: desde una copia aislada dentro de core, solo mientras la ruta siga dentro de la copia', () => {
-  assert.equal(inCopy('auto', 'cd app/src/main && cat ../../build.gradle.kts'), 'allow');
-  assert.equal(inCopy('editar', 'cd app/src/main && cat ../../build.gradle.kts'), 'allow');
-  assert.equal(inCopy('auto', 'cd app/src/main && cat ../../../build.gradle.kts'), 'allow');
-  for (const c of ['cd app/src/main && cat ../../../../../orb.json', 'cd app/src/main && cat ../../../../../../orb.json', 'cd app/src/main ; cat ../../../../../../orb.json', `cd app/src/main && cat ${path.join(internal, 'orb.json')}`, 'cat ../../../orb.json', 'cd app && cat ../../../../orb.json'])
-    assert.equal(inCopy('auto', c), 'deny', c);
+test('3.8.17 holes: RIPGREP_CONFIG_PATH and GREP_OPTIONS switch the search exemption off', () => {
+  assert.ok(searchExempt("rg -n 'x' src"));
+  for (const k of ['RIPGREP_CONFIG_PATH', 'GREP_OPTIONS']) {
+    process.env[k] = 'x';
+    try { assert.equal(searchExempt("rg -n 'x' src"), null, k); } finally { delete process.env[k]; }
+  }
 });
 
-// ---- item 4b: the pattern of grep and rg is text, not a path
-test('3.8.17 patrón: el patrón de grep y rg no se toma por una ruta', () => {
-  for (const c of [
-    String.raw`grep -rnE '^\s*(//|\*|/\*).*\b(el|la)\b' app/src --include=*.kt | head -20`,
-    String.raw`grep -rn '//' app/src`,
-    String.raw`grep -rn '/' app/src`,
-    String.raw`rg -n '/\*' app/src`,
-    String.raw`rg -n '^\s*(//|\*)' app/src --glob '*.kt'`,
-    String.raw`rg -e '//' -e '\*' app/src`,
-    String.raw`rg --regexp='//' app/src`,
-    String.raw`grep -e '//' -r app/src`,
-    String.raw`grep -rn -A2 -B 1 '//' app/src`,
-    String.raw`grep -nr --include '*.kt' '//' app/src`,
-    String.raw`grep -- '//' app/src/a.kt`,
-    String.raw`grep -rnE "^\s*(//|\*)" app/src`,
-  ]) for (const permission of ['auto', 'editar', 'probar']) assert.equal(inBots(permission, c), 'allow', `${permission}: ${c}`);
+// ---- B. search words
+const SEARCH_OK = [
+  "rg -n 'shutdown' src", "rg -n 'pub fn (graceful_shutdown|shutdown|handle)' protocol/src/bot.rs", "grep -rn --include='*.mjs' 'shutdown' src", 'rg -i -A3 -B 2 "restart-computer" src | head -n 20',
+  "rg -g '*.rs' -t rust 'sc create' src; echo done", "cd src && rg -n 'schtasks' . | wc -l", "Select-String -Pattern 'shutdown' -Path src/a.rs -Recurse", "sls 'netsh' src/a.rs | Select-Object", // last one must NOT pass: Select-Object is not listed
+  "cat src/a.rs | grep -n 'setx'", "rg -n 'a|b' src && ls src", "$null=$null; $env:CARGO_HOME='C:\\orb-project\\herramientas\\cargo'; $env:CARGO_BUILD_JOBS='4'; rg -n 'shutdown' src/a.rs",
+];
+test('3.8.17 search: the closed grammar', () => {
+  SEARCH_OK.forEach((c, i) => {
+    if (i === 7) assert.equal(searchExempt(c), null, c);
+    else assert.ok(searchExempt(c), c);
+  });
 });
-test('3.8.17 patrón: lo que no es el patrón sigue siendo una ruta', () => {
-  const core = path.join(internal, 'orb.json');
-  for (const c of [
-    `grep -r x ${internal}`,
-    'grep x ../../core/orb.json',
-    'grep -f ../../core/orb.json x',
-    'grep -f ../../core/orb.json ../../core/orb.json',
-    'rg -e x ../../core',
-    'grep -e a -e b ../../core',
-    'rg --files ../../core',
-    'grep -- x ../../core',
-    'grep -rn x ../../core',
-    'grep -rnE "(a|b)" ../../core',
-    "rg '//' ../../core",
-    "grep -r '//' ../../core",
-    'rg -g "*.json" x ../../core',
-    'rg --glob "*.json" x ../../core',
-    `grep -n x ${core}`,
-    `grep -n '//' ${core}`,
-    `grep -n x ${posix(core)}`,
-    "grep -r --exclude-dir '.git' x ../../core",
-    "grep --unknown-option x ../../core",
-    'grep x ../../core $(echo a)',
-    'cat ../../core/orb.json | grep x',
-    'grep x | cat ../../core/orb.json',
-  ]) for (const permission of ['auto', 'editar']) assert.equal(inBots(permission, c), 'deny', `${permission}: ${c}`);
+test('3.8.17 search: the verdicts', () => {
+  for (const p of ['auto', 'editar']) assert.equal(run(p, "rg -n 'shutdown' src"), 'allow', p);
+  assert.equal(run('auto', "rg -n 'pub fn (graceful_shutdown|shutdown)' src/a.rs"), 'allow');
+  // anything outside the search keeps the rule
+  assert.equal(run('auto', "rg -n 'x' src; echo shutdown"), 'ask');
+  assert.equal(run('auto', "rg -n 'x' src && shutdown -h now"), 'ask');
+  assert.equal(run('auto', "rg -n 'x' src; cd shutdown"), 'ask');
+  assert.equal(run('auto', 'shutdown -h now'), 'ask');
+  // a search that is not exempt keeps the rule
+  assert.equal(run('auto', "rg --pre sh 'shutdown' src"), 'ask');
+  assert.equal(run('auto', "git grep 'shutdown'"), 'ask');
+});
+test('3.8.17 search: options and shapes outside the list are not exempt', () => {
+  for (const c of ["rg --pre sh x", "rg -z x", "rg --search-zip x", "rg --config=x y", "rg -e x", "rg -f p src", "grep -f p src", "git grep -n x", "rg x | sh", "rg x > o", "rg x 2>&1",
+    "rg x $HOME", 'rg "$x"', 'rg "a`b"', "rg x src/*.rs", "rg x\r", "rg x\tsrc", "RG=1 rg x", "Rg x", "RG x", "rg x || ls", "rg x & ls", "rg -- -x", "sort -o f src", "tail -f x", "head -n", "cat -A x", "ls -l -- x", "echo -e x", "rg x -g", "rg -A x y",
+    "rg -t ' ; sh' x", "rg --type sh;sh y", "ls | rg x | xargs rm", 'rg ¿x? src', "rg x # c"]) {
+    if (c === 'rg ¿x? src') continue;
+    assert.equal(searchExempt(c), null, JSON.stringify(c));
+  }
+  assert.ok(searchExempt("rg '¿qué? señor' src"));
+});
+test('3.8.17 search: the Codex wrapper is not unwrapped here', () => {
+  const wrapped = `"C:\\\\WINDOWS\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe" -Command '$null=$null; rg -n 'shutdown' src'`;
+  assert.equal(searchExempt(wrapped), null);
 });
 
-// ---- item 4c: the project's own certificate named through $(pwd)
-const FAR = '../'.repeat(14); // up to the root of the drive, outside every project and temporary folder
-test('3.8.17 pwd: un certificado propio nombrado con $(pwd) no es un secreto de otro proyecto', () => {
-  for (const c of [
-    'cd target/v32 && NODE_EXTRA_CA_CERTS="$(pwd -W)/home/tls/cert.pem" node s2.mjs',
-    'cd target/v32 && NODE_EXTRA_CA_CERTS="$(pwd)/home/tls/cert.pem" node s2.mjs',
-    'NODE_EXTRA_CA_CERTS="$PWD/home/tls/cert.pem" node s2.mjs',
-    'NODE_EXTRA_CA_CERTS="${PWD}/home/tls/cert.pem" node s2.mjs',
-    'cat "$(pwd -W)/home/tls/cert.pem"',
-  ]) for (const permission of ['auto', 'editar']) assert.equal(inBots(permission, c), 'allow', `${permission}: ${c}`);
+// ---- differential fuzz (self-contained): every exempt result still satisfies the grammar
+const rnd = (seed) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
+test('3.8.17 fuzz: exempt results always satisfy the grammar', () => {
+  const r = rnd(7);
+  const seeds = [...HEREDOC_OK.map((x) => x[1]), ...SEARCH_OK];
+  const INS = [' ', '\n', ';', '&&', '&', '|', '||', '>', '<', '$', '`', '\\', "'", '"', '(', ')', '{', '}', '*', '?', '#', '\t', '\r', '-', 'x', '$(id)', '<<', 'EOF', ' sh ', ' --pre ', '=', '~', '!'];
+  let exempt = 0, rejected = 0;
+  for (let n = 0; n < 6000; n++) {
+    let s = seeds[Math.floor(r() * seeds.length)];
+    for (let k = 1 + Math.floor(r() * 3); k > 0; k--) {
+      const at = Math.floor(r() * (s.length + 1));
+      const m = r();
+      if (m < 0.4) s = s.slice(0, at) + INS[Math.floor(r() * INS.length)] + s.slice(at);
+      else if (m < 0.7) s = s.slice(0, at) + s.slice(at + 1 + Math.floor(r() * 3));
+      else s = s.replace(/['"]/, (q) => (q === '"' ? "'" : '"'));
+    }
+    const h = heredocExempt(s, 'Bash');
+    const q = searchExempt(s);
+    if (h) {
+      exempt++;
+      assert.ok(!/[\\`#{}\[\]*?!~\t\r]/.test(h.stripped.replace(/\$\(cat \/[A-Za-z0-9_.\/-]+\)/g, '').replace(/\([^)]*\)/g, '')) || false, `stripped: ${JSON.stringify(s)}`);
+      assert.equal((h.stripped.match(/<</g) ?? []).length, 1, JSON.stringify(s));
+    } else if (q) {
+      exempt++;
+      for (const stmt of s.replace(/'[^']*'|"[^"]*"/g, 'Q').split(/\n|;|&&|\|/)) {
+        const w = stmt.trim().split(/\s+/)[0];
+        if (w) assert.ok(/^(?:rg|grep|egrep|fgrep|Select-String|select-string|sls|head|tail|sort|wc|cut|cat|ls|echo|cd|\$null=\$null|\$env:[A-Z_]+=Q)$/.test(w) || /^Q/.test(w), JSON.stringify(s));
+      }
+    } else rejected++;
+  }
+  assert.ok(exempt > 100 && rejected > 100, `${exempt} exempt, ${rejected} rejected`);
 });
-test('3.8.17 pwd: un secreto de otro proyecto sigue denegado, también si se llega con $(pwd)', () => {
-  for (const c of [
-    'cat /home/tls/cert.pem',
-    `cat "$(pwd)/${FAR}other/key.pem"`,
-    `cat $(pwd)/${FAR}other/.env`,
-    `cat "$PWD/${FAR}other/id_rsa"`,
-    `cat "$(pwd -W)/${FAR}other/cert.pem" ; ls`,
-    'cat "$(cd / && pwd)/other/.env"',
-    'cat "$X/home/tls/cert.pem"',
-    String.raw`cat C:\other\project\.env`,
-  ]) for (const permission of ['auto', 'editar']) assert.equal(inBots(permission, c), 'deny', `${permission}: ${c}`);
+
+test('3.8.17 perf: 20k characters under 100 ms', () => {
+  const big = `node - <<'EOF'\n${'const a = (b) => b > 1; // x\n'.repeat(700)}EOF`;
+  const longSearch = `rg -n 'a' ${'src/a.mjs '.repeat(2000)}`;
+  const t = Date.now();
+  assert.ok(heredocExempt(big, 'Bash'));
+  assert.ok(searchExempt(longSearch));
+  assert.ok(heredocExempt(`cat > a.mjs <<'EOF'\n${'x'.repeat(20000)}\nEOF`, 'Bash'));
+  assert.ok(Date.now() - t < 100, `${Date.now() - t} ms`);
 });
