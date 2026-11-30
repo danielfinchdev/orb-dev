@@ -17,7 +17,7 @@ import { adapter } from '../../agents/index.mjs';
 import { liveSkills } from '../api/extensions.mjs';
 import { skillsBrief } from '../../domain/extensions/extensions.mjs';
 import { autonomyOf, permissionOfAutonomy } from '../../domain/security/guard.mjs';
-import { askedByUser } from '../../domain/security/approval.mjs';
+import { askedByUser, approvalGrantsPublish } from '../../domain/security/approval.mjs';
 import { groupNote, contractNote, label, mainStatus } from './common.mjs';
 import { ruleSet } from '../../domain/rules/rules.mjs';
 
@@ -145,7 +145,7 @@ ${deps ? `\n## Hecho antes (ya está en ${folder ? 'la carpeta' : 'tu copia'})\n
     // or the user's own follow-up message.
     const autonomy = autonomyOf(task);
     const permission = task.readonly ? 'probar' : permissionOfAutonomy(autonomy);
-    const asked = autonomy === 'auto' && !task.readonly ? [...new Set([...(task.user_asked ?? []), ...(task.sensitivity.includes('publish') && task.sensitivity.length && board.approvalOk(task) ? ['publish'] : []),
+    const asked = autonomy === 'auto' && !task.readonly ? [...new Set([...(task.user_asked ?? []), ...(approvalGrantsPublish(task, board.approvalOk(task)) ? ['publish'] : []),
       ...(followup && !followup.implicit ? askedByUser(followup.text) : [])])] : [];
     if (!session || session.agent !== agent || (session.account ?? session.agent) !== accountId) {
       session = this.sessions.create({ kind: 'task', agent, account: accountId, model: task.model, reasoning: task.reasoning, permission, project: project.name, cwd: workspace.cwd, title: `#${task.id} ${task.title}`, taskId: task.id });

@@ -17,6 +17,10 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 
 - The chat menu has one "Continue with another agent…" entry instead of two: pick the agent and whether to carry on in this chat or in a new one (a task session only offers the new chat).
 
+### Fixed
+
+- A negation such as "No commits, push, tags or releases" or "Nada de push" now covers the whole list it opens, so it is no longer read as an order to publish; approving a task whose publish tag only came from keywords no longer lets it push.
+
 ## What's new in 3.8.16
 
 ### Fixed

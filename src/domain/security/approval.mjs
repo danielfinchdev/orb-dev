@@ -26,6 +26,10 @@ export function contentHash(task) {
     [...task.sensitivity].sort(), task.reasoning ?? null, Boolean(task.fast), task.mode ?? 'carpeta', Boolean(task.readonly), ...(extra.length ? [extra] : [])])).digest('hex');
 }
 const asList = (v) => { if (Array.isArray(v)) return v; try { const j = JSON.parse(v ?? '[]'); return Array.isArray(j) ? j : []; } catch { return []; } };
+// user_asked marker: the creator itself tagged the task «publish» (as opposed to the keyword net), so its approval may grant a push.
+export const PUBLISH_TAGGED = 'publish_tagged';
+// Whether the user's approval of a task lets it push: only when the task carries the explicit publish tag and the approval verified.
+export const approvalGrantsPublish = (task, approved) => Boolean(approved && asList(task.sensitivity).includes('publish') && asList(task.user_asked).includes(PUBLISH_TAGGED));
 export const sign = (key, id, hash) => crypto.createHmac('sha256', key).update(`${id}:${hash}`).digest('hex');
 export function verify(key, task) {
   if (!key || !task.approval_sig || !task.approval_hash || task.approval_hash !== contentHash(task)) return false;
@@ -55,19 +59,51 @@ export function filesToDelete(taskText) {
   return [...new Set(sentences.filter((s) => DELETE_RE.test(s)).flatMap(filesIn))];
 }
 export function deletionAskedByUser(userText, taskText) {
-  if (!detectSensitivity(userText).includes('destructive')) return false;
+  if (!detectSensitivity(userText, { strict: true }).includes('destructive')) return false;
   const named = new Set(filesIn(userText));
   return filesToDelete(taskText).every((f) => named.has(f));
 }
 
-// The text without its negated clauses ("no hagas push", "sin borrar nada").
-const affirmed = (text) => {
-  const NEG = /(^|[^\p{L}])(no|nunca|jam[aá]s|sin|ni|don'?t|never|without)(?![\p{L}])/iu;
-  const clauses = String(text ?? '').split(/[.;,:\n!?()]+|\s(?:y|e|o|pero|luego|después|entonces|además|and|then|but)\s/i);
-  return clauses.filter((c) => !NEG.test(c)).join(' . ');
-};
-export function detectSensitivity(text) {
-  const clean = affirmed(text);
+// The text without what a negation covers ("no hagas push", "sin borrar nada", "Nada de push, tags ni releases").
+// A negation covers the rest of its segment and the whole enumeration it opens (segments split by commas and y/o/and/or/ni/nor
+// that are bare nouns). It stops at a sentence end or at a segment that starts a new clause: one that begins with an imperative
+// verb or with «pero/but/luego…». A segment that is neither clearly an item nor clearly an order is ambiguous: `ambiguousNegated`
+// says which side is safe for the caller (false: the words stay visible, so a sensitivity is still flagged; true: they are
+// dropped, so nothing is granted from them).
+const NEGATOR = /(^|[^\p{L}])(no|nada\s+de|nunca|jam[aá]s|sin|ni|nor|not|don'?t|never|without|prohibido)(?![\p{L}])/iu;
+const CONJ = /\s+(?=(?:y|e|o|u|and|or|nor|ni|pero|but|then|luego|despu[eé]s|entonces|adem[aá]s|tambi[eé]n)\s)/iu;
+const BREAKER = /^(?:pero|but|then|luego|despu[eé]s|entonces|adem[aá]s|tambi[eé]n)(?![\p{L}])/iu;
+const LEAD_CONJ = /^(?:y|e|o|u|and|or|nor)\s+/iu;
+const VERB = /^(?:haz|hagas?|hacer|sube\w*|s[uú]bel\w*|publ[ií]ca\w*|publish|despl[ií]ega\w*|deploy|borra\w*|elimina\w*|cambia\w*|toca\w*|modifica\w*|arregla\w*|a[ñn]ade\w*|agrega\w*|crea\w*|ejecuta\w*|usa\w*|escribe\w*|lee|abre\w*|cierra\w*|revisa\w*|prueba\w*|corre|lanza\w*|mueve\w*|renombra\w*|instala\w*|actualiza\w*|limpia\w*|formatea\w*|env[ií]a\w*|manda\w*|pasa\w*|deja\w*|pon\w*|quita\w*|guarda\w*|edita\w*|implementa\w*|refactoriza\w*|do|make|run|fix|add|update|create|remove|delete|drop|write|read|open|close|change|edit|modify|touch|use|send|move|rename|install|please|just|also|let|ensure|check|test|build|merge|release)(?![\p{L}])/iu;
+const BARE_NOUN_VERBS = /^(?:publish|deploy|release|build|test|merge|push)$/i;
+function segmentKind(seg, joined) {
+  const body = seg.trim().replace(LEAD_CONJ, '');
+  if (BREAKER.test(body)) return 'clause';
+  const words = body.split(/\s+/).filter(Boolean);
+  if (!words.length) return 'item';
+  const verb = VERB.test(body) && !(words.length === 1 && BARE_NOUN_VERBS.test(words[0]));
+  // «don't push or publish it»: a verb joined by a bare y/o/and/or may belong to the negation.
+  if (verb) return joined && LEAD_CONJ.test(seg.trim()) ? 'ambiguous' : 'clause';
+  return words.length <= 2 || (words.length === 3 && /^(?:el|la|los|las|un|una|the|a|an|git|any|all|todo|todos|todas)$/i.test(words[0])) ? 'item' : 'ambiguous';
+}
+function affirmed(text, ambiguousNegated = false) {
+  const kept = [];
+  for (const sentence of String(text ?? '').split(/[;:\n!?()]+|\.(?=\s|$)/)) {
+    let negated = false;
+    for (const [seg, joined] of sentence.split(',').flatMap((part) => part.split(CONJ).map((s, i) => [s, i > 0]))) {
+      if (negated) {
+        const kind = segmentKind(seg, joined);
+        if (kind === 'clause' || (kind === 'ambiguous' && !ambiguousNegated)) negated = false;
+      }
+      if (negated) continue;
+      const m = NEGATOR.exec(seg);
+      if (m) { negated = true; kept.push(seg.slice(0, m.index + m[1].length)); } else kept.push(seg);
+    }
+  }
+  return kept.join(' . ');
+}
+export function detectSensitivity(text, { strict = false } = {}) {
+  const clean = affirmed(text, strict);
   return KEYWORDS.filter(([, re]) => re.test(clean)).map(([tag]) => tag);
 }
 
@@ -93,5 +129,5 @@ function ownWords(text) {
   }).join('\n');
 }
 export function askedByUser(userText) {
-  return PUBLISH_ASK.test(affirmed(ownWords(userText))) ? ['publish'] : [];
+  return PUBLISH_ASK.test(affirmed(ownWords(userText), true)) ? ['publish'] : [];
 }
