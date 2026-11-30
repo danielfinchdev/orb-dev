@@ -24,8 +24,8 @@ export function redactSecrets(text) {
 const TOKEN_START = '(?<![/\\\\.])';
 const TOKEN_END = '(?![\\w/\\\\-])'; // word characters too, so the match cannot be cut short before a `/`
 const CARD_TOKENS = [
-  // a Bearer token never starts like a path
-  new RegExp('\\bBearer\\s+(?![/.~])[A-Za-z0-9._~+/=-]{8,}', 'gi'),
+  // a Bearer token on the same line, with no `/`: it can be neither the next line's command nor a path
+  /\bBearer[ \t]+(?![.~])[A-Za-z0-9._~+=-]{8,}(?![\w/\\.~+=-])/gi,
   ...SECRET_PATTERNS.slice(2).map((re) => new RegExp(`${TOKEN_START}${re.source}${TOKEN_END}`, re.flags))
 ];
 export function redactSecretsForCard(text, lang = 'es') {
