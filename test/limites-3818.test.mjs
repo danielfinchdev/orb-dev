@@ -19,7 +19,7 @@ before(() => {
   for (const d of [path.join(proj, 'src'), path.join(proj, 'my web'), path.join(proj, 'otro (1)'), other, ...['datos', 'bitacora', 'skills', 'preparacion'].map((x) => path.join(internal, x)), path.join(internal, 'skills', 'a'),
     path.join(isolated, 'src'), path.join(home, '.ssh'), path.join(base, 'tmp'), guardDir, appDir]) fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(internal, 'datos', 'orb.db'), ''); fs.writeFileSync(path.join(internal, 'skills', 'a', 'run.mjs'), ''); fs.writeFileSync(path.join(proj, 'docs.md'), 'vaultwarden');
-  if (WIN) fs.symlinkSync(internal, path.join(proj, 'jun'), 'junction');
+  if (WIN) { fs.symlinkSync(internal, path.join(proj, 'jun'), 'junction'); fs.symlinkSync(other, path.join(proj, 'harmless'), 'junction'); }
   env0 = Object.fromEntries(['USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP'].map((k) => [k, process.env[k]]));
   Object.assign(process.env, { USERPROFILE: home, HOME: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'), TEMP: path.join(base, 'tmp'), TMP: path.join(base, 'tmp') });
   setPersonalRoots([]); setGuardedRoots([]); setAppRoots([]);
@@ -277,4 +277,54 @@ test('head and tail accept -c N; a skill script is still judged once', () => {
 test('WebSearch, WebFetch and ToolSearch have no folder to hold core', () => {
   for (const tool of ['WebSearch', 'WebFetch', 'ToolSearch']) assert.equal(L({ tool, kind: 'search' }, { cwd: path.join(base, 'Orb') }), null, tool);
   assert.equal(L({ tool: 'Grep', kind: 'search' }, { cwd: path.join(base, 'Orb') }).decision, 'deny');
+});
+
+test('a long message or script is no reason to stop looking: only distinct names that need the disk are capped', () => {
+  const words = (n) => Array.from({ length: n }, (_v, i) => `word${i}`).join(' ');
+  const timed = (command) => { const t = performance.now(); const r = sh(command); return { r, ms: performance.now() - t }; };
+  // a normal long commit message, then core by a relative path: still denied
+  assert.equal(sh(`git commit -m "${words(400)}" && cat ../../core/datos/orb.db`).decision, 'deny');
+  assert.equal(sh(`git commit -m "${words(400)}"`), null);
+  // a 3000-line script full of slashes that cannot reach core: allowed and quick
+  const script = `cat <<'EOF' > a.sh\n${Array.from({ length: 3000 }, (_v, i) => `curl https://example.com/a${i}/b/c && cp /usr/lib/x${i}/y src/dir${i}/z.txt # ${i}/${i}`).join('\n')}\nEOF\n`;
+  // the best of a few runs: a busy machine must not decide it
+  const runs = Array.from({ length: 5 }, () => timed(script));
+  assert.ok(runs.every((x) => x.r === null)); assert.ok(Math.min(...runs.map((x) => x.ms)) < 150, `${runs.map((x) => Math.round(x.ms))} ms`);
+  assert.equal(sh(`${script}\ncat ../../core/datos/orb.db`).decision, 'deny');
+  assert.equal(sh(`${script}\ncat ${db}`).decision, 'deny');
+  if (WIN) {
+    // a relative name through a junction is still looked at, in the middle of all that text
+    assert.equal(sh(`${script}\ncat jun/datos/orb.db`).decision, 'deny');
+    assert.equal(sh(`${words(400)} jun\\datos\\orb.db`).decision, 'deny');
+    // over the cap of names that need the disk: a denial that says what to do
+    const links = Array.from({ length: 400 }, (_v, i) => `harmless\\n${i}`).join(' ');
+    const over = sh(`echo ${links}`);
+    assert.equal(over.decision, 'deny'); assert.match(over.reason, /divídela|split/i);
+  }
+});
+
+test('git push asks whenever the push barrier is not really in the environment', () => {
+  assert.equal(sh('git push origin main'), null, 'the barrier stops it');
+  assert.equal(sh('git push origin main', { pushBarrier: true }), null);
+  for (const c of ['git push', 'git -C x push origin main', 'cd x && git push', 'git commit -m a && git push']) {
+    assert.equal(sh(c, { pushBarrier: false })?.decision, 'ask', c);
+    assert.equal(sh(c, { pushBarrier: false, userAsked: ['publish'] }), null, c);
+    assert.equal(sh(c, { pushBarrier: false, permission: 'total' }), null, c);
+  }
+  assert.equal(sh('git status', { pushBarrier: false }), null);
+  assert.equal(sh('git commit -m "git push later"', { pushBarrier: false }), null);
+  assert.equal(sh('echo git push', { pushBarrier: false }), null);
+});
+
+test('the question before publishing names what is published', () => {
+  assert.match(sh('gh release create v1').reason, /GitHub/);
+  assert.match(sh('npm publish').reason, /paquete/);
+  assert.match(sh('git push', { pushBarrier: false }).reason, /git push/);
+});
+
+test('a scheme-like word before a share of this PC is no URL', () => {
+  if (!WIN) return;
+  const drive = /^([A-Za-z]):/.exec(db)[1]; const rest = db.slice(2);
+  denied([`grep -src:\\\\localhost\\${drive}$${rest} x`, `cat -x:\\\\localhost\\${drive}$${rest}`, `cat src:\\\\localhost\\${drive}$${rest}`]);
+  allowed(['curl http://localhost/api', 'curl ssh://localhost/x', 'curl ftp://127.0.0.1/a']);
 });

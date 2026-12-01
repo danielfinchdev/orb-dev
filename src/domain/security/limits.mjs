@@ -2,7 +2,8 @@
 // (internalDir, the vault inside) with the open folders isOrbData knows, plus a question before publishing. It judges what a
 // tool or command NAMES. Threat model: accidents and plain references by an honest agent whose own classifier judges each
 // action; encoded or built-up names, unknown variables and run-time paths are out of scope on purpose.
-// limits({ permission, tool, kind, command, paths, patterns, internalDir, cwd, lang, userAsked }) → { decision, reason } | null.
+// limits({ permission, tool, kind, command, paths, patterns, internalDir, cwd, lang, userAsked, pushBarrier }) → { decision, reason } | null.
+// pushBarrier: whether git's push barrier is really in the agent's environment; without it `git push` asks like any publishing.
 // An error while judging is a denial.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,7 +16,8 @@ export const limits = (action) => {
     return { decision: 'deny', reason: action?.lang === 'en' ? 'the guard could not judge it' : 'la guardia no pudo evaluarlo' };
   }
 };
-const MAX_TEXT = 64 * 1024; const MAX_CANDIDATES = 300; const MAX_WORDS = 300;
+// MAX_CANDIDATES counts only the distinct names that need the disk to be judged (see plainName), never plain text.
+const MAX_TEXT = 1024 * 1024; const MAX_CANDIDATES = 300;
 const SEP = /[\s"',:=@(){}[\]<>|&;?#*`]+/;
 const NAME_END = /^(?:$|[\\\s"',:=@(){}[\]<>|&;?#*`]|\.+(?:$|[\\\s"',:=@(){}[\]<>|&;?#*`]))/;
 const list = (x) => { if (x == null) return []; const a = Array.isArray(x) ? x : [x]; if (a.some((v) => typeof v !== 'string')) throw new Error('bad list'); return a; };
@@ -25,8 +27,8 @@ const list = (x) => { if (x == null) return []; const a = Array.isArray(x) ? x :
 // cannot be placed: it becomes the core folder itself.
 function texts(command, cwd, core) {
   const host = ['localhost', String.raw`127(?:\.\d+){3}`, String.raw`\[::1\]`, os.hostname().toLowerCase().replace(/[^a-z0-9-]/g, '')].join('|');
-  // `http://localhost/api` is a URL, not the share of this PC
-  const noScheme = String.raw`(?<![a-z][a-z0-9+.-]+:)`;
+  // `http://localhost/api` is a URL, not the share of this PC; any other word before the colon (`-src:\\localhost\c$`) is not a scheme
+  const noScheme = String.raw`(?<!\b(?:https?|ftps?|sftp|ssh|wss?|git|svn|smb|nfs|ldaps?|redis|rediss|amqps?|mqtts?|mongodb|postgres(?:ql)?|mysql|mariadb|telnet|rsync):)`;
   const bare = command.replace(/['"`^]/g, '');
   return [...new Set([command, bare, bare.replace(/(?<=[\w.-])\\(?=[\w.-])/g, '')])].map((v) => expandEnv(v)
     .replace(/\$\{?pwd\}?|%cd%|\$\(pwd\)/gi, () => cwd ?? '').replace(/file:\/\/(?:localhost)?\//gi, '/').replace(/\//g, '\\')
@@ -36,9 +38,9 @@ function texts(command, cwd, core) {
     .replace(/(^|[^\w.\\~-])\\(?:proc\\)?(?:cygdrive\\|mnt\\)?([a-z])(?=\\|$|\W)/g, '$1$2:').replace(/\\\.(?=\\|$)/g, ''));
 }
 // Where a path may start: every drive path (up to a separator, so `C,src` and `C*` name C), every quoted string whole and
-// the drive paths inside it, and each fragment with `..` (from each `..`), a slash or a ~; the bare words come last.
+// the drive paths inside it, each fragment with `..` (from each `..`), and every other fragment, bare words included.
 function candidates(t) {
-  const out = new Set(); const words = [];
+  const out = new Set();
   for (const m of t.matchAll(/(?<![a-z0-9_])[a-z]:\\[^\s"',=@(){}[\]<>|&;?#*`]*/g)) out.add(m[0]);
   for (const m of t.matchAll(/"([^"]*)"|'([^']*)'/g)) {
     const s = m[1] ?? m[2]; out.add(s);
@@ -46,22 +48,85 @@ function candidates(t) {
   }
   for (const f of t.split(SEP)) {
     if (!f) continue;
-    if (f.includes('..')) { out.add(f); for (let i = f.indexOf('..'); i >= 0; i = f.indexOf('..', i + 1)) out.add(f.slice(i)); } else if (/[\\~]/.test(f)) out.add(f); else words.push(f);
+    out.add(f);
+    if (f.includes('..')) for (let i = f.indexOf('..'); i >= 0; i = f.indexOf('..', i + 1)) out.add(f.slice(i));
   }
-  return { out, words };
+  return out;
 }
-// Does the command name core? 0 no, 1 only its logs or skills (a reader may), 2 yes.
+// A name that goes down from a folder through nothing but plain files and folders (no link, junction, 8.3 name, home
+// shortcut or stream) can reach core only by how it is spelled, which the roots test below already sees: the disk
+// would only repeat it. One folder listing serves every name under that folder, so a long script costs a few
+// listings, not a call per word. What the listing cannot vouch for (a link, a folder it cannot read) needs the disk.
+function plainName(c, { cwd, roots, internalDir, folders, starts }) {
+  // where the name starts from: a drive, the root of the working folder's drive, or the working folder itself
+  const drive = c.charCodeAt(1) === 58 && /^[a-z]:(?:\\|$)/.test(c);
+  const key = drive ? `${c[0]}:\\` : c.charCodeAt(0) === 92 ? '\\' : '';
+  const rel = drive ? c.slice(3) : key ? c.slice(1) : c;
+  if (!starts.has(key)) {
+    const dir = drive ? key : key ? path.parse(path.resolve(cwd ?? '')).root : cwd ? path.resolve(cwd) : null;
+    const n = dir && norm(dir);
+    // it may itself be another name of core (a drive made by subst, a share), and its spelling may lead into a root
+    starts.set(key, dir && !isOrbData(dir, internalDir, cwd, { coreOnly: true }) ? { dir, n, near: roots.some((r) => r === n || r.startsWith(`${n}\\`) || n.startsWith(`${r}\\`)) } : { dir, n });
+  }
+  const from = starts.get(key);
+  if (!from.dir) return true;
+  if (from.near === undefined) return false;
+  const listing = (at) => {
+    if (!folders.has(at)) {
+      let names = null;
+      try { names = new Map(fs.readdirSync(at, { withFileTypes: true }).map((e) => [e.name.toLowerCase(), e.isFile() || e.isDirectory()])); } catch { /* not a folder, or not readable */ }
+      folders.set(at, names);
+    }
+    return folders.get(at);
+  };
+  // the usual case, first: a first name that is not in the folder it starts from leads nowhere
+  if (!from.near && !c.includes('..')) {
+    const cut = rel.indexOf('\\');
+    const first = cut < 0 ? rel : rel.slice(0, cut);
+    const names = first && !/[: ~]|\.$/.test(first) ? listing(from.dir) : null;
+    if (names && !names.has(first)) return true;
+  }
+  const parts = [];
+  for (const part of rel.split('\\')) {
+    if (!part || part === '.') continue;
+    // Windows reads `name:stream` as that name and ignores trailing dots and spaces
+    const name = part === '..' || !/[: ]|\.$/.test(part) ? part : part.replace(/:.*$/, '').replace(/[. ]+$/, '');
+    if (!name || name.includes('~')) return false;
+    parts.push(name);
+  }
+  // `..` folds over what comes before it; without one the spelling is just the pieces joined
+  if (parts.includes('..')) {
+    const full = norm(path.resolve(from.dir, parts.join('\\')));
+    if (roots.some((r) => full === r || full.startsWith(`${r}\\`))) return false;
+  } else if (from.near) {
+    const full = [from.n, ...parts].join('\\');
+    if (roots.some((r) => full === r || full.startsWith(`${r}\\`))) return false;
+  }
+  let at = from.dir;
+  for (const name of parts) {
+    if (name === '..') { at = path.dirname(at); continue; }
+    const names = listing(at);
+    if (!names) return false;
+    const plain = names.get(name);
+    if (plain === undefined) return true;
+    if (!plain) return false;
+    at = path.join(at, name);
+  }
+  return true;
+}
+// Does the command name core? 0 no, 1 only its logs or skills (a reader may), 2 yes, 3 too many names to judge: the
+// agent is told to split the command (never let through unjudged).
 function naming(command, internalDir, cwd) {
   const roots = [...rootsOf(internalDir), ...guardedRoots]; const all = texts(command, cwd, roots[0]);
   const byText = () => all.some((t) => roots.some((r) => { for (let i = t.indexOf(r); i >= 0; i = t.indexOf(r, i + 1)) if (!/[a-z0-9_.-]/.test(t[i - 1] ?? '') && NAME_END.test(t.slice(i + r.length))) return true; return false; }));
-  if (command.length > MAX_TEXT) return byText() ? 2 : 0;
-  const found = all.map(candidates); const n = found.reduce((a, f) => a + f.out.size + f.words.length, 0);
-  if (n > MAX_CANDIDATES) return byText() ? 2 : 0;
-  let worst = 0; let checked = 0; const seen = new Set();
+  if (command.length > MAX_TEXT) return byText() ? 2 : 3;
+  let worst = 0; let heavy = 0; const seen = new Set(); const plainCtx = { cwd, roots, internalDir, folders: new Map(), starts: new Map() };
   // Going up after core (`core\..`) still names it, so each prefix cut at a `\..` is tried once; `seen` keeps equal
   // prefixes of many candidates (`..\..\..`) from being judged again.
   const test = (c) => {
     if (seen.has(c)) return; seen.add(c);
+    if (plainName(c, plainCtx)) return;
+    heavy++;
     if (isOrbData(c, internalDir, cwd, { coreOnly: true })) worst = Math.max(worst, isOrbData(c, internalDir, cwd, { read: ['bitacora', 'skills'], coreOnly: true }) ? 2 : 1);
   };
   const check = (c) => {
@@ -69,10 +134,7 @@ function naming(command, internalDir, cwd) {
     for (let j = c.indexOf('\\..', 1); j > 0; j = c.indexOf('\\..', j + 1)) test(c.slice(0, j));
     test(c);
   };
-  for (const { out, words } of found) {
-    out.forEach(check);
-    for (const w of words) if (worst < 2 && checked < MAX_WORDS && !w.startsWith('-') && w.length < 200 && ++checked) { try { if (cwd && fs.existsSync(path.resolve(cwd, w))) check(w); } catch { /* not a file */ } }
-  }
+  for (const t of all) for (const c of candidates(t)) { check(c); if (heavy > MAX_CANDIDATES) return worst === 2 || byText() ? 2 : 3; }
   return worst;
 }
 const words = (command) => command.trim().match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
@@ -110,20 +172,27 @@ function runsSkill(command, internalDir, cwd) {
   return w.slice(i).every((a) => { const n = naming(a, internalDir, cwd); return n === 0 || (n === 1 && /^[^=]*$/.test(a) && norm(realOf(path.resolve(cwd ?? '', winPath(a)))).startsWith(`${own}\\`)); });
 }
 // Publishing, by program name at the start of a command (or after ; | & a new line, a wrapper or a shell's quote), so a commit
-// message or a grep that mentions it does not ask. `git push` is not here: the git barrier stops it.
+// message or a grep that mentions it does not ask. `git push` asks only when the push barrier is not in the agent's
+// environment (with it, git fails every push by itself).
 const OPT = String.raw`(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+`;
 const START = String.raw`(?:^|[;|&\n(\x60{]|\$\(|\b(?:sh|bash|zsh|dash|cmd|powershell|pwsh|wsl|eval)(?:\.exe)?(?:\s+[-/]\S+)*\s+["']?)\s*(?:(?:\w+=\S*|(?:env|time|nohup|exec|command|call|start|nice|setsid|stdbuf|timeout)(?:\s+-\S+)*)\s+)*["']?(?:[^\s"';|&]*[\\/])?`;
+const programRe = (programs) => new RegExp(`${START}(?:${programs.join('|')})`, 'i');
+const GITHUB = programRe([`gh(?:\\.exe)?${OPT}(?:repo|pr|release|api|gist|secret|workflow|issue)\\b`]);
+const PUSH = programRe([`git(?:\\.exe)?${OPT}push\\b`]);
 const PUBLISH = new RegExp(`${START}(?:${[
-  `gh(?:\\.exe)?${OPT}(?:repo|pr|release|api|gist|secret|workflow|issue)\\b`,
   `(?:npm|pnpm|yarn|bun|poetry|uv|vsce|ovsx)(?:\\.cmd)?${OPT}(?:workspace\\s+\\S+\\s+)?publish\\b`, `cargo(?:\\s+\\+\\S+)?${OPT}publish\\b`, 'gem\\s+push\\b', 'twine\\s+upload\\b', 'nuget(?:\\.exe)?\\s+push\\b',
   `(?:docker|podman)(?:\\.exe)?${OPT}(?:(?:compose|image|manifest|buildx|builder)\\s+)*push\\b`, '(?:docker|podman)(?:\\.exe)?\\b[^;|&\\n]*\\sbuild\\b[^;|&\\n]*\\s--push\\b',
   `npx${OPT}semantic-release\\b`, '(?:vercel|netlify|firebase|wrangler|flyctl|fly)(?:\\.cmd)?\\b[^;|&\\n]*\\b(?:deploy|publish|--prod)\\b', 'gh-pages\\b'].join('|')})`, 'i');
 // a separator inside quotes is no program position, except in what a shell is told to run
-const publishes = (c) => PUBLISH.test(c.replace(/"[^"]*"|'[^']*'/g, (q, at) => (/\b(?:sh|bash|zsh|dash|cmd|powershell|pwsh|wsl|eval)(?:\.exe)?(?:\s+[-/]\S+)*\s+$/i.test(c.slice(Math.max(0, at - 60), at)) ? q : q.replace(/[;|&\n(`{]/g, '_'))));
+// → which question fits (its text is msg.guard.<name>) or null
+const publishes = (c, barrier) => {
+  const plain = c.replace(/"[^"]*"|'[^']*'/g, (q, at) => (/\b(?:sh|bash|zsh|dash|cmd|powershell|pwsh|wsl|eval)(?:\.exe)?(?:\s+[-/]\S+)*\s+$/i.test(c.slice(Math.max(0, at - 60), at)) ? q : q.replace(/[;|&\n(`{]/g, '_')));
+  return GITHUB.test(plain) ? 'github' : PUBLISH.test(plain) ? 'publish' : !barrier && PUSH.test(plain) ? 'push' : null;
+};
 // A search whose root holds core (its parent, or core itself) reads core too.
 const holdsCore = (p, roots) => { const full = norm(realOf(p)); return roots.some((r) => r === full || r.startsWith(`${full}\\`)); };
 const patternRoot = (pat) => { const keep = []; for (const s of pat.split(/([\\/]+)/)) { if (/[*?[{]/.test(s)) break; keep.push(s); } return keep.join('').replace(/[\\/]+$/, ''); };
-function limitsNow({ permission = 'editar', tool, kind, command, paths, patterns, internalDir, cwd, lang = 'es', userAsked = [] }) {
+function limitsNow({ permission = 'editar', tool, kind, command, paths, patterns, internalDir, cwd, lang = 'es', userAsked = [], pushBarrier = true }) {
   const T = (k) => translate(lang, `msg.guard.${k}`);
   const deny = (reason) => ({ decision: 'deny', reason });
   const isOrb = /^mcp__orb__|^orb[:_]/.test(String(tool));
@@ -143,7 +212,9 @@ function limitsNow({ permission = 'editar', tool, kind, command, paths, patterns
   }
   if (!cmd || isOrb) return null;
   const named = internalDir ? naming(cmd, internalDir, cwd) : 0;
+  if (named === 3) return deny(lang === 'en' ? 'the command names too many paths to check: split it into smaller commands' : 'la orden nombra demasiadas rutas para comprobarlas: divídela en órdenes más pequeñas');
   if (named === 2 || (named === 1 && !oneReader(cmd) && !(!['plan', 'leer'].includes(permission) && runsSkill(cmd, internalDir, cwd)))) return deny(T(named === 2 ? 'internal' : 'internalLogs'));
-  if (permission !== 'total' && !userAsked.includes('publish') && publishes(cmd)) return { decision: 'ask', reason: T('publish') };
+  const publishing = permission !== 'total' && !userAsked.includes('publish') ? publishes(cmd, pushBarrier) : null;
+  if (publishing) return { decision: 'ask', reason: T(publishing) };
   return null;
 }
