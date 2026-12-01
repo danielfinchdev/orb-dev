@@ -9,6 +9,7 @@ import { slashCommand } from '../../shared/slash.mjs';
 import { oneLine, localStamp } from '../../shared/text.mjs';
 import { redactSecrets } from '../../shared/secrets-scan.mjs';
 import { ATTACH_DIR } from '../sessions.mjs';
+import { isOrbData } from '../../domain/security/guard.mjs';
 import { registerOwnImage } from '../host/attachments.mjs';
 import { playableType } from '../../shared/attach-kind.mjs';
 import { expandMentions } from '../mentions.mjs';
@@ -21,6 +22,14 @@ import { fail, str, int, oneOf, images } from './common.mjs';
 import { lastLaunch, lastLaunchId } from '../scheduler/run-id.mjs';
 import { createDedupe, conversationKey } from './dedupe.mjs';
 import { fold, snippet } from '../../domain/conversations/inbox.mjs';
+
+// The file name of a saved picture: the first words of what was asked for, else its own name, else "imagen" and the date.
+function readableStem(f, title) {
+  const words = slug(oneLine(title ?? '', 300).split(/\s+/).slice(0, 6).join(' '));
+  const own = path.basename(f, path.extname(f));
+  const internal = /^(exec|ig|img|image)[-_]?[0-9a-f-]{8,}$/i.test(own) || /^[0-9a-f-]{16,}$/i.test(own);
+  return words && words !== 'tarea' ? words : internal ? `imagen-${localStamp()}` : own.replace(/[^\w.-]/g, '_');
+}
 
 export function chatMethods({ project, conversationId, accept, allowedImage, withAccepted, settleConversation, trash, wb, board, sessions, orchestrator, scheduler, emit, log }) {
   const methods = {
@@ -155,21 +164,36 @@ export function chatMethods({ project, conversationId, accept, allowedImage, wit
       const file = path.join(dir, `zona-${Date.now()}.png`); fs.writeFileSync(file, Buffer.from(m[1], 'base64')); registerOwnImage(file);
       return { path: file };
     },
+    // a name people can read: the first words of what was asked for (or "imagen" and the date), not Codex's
+    // internal "exec-6ac8e3e7-….png".
     'images.save': ({ path: file, project: name, title }) => {
       const f = allowedImage(str(file, 'imagen', 1000));
       const p = project(name);
       const dir = path.join(p.path, 'imagenes'); fs.mkdirSync(dir, { recursive: true });
-      // a name people can read: the first words of what was asked for (or "imagen" and the date), not Codex's
-      // internal "exec-6ac8e3e7-….png".
+      const stem = readableStem(f, str(title, 'título', 300, { optional: true }));
       const ext = path.extname(f).toLowerCase() || '.png';
-      const words = slug(oneLine(str(title, 'título', 300, { optional: true }) ?? '', 300).split(/\s+/).slice(0, 6).join(' '));
-      const own = path.basename(f, path.extname(f));
-      const internal = /^(exec|ig|img|image)[-_]?[0-9a-f-]{8,}$/i.test(own) || /^[0-9a-f-]{16,}$/i.test(own);
-      const stem = words && words !== 'tarea' ? words : internal ? `imagen-${localStamp()}` : own.replace(/[^\w.-]/g, '_');
       let base = `${stem}${ext}`;
       for (let i = 2; fs.existsSync(path.join(dir, base)); i++) base = `${stem}-${i}${ext}`;
       fs.copyFileSync(f, path.join(dir, base));
       return { path: path.join(dir, base), name: base };
+    },
+    // «Guardar en el PC»: a copy of a picture in a folder the user picked in the window (this PC's window only). Never
+    // over a file that exists, never into Orb's own data, and the picture must pass the same check as images.read.
+    'images.export': ({ path: file, folder, title }) => {
+      const f = allowedImage(str(file, 'imagen', 1000));
+      const dir = (() => { try { return fs.realpathSync(str(folder, 'carpeta', 1000)); } catch { return fail(tr('msg.api.badImageFolder')); } })();
+      if (!fs.statSync(dir).isDirectory()) fail(tr('msg.api.badImageFolder'));
+      const stem = readableStem(f, str(title, 'título', 300, { optional: true }));
+      const ext = path.extname(f).toLowerCase() || '.png';
+      const bytes = fs.readFileSync(f);
+      for (let i = 1; i < 1000; i++) {
+        const target = path.join(dir, i === 1 ? `${stem}${ext}` : `${stem}-${i}${ext}`);
+        if (isOrbData(target, ctx.paths.internal, null)) fail(tr('msg.api.badImageFolder'));
+        // 'wx': fails when the name is taken, so a file of the user is never overwritten.
+        try { fs.writeFileSync(target, bytes, { flag: 'wx' }); } catch (error) { if (error.code === 'EEXIST') continue; throw error; }
+        return { path: target, name: path.basename(target) };
+      }
+      return fail(tr('msg.api.badImageFolder'));
     },
     // the Pizarra of each project (src/engine/whiteboard.mjs), saved in <project>/pizarra.
     'whiteboard.load': async ({ project }) => (await wb()).load({ project: str(project, 'proyecto', 200) }),

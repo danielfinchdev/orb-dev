@@ -74,6 +74,7 @@ export default {
   "msg.api.tooManyActions": "at most 20 actions per project",
   "msg.api.badAttachment": "that file cannot be opened from here",
   "msg.api.badImage": "that image cannot be opened from here",
+  "msg.api.badImageFolder": "the image cannot be saved in that folder",
   "msg.api.iconTooBig": "the picture is too big for an icon (at most {kb} KB)",
   "msg.api.answerEmpty": "choose an option or write your answer",
   "msg.api.questionAnswer": "My answer to “{question}”: {answer}",

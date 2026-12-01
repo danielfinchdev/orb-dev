@@ -6,8 +6,8 @@ import { Download, Expand, Crop, Send, X } from 'lucide-react';
 import { Button } from './ui/button.jsx';
 import { Spinner } from './ui/basic.jsx';
 import { Dialog, DialogContent, DialogTitle } from './ui/overlay.jsx';
-import { notifyError } from '@/lib/notify.js';
-import { call, act, getState, setState, useStore } from '@/lib/store.js';
+import { notifyError, notifyOk } from '@/lib/notify.js';
+import { call, act, bridge, getState, setState, useStore } from '@/lib/store.js';
 import { cn, errorText } from '@/lib/utils.js';
 import { useT } from '@/lib/i18n.js';
 
@@ -75,11 +75,15 @@ function ImageEditor({ src, body, sessionId, project, onClose }) {
   const move = (e) => { if (!drag) return; const p = toNatural(e); setZone({ x: Math.min(p.x, drag.x), y: Math.min(p.y, drag.y), w: Math.abs(p.x - drag.x), h: Math.abs(p.y - drag.y) }); };
   const up = () => { setDrag(null); setZone((z) => (z && z.w > 8 && z.h > 8 ? z : null)); };
   const pct = (z) => { const img = imgRef.current; return { left: `${(z.x / img.naturalWidth) * 100}%`, top: `${(z.y / img.naturalHeight) * 100}%`, width: `${(z.w / img.naturalWidth) * 100}%`, height: `${(z.h / img.naturalHeight) * 100}%` }; };
-  const save = async () => {
-    const name = project ?? getState().app?.activeProject?.name;
-    if (!name) return act(Promise.reject(new Error(t('img.noProject'))));
-    const r = await act(call('images.save', { path: body.path, project: name, title: body.prompt ?? undefined }), t('img.saved', { project: name }));
-    return r;
+  // «Guardar en el proyecto» only when this chat (or the open project) has one.
+  const projectName = project ?? getState().app?.activeProject?.name;
+  const save = () => act(call('images.save', { path: body.path, project: projectName, title: body.prompt ?? undefined }), t('img.saved', { project: projectName }));
+  // desktop only: the window's folder dialog picks where the copy goes; the engine never overwrites a file.
+  const saveHere = async () => {
+    const folder = await bridge.pickFolder(t('img.pickFolder'));
+    if (!folder) return;
+    const r = await act(call('images.export', { path: body.path, folder, title: body.prompt ?? undefined }));
+    if (r) notifyOk(t('img.savedHere', { name: r.name }));
   };
   const ask = async () => {
     if (!text.trim() || busy) return;
@@ -115,7 +119,8 @@ function ImageEditor({ src, body, sessionId, project, onClose }) {
             className="border-input bg-background focus-visible:ring-ring/40 h-9 min-w-0 flex-1 rounded-lg border px-3 text-sm outline-none focus-visible:ring-2" data-testid="image-change" />
           {zone ? <Button size="sm" variant="ghost" onClick={() => setZone(null)}><X />{t('img.clearZone')}</Button> : null}
           <Button size="sm" onClick={ask} disabled={!text.trim() || busy} data-testid="image-ask">{busy ? <Spinner className="size-3.5" /> : zone ? <Crop /> : <Send />}{t('img.ask')}</Button></> : null}
-          <Button size="sm" variant="outline" onClick={save} data-testid="image-save"><Download />{t('img.save')}</Button>
+          {projectName ? <Button size="sm" variant="outline" onClick={save} data-testid="image-save"><Download />{t('img.save')}</Button> : null}
+          {bridge.desktop ? <Button size="sm" variant="outline" onClick={saveHere} data-testid="image-save-pc"><Download />{t('img.saveHere')}</Button> : null}
         </div>
       </DialogContent>
     </Dialog>
