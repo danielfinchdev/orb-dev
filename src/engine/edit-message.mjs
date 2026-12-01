@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import { tr } from '../platform/context.mjs';
 import { AGENT_LABELS } from '../platform/config-file.mjs';
-import { permissionOfAutonomy, globalAutonomy } from '../domain/security/guard.mjs';
+import { globalPermission } from '../domain/security/guard.mjs';
 import { photoBefore, photoMoved } from '../domain/conversations/turns.mjs';
 import { rewindFiles, undoRewindFiles } from '../domain/conversations/rewind.mjs';
 import { accountProblemText } from '../domain/usage/budget.mjs';
@@ -168,7 +168,7 @@ export async function editMessage(sessions, id, itemId, text, { rewind = false }
       // The copy holds the whole conversation as it was. It gets fresh ids in order, so its list reads top to bottom;
       // the originals from the edited message on leave this chat.
       copy = sessions.create({ kind: 'chat', agent: s.agent, account: s.account, accountFixed: Boolean(s.account_fixed), model: s.model, reasoning: s.reasoning,
-        permission: s.permission !== 'total' ? s.permission : s.project ? permissionOfAutonomy(globalAutonomy()) : 'leer',
+        permission: s.permission !== 'total' ? s.permission : globalPermission(),
         project: s.project, cwd: s.cwd, title: tr('msg.edit.copyTitle', { title: s.title }), parentId: s.id });
       // parseRow turned context into an object; the raw column is what goes into the copy
       const raw = board.one('SELECT cli_session, context FROM sessions WHERE id = ?', s.id);

@@ -43,6 +43,9 @@ export const PERMISSIONS = ['leer', 'plan', 'probar', 'editar', 'preguntar', 'au
 // the two levels of the chat's switch (the others stay under «más opciones»): «Auto» and «Preguntar» (editar).
 export const AUTONOMY = ['auto', 'preguntar'];
 export const permissionOfAutonomy = (mode) => (mode === 'preguntar' ? 'editar' : 'auto');
+// The modes anyone may choose for a chat, with or without a project, from the PC or a phone. «total» is never among them:
+// it only comes through the master password (src/engine/security/grants.mjs). 'leer' and 'probar' are internal.
+export const CHAT_MODES = Object.freeze(['auto', 'editar', 'preguntar', 'plan']);
 // What a tool does, whatever the agent calls it (Claude tool names, Codex items, ACP kinds).
 const READ = /^(read|glob|grep|ls|search|find|view|notebookread|webfetch|websearch|fetch|think|todowrite|todoread|task|agent|exitplanmode|skill|toolsearch|listmcpresources|readmcpresource|bashoutput|monitor)$/i;
 const EDIT = /^(edit|write|multiedit|notebookedit|filechange|applypatch|edit_file|write_file|replace|move|delete|create)$/i;
@@ -182,5 +185,13 @@ function decideNow({ permission: given = 'editar', tool, kind, command = '', pat
 }
 // the permission level everyone gets unless a chat or a task says otherwise (Ajustes › Agentes, orb.json
 // permissions.mode): «auto» by default, «preguntar» when the owner chose it. A task without its own level takes this one.
-export const globalAutonomy = () => (ctx.config?.permissions?.mode === 'preguntar' ? 'preguntar' : 'auto');
+export const globalAutonomy = () => (globalPermission() === 'auto' ? 'auto' : 'preguntar');
+// The mode a new chat starts in (Ajustes › Agentes), the same with or without a project.
+export const globalPermission = () => (CHAT_MODES.includes(ctx.config?.permissions?.mode) ? ctx.config.permissions.mode : 'auto');
+// Where a chat goes back to when «total» is taken from it: what it had before, never more; a chat without a project is
+// never left in the internal read-only value.
+export const permissionAfterTotal = (prev, hasProject) => {
+  const p = ['leer', 'plan', 'probar', 'editar', 'preguntar', 'auto'].includes(prev) ? prev : globalPermission();
+  return !hasProject && (p === 'leer' || p === 'probar') ? 'plan' : p;
+};
 export const autonomyOf = (task) => (AUTONOMY.includes(task?.autonomy) ? task.autonomy : globalAutonomy());

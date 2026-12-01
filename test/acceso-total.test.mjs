@@ -123,7 +123,7 @@ test('acceso total y móvil: con la contraseña (5 min), se guardan al reiniciar
   try {
     await e.call('projects.create', { name: 'web' });
     const s = await e.call('sessions.create', { agent: 'claude' });
-    assert.equal(s.permission, 'leer');
+    assert.equal(s.permission, 'auto');
     await assert.rejects(e.call('sessions.grantTotal', { id: s.id }), /contraseña maestra/);
     const { unlock } = await e.call('master.create', { password: PASS });
     await assert.rejects(e.call('sessions.update', { id: s.id, permission: 'total' }), /./, 'no por la puerta de los permisos');
@@ -142,7 +142,7 @@ test('acceso total y móvil: con la contraseña (5 min), se guardan al reiniciar
     assert.equal((await e.call('sessions.grantAndroid', { id: p.id, unlock: fresh3 })).android, true, 'el móvil, en cualquier chat');
     // A copy of the chat does not take what the password gave.
     const copy = await e.call('sessions.fork', { id: s.id });
-    assert.equal(copy.permission, 'leer');
+    assert.equal(copy.permission, 'auto');
     // A new start of Orb keeps them (the owner takes them back, or a lock does).
     await e.stop();
     e = await startEngine(t.home);
@@ -152,7 +152,7 @@ test('acceso total y móvil: con la contraseña (5 min), se guardan al reiniciar
     // Orb locks (minutes without use, «Bloquear ahora», Windows): every one goes.
     await e.call('master.lock', { reason: 'idle' });
     const after = await e.call('sessions.list');
-    assert.equal(after.find((x) => x.id === s.id).permission, 'leer');
+    assert.equal(after.find((x) => x.id === s.id).permission, 'auto');
     assert.equal(after.find((x) => x.id === p.id).android, false);
     assert.equal(after.find((x) => x.id === p.id).permission, 'probar', 'el chat del proyecto vuelve al permiso que tenía');
     const items = await e.call('sessions.items', { id: s.id });

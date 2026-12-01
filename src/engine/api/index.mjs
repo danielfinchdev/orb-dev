@@ -20,7 +20,7 @@ import { PRODUCT } from '../../shared/product.mjs';
 import { oneLine } from '../../shared/text.mjs';
 import { redactSecrets } from '../../shared/secrets-scan.mjs';
 import { quickRun } from '../../agents/index.mjs';
-import { AUTONOMY } from '../../domain/security/guard.mjs';
+import { CHAT_MODES } from '../../domain/security/guard.mjs';
 import { approvalWaitMinutes, approvalWaitAction } from '../../domain/rules/rails.mjs';
 import { readLog, writeLog, writeHandEntry, logFiles, countLogEntries } from '../../domain/journal/journal.mjs';
 import { ofUserLabel, userLabel, userName } from '../../domain/tasks/board.mjs';
@@ -332,8 +332,8 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     },
     ...workMethods(hooks),
     // the agents' level for everything that has none of its own (new chats, the tasks the assistant creates):
-    // «Auto» or «Preguntar». Also from a linked phone (only these two values; «Acceso total» never comes this way).
-    'permissions.setMode': ({ mode }) => { const m = oneOf(mode, AUTONOMY, 'modo'); const c = saveConfig({ permissions: { mode: m } }); emit('config:changed', c); return { mode: m }; },
+    // one of the four modes. Also from a linked phone («Acceso total» never comes this way).
+    'permissions.setMode': ({ mode }) => { const m = oneOf(mode, CHAT_MODES, 'modo'); const c = saveConfig({ permissions: { mode: m } }); emit('config:changed', c); return { mode: m }; },
 
     // The phone read its notices: the PC's bell is a window thing (local storage), so the window is told. The phone's ids are
     // its own, not the bell's, so everything in the bell counts as seen.

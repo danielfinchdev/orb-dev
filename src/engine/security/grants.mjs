@@ -10,7 +10,7 @@
 // Each grant and each take-back is written to the engine's log (motor.log) and shown in the chat.
 import { tr } from '../../platform/context.mjs';
 import { fail, str, oneOf } from '../api/common.mjs';
-import { globalAutonomy, permissionOfAutonomy } from '../../domain/security/guard.mjs';
+import { permissionAfterTotal } from '../../domain/security/guard.mjs';
 
 const GRANTS = ['total', 'android'];
 
@@ -24,13 +24,13 @@ export function grantMethods({ board, sessions, log = () => {}, android = null }
     log(`acceso: ${what} · chat ${s.id} «${String(s.title ?? '').slice(0, 60)}» · ${why}`);
     try { sessions.addItem(s.id, 'system', 'status', tr(`msg.grants.${what}`)); } catch { /* the chat went */ }
   };
-  // «total» of a chat with a project follows the same rules; taken back, it returns to the permission it had
-  // (kept in settings), or «Editar archivos»; a chat without a project returns to «Solo lectura».
+  // «total» of a chat follows the same rules with or without a project; taken back, it returns to the permission it had
+  // (kept in settings), or the default mode.
   const holdsTotal = (s) => s.permission === 'total';
   // what the chat is doing goes with what it lost: its running turn stops and its agent process (and
   // every shell it started under it) is closed; the next message starts it again with the new permission.
   const halt = (s) => { try { sessions.stop(s.id); } catch { /* not running */ } try { sessions.closeLive(s.id); } catch { /* not open */ } };
-  const before = (s) => { const k = `grant_prev:${s.id}`; const p = board.settingJson(k); board.settingJson(k, null); return s.project ? (['leer', 'plan', 'probar', 'editar', 'preguntar', 'auto'].includes(p) ? p : permissionOfAutonomy(globalAutonomy())) : 'leer'; };
+  const before = (s) => { const k = `grant_prev:${s.id}`; const p = board.settingJson(k); board.settingJson(k, null); return permissionAfterTotal(p, Boolean(s.project)); };
   // Every grant of every chat goes (Orb locked). → how many chats lost one.
   async function revokeAll(why = 'bloqueo') {
     const rows = board.all("SELECT id FROM sessions WHERE kind = 'chat' AND (permission = 'total' OR android = 1)");

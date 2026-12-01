@@ -1,0 +1,100 @@
+// The same permission modes in every chat, with or without a project, from the PC and a phone; «total» only with the master
+// password; a chat without a project that was read-only keeps that as «plan».
+import { test, after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { tempHome, startEngine } from './helpers.mjs';
+import { Board } from '../src/domain/tasks/board.mjs';
+import { migrate } from '../src/domain/data/db.mjs';
+import { Sessions } from '../src/engine/sessions.mjs';
+import { REMOTE_METHODS } from '../src/domain/security/permissions.mjs';
+import { guardCall } from '../src/engine/transport/remote-calls.mjs';
+import { globalPermission, globalAutonomy, permissionAfterTotal } from '../src/domain/security/guard.mjs';
+
+let t; let e;
+before(async () => { t = tempHome({ permissions: { mode: 'editar' } }); e = await startEngine(t.home); await e.call('projects.create', { name: 'web' }); });
+after(async () => { await e?.stop(); t?.cleanup(); });
+
+test('a chat without a project takes the global mode and every mode but total', async () => {
+  const s = await e.call('sessions.create', { agent: 'claude' });
+  assert.equal(s.permission, 'editar', 'the global default, as a project chat gets');
+  assert.equal((await e.call('sessions.create', { agent: 'claude', project: 'web' })).permission, 'editar');
+  for (const permission of ['auto', 'preguntar', 'plan', 'editar']) {
+    assert.equal((await e.call('sessions.update', { id: s.id, permission })).permission, permission);
+    assert.equal((await e.call('sessions.create', { agent: 'claude', permission })).permission, permission);
+  }
+  assert.equal((await e.call('sessions.update', { id: s.id, permission: 'leer' })).permission, 'plan', 'the old read-only value is «plan»');
+});
+
+test('«total» never comes from update or create, with or without a project', async () => {
+  const s = await e.call('sessions.create', { agent: 'claude' });
+  const p = await e.call('sessions.create', { agent: 'claude', project: 'web' });
+  for (const id of [s.id, p.id]) await assert.rejects(e.call('sessions.update', { id, permission: 'total' }), /contraseña maestra/);
+  await assert.rejects(e.call('sessions.create', { agent: 'claude', permission: 'total' }), /contraseña maestra/);
+});
+
+test('the global setting takes the four modes and refuses total', async () => {
+  for (const mode of ['plan', 'preguntar', 'auto', 'editar']) assert.deepEqual(await e.call('permissions.setMode', { mode }), { mode });
+  await assert.rejects(e.call('permissions.setMode', { mode: 'total' }), /./);
+  await assert.rejects(e.call('permissions.setMode', { mode: 'leer' }), /./);
+  assert.equal((await e.call('sessions.create', { agent: 'claude' })).permission, 'editar');
+});
+
+test('a phone may choose the other four, never total', () => {
+  const board = { one: () => ({ permission: 'editar' }) };
+  assert.equal(guardCall(board, 'sessions.update', { id: 'x', permission: 'plan' }, { allowed: REMOTE_METHODS }), null);
+  assert.equal(guardCall(board, 'sessions.create', { agent: 'claude', permission: 'auto' }, { allowed: REMOTE_METHODS }), null);
+  assert.ok(guardCall(board, 'sessions.update', { id: 'x', permission: 'total' }, { allowed: REMOTE_METHODS }));
+  assert.ok(guardCall(board, 'sessions.create', { agent: 'claude', permission: 'total' }, { allowed: REMOTE_METHODS }));
+  assert.ok(guardCall(board, 'sessions.grantTotal', { id: 'x' }, { allowed: REMOTE_METHODS }), 'only from the PC');
+});
+
+test('a no-project chat that was read-only becomes «plan»; project chats are left alone', () => {
+  const home = tempHome(); const board = new Board(); const sessions = new Sessions(board, { emit: () => {} });
+  try {
+    const a = sessions.create({ agent: 'claude', cwd: home.home, title: 'a', permission: 'leer' });
+    const b = sessions.create({ agent: 'claude', cwd: home.home, title: 'b', project: 'web', permission: 'leer' });
+    const c = sessions.create({ agent: 'claude', cwd: home.home, title: 'c', permission: 'preguntar' });
+    migrate(board.db);
+    assert.equal(sessions.get(a.id).permission, 'plan');
+    assert.equal(sessions.get(b.id).permission, 'leer');
+    assert.equal(sessions.get(c.id).permission, 'preguntar');
+  } finally { sessions.stopAll(); try { board.db.close(); } catch { /* closed */ } home.cleanup(); }
+});
+
+test('taking total back never leaves a chat without a project in the internal read-only value', () => {
+  assert.equal(permissionAfterTotal('leer', false), 'plan');
+  assert.equal(permissionAfterTotal('probar', false), 'plan');
+  assert.equal(permissionAfterTotal('leer', true), 'leer');
+  assert.equal(permissionAfterTotal('auto', false), 'auto');
+  assert.ok(['auto', 'editar', 'preguntar', 'plan'].includes(globalPermission()));
+  assert.ok(['auto', 'preguntar'].includes(globalAutonomy()));
+});
+
+test('an approved plan moves the chat to «preguntar», and nothing else raises it', () => {
+  const home = tempHome(); const board = new Board(); const sessions = new Sessions(board, { emit: () => {} });
+  try {
+    const s = sessions.create({ agent: 'claude', cwd: home.home, title: 'p', permission: 'plan' });
+    sessions.onLiveEvent(s.id, { type: 'permission', permission: 'total', reason: 'plan-approved' });
+    sessions.onLiveEvent(s.id, { type: 'permission', permission: 'preguntar', reason: 'other' });
+    assert.equal(sessions.get(s.id).permission, 'plan');
+    sessions.onLiveEvent(s.id, { type: 'permission', permission: 'preguntar', reason: 'plan-approved' });
+    assert.equal(sessions.get(s.id).permission, 'preguntar');
+    const a = sessions.create({ agent: 'claude', cwd: home.home, title: 'a', permission: 'auto' });
+    sessions.onLiveEvent(a.id, { type: 'permission', permission: 'preguntar', reason: 'plan-approved' });
+    assert.equal(sessions.get(a.id).permission, 'auto', 'only a chat in plan moves');
+  } finally { sessions.stopAll(); try { board.db.close(); } catch { /* closed */ } home.cleanup(); }
+});
+
+test('a live process with background work is not restarted; one without it is', () => {
+  const home = tempHome(); const board = new Board(); const sessions = new Sessions(board, { emit: () => {} });
+  try {
+    const s = sessions.create({ agent: 'claude', cwd: home.home, title: 'b' });
+    const acc = { id: 'claude' };
+    const entry = sessions.getLive(sessions.get(s.id), acc);
+    entry.live.needsRestart = () => true; entry.live.hasBackground = () => true;
+    assert.equal(sessions.getLive(sessions.get(s.id), acc), entry, 'kept');
+    assert.ok(sessions.items(s.id).some((i) => i.kind === 'status' && /segundo plano/.test(String(i.body))), 'the chat says so');
+    entry.live.hasBackground = () => false;
+    assert.notEqual(sessions.getLive(sessions.get(s.id), acc), entry, 'restarted when nothing runs in the background');
+  } finally { sessions.stopAll(); try { board.db.close(); } catch { /* closed */ } home.cleanup(); }
+});

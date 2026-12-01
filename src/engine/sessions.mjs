@@ -28,7 +28,7 @@ import { checkIdentity } from './identity.mjs';
 import { pickAccount, recordSpend, resolveAccount, accountProblemText, accountSwitchText } from '../domain/usage/budget.mjs';
 import { browserKey } from './browser/browser-key.mjs';
 import { androidAllowed } from './host/android.mjs';
-import { PERMISSIONS, plainAction, pidKills, unwrapShell, globalAutonomy, permissionOfAutonomy } from '../domain/security/guard.mjs';
+import { PERMISSIONS, plainAction, pidKills, unwrapShell, globalAutonomy, globalPermission, permissionAfterTotal } from '../domain/security/guard.mjs';
 import { askedByUser } from '../domain/security/approval.mjs';
 import { processList, taskProcesses, powershell } from '../platform/proc-list.mjs';
 import { explainFailure } from '../shared/agent-errors.mjs';
@@ -225,7 +225,7 @@ export class Sessions {
 
   // account: 'auto' (or nothing) or the id of the only account the chat may use; accountFixed overrides what that says (a copy
   // keeps its original's account without fixing it). A task's session always takes the account its run was given.
-  create({ kind = 'chat', agent, account = null, accountFixed = null, model = null, reasoning = 'medium', permission = permissionOfAutonomy(globalAutonomy()), project = null, cwd, title, taskId = null, parentId = null }) {
+  create({ kind = 'chat', agent, account = null, accountFixed = null, model = null, reasoning = 'medium', permission = globalPermission(), project = null, cwd, title, taskId = null, parentId = null }) {
     adapter(agent);
     if (account && findAccount(account) && findAccount(account).agent !== agent) throw new Error(tr('msg.sessions.accountNotOf', { account, agent }));
     const wanted = brainAccount(account, agent);
@@ -502,6 +502,13 @@ export class Sessions {
     const existing = this.lives.get(s.id);
     // a process that was started with less than this turn needs (a push barrier, tools taken away, a bypass it could not
     // switch to) starts again here; the conversation resumes from the stored cli_session. Never in the middle of a turn.
+    // Background work (subagents, a dev server) dies with the process: while there is any, nothing restarts; the chat says so
+    // once and the process it has goes on (its push barrier too, so a push keeps asking).
+    if (existing && !this.running.has(s.id) && (existing.live.needsRestart?.() || existing.key !== key) && existing.live.hasBackground?.()) {
+      if (!existing.keptNoted) { existing.keptNoted = true; this.addItem(s.id, 'system', 'status', tr('msg.sessions.backgroundKeep')); }
+      existing.lastUsed = Date.now();
+      return existing;
+    }
     if (existing && !this.running.has(s.id) && existing.live.needsRestart?.()) this.closeLive(s.id);
     const current = this.lives.get(s.id);
     if (current && current.key === key && !current.live.isClosed?.()) { current.lastUsed = Date.now(); return current; }
@@ -598,6 +605,13 @@ export class Sessions {
       this.addItem(id, 'system', 'status', tr('msg.sessions.autoAllowed', { what, why: ev.reason ?? '' }));
       const s = this.get(id);
       if (s?.kind === 'task' && s.task_id) try { this.board.event(s.task_id, 'orb', 'auto.allowed', `${what}: ${ev.reason ?? ''}`.slice(0, 400)); } catch { /* the task may be gone */ }
+      return;
+    }
+    // An approved plan ended plan mode in the agent: the chat goes on in «preguntar», stored and shown. Only from «plan» and
+    // only to this value, so an event can never raise a chat's permission.
+    if (ev.type === 'permission') {
+      const s = this.get(id);
+      if (s?.kind === 'chat' && ev.permission === 'preguntar' && ev.reason === 'plan-approved' && s.permission === 'plan' && !run?.planOnly) this.update(id, { permission: 'preguntar' });
       return;
     }
     if (ev.type === 'session') { if (ev.id) this.noteMoveResume(id, ev.id); if (ev.id && this.get(id)?.cli_session !== ev.id) this.update(id, { cli_session: ev.id }); return; }
@@ -1107,7 +1121,7 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
     const a = adapter(other ?? s.agent);
     if (other && UNGUARDED_AGENTS.includes(other)) requireLevel('leer', AGENT_LABELS[other] ?? other); // the copy never keeps «total»
     // what was given with the master password stays with the original (also «total» of a project's chat).
-    const copy = this.create({ kind: 'chat', agent: other ?? s.agent, account: other ? null : s.account, accountFixed: other ? null : Boolean(s.account_fixed), model: other ? null : s.model, reasoning: other ? this.levelFor(s.reasoning, other, null, null) : s.reasoning, permission: s.permission !== 'total' ? s.permission : s.project ? permissionOfAutonomy(globalAutonomy()) : 'leer',
+    const copy = this.create({ kind: 'chat', agent: other ?? s.agent, account: other ? null : s.account, accountFixed: other ? null : Boolean(s.account_fixed), model: other ? null : s.model, reasoning: other ? this.levelFor(s.reasoning, other, null, null) : s.reasoning, permission: s.permission !== 'total' ? s.permission : globalPermission(),
       project: s.project, cwd: s.cwd, title: title || (other ? tr('msg.sessions.switchTitle', { title: s.title, agent: AGENT_LABELS[other] ?? other }) : tr('msg.sessions.forkTitle', { title: s.title })), parentId: s.id });
     this.board.run('UPDATE sessions SET titled = 1 WHERE id = ?', copy.id); // its title stays (not renamed by its next message)
     const old = this.board.all(`SELECT role, kind, body, at FROM session_items WHERE session_id = ? AND kind = 'text' AND role IN ('user', 'assistant')${cut != null ? ' AND id <= ?' : ''} ORDER BY id DESC LIMIT 40`, s.id, ...(cut != null ? [cut] : [])).reverse();
@@ -1138,7 +1152,7 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
     const summary = buildHandoff(rows, { fromLabel: from, toLabel: to });
     // «total» goes back to what the chat had before it (as grants.mjs does when it is taken back); never above that.
     const prev = this.board.settingJson(`grant_prev:${id}`);
-    const permission = s.permission !== 'total' ? s.permission : s.project ? (['leer', 'plan', 'probar', 'editar', 'preguntar', 'auto'].includes(prev) ? prev : permissionOfAutonomy(globalAutonomy())) : 'leer';
+    const permission = s.permission !== 'total' ? s.permission : permissionAfterTotal(prev, Boolean(s.project));
     this.board.settingJson(`grant_prev:${id}`, null);
     this.asked.delete(id); // what the user's words allowed the old agent is not the new agent's
     this.closeLive(id);

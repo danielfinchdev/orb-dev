@@ -10,7 +10,7 @@ import { startGoal, stopGoal, resumeGoal, clearGoal, planTurn, debugMode, goalOf
 import { listSchedules, createSchedule, updateSchedule, removeSchedule, runSchedule, getSchedule, scheduleHash, describe as describeSchedule, EVERY } from '../../domain/schedules/schedules.mjs';
 import { oneLine } from '../../shared/text.mjs';
 import { PERMISSIONS } from '../sessions.mjs';
-import { globalAutonomy, permissionOfAutonomy, AUTONOMY } from '../../domain/security/guard.mjs';
+import { globalPermission, CHAT_MODES, AUTONOMY } from '../../domain/security/guard.mjs';
 import { checkDevTools } from '../../platform/dev-tools.mjs';
 import { expandMentions, mentionOptions } from '../mentions.mjs';
 import { modelCatalog, REASONING_LEVELS, levelsOf, nearestLevel } from '../usage/catalog.mjs';
@@ -299,8 +299,6 @@ export function workMethods({ trash, project, cut, accept, taskRejected, modelLa
     'sessions.create': (p) => {
       const proj = p.project ? project(p.project) : null;
       const cwd = proj ? proj.path : ctx.paths.projects;
-      // Without a project the agent sits in the assistant's own folder (its database, secret and logs): it may only look.
-      if (!proj && p.permission && p.permission !== 'leer') fail(tr('msg.api.readOnlyNoProject'));
       // «Acceso total» only through sessions.grantTotal (the master password), never at creation.
       if (p.permission === 'total') fail(tr('msg.grants.totalNeedsPassword'));
       // «Local» (the project's folder) or «Worktree» (its own git worktree and branch, made below); it changes where the chat works, never what it may do.
@@ -310,7 +308,7 @@ export function workMethods({ trash, project, cut, accept, taskRejected, modelLa
       // 'auto' (or none): the chat follows the agent's accounts; an id: only that one (it must exist and be signed in).
       const pick = requireBrainAccount(str(p.account, 'cuenta', 40, { optional: true }) || 'auto', agent);
       const created = sessions.create({ kind: 'chat', agent, account: pick.account, model: str(p.model, 'modelo', 80, { optional: true }) || null,
-        reasoning: oneOf(p.reasoning, REASONING_LEVELS, 'razonamiento', 'medium'), permission: proj ? oneOf(p.permission, PERMISSIONS.filter((x) => x !== 'total'), 'permiso', permissionOfAutonomy(globalAutonomy())) : 'leer',
+        reasoning: oneOf(p.reasoning, REASONING_LEVELS, 'razonamiento', 'medium'), permission: oneOf(p.permission === 'leer' ? 'plan' : p.permission, [...CHAT_MODES, 'probar'], 'permiso', globalPermission()),
         project: proj?.name ?? null, cwd, title: str(p.title, 'título', 80, { optional: true }) || tr('msg.api.chatWith', { agent: p.agent }) });
       if (where === 'worktree') {
         try { const made = chatTrees.create({ id: created.id, project: proj, base: str(p.base, 'rama', 200, { optional: true }) || undefined }); sessions.update(created.id, { cwd: made.cwd }); } catch (error) { sessions.remove(created.id); throw error; }
@@ -443,7 +441,7 @@ ${block}` : ''}` });
       }
       // into or out of «total» only through grants.mjs (password, audit log, lock).
       if (permission !== undefined && (permission === 'total' || s.permission === 'total') && permission !== s.permission) fail(tr('msg.grants.totalNeedsPassword'));
-      if (permission !== undefined) { fields.permission = oneOf(permission, PERMISSIONS, 'permiso'); if (!s.project && fields.permission !== 'leer') fail(tr('msg.api.readOnlyNoProject2')); }
+      if (permission !== undefined) fields.permission = oneOf(permission === 'leer' ? 'plan' : permission, [...CHAT_MODES, 'probar', 'total'], 'permiso');
       if (archived !== undefined) fields.archived = Boolean(archived);
       // The account of a chat (also from a phone): 'auto' leaves the one in use and lets it move between turns; an id fixes it.
       // With a turn running it waits for the end of that turn.

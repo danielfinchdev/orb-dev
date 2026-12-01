@@ -38,9 +38,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   // how «Hacer commit…» writes its message (Ajustes › Agentes): 'conventional' (default), 'repo' (follow the repository's own
   // history) or 'custom' (commitInstructions).
   git: { commitStyle: 'conventional', commitInstructions: '' },
-  // the agents' permission level for chats and tasks (Ajustes › Agentes; each chat may change its own): 'auto' works
-  // without questions inside the project folder (undo instead of asking), 'preguntar' asks before risky commands and
-  // before writing outside it (src/domain/security/guard.mjs).
+  // the mode new chats start in (Ajustes › Agentes; each chat may change its own): 'auto', 'editar', 'preguntar' or 'plan'.
+  // A task takes 'auto' when this is 'auto' and asks before risky commands otherwise (src/domain/security/guard.mjs).
   permissions: { mode: 'auto' },
   // The rails (src/domain/rules/rails.mjs): empty = all on; only the ones paused by the user are stored, as
   // { <id>: { enabled: false } }. The core rails have no switch.

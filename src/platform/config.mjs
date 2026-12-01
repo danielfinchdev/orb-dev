@@ -187,8 +187,8 @@ export function validateConfig(c) {
   if (c.approvalWaitAction !== undefined && !['wait', 'deny'].includes(c.approvalWaitAction)) throw new Error(tr('msg.ctx.badAppearance', { name: 'approvalWaitAction' }));
   if (c.git?.commitStyle !== undefined && !['conventional', 'repo', 'custom'].includes(c.git.commitStyle)) throw new Error(tr('msg.ctx.badCommitStyle'));
   if (c.git?.commitInstructions !== undefined && (typeof c.git.commitInstructions !== 'string' || c.git.commitInstructions.length > 2000)) throw new Error(tr('msg.ctx.badCommitStyle'));
-  // «Auto» or «Preguntar» for the agents (src/domain/security/guard.mjs › globalAutonomy).
-  if (c.permissions !== undefined && (!c.permissions || typeof c.permissions !== 'object' || Array.isArray(c.permissions) || !['auto', 'preguntar'].includes(c.permissions.mode))) throw new Error(tr('msg.ctx.badAppearance', { name: 'permissions' }));
+  // The mode new chats start in, «total» excluded (src/domain/security/guard.mjs › globalPermission).
+  if (c.permissions !== undefined && (!c.permissions || typeof c.permissions !== 'object' || Array.isArray(c.permissions) || !['auto', 'editar', 'preguntar', 'plan'].includes(c.permissions.mode))) throw new Error(tr('msg.ctx.badAppearance', { name: 'permissions' }));
   if (c.budget?.stopAt != null && !(Number(c.budget.stopAt) >= 0.5 && Number(c.budget.stopAt) <= 1)) throw new Error(tr('msg.ctx.stopAt'));
   if (c.budget?.weeklyStopAt != null && !(Number(c.budget.weeklyStopAt) >= 0.5 && Number(c.budget.weeklyStopAt) <= 1)) throw new Error(tr('msg.ctx.weeklyStopAt'));
   // The heads-up level (0 = none): not a rail value, since it only tells and never stops or loosens anything.
