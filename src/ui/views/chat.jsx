@@ -7,11 +7,12 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } fro
 import { orbTurnTails } from '@/lib/turn-cards.js';
 import { onTerminalPaste } from '@/lib/terminal-paste.js';
 import { TerminalPanel } from '@/components/terminal-panel.jsx';
+import { WorkMark } from '@/components/work-mark.jsx';
 import { SecretCards } from '@/components/secret-card.jsx';
 import { HtmlPages } from '@/components/html-page.jsx';
 import { sideSessionIds } from '@/lib/html-mount.js';
 import { useDraft } from '@/lib/draft.js';
-import { PanelRight, FolderPlus, NotebookPen, Gauge, ShieldQuestion, LoaderCircle, Square, Pause, Play, Gamepad2, Check, CheckCheck, PencilLine, ShieldAlert, X, ExternalLink, ChevronRight, Presentation, History, FlaskConical, Folder, ListChecks, Info, BellOff, MessageSquare, SquareTerminal, Smartphone, Lightbulb } from 'lucide-react';
+import { PanelRight, FolderPlus, NotebookPen, Gauge, ShieldQuestion, Square, Pause, Play, Gamepad2, Check, CheckCheck, PencilLine, ShieldAlert, X, ExternalLink, ChevronRight, Presentation, History, FlaskConical, Folder, ListChecks, Info, BellOff, MessageSquare, SquareTerminal, Smartphone, Lightbulb } from 'lucide-react';
 import { Robot } from '@/components/robot.jsx';
 import { Markdown, TypingMarkdown, TypedMarkdown } from '@/components/markdown.jsx';
 import { ExtensionRequestCard } from './extensions.jsx';
@@ -330,7 +331,7 @@ function HeroStatus() {
   if (!running && !waiting) return null;
   return (
     <div className="text-muted-foreground text-control flex flex-wrap items-center justify-center gap-1.5" data-testid="chat-status">
-      {running ? <span className="inline-flex items-center gap-1.5"><LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />{t(`chat.statusRunning.${running === 1 ? 'one' : 'many'}`, { n: running })}</span> : null}
+      {running ? <span className="inline-flex items-center gap-1.5"><WorkMark seed="hero" size={14} />{t(`chat.statusRunning.${running === 1 ? 'one' : 'many'}`, { n: running })}</span> : null}
       {running && waiting ? <span className="text-faint-foreground" aria-hidden="true">·</span> : null}
       {waiting ? <span className="inline-flex items-center gap-1.5"><ShieldQuestion className="text-warning-ink size-3.5" aria-hidden="true" /><button type="button" className="text-primary-text cursor-pointer hover:underline" onClick={() => go('tasks')}>{t(`chat.statusWaiting.${waiting === 1 ? 'one' : 'many'}`, { n: waiting })}</button></span> : null}
     </div>

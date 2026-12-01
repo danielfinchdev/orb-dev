@@ -8,7 +8,7 @@
 // a long press (phone) open the chat's menu: info, pin, mute, mark read, complete or reopen, delete.
 import { placesFit } from '@/lib/places-fit.js';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PanelTop, Search, Plus, X, Ellipsis, ChevronRight, Pin, PinOff, BellOff, Bell, Trash2, CheckCheck, Check, ClipboardCheck, FolderGit2, CalendarSync, Presentation, SquareTerminal, MessageSquarePlus, FolderPlus, Info, CircleCheck, Undo2, SlidersHorizontal, PencilLine, AlarmClock, AlarmClockOff, Hand, ArrowUpDown, ChevronDown, LoaderCircle, GitBranch, GitPullRequest, CircleDot } from 'lucide-react';
+import { PanelTop, Search, Plus, X, Ellipsis, ChevronRight, Pin, PinOff, BellOff, Bell, Trash2, CheckCheck, Check, ClipboardCheck, FolderGit2, CalendarSync, Presentation, SquareTerminal, MessageSquarePlus, FolderPlus, Info, CircleCheck, Undo2, SlidersHorizontal, PencilLine, AlarmClock, AlarmClockOff, Hand, ArrowUpDown, ChevronDown, GitBranch, GitPullRequest, CircleDot } from 'lucide-react';
 import { openPanel } from '@/lib/open-changes.js';
 import { PageHeader, PageBody } from '@/components/page.jsx';
 import { Robot } from '@/components/robot.jsx';
@@ -38,6 +38,7 @@ import { useT, useLocale } from '@/lib/i18n.js';
 import { needsApproval } from '@/lib/task-approval.js';
 import { TaskStatus } from '@/components/task-state.jsx';
 import { stepText } from '@/components/chat-live.jsx';
+import { WorkMark } from '@/components/work-mark.jsx';
 import { SectionLabel, IconButton, MoreButton, SearchInput } from '@/components/ui/primitives.jsx';
 
 // ---- data: the rows of the zone (the conversations and direct chats of the store, the marks of inbox.list)
@@ -298,7 +299,7 @@ const OrbRow = memo(function OrbRow({ item, phone, onSheet, showProject = false,
             <span className="grid shrink-0 place-items-center" role="img" aria-label={who || t('orbchats.noProject')} title={who || undefined} data-testid="orb-agent-mark">{!agents[0] && robotSkin(skin) ? <Robot size={16} still /> : <AgentIcon agent={agents[0]} className="size-2.5 opacity-70" />}</span>
             <span className={cn('min-w-0 flex-1 truncate text-control leading-5', 'font-normal', item.done && 'text-foreground/70', fade && 'text-muted-foreground line-through')}>{item.title}</span>
             <AccountMark agent={item.agent} id={item.account} />
-            {working ? <LoaderCircle className="text-muted-foreground size-3.5 shrink-0 animate-spin" aria-label={t('chats.working')} data-testid="orb-working" /> : null}
+            {working ? <WorkMark className="shrink-0" seed={`${item.kind}${item.id}|${item.since ?? ''}`} size={14} label={t('chats.working')} data-testid="orb-working" /> : null}
             {item.snoozedUntil ? <AlarmClock className="text-muted-foreground size-3.5 shrink-0" aria-label={t('orbchats.snoozed', { when: new Date(item.snoozedUntil).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }) })} data-testid="chat-snoozed" /> : null}
             {item.muted ? <BellOff className="text-muted-foreground size-3.5 shrink-0" aria-label={t('chats.muted')} /> : null}
             {working ? null : <span className="text-faint-foreground shrink-0 text-micro tabular-nums">{time}</span>}

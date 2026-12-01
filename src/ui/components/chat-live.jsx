@@ -4,11 +4,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Check, X } from 'lucide-react';
 import { Button } from './ui/button.jsx';
-import { Spinner } from './ui/basic.jsx';
+import { WorkMark, WorkDots } from './work-mark.jsx';
 import { call, act } from '@/lib/store.js';
 import { cn } from '@/lib/utils.js';
 import { useT } from '@/lib/i18n.js';
 import { bareTool, kindOf, summaryText } from '@/lib/tool-summary.js';
+import { workState } from '@/lib/work-mark.js';
 
 const WITH_TARGET = new Set(['read', 'search', 'run', 'edit', 'web']);
 export { bareTool };
@@ -38,8 +39,9 @@ export function LiveActivity({ chat, testid = 'chat-activity' }) {
   return (
     <div className="text-muted-foreground mt-1 grid gap-1 text-control" data-testid={testid}>
       <button type="button" className="hover:text-foreground flex min-w-0 cursor-pointer items-center gap-2 text-left" onClick={() => setOpen(!open)} aria-expanded={open} disabled={!steps.length}>
-        <Spinner className="size-3.5 shrink-0" />
+        <WorkMark seed={`${chat.id ?? ''}|${chat.since ?? ''}`} state={workState(chat)} size={18} />
         <span className="text-foreground/85 min-w-0 truncate">{label}</span>
+        <WorkDots state={workState(chat)} />
         {chat.since ? <span className="shrink-0 tabular-nums opacity-80">{elapsed(t, now - chat.since)}</span> : null}
         {chat.queued ? <span className="shrink-0">· {t('chat.queued', { n: chat.queued })}</span> : null}
         {steps.length ? <ChevronRight className={cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')} /> : null}

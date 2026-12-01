@@ -5,6 +5,7 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, FilePlus2, Copy, File, FileCode2, FileJson, FileText, FlaskConical, Lock, Folder, FolderOpen, FolderTree, GitBranch, GitCompare, History, LoaderCircle, RefreshCw, X, LayoutPanelLeft, Cpu, Activity, Gauge, SquareTerminal, MessageSquare, FileDiff, Monitor, ImageIcon, Settings, LogOut, CircleCheck, ChevronUp } from 'lucide-react';
 import { ChatView } from './chat.jsx';
+import { WorkMark } from '@/components/work-mark.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Badge, Input, Spinner } from '@/components/ui/basic.jsx';
 import { NotificationBell } from '@/components/notification-center.jsx';
@@ -252,7 +253,7 @@ function RunningPanel() {
   return (
     <Sec label={t('expert.panel.running')} testid="panel-running">
       {!tasks.length && !sessions.length && !chat?.busy ? <Note>{t('expert.nothingRunning')}</Note> : null}
-      {chat?.busy ? <Row><span className="bg-primary-text size-1.5 animate-pulse rounded-full" />{t(chat.partial ? 'expert.writing' : 'expert.thinking', { name })}{chat.step ? <span className="text-muted-foreground truncate">· {chat.step}</span> : null}</Row> : null}
+      {chat?.busy ? <Row><WorkMark seed="expert-panel" state={chat.partial ? 'writing' : 'thinking'} size={14} />{t(chat.partial ? 'expert.writing' : 'expert.thinking', { name })}{chat.step ? <span className="text-muted-foreground truncate">· {chat.step}</span> : null}</Row> : null}
       {tasks.map((t) => <button key={t.id} type="button" onClick={() => go({ view: 'tasks', id: t.id })} className="hover:bg-accent/60 flex min-h-7 w-full cursor-pointer items-center gap-2 rounded-ctl px-1 text-left text-control"><AgentIcon agent={t.assigned_to ?? t.agent} className="size-3.5" /><span className="min-w-0 flex-1 truncate">#{t.id} {t.title}</span><span className="text-faint-foreground text-micro">{t.project}</span></button>)}
       {sessions.map((s) => <button key={s.id} type="button" onClick={() => go({ view: 'session', id: s.id })} className="hover:bg-accent/60 flex min-h-7 w-full cursor-pointer items-center gap-2 rounded-ctl px-1 text-left text-control"><AgentIcon agent={s.agent} className="size-3.5" /><span className="min-w-0 flex-1 truncate">{s.title}</span><span className="text-faint-foreground text-micro">{AGENT[s.agent]}</span></button>)}
     </Sec>

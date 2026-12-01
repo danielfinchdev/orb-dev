@@ -8,6 +8,7 @@ import { notifyError, notifyOk } from '@/lib/notify.js';
 import { TypingMarkdown, TypedMarkdown } from '@/components/markdown.jsx';
 import { PageHeader } from '@/components/page.jsx';
 import { AgentIcon } from '@/components/agent-icon.jsx';
+import { WorkMark, WorkDots } from '@/components/work-mark.jsx';
 import { confirm, form } from '@/components/dialogs.jsx';
 import { renameChat, useReadOnOpen } from '@/views/orb/inbox.jsx';
 import { useDraft } from '@/lib/draft.js';
@@ -327,6 +328,8 @@ async function showDetails(s, task) {
 // when the agent's text arrives as an item (in the same frame the item is drawn) or the turn ends.
 function LivePartial({ id, agent, running }) {
   const t = useT();
+  // a turn is what runs between the agent starting and stopping: its mark stays the same while it lasts
+  const turn = useMemo(() => `${id}|${Date.now()}`, [id, running]); // eslint-disable-line react-hooks/exhaustive-deps
   const [partial, setPartial] = useState('');
   useEffect(() => {
     let buffer = ''; let frame = null;
@@ -341,7 +344,7 @@ function LivePartial({ id, agent, running }) {
   }, [id]);
   useEffect(() => { if (!running) setPartial(''); }, [running]);
   if (partial) return <div className="flex gap-3" data-testid="partial"><AgentIcon agent={agent} className="mt-1 size-5" /><div className="min-w-0 flex-1 opacity-90"><TypingMarkdown text={partial} tail={`session:${id}`} /></div></div>;
-  return running ? <div className="text-muted-foreground flex items-center gap-2 text-control"><span className="bg-info size-2 animate-pulse rounded-full" />{t('session.agentWorking', { agent: AGENT[agent] })}</div> : null;
+  return running ? <div className="text-muted-foreground flex items-center gap-2 text-control"><WorkMark seed={turn} size={16} />{t('session.agentWorking', { agent: AGENT[agent] })}<WorkDots /></div> : null;
 }
 
 // What the user wrote, as the engine keeps it (a text, or { text, images }).
