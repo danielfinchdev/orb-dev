@@ -596,6 +596,7 @@ export default {
   "msg.sessions.switchTitle": "{title} · {agent}",
   "msg.sessions.switched": "Continúa con {agent} desde «{title}». Recibe un resumen de la conversación; la original se conserva.",
   "msg.sessions.attachTooBig": "{name} supera el límite de {max} MB",
+  "msg.sessions.captureGone": "vuelve a hacer la captura o a marcar la zona: la anterior ya no está disponible",
   "msg.sessions.attachOrbData": "{name} es un archivo interno de Orb y no se puede adjuntar",
   "msg.sessions.noAttachment": "no existe el adjunto {file}",
   "msg.sessions.attachNoPlace": "esta conversación no tiene una carpeta para guardar adjuntos",

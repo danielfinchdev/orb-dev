@@ -28,7 +28,9 @@ function readableStem(f, title) {
   const words = slug(oneLine(title ?? '', 300).split(/\s+/).slice(0, 6).join(' '));
   const own = path.basename(f, path.extname(f));
   const internal = /^(exec|ig|img|image)[-_]?[0-9a-f-]{8,}$/i.test(own) || /^[0-9a-f-]{16,}$/i.test(own);
-  return words && words !== 'tarea' ? words : internal ? `imagen-${localStamp()}` : own.replace(/[^\w.-]/g, '_');
+  const stem = words && words !== 'tarea' ? words : internal ? `imagen-${localStamp()}` : own.replace(/[^\w.-]/g, '_');
+  // a name Windows reserves (con, nul, com1…) cannot be a file
+  return /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(stem) ? `imagen-${stem}` : stem;
 }
 
 export function chatMethods({ project, conversationId, accept, allowedImage, withAccepted, settleConversation, trash, wb, board, sessions, orchestrator, scheduler, emit, log }) {
@@ -183,6 +185,10 @@ export function chatMethods({ project, conversationId, accept, allowedImage, wit
       const f = allowedImage(str(file, 'imagen', 1000));
       const dir = (() => { try { return fs.realpathSync(str(folder, 'carpeta', 1000)); } catch { return fail(tr('msg.api.badImageFolder')); } })();
       if (!fs.statSync(dir).isDirectory()) fail(tr('msg.api.badImageFolder'));
+      // never Orb's core itself or anything under it, by its real path, besides the guard's own rule.
+      const core = (() => { try { return fs.realpathSync.native(ctx.paths.internal).toLowerCase(); } catch { return ctx.paths.internal.toLowerCase(); } })();
+      const where = fs.realpathSync.native(dir).toLowerCase();
+      if (where === core || where.startsWith(core + path.sep)) fail(tr('msg.api.badImageFolder'));
       const stem = readableStem(f, str(title, 'título', 300, { optional: true }));
       const ext = path.extname(f).toLowerCase() || '.png';
       const bytes = fs.readFileSync(f);
@@ -190,7 +196,9 @@ export function chatMethods({ project, conversationId, accept, allowedImage, wit
         const target = path.join(dir, i === 1 ? `${stem}${ext}` : `${stem}-${i}${ext}`);
         if (isOrbData(target, ctx.paths.internal, null)) fail(tr('msg.api.badImageFolder'));
         // 'wx': fails when the name is taken, so a file of the user is never overwritten.
-        try { fs.writeFileSync(target, bytes, { flag: 'wx' }); } catch (error) { if (error.code === 'EEXIST') continue; throw error; }
+        let fd;
+        try { fd = fs.openSync(target, 'wx'); } catch (error) { if (error.code === 'EEXIST') continue; return fail(tr('msg.api.badImageFolder')); }
+        try { fs.writeSync(fd, bytes); fs.closeSync(fd); } catch { try { fs.closeSync(fd); fs.rmSync(target, { force: true }); } catch { /* left as is */ } return fail(tr('msg.api.badImageFolder')); }
         return { path: target, name: path.basename(target) };
       }
       return fail(tr('msg.api.badImageFolder'));

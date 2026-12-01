@@ -27,47 +27,62 @@ const SCENE_MAX_S = 180; // scene detection decodes the whole video: only for sh
 const NATIVE_IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 const safeName = (name) => (path.basename(name).replace(/[^\w.-]+/g, '_').replace(/^\.+/, '') || 'adjunto').slice(0, 120);
 
-// The PNGs this engine itself just made in core (a marked zone, a captured window, a pointed element) are the only
-// files of core that can be attached, each by its exact path. The entry remembers the real path and the file's identity,
-// so a link, a junction or a replaced file no longer matches; it lapses after a few uses, a day, or an engine restart.
-const OWN_MAX = 40; const OWN_USES = 5; const OWN_TTL = 24 * 3600 * 1000;
+// Of core, only these can be attached: a PNG this engine itself just made (a marked zone, a captured window, a pointed
+// element), by its exact path, and a picture of the conversation's own record (see `trusted`). The registry remembers
+// the real path and the file's identity, so a link, a junction or a replaced file no longer matches; it is bounded and
+// does not outlive the engine.
+const OWN_MAX = 40;
 const ownImages = new Map();
 const ownKey = (file) => path.resolve(String(file)).toLowerCase();
-export function registerOwnImage(file, now = Date.now()) {
+export function registerOwnImage(file) {
   const real = fs.realpathSync(file); const st = fs.lstatSync(real, { bigint: true });
-  for (const [k, v] of ownImages) if (now - v.at > OWN_TTL) ownImages.delete(k);
   while (ownImages.size >= OWN_MAX) ownImages.delete(ownImages.keys().next().value);
-  ownImages.set(ownKey(file), { real, dev: st.dev, ino: st.ino, at: now, uses: 0 });
+  ownImages.set(ownKey(file), { real, dev: st.dev, ino: st.ino });
 }
-// → the file's bytes when `file` is one of those, null when it is not registered; throws when it no longer matches.
-function takeOwnImage(file, now) {
-  const e = ownImages.get(ownKey(file));
-  if (!e) return null;
-  if (now - e.at > OWN_TTL || e.uses >= OWN_USES) { ownImages.delete(ownKey(file)); return null; }
+const isImageBytes = (b) => (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) || (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) || (b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP');
+const under = (file, dir) => { const rel = path.relative(dir.toLowerCase(), file.toLowerCase()); return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel); };
+// Reads a file through one descriptor that is checked (a plain file, not a link, a single name, an image by its bytes,
+// and `accept` of its real path), so it cannot be swapped between the check and the copy. → bytes, or null.
+function readChecked(file, accept, identity) {
   let fd;
   try {
-    if (fs.lstatSync(file).isSymbolicLink() || fs.realpathSync(file) !== e.real) return null;
-    // read through the descriptor that was checked, so the file cannot be swapped between the check and the copy.
-    fd = fs.openSync(e.real, 'r'); const st = fs.fstatSync(fd, { bigint: true });
-    if (!st.isFile() || st.dev !== e.dev || st.ino !== e.ino || st.size > BigInt(ATTACH_MAX)) return null;
-    const bytes = fs.readFileSync(fd); e.uses++; return bytes;
+    if (fs.lstatSync(file).isSymbolicLink()) return null;
+    const real = fs.realpathSync(file); if (!accept(real)) return null;
+    fd = fs.openSync(real, 'r'); const st = fs.fstatSync(fd, { bigint: true });
+    if (!st.isFile() || st.nlink !== 1n || st.size > BigInt(ATTACH_MAX) || (identity && (st.dev !== identity.dev || st.ino !== identity.ino))) return null;
+    const bytes = fs.readFileSync(fd);
+    return isImageBytes(bytes) ? bytes : null;
   } catch { return null; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch { /* closed */ } }
+}
+function takeOwnImage(file) {
+  const e = ownImages.get(ownKey(file));
+  return e ? readChecked(file, (real) => real === e.real, e) : null;
+}
+// A picture the conversation itself recorded (an agent's image): in core\imagenes, or in the generated_images folder of an
+// account Orb keeps in core\cuentas.
+function takeTrusted(file, internalDir) {
+  const core = (() => { try { return fs.realpathSync(internalDir); } catch { return internalDir; } })();
+  return readChecked(file, (real) => under(real, path.join(core, 'imagenes')) || (under(real, path.join(core, 'cuentas')) && real.split(path.sep).includes('generated_images')));
 }
 
 // Copies the files into <cwd>\.orb-adjuntos\<stamp>\. → [{ path, name, kind, size }]
 // Never a folder, a link, a file over the limit, one of Orb's own (core\datos and the like) or a protected one; and never
 // into a folder that is Orb's own data.
-export function placeAttachments(files, cwd, { now = Date.now(), internalDir = ctx.paths?.internal } = {}) {
+export function placeAttachments(files, cwd, { now = Date.now(), internalDir = ctx.paths?.internal, trusted = [] } = {}) {
   const list = (files ?? []).slice(0, ATTACH_COUNT);
   if (!list.length) return [];
   if (!cwd || isOrbData(cwd, internalDir, null)) throw new Error(tr('msg.sessions.attachNoPlace'));
   const checked = list.map((file) => {
-    const bytes = takeOwnImage(file, now);
+    const bytes = takeOwnImage(file) ?? (trusted.some((t) => ownKey(t) === ownKey(file)) ? takeTrusted(file, internalDir) : null);
     if (bytes) return { file, size: bytes.length, bytes };
     let st; try { st = fs.lstatSync(file); } catch { throw new Error(tr('msg.sessions.noAttachment', { file })); }
     if (!st.isFile() || st.isSymbolicLink()) throw new Error(tr('msg.sessions.attachNotFile', { file }));
     if (st.size > ATTACH_MAX) throw new Error(tr('msg.sessions.attachTooBig', { name: path.basename(file), max: ATTACH_MAX / 1024 / 1024 }));
-    if (isOrbData(file, internalDir, null, { read: true })) throw new Error(tr('msg.sessions.attachOrbData', { name: path.basename(file) }));
+    if (isOrbData(file, internalDir, null, { read: true })) {
+      // a capture of this engine's past run (or one already used up): tell what to do instead of «internal file».
+      if (/^(zona|elemento)-\d+\.png$/.test(path.basename(file)) && under(path.resolve(file), path.join(internalDir, 'imagenes'))) throw new Error(tr('msg.sessions.captureGone'));
+      throw new Error(tr('msg.sessions.attachOrbData', { name: path.basename(file) }));
+    }
     return { file, size: st.size, bytes: null };
   });
   const dir = path.join(cwd, ATTACH_DIR, String(now));

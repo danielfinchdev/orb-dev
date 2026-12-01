@@ -16,19 +16,31 @@ const setup = (t) => {
 };
 const made = (dir, name = 'zona-1.png') => { const f = path.join(dir, name); fs.writeFileSync(f, PNG); registerOwnImage(f); return f; };
 
-test('a PNG made through the engine attaches, a registered one only a few times', (t) => {
+test('a PNG made through the engine attaches, and a lost capture says what to do', (t) => {
   const { dir, cwd } = setup(t);
   const f = made(dir);
   const [a] = placeAttachments([f], cwd, { now: 1 });
   assert.deepEqual(fs.readFileSync(a.path), PNG);
-  for (let i = 2; i <= 5; i++) placeAttachments([f], cwd, { now: i });
-  assert.throws(() => placeAttachments([f], cwd, { now: 9 }), /Orb/i, 'used up');
+  const [b] = placeAttachments([f], cwd, { now: 2 });
+  assert.deepEqual(fs.readFileSync(b.path), PNG);
+  const lost = path.join(dir, 'zona-99.png'); fs.writeFileSync(lost, PNG);
+  assert.throws(() => placeAttachments([lost], cwd), /captura|capture/);
 });
 
-test('an entry lapses after a day', (t) => {
+test('a picture the conversation recorded attaches only when it is listed as trusted, and only if it is an image', (t) => {
   const { dir, cwd } = setup(t);
-  const f = path.join(dir, 'zona-2.png'); fs.writeFileSync(f, PNG); registerOwnImage(f, Date.now() - 25 * 3600 * 1000);
-  assert.throws(() => placeAttachments([f], cwd));
+  const rec = path.join(dir, 'exec-1.png'); fs.writeFileSync(rec, PNG);
+  assert.throws(() => placeAttachments([rec], cwd), 'not listed');
+  assert.equal(placeAttachments([rec], cwd, { trusted: [rec] }).length, 1);
+  const fake = path.join(dir, 'exec-2.png'); fs.writeFileSync(fake, 'no es una imagen');
+  assert.throws(() => placeAttachments([fake], cwd, { trusted: [fake] }), 'not an image by its bytes');
+  const gen = path.join(ctx.paths.internal, 'cuentas', 'c1', 'generated_images'); fs.mkdirSync(gen, { recursive: true });
+  const g = path.join(gen, 'a.png'); fs.writeFileSync(g, PNG);
+  assert.equal(placeAttachments([g], cwd, { trusted: [g] }).length, 1);
+  const datos = path.join(ctx.paths.data, 'x.png'); fs.writeFileSync(datos, PNG);
+  assert.throws(() => placeAttachments([datos], cwd, { trusted: [datos] }), 'core\datos is never trusted');
+  const link = path.join(dir, 'exec-3.png'); fs.linkSync(rec, link);
+  assert.throws(() => placeAttachments([link], cwd, { trusted: [link] }), 'a second name for the same file');
 });
 
 test('anything else in core stays refused', (t) => {

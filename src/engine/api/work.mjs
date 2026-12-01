@@ -145,7 +145,7 @@ export function workMethods({ trash, project, cut, accept, taskRejected, modelLa
     'tasks.retry': ({ id }) => board.retry(int(id, 'tarea'), 'usuario'),
     'tasks.cancel': ({ id }) => scheduler.cancel(int(id, 'tarea'), 'usuario'),
     'tasks.reassign': ({ id, agent, model, reasoning }) => board.reassign(int(id, 'tarea'), { agent: oneOf(agent, [...AGENT_IDS, 'any'], 'agente'), model: str(model, 'modelo', 80, { optional: true }) || null, reasoning: oneOf(reasoning, ['low', 'medium', 'high'], 'razonamiento') }, 'usuario'),
-    'tasks.followup': ({ id, text, images: files }) => scheduler.followup(int(id, 'tarea'), str(text, 'mensaje', 20000), images(files)),
+    'tasks.followup': ({ id, text, images: files }) => { const sid = board.task(int(id, 'tarea'))?.session_id; return scheduler.followup(int(id, 'tarea'), str(text, 'mensaje', 20000), sid ? sessions.settle(sid, images(files)) : images(files)); },
     // checkpoint (optional): the checkpointId tasks.get showed. If the task ran again meanwhile it no longer matches and nothing is undone.
     // hash (optional): the fingerprint of the preview the PC's window showed (tasks.undoPreview); if the plan changed, nothing is undone.
     'tasks.undo': ({ id, checkpoint, hash }, principal) => {
@@ -331,7 +331,7 @@ export function workMethods({ trash, project, cut, accept, taskRejected, modelLa
           const out = sessions.message(s.id, str(text, 'mensaje', 20000), { mode: 'steer' });
           if (out.steered) return out;
         }
-        scheduler.followup(s.task_id, str(text, 'mensaje', 20000), images(files));
+        scheduler.followup(s.task_id, str(text, 'mensaje', 20000), sessions.settle(s.id, images(files)));
         return { queued: true };
       }
       // comments written on diff lines go with this message as one block (turns.mjs › commentsBlock)

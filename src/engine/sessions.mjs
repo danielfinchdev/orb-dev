@@ -102,8 +102,8 @@ export const mcpServersOf = (a, agent, opts) => (a.mcpServersEachTurn ? () => mc
 
 // any file (src/engine/host/attachments.mjs), copied into <folder>/.orb-adjuntos/<stamp>/ so every agent of the
 // conversation can read it, and kept out of git. → [{ path, name, kind, size }]
-export function placeAttachments(files, cwd) {
-  const placed = copyAttachments(files, cwd);
+export function placeAttachments(files, cwd, trusted) {
+  const placed = copyAttachments(files, cwd, { trusted });
   if (placed.length) keepOutOfGit(cwd);
   return placed;
 }
@@ -662,7 +662,26 @@ export class Sessions {
 
   // ---- the queue: messages written while the agent works
   queue(id) { return this.board.all('SELECT * FROM session_queue WHERE session_id = ? ORDER BY position, id', id).map((r) => ({ ...r, images: parseJson(r.images, []) })); }
+  // The pictures among `files` that this conversation itself recorded (an agent's image): the only files of Orb's core
+  // that a message may attach besides the ones the engine just made.
+  recordedImages(id, files) {
+    if (!files.length) return [];
+    const real = (f) => { try { return fs.realpathSync(f).toLowerCase(); } catch { return null; } };
+    const wanted = new Map(files.map((f) => [real(f), f]));
+    const out = [];
+    for (const row of this.board.all("SELECT body FROM session_items WHERE session_id = ? AND kind = 'image' ORDER BY id DESC LIMIT 500", id)) {
+      const r = real(parseJson(row.body, {})?.path ?? ''); if (r && wanted.has(r)) out.push(wanted.get(r));
+    }
+    return out;
+  }
+  // Copies of the pictures of a message that will be sent later (a queued one, a task's follow-up), made now: a refusal
+  // reaches the user before anything is stored, and what waits never points into Orb's core.
+  settle(id, files) {
+    if (!files?.length) return files ?? [];
+    return placeAttachments(files, this.must(id).cwd, this.recordedImages(id, files)).map((f) => f.path);
+  }
   enqueue(id, text, images = []) {
+    images = this.settle(id, images);
     const pos = Number(this.board.one('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM session_queue WHERE session_id = ?', id).p);
     this.board.run('INSERT INTO session_queue (session_id, text, images, position, created_at) VALUES (?, ?, ?, ?, ?)', id, String(text).slice(0, 20000), JSON.stringify(images), pos, now());
     this.emit('session:queue', { id, queue: this.queue(id) });
@@ -670,7 +689,12 @@ export class Sessions {
   editQueued(id, queueId, { text, remove, move } = {}) {
     const row = this.board.one('SELECT * FROM session_queue WHERE id = ? AND session_id = ?', Number(queueId), id);
     if (!row) throw new Error(tr('msg.sessions.notQueued'));
-    if (remove) this.board.run('DELETE FROM session_queue WHERE id = ?', row.id);
+    if (remove) {
+      this.board.run('DELETE FROM session_queue WHERE id = ?', row.id);
+      // only the copies this message made, inside the chat's attachments folder
+      const own = path.join(path.resolve(this.must(id).cwd), ATTACH_DIR) + path.sep;
+      for (const f of parseJson(row.images, [])) if (path.resolve(f).toLowerCase().startsWith(own.toLowerCase())) try { fs.rmSync(f, { force: true }); } catch { /* left there */ }
+    }
     else if (text !== undefined) this.board.run('UPDATE session_queue SET text = ? WHERE id = ?', String(text).slice(0, 20000), row.id);
     if (move && !remove) {
       const list = this.queue(id); const i = list.findIndex((q) => q.id === row.id); const j = move === 'up' ? i - 1 : i + 1;
@@ -841,7 +865,7 @@ export class Sessions {
       chat = this.must(id); s = planOnly ? { ...chat, permission: 'leer' } : chat;
     }
     const a = adapter(s.agent);
-    const attached = placeAttachments(images, s.cwd);
+    const attached = placeAttachments(images, s.cwd, this.recordedImages(id, images));
     const shown = showUser ? this.addItem(id, 'user', 'text', attached.length ? { text, images: attached.map((f) => f.path) } : text) : null;
     let body = prompt ?? text;
     if (s.kind === 'chat' && debugOn(this.board, id)) body = `${tr('sys.debug.prompt')}
