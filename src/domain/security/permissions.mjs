@@ -36,7 +36,7 @@ export const METHODS = Object.freeze({
   'expert.tree': 'pc', 'projects.findFiles': 'pc', 'projects.searchText': 'pc', 'expert.read': 'pc', 'expert.status': 'pc', 'expert.diff': 'pc', 'expert.log': 'pc', 'expert.system': 'pc', 'expert.createFile': 'pc',
   'expert.branches': 'pc', 'expert.lastCommit': 'pc', 'expert.switchBranch': 'pc', 'expert.createBranch': 'pc', 'expert.undoCommit': 'pc',
   'actions.list': 'pc', 'actions.save': 'pc', 'actions.remove': 'pc',
-  'images.read': 'pc', 'images.mark': 'pc', 'images.save': 'pc', 'attachments.read': 'pc',
+  'images.read': 'pc', 'images.mark': 'pc', 'images.save': 'pc', 'images.export': 'pc', 'attachments.read': 'pc',
   // conversations with the assistant
   'conversations.list': 'remote', 'conversations.search': 'remote', 'conversations.update': 'remote', 'conversations.remove': 'pc', 'conversations.trash': 'remote', 'conversations.restore': 'remote',
   'chat.list': 'remote', 'chat.pin': 'remote', 'chat.pinned': 'remote', 'chat.notes': 'remote', 'chat.send': 'remote', 'chat.queue': 'remote', 'chat.editQueued': 'remote', 'chat.stop': 'remote', 'chat.compact': 'remote', 'chat.holdWait': 'remote', 'chat.answer': 'remote', 'chat.accept': 'remote',
