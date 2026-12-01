@@ -9,6 +9,7 @@ import { slashCommand } from '../../shared/slash.mjs';
 import { oneLine, localStamp } from '../../shared/text.mjs';
 import { redactSecrets } from '../../shared/secrets-scan.mjs';
 import { ATTACH_DIR } from '../sessions.mjs';
+import { registerOwnImage } from '../host/attachments.mjs';
 import { playableType } from '../../shared/attach-kind.mjs';
 import { expandMentions } from '../mentions.mjs';
 import { assistantName } from '../../domain/tasks/board.mjs';
@@ -151,7 +152,7 @@ export function chatMethods({ project, conversationId, accept, allowedImage, wit
       const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl ?? ''));
       if (!m || m[1].length > 34 * 1024 * 1024) fail(tr('msg.api.badImage'));
       const dir = path.join(ctx.paths.internal, 'imagenes'); fs.mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, `zona-${Date.now()}.png`); fs.writeFileSync(file, Buffer.from(m[1], 'base64'));
+      const file = path.join(dir, `zona-${Date.now()}.png`); fs.writeFileSync(file, Buffer.from(m[1], 'base64')); registerOwnImage(file);
       return { path: file };
     },
     'images.save': ({ path: file, project: name, title }) => {

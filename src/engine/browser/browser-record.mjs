@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ctx, tr } from '../../platform/context.mjs';
-import { placeAttachments } from '../host/attachments.mjs';
+import { placeAttachments, registerOwnImage } from '../host/attachments.mjs';
 
 export const RECORD_FPS = 5;
 export const RECORD_MAX_MS = 3 * 60_000;
@@ -73,7 +73,7 @@ export function browserSink({ sessions, toWindow, log = () => {}, now = () => Da
   return {
     async pointed(p) {
       const dir = path.join(ctx.paths.internal, 'imagenes'); fs.mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, `elemento-${now()}.png`); fs.writeFileSync(file, p.png);
+      const file = path.join(dir, `elemento-${now()}.png`); fs.writeFileSync(file, p.png); registerOwnImage(file);
       toWindow('browser:pointed', { session: p.session, path: file, selector: p.selector, text: p.text, url: p.url });
     },
     async saveRecording(session, avi) {

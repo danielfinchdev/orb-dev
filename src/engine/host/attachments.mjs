@@ -27,6 +27,33 @@ const SCENE_MAX_S = 180; // scene detection decodes the whole video: only for sh
 const NATIVE_IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 const safeName = (name) => (path.basename(name).replace(/[^\w.-]+/g, '_').replace(/^\.+/, '') || 'adjunto').slice(0, 120);
 
+// The PNGs this engine itself just made in core (a marked zone, a captured window, a pointed element) are the only
+// files of core that can be attached, each by its exact path. The entry remembers the real path and the file's identity,
+// so a link, a junction or a replaced file no longer matches; it lapses after a few uses, a day, or an engine restart.
+const OWN_MAX = 40; const OWN_USES = 5; const OWN_TTL = 24 * 3600 * 1000;
+const ownImages = new Map();
+const ownKey = (file) => path.resolve(String(file)).toLowerCase();
+export function registerOwnImage(file, now = Date.now()) {
+  const real = fs.realpathSync(file); const st = fs.lstatSync(real, { bigint: true });
+  for (const [k, v] of ownImages) if (now - v.at > OWN_TTL) ownImages.delete(k);
+  while (ownImages.size >= OWN_MAX) ownImages.delete(ownImages.keys().next().value);
+  ownImages.set(ownKey(file), { real, dev: st.dev, ino: st.ino, at: now, uses: 0 });
+}
+// → the file's bytes when `file` is one of those, null when it is not registered; throws when it no longer matches.
+function takeOwnImage(file, now) {
+  const e = ownImages.get(ownKey(file));
+  if (!e) return null;
+  if (now - e.at > OWN_TTL || e.uses >= OWN_USES) { ownImages.delete(ownKey(file)); return null; }
+  let fd;
+  try {
+    if (fs.lstatSync(file).isSymbolicLink() || fs.realpathSync(file) !== e.real) return null;
+    // read through the descriptor that was checked, so the file cannot be swapped between the check and the copy.
+    fd = fs.openSync(e.real, 'r'); const st = fs.fstatSync(fd, { bigint: true });
+    if (!st.isFile() || st.dev !== e.dev || st.ino !== e.ino || st.size > BigInt(ATTACH_MAX)) return null;
+    const bytes = fs.readFileSync(fd); e.uses++; return bytes;
+  } catch { return null; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch { /* closed */ } }
+}
+
 // Copies the files into <cwd>\.orb-adjuntos\<stamp>\. → [{ path, name, kind, size }]
 // Never a folder, a link, a file over the limit, one of Orb's own (core\datos and the like) or a protected one; and never
 // into a folder that is Orb's own data.
@@ -35,21 +62,23 @@ export function placeAttachments(files, cwd, { now = Date.now(), internalDir = c
   if (!list.length) return [];
   if (!cwd || isOrbData(cwd, internalDir, null)) throw new Error(tr('msg.sessions.attachNoPlace'));
   const checked = list.map((file) => {
+    const bytes = takeOwnImage(file, now);
+    if (bytes) return { file, size: bytes.length, bytes };
     let st; try { st = fs.lstatSync(file); } catch { throw new Error(tr('msg.sessions.noAttachment', { file })); }
     if (!st.isFile() || st.isSymbolicLink()) throw new Error(tr('msg.sessions.attachNotFile', { file }));
     if (st.size > ATTACH_MAX) throw new Error(tr('msg.sessions.attachTooBig', { name: path.basename(file), max: ATTACH_MAX / 1024 / 1024 }));
     if (isOrbData(file, internalDir, null, { read: true })) throw new Error(tr('msg.sessions.attachOrbData', { name: path.basename(file) }));
-    return { file, size: st.size };
+    return { file, size: st.size, bytes: null };
   });
   const dir = path.join(cwd, ATTACH_DIR, String(now));
   fs.mkdirSync(dir, { recursive: true });
   const taken = new Set();
-  return checked.map(({ file, size }) => {
+  return checked.map(({ file, size, bytes }) => {
     let name = safeName(file);
     for (let i = 2; taken.has(name.toLowerCase()); i++) { const ext = path.extname(name); name = `${path.basename(name, ext)}-${i}${ext}`; }
     taken.add(name.toLowerCase());
     const target = path.join(dir, name);
-    fs.copyFileSync(file, target);
+    if (bytes) fs.writeFileSync(target, bytes); else fs.copyFileSync(file, target);
     return { path: target, name, kind: kindOf(name), size };
   });
 }
