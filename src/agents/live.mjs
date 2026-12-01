@@ -154,6 +154,8 @@ export class Approvals {
   // the engine to judge; what the card shows may be clipped or redacted.
   ask({ raw, ...shown }) {
     const request = Object.defineProperty(shown, 'raw', { value: typeof raw === 'string' ? raw : null, enumerable: false });
+    // a repeated id would drop the first promise and leave its turn waiting for ever: the older request is denied
+    if (this.waiting.has(request.id)) this.respond(request.id, 'deny');
     return new Promise((resolve) => {
       this.waiting.set(request.id, resolve);
       this.onEvent({ type: 'approval', request });

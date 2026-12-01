@@ -55,3 +55,13 @@ test('a live process that says it needs a restart is closed before the next turn
   assert.equal(sessions.get(s.id).cli_session, resume, 'same stored conversation');
   assert.deepEqual(texts(s.id), ['Recibido: hola', 'Recibido: otra']);
 });
+
+test('an approval asked twice with the same id denies the older one instead of losing it', async () => {
+  const { Approvals } = await import('../src/agents/live.mjs');
+  const events = []; const approvals = new Approvals((e) => events.push(e));
+  const first = approvals.ask({ id: 'x', title: 'one' });
+  const second = approvals.ask({ id: 'x', title: 'two' });
+  assert.equal(await first, 'deny');
+  approvals.respond('x', 'allow');
+  assert.equal(await second, 'allow');
+});
