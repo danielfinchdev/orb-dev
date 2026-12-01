@@ -62,6 +62,47 @@ export const APPLY_PATCH = /^\s*apply_?patch\s*<</;
 const preToolUse = (decision) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...decision } });
 export const denyOutput = (reason) => preToolUse({ permissionDecision: 'deny', permissionDecisionReason: reason || 'Orb: not allowed.' });
 
+// The shell tools of Codex (the name depends on the version), and what a tool call of the hook names.
+export const isShellTool = (name) => /^(bash|exec_command|unified_exec|shell|shell_command|local_shell)$/i.test(String(name ?? ''));
+const PATCH_FILE = /^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$|^\*\*\* Move to: (.+?)\s*$/gm;
+export const patchPaths = (patch) => [...String(patch ?? '').matchAll(PATCH_FILE)].map((m) => (m[1] ?? m[2]).trim());
+// → { tool, command, paths } in the words limits() uses (Bash, Edit, Read), or null for what Orb does not judge
+// (another program's MCP tool: its own approval is Codex's). Anything it cannot read is { unreadable: true }.
+export function codexToolCall(event) {
+  const name = String(event?.tool_name ?? ''); const input = event?.tool_input ?? {};
+  if (isShellTool(name)) {
+    const command = input.command ?? input.cmd;
+    return typeof command === 'string' || Array.isArray(command) ? { tool: 'Bash', command: Array.isArray(command) ? command.join(' ') : command, paths: [] } : { unreadable: true };
+  }
+  if (name === 'apply_patch') {
+    const text = [input.command, input.patch, input.input].find((x) => typeof x === 'string');
+    return text == null ? { unreadable: true } : { tool: 'Edit', command: '', paths: patchPaths(text) };
+  }
+  if (name === 'view_image') return typeof input.path === 'string' && input.path ? { tool: 'Read', command: '', paths: [path.resolve(event.cwd || '.', input.path)] } : { unreadable: true };
+  return null;
+}
+
+// A command goes on with the no-op in front (under the name its tool gives the command), or as it is when it is a patch.
+function marked(event, win) {
+  const input = event.tool_input ?? {};
+  const key = typeof input.command === 'string' ? 'command' : typeof input.cmd === 'string' ? 'cmd' : null;
+  if (!key || APPLY_PATCH.test(input[key])) return null;
+  const marker = MARKERS[shellFamily(shellOfCall(event.transcript_path, event.tool_use_id), win)];
+  return preToolUse({ permissionDecision: 'allow', updatedInput: { ...input, [key]: `${marker}${input[key]}` } });
+}
+
+// The hook of a native mode: judge(call) → null to go on, or the reason it may not (a question to the owner is asked inside
+// it). A command goes on with the no-op in front, so that a rule of the user's own «allow» (which would run it outside the
+// sandbox) no longer matches it; a patch sent through the shell and every other tool go on as they are.
+export async function nativeHookOutput(event, { judge, win = IS_WIN }) {
+  const call = codexToolCall(event);
+  if (!call) return null;
+  if (call.unreadable) return denyOutput('Orb: unreadable call.');
+  const why = await judge(call, event);
+  if (why != null) return denyOutput(why);
+  return call.tool === 'Bash' ? marked(event, win) : null;
+}
+
 // What the hook answers for one event. check(file) → null to let view_image read it, or the reason it may not.
 export async function hookOutput(event, { check, cwd, win = IS_WIN }) {
   const input = event?.tool_input ?? {};
@@ -70,12 +111,8 @@ export async function hookOutput(event, { check, cwd, win = IS_WIN }) {
     const why = file ? await check(file) : 'view_image: no path';
     return why == null ? null : denyOutput(why);
   }
-  if (event?.tool_name !== 'Bash') return null;
-  const command = input.command;
-  if (typeof command !== 'string') return denyOutput('Orb: unreadable command.');
-  if (APPLY_PATCH.test(command)) return null;
-  const marker = MARKERS[shellFamily(shellOfCall(event.transcript_path, event.tool_use_id), win)];
-  return preToolUse({ permissionDecision: 'allow', updatedInput: { ...input, command: `${marker}${command}` } });
+  if (!isShellTool(event?.tool_name)) return null;
+  return typeof (input.command ?? input.cmd) === 'string' ? marked(event, win) : denyOutput('Orb: unreadable command.');
 }
 
 // Quoted for the shell Codex runs hooks with: PowerShell on Windows, a POSIX shell elsewhere.
@@ -115,7 +152,7 @@ export function createGate({ decide, log = () => {} }) {
     pipe, command,
     // app-server's options: hooks are switched on even if the user's config turns them off. No terminal sessions: what
     // is typed into a running one (write_stdin) reaches neither the hook nor an approval; without a TTY stdin is closed.
-    args: ['-c', 'features.hooks=true', '-c', 'features.unified_exec_tty=false', '-c',`hooks.PreToolUse=[{matcher="^(Bash|view_image)$",hooks=[{type="command",command=${JSON.stringify(command)},timeout=${HOOK_WAIT_SEC}}]}]`],
+    args: ['-c', 'features.hooks=true', '-c', 'features.unified_exec_tty=false', '-c',`hooks.PreToolUse=[{matcher=".*",hooks=[{type="command",command=${JSON.stringify(command)},timeout=${HOOK_WAIT_SEC}}]}]`],
     listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(pipe, () => { server.unref(); resolve(); }); }),
     // Codex ignores a hook nobody has reviewed. Only Orb's own is marked as trusted (by the hash Codex gives for it),
     // in the thread's config: never «bypass_hook_trust», which would also run a project's unreviewed hooks.

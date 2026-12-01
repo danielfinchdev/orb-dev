@@ -41,10 +41,16 @@ const form = (p) => {
 };
 const rulesFor = (tools, dirs) => [...new Set(dirs.flatMap((d) => tools.flatMap((t) => [`${t}(${form(d)})`, `${t}(${form(d)}/**)`])))];
 
+// What no agent's own file tools may touch, for reading (read: true) or writing: the closed parts of core, the guarded copies
+// and the registered personal folders, and for writing the install folder too. One list for every agent that carries
+// the closed folders as rules of its own (Claude's deny rules, Codex's permissions profile).
+export function closedFolders(internalDir, { read }) {
+  return [...closedCore(internalDir, { read }), ...guardedRootsNow(), ...personalRootsNow(), ...(read ? [] : appRootsNow())];
+}
+
 export function claudeDenyRules(internalDir) {
-  const both = [...guardedRootsNow(), ...personalRootsNow()];
   return [
-    ...rulesFor(['Read'], [...closedCore(internalDir, { read: true }), ...both]),
-    ...rulesFor(['Edit'], [...closedCore(internalDir, { read: false }), ...both, ...appRootsNow()])
+    ...rulesFor(['Read'], closedFolders(internalDir, { read: true })),
+    ...rulesFor(['Edit'], closedFolders(internalDir, { read: false }))
   ];
 }

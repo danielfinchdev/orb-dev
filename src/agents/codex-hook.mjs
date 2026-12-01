@@ -4,7 +4,7 @@
 // (a signature checked with <key>), and a command only goes on with the no-op in front or as a patch.
 import crypto from 'node:crypto';
 import net from 'node:net';
-import { APPLY_PATCH, MARKERS } from './codex-gate.mjs';
+import { APPLY_PATCH, MARKERS, isShellTool } from './codex-gate.mjs';
 
 // Shorter than the hook's own timeout (codex-gate.mjs), which Codex would treat as «no objection».
 const GIVE_UP_MS = 23 * 3600_000;
@@ -24,12 +24,12 @@ setTimeout(deny, GIVE_UP_MS);
 // Whether a signed answer is one this event can have.
 function acceptable(event, output) {
   if (output?.hookSpecificOutput?.permissionDecision === 'deny') return true;
-  if (event?.tool_name !== 'Bash') return output === null;
-  const command = event.tool_input?.command;
+  if (!isShellTool(event?.tool_name)) return output === null;
+  const command = event.tool_input?.command ?? event.tool_input?.cmd;
   if (typeof command !== 'string') return false;
   if (output === null) return APPLY_PATCH.test(command);
   const { permissionDecision, updatedInput } = output?.hookSpecificOutput ?? {};
-  return permissionDecision === 'allow' && Object.values(MARKERS).some((m) => updatedInput?.command === `${m}${command}`);
+  return permissionDecision === 'allow' && Object.values(MARKERS).some((m) => updatedInput?.command === `${m}${command}` || updatedInput?.cmd === `${m}${command}`);
 }
 
 const chunks = [];

@@ -245,6 +245,12 @@ export default {
   'sys.agents.morePermissionsWhy': 'solicita salir de su carpeta o usar la red',
   'sys.agents.deniedHint': 'AVISO DE ORB: no se ha permitido «{title}»{reason}. No lo repitas de otra forma: busca otro camino o explica qué necesitas.',
   'sys.agents.codexHookOff': 'AVISO: esta versión o configuración de Codex no deja que Orb revise cada comando antes de ejecutarse: las reglas «permitir» de tu Codex pueden ejecutar comandos sin preguntar.',
+  'sys.agents.codexSandboxFallback': 'La caja de Windows de Codex no está lista en este equipo: en este chat Codex pide permiso para cada escritura y cada comando que la necesite, aunque el modo no lo pidiera.',
+  'sys.agents.codexReviewDenied': 'El revisor automático de {name} no permitió: {what}. {why}',
+  'sys.agents.codexAsks': '{name} pide salir de su caja para esto.',
+  'sys.agents.codexNoSandbox': 'Codex arrancó sin caja de protección en un modo que la necesita; Orb no sigue.',
+  'sys.agents.declinedByUser': 'El usuario no lo permitió.',
+  'sys.agents.declinedByReviewer': 'El revisor automático no lo permitió.',
   'sys.agents.codexHookFailed': 'la comprobación de Orb dentro de Codex ha fallado',
   // Nombres de las herramientas que usan los agentes (conversaciones)
   'sys.agents.tool.read': 'Leer',

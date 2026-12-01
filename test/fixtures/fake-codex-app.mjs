@@ -10,6 +10,8 @@
 //            (NEGADACORRE: it runs all the same)
 //   SINPREGUNTA  announces FAKE_CMD and runs it unasked (SALIDA: with output; FIN: only its end; MUDA: nothing; TURNO:
 //            the turn just ends)
+//   REVISOR  the automatic reviewer refuses FAKE_CMD ("riesgo de borrar") and the command ends declined (REVISORSI: it approves)
+// FAKE_READINESS: what windowsSandbox/readiness answers (default «ready»; «error»: the method is not known).
 // FAKE_HOOKS: hooks/list answers with the hook of the command line («otro»: without it; «error»: an error, as an older Codex).
 // FAKE_SANDBOX: JSON put as the effective "sandbox" in the answer of thread/start, resume and fork (a string or an object).
 // Every message received (and the command line) goes to FAKE_LOG when it is set.
@@ -66,6 +68,12 @@ async function turn(turnId, text) {
     if (await stopped) return done('interrupted');
     wake = null;
   }
+  if (/REVISOR/.test(text)) {
+    notify('item/started', { threadId, item: run });
+    const approved = /REVISORSI/.test(text);
+    notify('item/autoApprovalReview/completed', { threadId, turnId, targetItemId: run.id, reviewId: 'r1', action: { type: 'command', command: run.command, cwd: 'x', source: 'shell' }, review: { status: approved ? 'approved' : 'denied', rationale: approved ? null : 'riesgo de borrar' } });
+    if (approved) ran(); else notify('item/completed', { threadId, item: { ...run, status: 'declined' } });
+  }
   if (/GANCHOFALLA/.test(text)) notify('hook/completed', { threadId, turnId, run: { source: 'sessionFlags', status: 'failed' } });
   if (/ESPERA|GANCHOFALLA/.test(text)) {
     const how = await new Promise((resolve) => { wake = resolve; setTimeout(() => resolve('nada'), 20000); });
@@ -96,6 +104,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     const hooks = process.env.FAKE_HOOKS === 'otro' ? [] : [{ key: 'sesion:pre_tool_use:0:0', source: 'sessionFlags', command, currentHash: 'sha256:falso' }];
     return write({ id, result: { data: [{ cwd: params.cwds?.[0], hooks }] } });
   }
+  if (method === 'windowsSandbox/readiness') return process.env.FAKE_READINESS === 'error' ? write({ id, error: { code: -32601, message: 'method not found' } }) : write({ id, result: { status: process.env.FAKE_READINESS ?? 'ready' } });
   if (method === 'thread/start') { threadId = 'hilo-nuevo'; return write({ id, result: { thread: { id: threadId }, model: params.model ?? 'gpt-falso', ...sandbox } }); }
   if (method === 'thread/resume' && process.env.FAKE_RESUME_ERROR) return write({ id, error: { code: -32600, message: process.env.FAKE_RESUME_ERROR } });
   if (method === 'thread/resume') { threadId = params.threadId; return write({ id, result: { thread: { id: threadId }, model: 'gpt-falso', ...sandbox } }); }

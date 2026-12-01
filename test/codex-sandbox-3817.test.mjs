@@ -1,6 +1,7 @@
-// Codex may report a read-only sandbox for a thread Orb asked to be workspace-write (seen on Windows). The first turn of
-// the thread then carries a short note saying that writing in the folder is allowed; it goes once per start/resume, only
-// when the report differs from what Orb asked, and never into what Orb stores as the user's words.
+// With the Windows sandbox not set up, Codex reports a read-only sandbox for a thread Orb asked to be workspace-write. Orb then
+// falls back to asking the owner for each write, and the first turn of the thread carries a short note saying that writing
+// in the folder is allowed; it goes once per start/resume, only in that fallback and when the report differs from what Orb
+// asked, and never into what Orb stores as the user's words. With a sandbox that works there is nothing to explain.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,11 +15,11 @@ process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 let seq = 0;
 
 // Runs two turns on a thread and returns the texts that reached turn/start and every event item Orb would show.
-async function run({ permission = 'auto', sandbox, resumeId, texts = ['Create the file a.txt'] }) {
+async function run({ permission = 'auto', sandbox, resumeId, readiness = 'notConfigured', texts = ['Create the file a.txt'] }) {
   const logFile = path.join(tmp, `log-${++seq}.jsonl`);
-  const env = { FAKE_LOG: logFile, ...(sandbox === undefined ? {} : { FAKE_SANDBOX: JSON.stringify(sandbox) }) };
+  const env = { FAKE_LOG: logFile, FAKE_READINESS: readiness, ...(sandbox === undefined ? {} : { FAKE_SANDBOX: JSON.stringify(sandbox) }) };
   const items = [];
-  const live = createLive({ exe: { cmd: process.execPath, pre: [fake('fake-codex-app.mjs')] }, cwd: tmp, resumeId, mcpServers: {}, permission, env, onEvent: (e) => items.push(e), log: () => {} });
+  const live = createLive({ exe: { cmd: process.execPath, pre: [fake('fake-codex-app.mjs')] }, cwd: tmp, resumeId, mcpServers: {}, permission, env, win: true, onEvent: (e) => items.push(e), log: () => {} });
   try { for (const text of texts) await live.send({ text }); } finally { live.close(); }
   const sent = fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.method === 'turn/start').map((m) => m.params.input[0].text);
   return { sent, items };
@@ -54,4 +55,8 @@ test('no note for read-only, test-only or unsandboxed permissions', async () => 
   for (const permission of ['leer', 'probar', 'total']) {
     assert.doesNotMatch((await run({ sandbox: 'read-only', permission })).sent[0], NOTE, permission);
   }
+});
+
+test('a sandbox that is ready needs no note, even when it reports read-only', async () => {
+  assert.doesNotMatch((await run({ sandbox: 'read-only', readiness: 'ready' })).sent[0], NOTE);
 });

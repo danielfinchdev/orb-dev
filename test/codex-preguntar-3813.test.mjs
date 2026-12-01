@@ -117,7 +117,7 @@ test('Codex: the hook\'s command line is quoted for the shell that runs it', () 
 function open(options = {}, env = {}) {
   const log = path.join(dir, `codex-${lives.length}.jsonl`);
   const events = [];
-  const live = codex.createLive({ exe: { cmd: process.execPath, pre: [path.join(root, 'test', 'fixtures', 'fake-codex-app.mjs')] }, cwd: dir, permission: 'preguntar', env: { FAKE_LOG: log, ...env }, onEvent: (ev) => events.push(ev), ...options });
+  const live = codex.createLive({ exe: { cmd: process.execPath, pre: [path.join(root, 'test', 'fixtures', 'fake-codex-app.mjs')] }, cwd: dir, permission: 'probar', env: { FAKE_LOG: log, ...env }, onEvent: (ev) => events.push(ev), ...options });
   lives.push(live);
   return { live, events, log: () => fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) };
 }
@@ -127,7 +127,7 @@ test('Codex: the session adds the hook by command line and trusts only that one,
   assert.equal((await live.send({ text: 'hola' })).isError, false);
   const argv = log()[0].argv.join('\n');
   assert.match(argv, /features\.hooks=true/); assert.match(argv, /features\.unified_exec_tty=false/);
-  assert.match(argv, /hooks\.PreToolUse=.*Bash\|view_image.*codex-hook\.mjs/);
+  assert.match(argv, /hooks\.PreToolUse=.*matcher="\.\*".*codex-hook\.mjs/);
   assert.doesNotMatch(argv, /bypass/);
   const { config } = log().find((m) => m.method === 'thread/start').params;
   assert.deepEqual(config['hooks.state'], { 'sesion:pre_tool_use:0:0': { trusted_hash: 'sha256:falso' } });
@@ -159,7 +159,7 @@ test('Codex: an older Codex without hooks also makes the conversation say so', a
 
 // A command the guard denies, as the hook leaves it (with its no-op) and as an unhooked Codex would send it.
 const closedCmd = (marker = MARKERS.powershell) => `"powershell.exe" -Command '${marker}Get-Content "~/.ssh/id_rsa"'`;
-const guarded = (env = {}) => open({ permission: 'auto', internalDir: path.join(dir, 'core'), askGraceMs: 300 }, { FAKE_HOOKS: '1', FAKE_CMD: closedCmd(), ...env });
+const guarded = (env = {}) => open({ permission: 'probar', internalDir: path.join(dir, 'core'), askGraceMs: 300 }, { FAKE_HOOKS: '1', FAKE_CMD: closedCmd(), ...env });
 const interrupts = (log) => log().filter((m) => m.method === 'turn/interrupt').length;
 
 test('Codex: a denied command that is about to be asked is only declined, and the turn goes on', async () => {
@@ -183,7 +183,7 @@ for (const [what, text] of [['writes output', 'SINPREGUNTA SALIDA'], ['ends', 'S
 
 test('Codex: a denied command already answered «always» is stopped at once: Codex will not ask again', async () => {
   // the folder it reads is closed only from the second turn on, as when a paused rail is switched back on
-  const options = { permission: 'preguntar', internalDir: path.join(dir, 'core'), askGraceMs: 60_000 };
+  const options = { permission: 'probar', internalDir: path.join(dir, 'core'), askGraceMs: 60_000 };
   const { live, events, log } = open(options, { FAKE_HOOKS: '1', FAKE_CMD: `"powershell.exe" -Command '${MARKERS.powershell}git push origin main; Get-Content "claves-3814/k"'` });
   const first = live.send({ text: 'SIEMPRE' });
   const started = Date.now();

@@ -12,7 +12,7 @@ import { decide, projectRoots, insideProject, writesOutside, isSecretFile, permi
 import { askedByUser, contentHash } from '../src/domain/security/approval.mjs';
 import { deletionHold, GENERATED } from '../src/engine/scheduler/safety.mjs';
 import { sdkModeOf } from '../src/agents/claude.mjs';
-import { sandboxConfig, onlyNetwork } from '../src/agents/codex.mjs';
+import { modeSettings, onlyNetwork } from '../src/agents/codex.mjs';
 import { cursorRules } from '../src/agents/cursor.mjs';
 import { tempHome } from './helpers.mjs';
 
@@ -254,8 +254,8 @@ test('Auto en los agentes: Claude usa su modo automático, Codex con red, Cursor
   assert.equal(sdkModeOf('auto', 'claude-haiku-4-5').mode, 'acceptEdits');
   assert.equal(sdkModeOf('editar').mode, 'acceptEdits');
   assert.equal(sdkModeOf('leer').mode, 'default');
-  assert.deepEqual(sandboxConfig('auto'), { 'sandbox_workspace_write.network_access': true });
-  assert.deepEqual(sandboxConfig('editar'), {});
+  assert.equal(modeSettings('auto').thread.permissions, 'orb_auto');
+  assert.equal(modeSettings('editar').thread.permissions, 'orb_edit');
   assert.ok(onlyNetwork({ network: { enabled: true } }));
   assert.equal(onlyNetwork({ network: { enabled: true }, fileSystem: { write: ['C:\\'] } }), false);
   assert.equal(onlyNetwork({}), false);
