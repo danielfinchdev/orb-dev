@@ -144,6 +144,11 @@ export class FinishPart {
     const project = board.project(task.project);
     if (!project?.path) return null;
     const launched = board.one("SELECT MAX(id) AS id FROM events WHERE task_id = ? AND kind = 'task.launched'", task.id)?.id ?? 0;
+    // Only a first run is held for «no files»: a followup or a resume may just answer, and a task whose earlier run already
+    // changed files (or committed) did its work, so holding it would stall what depends on it.
+    const before = board.one("SELECT MAX(id) AS id FROM events WHERE task_id = ? AND kind = 'task.launched' AND id < ?", task.id, launched)?.id ?? 0;
+    if (board.one("SELECT id FROM events WHERE task_id = ? AND kind IN ('task.followup', 'task.resumed') AND id < ? AND id > ? LIMIT 1", task.id, launched, before)) return null;
+    if (board.one("SELECT id FROM events WHERE task_id = ? AND id < ? AND kind IN ('files.changed', 'git.commit') AND detail <> 'ningún archivo' LIMIT 1", task.id, launched)) return null;
     // In an isolated copy its own git answers (below). In a folder, an edit tool in the run's own record that succeeded on a
     // path of the project says it did write, and a nested repository with changes hides them from this one's git: either way
     // «no files changed» is not known.

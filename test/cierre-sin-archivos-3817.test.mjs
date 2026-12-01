@@ -61,3 +61,23 @@ test('3.8.17 changedNoFiles: a nested repository with no changes since the launc
   fs.writeFileSync(path.join(inner, 'f.txt'), '2');
   assert.equal(await run(b, t), null, 'a change inside it is not seen by the outer git');
 });
+
+test('3.8.17 changedNoFiles: not held for a followup, a resume or a task whose earlier run changed files', async () => {
+  const clean = cleanDir();
+  const board = (events) => ({
+    project: () => ({ path: clean }), all: () => [],
+    one: (sql, ...a) => {
+      if (sql.includes('MAX(id)') && sql.includes('id < ?')) return { id: 1 };
+      if (sql.includes('MAX(id)')) return { id: 10 };
+      if (sql.includes("'task.followup'")) return events.followup ? { id: 5 } : null;
+      if (sql.includes("'git.commit'")) return events.changed ? { id: 3 } : null;
+      if (sql.includes('SELECT at')) return { at: '' };
+      if (sql.includes("kind = 'files.changed'")) return { detail: 'ningún archivo' };
+      return null;
+    }
+  });
+  const t = { ...task, workdir: clean };
+  assert.equal(await run(board({}), t), true, 'a first run keeps the hold');
+  assert.equal(await run(board({ followup: true }), t), null, 'a followup or a resume');
+  assert.equal(await run(board({ changed: true }), t), null, 'an earlier run changed files');
+});
