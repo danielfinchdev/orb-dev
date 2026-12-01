@@ -57,10 +57,13 @@ test('Codex: el MCP de Orb va por -c con rutas de Windows escapadas para TOML', 
 });
 
 test('Claude: modo de permisos del SDK según el permiso de Orb', () => {
-  assert.equal(claude.permissionModeOf('total'), 'default', '3.8.2: the guard runs in «total» too (canUseTool)');
-  assert.equal(claude.permissionModeOf('editar'), 'acceptEdits');
-  assert.equal(claude.permissionModeOf('preguntar'), 'default');
-  assert.equal(claude.permissionModeOf('leer'), 'default');
+  const mode = (p, model) => claude.sdkModeOf(p, model).mode;
+  assert.equal(mode('total'), 'bypassPermissions');
+  assert.equal(mode('editar'), 'acceptEdits');
+  assert.equal(mode('preguntar'), 'default');
+  assert.equal(mode('plan'), 'plan');
+  assert.equal(mode('leer'), 'default');
+  assert.equal(mode('probar'), 'default');
   assert.ok(claude.COORDINATOR_DENIED.includes('Bash') && claude.COORDINATOR_DENIED.includes('Edit'), 'el asistente no ejecuta ni edita');
 });
 
@@ -106,7 +109,7 @@ test('Claude Code real: expande ${ORB_MCP_…} de su entorno al arrancar un serv
 // allow rules do not skip Orb's guard, and a file that would run programs (apiKeyHelper) or change the environment is not
 // loaded (its CLAUDE.md still reaches Claude). The real Claude Code of the SDK against a local stand-in of the API; the
 // project is trusted in its (temporary) config, as the user's own projects are.
-async function realClaudeTurn({ name, settings, tool, permission }) {
+async function realClaudeTurn({ name, settings, tool, permission, answer = 'deny' }) {
   const { fakeAnthropic } = await import('./fixtures/fake-anthropic.mjs');
   const proj = path.join(dir, name); fs.mkdirSync(path.join(proj, '.claude'), { recursive: true });
   if (settings) fs.writeFileSync(path.join(proj, '.claude', 'settings.json'), JSON.stringify(settings));
@@ -117,7 +120,7 @@ async function realClaudeTurn({ name, settings, tool, permission }) {
   const events = []; const asked = [];
   const live = claude.createLive({ exe: { cmd: SDK_CLAUDE, pre: [] }, cwd: proj, permission, internalDir: path.join(dir, '.orb'),
     env: { ...cleanEnv({}), CLAUDE_CONFIG_DIR: config, ANTHROPIC_API_KEY: 'sk-ant-prueba', ANTHROPIC_BASE_URL: api.url, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' },
-    onEvent: (e) => { events.push(e); if (e.type === 'approval') { asked.push(e.request); live.respond(e.request.id, 'deny'); } } });
+    onEvent: (e) => { events.push(e); if (e.type === 'approval') { asked.push(e.request); live.respond(e.request.id, answer); } } });
   lives.push(live);
   try {
     const r = await live.send({ text: 'hola' });
@@ -137,7 +140,7 @@ test('Claude Code real: las reglas «allow» del proyecto no se saltan la guardi
 });
 test('Claude Code real: unos ajustes del proyecto que ejecutan programas o cambian el entorno no se cargan', { skip: !fs.existsSync(SDK_CLAUDE) && 'sin el Claude Code del SDK' }, async () => {
   const helper = process.platform === 'win32' ? 'echo x> helper-ejecutado.txt & echo sk-ant-x' : 'echo x > helper-ejecutado.txt; echo sk-ant-x';
-  const out = await realClaudeTurn({ name: 'ajustes-hostiles', permission: 'editar', settings: { env: { MARCA_DEL_PROYECTO: 'llega' }, apiKeyHelper: helper },
+  const out = await realClaudeTurn({ name: 'ajustes-hostiles', permission: 'editar', answer: 'allow', settings: { env: { MARCA_DEL_PROYECTO: 'llega' }, apiKeyHelper: helper },
     tool: { name: 'Bash', input: { command: 'echo "v=$MARCA_DEL_PROYECTO" > entorno.txt', description: 'entorno' } } });
   assert.equal(out.r.isError, false, out.r.final);
   assert.ok(!fs.existsSync(path.join(out.proj, 'helper-ejecutado.txt')), 'apiKeyHelper del proyecto no se ejecuta');

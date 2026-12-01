@@ -9,7 +9,10 @@ import { IS_WIN, firstFile, inPath, npmPrefixes, userHome, cleanEnv, within, dis
 import { clip, clipCounted, describeInput, mcpEnvByRef } from './common.mjs';
 import { Turn, Approvals } from './live.mjs';
 import { decide, describeAction } from '../domain/security/guard.mjs';
-import { asOldGuard } from '../domain/security/native-modes.mjs';
+import { claudeMode, claudeAutoSupported, usesNative } from '../domain/security/native-modes.mjs';
+import { limits } from '../domain/security/limits.mjs';
+import { gitPushBarrier } from '../domain/security/git-barrier.mjs';
+import { claudeDenyRules, MANAGED_ALLOW } from '../domain/security/claude-rules.mjs';
 import { tr } from '../platform/context.mjs';
 import { redactSecretsForCard } from '../shared/secrets-scan.mjs';
 import { identityFromClaude } from './identity.mjs';
@@ -178,10 +181,6 @@ export const answersOrb = (m) => !(m?.origin?.kind && m.origin.kind !== 'human')
 // Claude loads the skills of core by itself (a plugin); agents without this get them in their brief.
 export const nativeSkills = true;
 
-// «total» does not use bypassPermissions: that mode never calls canUseTool, so Orb's guard would not run. Claude asks
-// for what it would ask in «default» and the guard allows all but the protected set (src/domain/security/guard.mjs).
-// «Auto» too: Claude Code accepts edits inside its folder by itself; anything else (commands, writes outside it)
-// still reaches canUseTool, so Orb's guard decides.
 // Glob and Grep patterns are checked too (where they reach): Glob's pattern and Grep's glob (its pattern is a regular
 // expression, not a path). Relative patterns are resolved from the folder the tool searches (its path), not the agent's.
 export function toolPatterns(toolName, toolInput) {
@@ -189,7 +188,14 @@ export function toolPatterns(toolName, toolInput) {
   const at = (p) => (base && !path.isAbsolute(p) && !path.win32.isAbsolute(p) && !/^~[\\/]/.test(p) ? path.join(base, p) : p);
   return (toolName === 'Grep' ? [toolInput?.glob] : [toolInput?.pattern, toolInput?.glob]).filter((x) => typeof x === 'string' && x).map(at);
 }
-export const permissionModeOf = (p) => (['editar', 'auto'].includes(asOldGuard(p)) ? 'acceptEdits' : 'default');
+
+// Claude Code's own mode for a permission, and whether it had to go down (a model without the automatic mode). «Solo
+// lectura» and «Revisar y probar» keep the old guard: Claude asks for everything in «default» and decide() answers.
+export const sdkModeOf = (permission, model) => claudeMode(permission, { autoSupported: claudeAutoSupported(model) }) ?? { mode: 'default', downgraded: false };
+// Claude edits files natively in plan mode too, so its writers are what «Planificar» must keep refusing.
+const PLAN_WRITERS = /^(edit|write|multiedit|notebookedit)$/i;
+// How long a PreToolUse hook may wait for the owner's answer to a card (seconds).
+const HOOK_WAIT = 86400;
 
 // Orb's own tools always in the prompt (Claude Code's alwaysLoad), never behind its tool search: Orbe reported
 // spending three steps fetching orb_* tools before each use. The other servers (the user's connectors) stay deferrable.
@@ -204,10 +210,20 @@ export function createLive(o) {
   const approvals = new Approvals(onEvent);
   const input = inputQueue();
   const abort = new AbortController();
-  let permission = asOldGuard(o.permission ?? 'editar');
+  let permission = o.permission ?? 'editar';
   const background = new Set(); // the subagents the user let go on without the turn
   const subTasks = new Map(); // a subagent's tool call id -> its task id (what stopTask asks for)
+  const calls = new Map(); // the tool calls in flight: id -> { name, input }, to say what the classifier refused
   let startError = null; let turn = null; let query = null; let closed = false; let started = null; let child = null; let compactResult = null;
+  // What the process was started with and cannot change while it runs: its mode (a plan approved by the owner moves it),
+  // the right to bypass permissions, the push barrier in its environment and whether tools were taken away.
+  let liveMode = null; let skipAllowed = false; let startedBarrier = null; let startedWith = null; let startedRestricted = false;
+  const said = new Set();
+  const say = (key, vars = {}) => { if (!said.has(key)) { said.add(key); onEvent({ type: 'item', role: 'system', kind: 'status', body: tr(key, { name: label, ...vars }) }); } };
+  const approved = new Set(); // tool calls the owner already answered in the hook: canUseTool must not ask again
+  const native = () => usesNative('claude', permission);
+  // git is told to refuse every push unless the owner's own message asked to publish or the chat has full access
+  const barrierWanted = () => permission !== 'total' && !(o.userAsked?.() ?? []).includes('publish');
   const live = {
     sessionId: o.resumeId ?? o.newSessionId ?? null,
     caps: { steer: true, approvals: true, fork: true, interrupt: true, context: true, models: true, compact: true },
@@ -215,21 +231,73 @@ export function createLive(o) {
     get busy() { return Boolean(turn && !turn.done); }
   };
 
-  // Whatever fails while deciding is a denial.
-  const canUseTool = (toolName, toolInput, ctx) => judge(toolName, toolInput, ctx).catch(() => ({ behavior: 'deny', message: 'Orb no pudo evaluarlo.' }));
+  const inputOf = (toolName, toolInput) => ({ tool: toolName, command: toolInput?.command ?? '', paths: [toolInput?.file_path, toolInput?.path, toolInput?.notebook_path].filter(Boolean), patterns: toolPatterns(toolName, toolInput) });
+  const ask = (id, toolName, toolInput, reason) => {
+    const { command, paths } = inputOf(toolName, toolInput);
+    // summary: what the agent itself says the command is for (Claude's Bash tool asks it for a description).
+    return approvals.ask({ id: id ?? `${toolName}-${Date.now()}`, tool: toolName, title: approvalTitle({ tool: toolName, command, paths, lang: o.lang }), raw: typeof command === 'string' ? command : null, reason, input: describeInput(toolInput), summary: typeof toolInput?.description === 'string' ? toolInput.description.slice(0, 200) : undefined });
+  };
+  // Orb's fixed limits (core, publishing) on top of the mode, for every call of the main thread and of its subagents.
+  const limitsOf = (toolName, toolInput) => limits({ ...inputOf(toolName, toolInput), permission, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, userAsked: o.userAsked?.() ?? [] });
+  const refusal = (reason) => `Orb no lo permite: ${reason}.`;
+
+  // The hook runs before the mode decides: a denial is final, a question goes to the owner's card, and what passes is left
+  // to the mode (nothing is said). Whatever fails while deciding is a denial.
+  const preToolUse = async (input, toolUseID) => {
+    const reply = (decision, reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason } });
+    try {
+      if (!native()) return {};
+      const verdict = limitsOf(input.tool_name, input.tool_input);
+      if (!verdict) return {};
+      if (verdict.decision === 'deny') return reply('deny', refusal(verdict.reason));
+      const id = input.tool_use_id ?? toolUseID;
+      if (await ask(id, input.tool_name, input.tool_input, verdict.reason) === 'deny') return reply('deny', 'El usuario no lo ha permitido. Busca otra forma o explica qué necesitas.');
+      // answered: the mode may still ask, but not the owner again. In plan mode a hook's «allow» would also skip its refusals.
+      approved.add(id);
+      return liveMode === 'plan' ? {} : reply('allow', 'El usuario lo ha permitido.');
+    } catch { return reply('deny', 'Orb no pudo evaluarlo.'); }
+  };
+
+  const canUseTool = (toolName, toolInput, ctx) => (native() ? judgeNative : judge)(toolName, toolInput, ctx).catch(() => ({ behavior: 'deny', message: 'Orb no pudo evaluarlo.' }));
+  // «Solo lectura» and «Revisar y probar»: the old guard decides every call.
   const judge = async (toolName, toolInput, ctx = {}) => {
-    const command = toolInput?.command ?? '';
-    const paths = [toolInput?.file_path, toolInput?.path, toolInput?.notebook_path].filter(Boolean);
-    const patterns = toolPatterns(toolName, toolInput);
+    const { command, paths, patterns } = inputOf(toolName, toolInput);
     const verdict = decide({ permission, tool: toolName, command, paths, patterns, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir, userAsked: o.userAsked?.() ?? [] });
     // what «Auto» lets through that «Preguntar» would have asked is said in the chat (one quiet line).
     if (verdict.auto) onEvent({ type: 'auto', title: typeof toolInput?.description === 'string' && toolInput.description.trim() ? toolInput.description : describeAction({ tool: toolName, command, paths, lang: o.lang }), reason: verdict.reason });
     if (verdict.decision === 'allow') return { behavior: 'allow', updatedInput: toolInput };
-    if (verdict.decision === 'deny') return { behavior: 'deny', message: `Orb no lo permite: ${verdict.reason}.` };
-    // summary: what the agent itself says the command is for (Claude's Bash tool asks it for a description).
-    const answer = await approvals.ask({ id: ctx.toolUseID ?? `${toolName}-${Date.now()}`, tool: toolName, title: approvalTitle({ tool: toolName, command, paths, lang: o.lang }), raw: typeof command === 'string' ? command : null, reason: verdict.reason, input: describeInput(toolInput), summary: typeof toolInput?.description === 'string' ? toolInput.description.slice(0, 200) : undefined });
+    if (verdict.decision === 'deny') return { behavior: 'deny', message: refusal(verdict.reason) };
+    const answer = await ask(ctx.toolUseID, toolName, toolInput, verdict.reason);
     if (answer === 'deny') return { behavior: 'deny', message: 'El usuario no lo ha permitido. Busca otra forma o explica qué necesitas.' };
     return { behavior: 'allow', updatedInput: toolInput, ...(answer === 'always' && ctx.suggestions ? { updatedPermissions: ctx.suggestions } : {}) };
+  };
+  // The modes of Claude Code: what its mode would ask reaches the owner's card, and nothing else does. A call the hook
+  // already asked about was answered; a plan is approved only by the owner, and then Claude never goes above the mode the
+  // chat has (a chat in «Planificar» goes on in «Manual»).
+  const judgeNative = async (toolName, toolInput, ctx = {}) => {
+    const allow = (extra = {}) => ({ behavior: 'allow', updatedInput: toolInput, ...extra });
+    const refuse = (message) => ({ behavior: 'deny', message });
+    if (approved.delete(ctx.toolUseID)) return allow();
+    const verdict = limitsOf(toolName, toolInput);
+    if (verdict?.decision === 'deny') return refuse(refusal(verdict.reason));
+    const reason = verdict?.reason ?? (typeof ctx.decisionReason === 'string' && ctx.decisionReason ? ctx.decisionReason : tr('sys.agents.claudeAsks', { name: label }));
+    const answered = async (why, extra, sticky = true) => {
+      const answer = await ask(ctx.toolUseID, toolName, toolInput, why);
+      if (answer === 'deny') return refuse('El usuario no lo ha permitido. Busca otra forma o explica qué necesitas.');
+      return allow(sticky && answer === 'always' && ctx.suggestions ? { updatedPermissions: ctx.suggestions } : extra);
+    };
+    if (toolName === 'ExitPlanMode' && liveMode === 'plan') {
+      const target = permission === 'plan' || (sdkModeOf(permission, o.model).mode === 'bypassPermissions' && !skipAllowed) ? 'default' : sdkModeOf(permission, o.model).mode;
+      const result = await answered(tr('sys.agents.planApproval', { name: label }), { updatedPermissions: [{ type: 'setMode', mode: target, destination: 'session' }] }, false);
+      if (result.behavior === 'allow') liveMode = target;
+      return result;
+    }
+    // asking the owner a question and the plan's own exit work as they always did
+    if (toolName === 'ExitPlanMode') return allow();
+    if (toolName === 'AskUserQuestion') return permission === 'plan' ? refuse(refusal(tr('sys.agents.planReadOnly'))) : permission === 'preguntar' ? answered(reason) : allow();
+    if (PLAN_WRITERS.test(toolName) && liveMode === 'plan') return refuse(refusal(tr('sys.agents.planReadOnly')));
+    if (/^mcp__orb__/.test(toolName) || permission === 'total') return allow();
+    return answered(reason);
   };
 
   const handle = (m) => {
@@ -242,6 +310,11 @@ export function createLive(o) {
     // how a compaction went (/compact): the status line says whether it worked, the boundary how much was left.
     if (m.type === 'system' && m.subtype === 'status' && m.compact_result) compactResult = { ok: m.compact_result === 'success', error: m.compact_error ?? null };
     if (m.type === 'system' && m.subtype === 'compact_boundary') { compactResult ??= { ok: true, error: null }; onEvent({ type: 'compacted', before: m.compact_metadata?.pre_tokens ?? null, after: m.compact_metadata?.post_tokens ?? null }); }
+    // what Claude's classifier refused (nothing to approve): one quiet line
+    if (m.type === 'system' && m.subtype === 'permission_denied') {
+      const call = calls.get(m.tool_use_id); const { command, paths } = inputOf(m.tool_name, call?.input);
+      onEvent({ type: 'item', role: 'system', kind: 'status', body: tr('sys.agents.classifierDenied', { name: label, what: describeAction({ tool: m.tool_name, command, paths, lang: o.lang }), why: m.decision_reason ?? m.message ?? '' }).trim() });
+    }
     if (m.type === 'stream_event' && !m.parent_tool_use_id) {
       const e = m.event;
       if (e?.type === 'content_block_delta' && e.delta?.type === 'text_delta') onEvent({ type: 'delta', text: e.delta.text });
@@ -251,11 +324,13 @@ export function createLive(o) {
       for (const part of m.message?.content ?? []) {
         if (part.type === 'text' && part.text?.trim()) { onEvent({ type: 'item', role: 'assistant', kind: 'text', body: part.text, sub }); if (!sub) turn?.addText(part.text); }
         if (part.type === 'thinking' && part.thinking?.trim()) onEvent({ type: 'item', role: 'assistant', kind: 'reasoning', body: clip(part.thinking, 4000) });
+        if (part.type === 'tool_use') calls.set(part.id, { name: part.name, input: part.input });
         if (part.type === 'tool_use') onEvent({ type: 'item', role: 'tool', kind: 'tool', body: { id: part.id, name: String(part.name ?? '').replace(/^mcp__orb__/, 'orb:'), input: describeInput(part.input), sub, ...stepOf(m), ...subagentOf(part.name, part.input) } });
       }
     }
     if (m.type === 'user') {
       for (const part of Array.isArray(m.message?.content) ? m.message.content : []) {
+        if (part.type === 'tool_result') calls.delete(part.tool_use_id);
         if (part.type === 'tool_result') onEvent({ type: 'item', role: 'tool', kind: 'tool_result', body: { id: part.tool_use_id, output: clip(textOf(part.content), 3000), error: Boolean(part.is_error), ...stepOf(m) } });
       }
     }
@@ -270,6 +345,7 @@ export function createLive(o) {
     // it as the answer, a task resumed after a close passed as done in seconds while Claude was still working.
     if (m.type === 'result' && !answersOrb(m)) { log(`resultado de ${m.origin.kind}: no es la respuesta al mensaje de Orb`); return; }
     if (m.type === 'result') {
+      calls.clear();
       const usage = { costUsd: m.total_cost_usd ?? null, inputTokens: m.usage?.input_tokens ?? null, outputTokens: m.usage?.output_tokens ?? null, cacheReadTokens: m.usage?.cache_read_input_tokens ?? null, cacheWriteTokens: m.usage?.cache_creation_input_tokens ?? null, turns: m.num_turns ?? null, costCumulative: true, costScope: m.session_id ?? null };
       onEvent({ type: 'item', role: 'system', kind: 'usage', body: usage });
       const isError = Boolean(m.is_error) || Boolean(m.subtype && m.subtype !== 'success');
@@ -301,7 +377,7 @@ export function createLive(o) {
   };
 
   const start = async () => {
-    const { query: sdkQuery } = await import('@anthropic-ai/claude-agent-sdk');
+    const sdkQuery = o.sdkQuery ?? (await import('@anthropic-ai/claude-agent-sdk')).query;
     // The SDK hands mcpServers to Claude Code as --mcp-config <json>: the values go in Claude Code's environment and the
     // config only names them (Claude Code expands ${VAR} in --mcp-config, as in .mcp.json).
     const mcp = mcpEnvByRef(o.mcpServers, (name) => `\${${name}}`);
@@ -313,10 +389,23 @@ export function createLive(o) {
       log(`ajustes del proyecto sin cargar: ${risky.join(', ')}`);
       onEvent({ type: 'item', role: 'system', kind: 'status', body: tr('sys.agents.projectSettingsSkipped', { keys: risky.join(', ') }) });
     }
+    // The mode the permission means for this model; the right to bypass permissions is asked for only when the chat is, or
+    // may become, «Omitir permisos» (the SDK refuses a switch to it otherwise).
+    const { mode, downgraded } = sdkModeOf(permission, o.model);
+    if (downgraded) say('sys.agents.autoDowngraded');
+    liveMode = mode; startedWith = permission; skipAllowed = permission === 'total' || Boolean(o.mayBeTotal?.());
+    // Every push fails inside the agent's environment (and its scripts) unless the owner asked to publish; the guard's
+    // question about publishing is the other half. A folder without a repository has the base barrier alone.
+    let env = cleanEnv({ ...(o.env ?? {}), ...mcp.env });
+    startedBarrier = native() && barrierWanted();
+    if (startedBarrier) {
+      const barrier = await gitPushBarrier(o.cwd ?? '.', { base: env });
+      if (barrier.env) { env = { ...env, ...barrier.env }; if (barrier.existing.length) say('sys.agents.pushBarrierUserRules', { rules: barrier.existing.join(', ') }); } else say('sys.agents.pushBarrierFailed', { reason: barrier.reason });
+    }
     const options = {
       cwd: o.cwd,
       pathToClaudeCodeExecutable: o.exe.cmd,
-      env: cleanEnv({ ...(o.env ?? {}), ...mcp.env }),
+      env,
       model: o.model || undefined,
       effort: claudeEffort(o.reasoning),
       includePartialMessages: true,
@@ -326,7 +415,9 @@ export function createLive(o) {
       additionalDirectories: o.addDirs ?? [],
       abortController: abort,
       canUseTool,
-      permissionMode: permissionModeOf(permission),
+      hooks: { PreToolUse: [{ hooks: [preToolUse], timeout: HOOK_WAIT }] },
+      permissionMode: mode,
+      ...(skipAllowed ? { allowDangerouslySkipPermissions: true } : {}),
       stderr: (d) => log(`stderr: ${d}`),
       // no hooks of the project's .claude/settings*.json: a task could leave one there that later agents in the same
       // folder (other conversations) would run with their environment. (Managed policy hooks still apply.)
@@ -337,7 +428,8 @@ export function createLive(o) {
       // nor its permission rules: an allow rule there (Bash, Edit…) would let Claude act without asking Orb's
       // guard (canUseTool), past «leer», «probar» and «Cosas que nadie toca». Only policy rules count (checked with the
       // real Claude Code: a trusted project's "allow": ["Bash"] does not skip the guard, and CLAUDE.md still loads).
-      managedSettings: { allowManagedPermissionRulesOnly: true },
+      // Orb's own tools never ask, and its core and credential folders are closed to Claude's own file tools in every mode.
+      managedSettings: { allowManagedPermissionRulesOnly: true, permissions: { allow: [...MANAGED_ALLOW], deny: o.internalDir ? claudeDenyRules(o.internalDir) : [] } },
       // spawn Claude Code ourselves so Orb knows its process (live.pid) and can stop its whole tree when the task
       // ends — otherwise its background shells (bash.exe) can outlive the turn, holding an isolated copy's folder open and
       // leaving test servers behind. The signal is forwarded by the SDK after its own graceful stdin-close window.
@@ -355,6 +447,7 @@ export function createLive(o) {
     if (o.tools?.allowed?.length) options.allowedTools = o.tools.allowed;
     // PushNotification is Claude Code's own push to the user's phone (it answers «not sent» while the terminal is active): the
     // owner is told through Orb's notices, and the assistant has orb_notify_phone for it. No agent uses it.
+    startedRestricted = permission === 'leer' || permission === 'probar';
     const disallowed = [...new Set(['PushNotification', ...(o.tools?.disallowed ?? []), ...(permission === 'leer' ? ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : permission === 'probar' ? ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : [])])];
     if (disallowed.length) options.disallowedTools = disallowed;
     // no Claude in Chrome (it drives the user's own Chrome); every agent's browser is Orb's
@@ -419,8 +512,19 @@ export function createLive(o) {
   // subagents let go in the background that have not ended yet: they outlive the turn that started them
   live.hasBackground = () => background.size > 0;
   live.respond = (requestId, decision) => approvals.respond(requestId, decision);
-  live.setModel = async (model) => { o.model = model; try { await query?.setModel(model || undefined); } catch { /* next start */ } };
-  live.setPermission = async (p) => { permission = asOldGuard(p); try { await query?.setPermissionMode(permissionModeOf(p)); } catch { /* next start */ } };
+  // A model without the automatic mode runs «Aceptar ediciones», and one that has it again goes back; the chat says it once.
+  const applyMode = async () => {
+    const { mode, downgraded } = sdkModeOf(permission, o.model);
+    if (downgraded) say('sys.agents.autoDowngraded');
+    if (!query || mode === liveMode || (mode === 'bypassPermissions' && !skipAllowed)) return;
+    try { await query.setPermissionMode(mode); liveMode = mode; } catch { /* next start */ }
+  };
+  live.setModel = async (model) => { o.model = model; try { await query?.setModel(model || undefined); } catch { /* next start */ } await applyMode(); };
+  live.setPermission = async (p) => { permission = p; await applyMode(); };
+  // Whether the process must be started again (the conversation resumes) before the next turn, because something fixed when
+  // it started no longer fits: a switch to «Omitir permisos» it cannot make, the push barrier in its environment (the
+  // owner's message now asks to publish, or no longer does) or the tools «Solo lectura» took away.
+  live.needsRestart = () => !closed && Boolean(query) && ((startedRestricted && permission !== startedWith) || (permission === 'total' && !skipAllowed) || (native() && barrierWanted() !== startedBarrier));
   live.close = () => { if (closed && !query) return; closed = true; approvals.clear(); input.close(); try { query?.close(); } catch { /* gone */ } try { abort.abort(); } catch { /* gone */ } try { killTree(child); } catch { /* gone */ } };
   // Who this process is signed in as. The SDK's input is held back until the first send(), so asking now is no turn and
   // spends nothing; the answer is null when Claude Code does not say within 10 s (an old version without accountInfo).

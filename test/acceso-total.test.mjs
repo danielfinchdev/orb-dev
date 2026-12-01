@@ -22,7 +22,7 @@ import { AgentAuth } from '../src/domain/security/agent-auth.mjs';
 import { redeem } from '../src/mcp/auth-client.mjs';
 import { cursorRules } from '../src/agents/cursor.mjs';
 import { createActions } from '../src/engine/browser/browser-protocol.mjs';
-import { permissionModeOf } from '../src/agents/claude.mjs';
+import { sdkModeOf } from '../src/agents/claude.mjs';
 import { pairingQr, newPairing, parseMdns, parseDevices, pairedGuid, apkPackage, verifyAdb, fingerprints, inputText, ensureAdb, checkArchive, createAndroid, androidAllowed, shellAllowed, adbStatus } from '../src/engine/host/android.mjs';
 
 const WIN = process.platform === 'win32';
@@ -84,8 +84,8 @@ test('guard: adb a mano solo con «Acceso total» y el móvil', () => {
   assert.equal(cursorRules('total', null, { android: true }).some((r) => /adb/.test(r)), false);
   const core = path.join(os.tmpdir(), 'Orb', 'core');
   assert.ok(cursorRules('total', core).some((r) => r.includes(path.join(core, 'datos'))), 'Cursor con total: core sigue cerrado');
-  // Claude: «total» no longer skips canUseTool (bypassPermissions); Codex keeps asking the guard.
-  assert.equal(permissionModeOf('total'), 'default');
+  // Claude: «total» is its own bypass mode; Orb's fixed limits still reach it through the PreToolUse hook.
+  assert.equal(sdkModeOf('total').mode, 'bypassPermissions');
 });
 
 test('navegador de los agentes (D8): no abre direcciones de «Elementos protegidos»', async () => {

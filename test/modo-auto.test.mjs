@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { decide, projectRoots, insideProject, writesOutside, isSecretFile, permissionOfAutonomy, PERMISSIONS, AUTONOMY, defaultPersonalRoots } from '../src/domain/security/guard.mjs';
 import { askedByUser, contentHash } from '../src/domain/security/approval.mjs';
 import { deletionHold, GENERATED } from '../src/engine/scheduler/safety.mjs';
-import { permissionModeOf } from '../src/agents/claude.mjs';
+import { sdkModeOf } from '../src/agents/claude.mjs';
 import { sandboxConfig, onlyNetwork } from '../src/agents/codex.mjs';
 import { cursorRules } from '../src/agents/cursor.mjs';
 import { tempHome } from './helpers.mjs';
@@ -249,10 +249,11 @@ test('Orbe: sus herramientas de lectura pasan por el guardia y no lee core', asy
   assert.equal(decide({ permission: 'leer', tool: 'Read', paths: [path.join(other, '.env')], internalDir: internal, cwd, projectDir: null }).decision, 'deny', 'el .env de un proyecto, también para Orbe');
 });
 
-test('Auto en los agentes: Claude acepta ediciones, Codex con red, Cursor igual que Preguntar', () => {
-  assert.equal(permissionModeOf('auto'), 'acceptEdits');
-  assert.equal(permissionModeOf('editar'), 'acceptEdits');
-  assert.equal(permissionModeOf('leer'), 'default');
+test('Auto en los agentes: Claude usa su modo automático, Codex con red, Cursor igual que Preguntar', () => {
+  assert.equal(sdkModeOf('auto', 'claude-sonnet-4-6').mode, 'auto');
+  assert.equal(sdkModeOf('auto', 'claude-haiku-4-5').mode, 'acceptEdits');
+  assert.equal(sdkModeOf('editar').mode, 'acceptEdits');
+  assert.equal(sdkModeOf('leer').mode, 'default');
   assert.deepEqual(sandboxConfig('auto'), { 'sandbox_workspace_write.network_access': true });
   assert.deepEqual(sandboxConfig('editar'), {});
   assert.ok(onlyNetwork({ network: { enabled: true } }));
