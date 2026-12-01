@@ -6,12 +6,13 @@
 // limits({ permission, tool, kind, command, paths, patterns, internalDir, cwd, lang, android, projectDir, userAsked })
 // → { decision: 'deny' | 'ask', reason } or null (no objection). Like decide, an error while judging is a denial.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { translate } from '../../shared/i18n.mjs';
 import { isRailOn, riskRailOn } from '../rules/rails.mjs';
 import { toolClass } from './guard.mjs';
-import { expandEnv, pathWords, unescaped, unquoted, workDirs } from './guard/shell-text.mjs';
-import { OPEN_TEXT, appRoots, guardedRoots, isOrbData, personalRoots, readText, rootsOf, withFsCache } from './guard/roots.mjs';
+import { expandEnv, pathWords, unescaped, unquoted, winPath, workDirs } from './guard/shell-text.mjs';
+import { OPEN_TEXT, appRoots, guardedRoots, isOrbData, localPath, norm, personalRoots, readText, realOf, rootsOf, withFsCache } from './guard/roots.mjs';
 import { insideProject, isGitRunsFile, projectRoots, resolveTarget } from './guard/project-writes.mjs';
 import { runsSkillScript } from './guard/core-access.mjs';
 import { aliasesDrive, escalates, readsCredentialStore, risksOf, runsAdb } from './guard/risks.mjs';
@@ -73,6 +74,47 @@ function namedFolders({ command, internalDir, cwd }) {
     }
   }
   return out;
+}
+// A search or copy whose root is a folder that holds a closed one (core, the guarded copies, the owner's credentials)
+// reads that one too. Only the root as given counts: no wildcard, no `cd`, nothing inferred from other words.
+const closedRoots = (internalDir) => [...(internalDir ? rootsOf(internalDir) : []), ...guardedRoots, ...personalRoots];
+function holdsClosed(word, dir, closed) {
+  let p = winPath(String(word)).replace(/^~(?=[\\/]|$)/, os.homedir());
+  const local = localPath(p); if (local === false) return true; if (local) p = local;
+  if (!path.isAbsolute(p) && !path.win32.isAbsolute(p)) { if (!dir) return false; p = path.resolve(dir, p); }
+  const full = norm(realOf(p));
+  return closed.some((r) => r === full || r.startsWith(`${full}\\`));
+}
+// the folder a search pattern starts from: its segments before the first wildcard
+const patternRoot = (pat) => {
+  const keep = [];
+  for (const seg of String(pat ?? '').split(/([\\/]+)/)) { if (/[*?[{]/.test(seg)) break; keep.push(seg); }
+  return keep.join('').replace(/[\\/]+$/, '');
+};
+const RECURSIVE_ALWAYS = /^(rg|ag|ack|rsync|robocopy|tar|bsdtar|7z|7za|7zr|compress-archive)$/;
+const RECURSE_FLAG = /^-r(e(c(u(r(se?)?)?)?)?)?$/i;
+function recursesOver(exe, args) {
+  if (RECURSIVE_ALWAYS.test(exe)) return true;
+  if (/^(grep|egrep|fgrep)$/.test(exe)) return args.some((a) => /^(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|--dereference-recursive)$/.test(a));
+  if (exe === 'findstr') return args.some((a) => /^\/s$/i.test(a));
+  if (/^(select-string|sls|get-childitem|gci|dir|ls|copy-item|cpi)$/.test(exe)) return args.some((a) => RECURSE_FLAG.test(a) || (exe === 'dir' && /^\/s$/i.test(a)));
+  if (/^(cp|ditto)$/.test(exe)) return args.some((a) => /^(-[a-zA-Z]*[rRa][a-zA-Z]*|--recursive)$/.test(a));
+  if (exe === 'xcopy') return args.some((a) => /^\/[se]$/i.test(a));
+  return false;
+}
+const COPYING = /^(cp|ditto|copy-item|cpi|xcopy|robocopy|tar|bsdtar|7z|7za|7zr|compress-archive|rsync)$/;
+// An argument that is exactly a drive path (C:\x, C:/x, /c/x) or the user's folder (~, ~/x; $HOME and %USERPROFILE% are
+// already written out). Never a bare `/`, and a regex or a flag is not one.
+const DRIVE_WORD = /^(?:[A-Za-z]:(?:[\\/].*)?|\/[A-Za-z]\/.*|~(?:[\\/].*)?)$/;
+function recursiveOverParent(command, cwd, closed) {
+  for (const v of variantsOf(command)) {
+    for (const part of workDirs(v, cwd)) {
+      const exe = exeOf(part.words[0]); const args = part.words.slice(1);
+      if (!recursesOver(exe, args)) continue;
+      if (args.some((w) => DRIVE_WORD.test(w) && holdsClosed(w, null, closed))) return COPYING.test(exe) ? 'copyParent' : 'searchParent';
+    }
+  }
+  return null;
 }
 function readerOnly(command, cwd) {
   if (/>/.test(command)) return false;
@@ -165,11 +207,16 @@ function limitsNow({ permission = 'editar', tool, kind, command = '', paths = []
       return deny(T(!read && !isOrbData(p, internalDir, cwd, { read: ['bitacora'] }) ? 'internalLogs' : !read && !isOrbData(p, internalDir, cwd, { read: ['skills'] }) ? 'internalSkills' : 'internal'));
     }
   }
+  if (read && (/^(grep|search|glob)$/i.test(String(tool ?? '').replace(/^mcp__[^_]+__/, '')) || String(kind ?? '').toLowerCase() === 'search')) {
+    const closed = closedRoots(internalDir);
+    const starts = [...paths, ...patterns.map(patternRoot).filter(Boolean)];
+    if ((starts.length ? starts : [cwd]).some((p) => p && holdsClosed(p, cwd, closed))) return deny(T('searchParent'));
+  }
   if (cls !== 'orb' && cls !== 'mcp' && (paths.length || patterns.length)) {
     const names = /^(glob|ls)$/i.test(String(tool ?? '').replace(/^mcp__[^_]+__/, ''));
     if (otherSecret({ command: '', paths, patterns, cwd, roots, names })) return deny(T('otherSecret'));
   }
-  if (cls === 'edit') {
+  if (cls === 'edit' && permission !== 'total') {
     if (paths.some(isAgentConfig)) asks.push({ decision: 'ask', reason: T('agentConfig') });
     else if (paths.some((p) => isGitRunsFile(p, cwd))) asks.push({ decision: 'ask', reason: T('gitRuns') });
   }
@@ -191,6 +238,8 @@ function limitsNow({ permission = 'editar', tool, kind, command = '', paths = []
       }
     }
   }
+
+  if (cls === 'exec') { const why = recursiveOverParent(command, cwd, closedRoots(internalDir)); if (why) return deny(T(why)); }
 
   // c. as today: privilege, the credential store, disk wipes, adb
   if (escalates(command)) return deny(T('sudo'));
