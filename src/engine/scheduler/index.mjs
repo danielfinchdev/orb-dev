@@ -33,6 +33,7 @@ export class Scheduler {
     this.running = new Map(); // task id -> { sessionId, agent }
     this.cleaning = new Map(); // task id -> the stop of its leftover programs still under way (a promise)
     this.mainSnapshot = new Map();
+    this.permWait = new Map(); // task id -> the «waits for your permission» reason shown for it (permissionHolderNotice)
     this.holds = new Map(); // project -> how many things are working on its folder off the event loop (hold)
     this.finishing = new Map(); // task id -> its close, a promise that never rejects (finish)
     this.joining = new Map(); // task id -> the join of its copy into the folder under way (folders.mjs)
@@ -312,6 +313,7 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
       if (this.running.size >= cap && !forParent) {
         // a task the user started on purpose says why it does not start; the rest keep waiting for their turn as before
         if (board.setting(`budget_ok:${task.id}`) === '1') this.notice(task, tr('sys.scheduler.parallelFull', { n: cap }), { text: tr('sys.scheduler.parallelFull', { n: cap }), code: 'parallelFull' });
+        else this.permissionHolderNotice(task, [...this.running.keys()]);
         continue;
       }
       // Only agents whose program is on this PC take work (an "any" task never goes to one that is not installed).
@@ -349,6 +351,11 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
           const text = holder === undefined ? tr('sys.scheduler.noAccountNow', { name }) : Number.isInteger(holder) ? tr(this.sessions.pendingApprovals(this.running.get(holder)?.sessionId).length ? 'sys.scheduler.agentBusyPermission' : 'sys.scheduler.agentBusy', { name, by: holder }) : tr('sys.scheduler.agentBusyOther', { name });
           this.notice(task, text, { text, code: holder === undefined ? 'noAccount' : 'agentBusy' });
         } else if (ranked.every((r) => !r.check.ok)) this.waitFor(task, ranked);
+        else {
+          // only the per-agent limit keeps it out: say so when what holds the agent waits for the owner's permission
+          const held = [...this.running.entries()].filter(([, r]) => ranked.some((x) => x.check.ok && x.account === r.account && this.busyWith(x.account) >= limits.perAgent)).map(([id]) => id);
+          this.permissionHolderNotice(task, held);
+        }
         continue;
       }
       // In its folder only one task that writes at a time (read-only tasks may run alongside); isolated copies run in parallel.
@@ -418,6 +425,22 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
     this.board.setting(`pause_offer:${task.id}`, String(until));
     this.orchestrator.internal(`AVISO DEL SISTEMA (no es ${userName()}): la tarea #${task.id} «${oneLine(task.title)}» (${task.agent}${task.model ? ` · ${modelName(this.board, task.account ?? task.agent, task.model)}` : ''}) no puede empezar: ${reason}. Esperará hasta ${untilText(until)}.
 Díselo a ${userName()} en 1-2 líneas, con esa hora, y ofrécele pasarla a otro agente disponible (${others.join(', ')}) con orb_ask. Si acepta, reasígnala con orb_update_task (id ${task.id}, agent). No encargues más trabajo a esa cuenta mientras esté en pausa.`, null, null, { conversation, project: task.project });
+  }
+
+  // A queued task that is not forced says why it waits only when the task in its way waits for the owner's permission
+  // (an ordinary queue gets no notice); the reason goes away once that stops being true.
+  permissionHolderNotice(task, ids) {
+    const holder = ids.find((id) => Number.isInteger(id) && this.sessions.pendingApprovals(this.running.get(id)?.sessionId).length);
+    if (holder !== undefined) {
+      const name = label(this.running.get(holder)?.agent ?? task.agent);
+      const text = tr('sys.scheduler.agentBusyPermission', { name, by: holder });
+      this.permWait.set(task.id, text);
+      this.notice(task, text, { text, code: 'agentBusy' });
+    } else if (this.permWait.has(task.id)) {
+      // only its own reason: the task may wait for something else by now
+      if (this.board.setting(`wait_notice:${task.id}`) === this.permWait.get(task.id)) { this.board.setting(`wait_notice:${task.id}`, ''); this.board.noticeInfo.delete(task.id); }
+      this.permWait.delete(task.id);
+    }
   }
 
   // One chat notice per task and reason, so a waiting task does not flood the chat.

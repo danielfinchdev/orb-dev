@@ -176,3 +176,36 @@ test('a manual task a chat claimed and left running at a restart is not started 
   new Scheduler(board, { closeLive() {}, stop() {}, pendingApprovals: () => [] }, { log: () => {} });
   assert.notEqual(board.setting(`start_now:${task.id}`), '1', 'no start_now: the chat owns it');
 });
+
+test('a queued task kept out by the agent limit says so only while the holder waits for a permission', () => {
+  const { board, sched, mk } = setup();
+  const holder = mk('Espera permiso'); const next = mk('En cola');
+  board.patch(holder.id, { status: 'running' }, 'orb', 'task.launched');
+  sched.running.set(holder.id, { sessionId: 's1', agent: 'claude', account: 'claude' });
+  let pending = [];
+  sched.sessions.pendingApprovals = () => pending;
+  const waiting = () => board.events?.(next.id) ?? board.all('SELECT id FROM events WHERE task_id = ? AND kind = ?', next.id, 'task.waiting');
+  sched.tick(); sched.tick();
+  assert.equal(board.waitReason(board.task(next.id)), null, 'an ordinary queue gets no notice');
+  assert.equal(waiting().length, 0);
+  pending = [{ id: 'r1' }];
+  sched.tick(); sched.tick(); sched.tick();
+  assert.match(board.waitReason(board.task(next.id)).text, new RegExp(`#${holder.id}.*permiso`));
+  assert.equal(waiting().length, 1, 'written once, not every tick');
+  pending = [];
+  sched.tick();
+  assert.equal(board.waitReason(board.task(next.id)), null, 'cleared when the permission is answered');
+});
+
+test('«one at a time» behind a task that waits for a permission says why', () => {
+  const { board, sched, mk } = setup();
+  const limit = ctx.config.oneAtATime; ctx.config.oneAtATime = true;
+  try {
+    const holder = mk('Espera permiso'); const next = mk('En cola');
+    board.patch(holder.id, { status: 'running' }, 'orb', 'task.launched');
+    sched.running.set(holder.id, { sessionId: 's1', agent: 'claude', account: 'claude' });
+    sched.sessions.pendingApprovals = () => [{ id: 'r1' }];
+    sched.tick();
+    assert.match(board.waitReason(board.task(next.id)).text, /permiso/);
+  } finally { ctx.config.oneAtATime = limit; }
+});
