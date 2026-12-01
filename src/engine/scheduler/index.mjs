@@ -44,11 +44,8 @@ export class Scheduler {
         board.patch(t.id, { status: 'blocked', pid: null }, 'orb', 'task.interrupted');
         board.settingJson(`followup:${t.id}`, { text: `${assistantName()} se cerró mientras trabajabas en esta tarea. Continúa donde lo dejaste (revisa el estado de la carpeta antes).`, images: [], resume: true });
         try {
-          board.requeue(t.id, 'orb', 'task.resumed');
-          // a manual task the user started anyway has no conversation to claim it again: it goes on by itself, once
-          // only when Orb itself launched the last run: one a chat claimed goes back to that chat
-          const lastRun = board.one("SELECT kind FROM events WHERE task_id = ? AND kind IN ('task.launched', 'task.claimed') ORDER BY id DESC LIMIT 1", t.id)?.kind;
-          if (t.launch === 'manual' && lastRun === 'task.launched') board.setting(`start_now:${t.id}`, '1');
+          // a manual task the user started anyway has no conversation to claim it again: it goes on by itself
+          board.requeue(t.id, 'orb', 'task.resumed', { own: true });
         } catch (error) { this.log(`continuar #${t.id}: ${error.message}`); }
         // Stays in the chat: it is said while the app is starting, before the window can show a notification.
         board.addChat('system', tr('msg.scheduler.resumedAfterClose', { id: t.id, title: oneLine(t.title), name: PRODUCT.name }), { task: t.id });
@@ -398,7 +395,7 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
       if (until > Date.now()) continue;
       this.board.settingJson(`followup:${t.id}`, { text: 'El límite de uso se ha reiniciado. Continúa la tarea donde la dejaste.', images: [], resume: true });
       this.board.patch(t.id, { limited_until: null }, 'orb', 'task.limit_reset');
-      this.board.requeue(t.id, 'orb', 'task.resumed');
+      this.board.requeue(t.id, 'orb', 'task.resumed', { own: true });
       this.board.notice(tr('msg.scheduler.limitReset', { id: t.id, title: oneLine(t.title) }), 'success');
     }
   }

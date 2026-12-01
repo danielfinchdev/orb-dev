@@ -209,3 +209,36 @@ test('«one at a time» behind a task that waits for a permission says why', () 
     assert.match(board.waitReason(board.task(next.id)).text, /permiso/);
   } finally { ctx.config.oneAtATime = limit; }
 });
+
+test('a started manual task that Orb itself puts back in the queue starts again by itself', async () => {
+  const { board, sched, launched, mk, go } = setup();
+  // the usage limit resets: Orb's own continuation
+  const one = mk('Limitada', { launch: 'manual' });
+  await go(one.id);
+  board.patch(one.id, { status: 'limited', limited_until: new Date(Date.now() - 1000).toISOString() }, 'orb', 'task.limited'); sched.running.delete(one.id);
+  sched.tick();
+  assert.deepEqual(launched, [one.id, one.id], 'it runs again without anyone pressing the button');
+  board.patch(one.id, { status: 'done' }, 'orb', 'task.done'); sched.running.delete(one.id);
+  // a followup the user left for the running task is Orb's continuation of the same run
+  const two = mk('Con seguimiento', { launch: 'manual' });
+  await go(two.id);
+  board.patch(two.id, { status: 'done' }, 'orb', 'task.done'); sched.running.delete(two.id);
+  board.requeue(two.id, 'usuario', 'task.followup', { own: true });
+  assert.equal(board.setting(`start_now:${two.id}`), '1');
+  // the one the user retries, an agent requeues or a chat claimed does not
+  const three = mk('Reintento', { launch: 'manual' });
+  await go(three.id);
+  board.patch(three.id, { status: 'failed' }, 'orb', 'task.failed'); sched.running.delete(three.id);
+  board.requeue(three.id, 'claude');
+  assert.notEqual(board.setting(`start_now:${three.id}`), '1', 'an agent requeue never starts a manual task');
+  const four = mk('Cogida', { launch: 'manual' });
+  board.patch(four.id, { status: 'running', assigned_to: 'claude', claimed_session: 'c' }, 'claude', 'task.claimed');
+  board.patch(four.id, { status: 'done' }, 'claude', 'task.done');
+  board.requeue(four.id, 'orb', 'task.resumed', { own: true });
+  assert.notEqual(board.setting(`start_now:${four.id}`), '1', 'claimed by a chat: not started by Orb');
+  const five = mk('Cancelada', { launch: 'manual' });
+  await go(five.id);
+  board.patch(five.id, { status: 'cancelled' }, 'usuario', 'task.cancelled'); sched.running.delete(five.id);
+  board.requeue(five.id, 'usuario');
+  assert.notEqual(board.setting(`start_now:${five.id}`), '1');
+});

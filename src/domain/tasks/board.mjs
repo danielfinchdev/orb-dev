@@ -436,13 +436,25 @@ export class Board {
     return this.patch(task.id, { ...(status ? { status } : {}), approved_by: actor, project_path: approved.project_path, approval_hash: hash, approval_sig: sign(this.key, task.id, hash) }, actor, 'task.approved');
   }
 
+  // A manual task Orb itself launched (an «Iniciar de todos modos») that goes back to the queue by Orb's own doing (a limit,
+  // a followup it was already holding) starts again by itself: its single start was used up at the launch. One a chat
+  // claimed, or one the user or an agent put back, waits as any manual task does.
+  restartManual(id) {
+    const task = this.task(id);
+    if (task?.launch !== 'manual' || task.status !== 'queued') return;
+    const last = this.one("SELECT kind FROM events WHERE task_id = ? AND kind IN ('task.launched', 'task.claimed') ORDER BY id DESC LIMIT 1", Number(id))?.kind;
+    if (last === 'task.launched') this.setting(`start_now:${id}`, '1');
+  }
+
   // The user wrote to the agent of a stopped task: back to the queue, in the same copy and branch.
-  requeue(id, actor, kind = 'task.followup') {
+  // own: Orb continues the task by itself (not a request of the user), so a manual one that was started goes on.
+  requeue(id, actor, kind = 'task.followup', { own = false } = {}) {
     return this.transaction(() => {
       const task = this.task(id); if (!task) throw new Error(tr('msg.board.noTask', { id }));
       if (task.status === 'running') throw new Error(tr('msg.board.isRunning', { id }));
       if (task.status === 'awaiting_approval' && task.sensitivity.includes('razonamiento_alto')) return task;
       const out = this.patch(id, { status: 'queued', pid: null, assigned_to: task.agent === 'any' ? null : task.assigned_to }, actor, kind, task.status);
+      if (own) this.restartManual(id);
       return out.sensitivity.length ? this.signNow(out, actor) : out;
     });
   }

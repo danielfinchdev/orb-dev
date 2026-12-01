@@ -175,7 +175,7 @@ ${deps ? `\n## Hecho antes (ya está en ${folder ? 'la carpeta' : 'tu copia'})\n
       // with no process behind it. The conversation still winding down from a stop goes back to the queue (next tick).
       const now = board.task(task.id);
       if (now?.status === 'running' && !this.running.has(task.id)) {
-        if (this.sessions.isRunning(session.id)) board.patch(task.id, { status: 'queued', pid: null, assigned_to: task.agent === 'any' ? null : agent }, 'orb', 'task.requeued');
+        if (this.sessions.isRunning(session.id)) { board.patch(task.id, { status: 'queued', pid: null, assigned_to: task.agent === 'any' ? null : agent }, 'orb', 'task.requeued'); board.restartManual(task.id); }
         else board.patch(task.id, { status: 'blocked', result: tr('sys.scheduler.launchFailed', { name: label(agent), error: error.message }), pid: null }, 'orb', 'task.blocked');
       } else if (now?.status === 'queued') board.patch(task.id, { status: 'blocked', result: tr('sys.scheduler.launchFailed', { name: label(agent), error: error.message }), pid: null }, 'orb', 'task.blocked');
       return;

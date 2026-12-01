@@ -254,7 +254,7 @@ export class FinishPart {
         const info = { account: accountLabel(acc), model: modelName(board, acc, task.model), id: task.id, title: oneLine(task.title), when: untilText(until) };
         // A task the user approved keeps what was approved (its model): the user chooses another one.
         if (task.sensitivity.length) task = board.patch(taskId, { status: 'blocked', result: tr('msg.scheduler.modelLimitResult', info) }, 'orb', 'task.model_limited');
-        else task = board.patch(taskId, { status: 'queued', model: null, pid: null, assigned_to: task.agent === 'any' ? null : task.assigned_to }, 'orb', 'task.model_limited');
+        else { task = board.patch(taskId, { status: 'queued', model: null, pid: null, assigned_to: task.agent === 'any' ? null : task.assigned_to }, 'orb', 'task.model_limited'); board.restartManual(taskId); }
         board.addChat('system', tr(task.status === 'queued' ? 'msg.scheduler.modelLimitChat' : 'msg.scheduler.modelLimitBlocked', info), { task: task.id });
       } else if (limit && !isBudgetText(output) && task.status !== 'done') {
         // The account hit its usage limit (reported by the agent itself): the task waits and continues at the reset.
@@ -320,7 +320,7 @@ export class FinishPart {
     try { logTask(board, task, { revert }); } catch (error) { this.log(`bitácora #${task.id}: ${error.message}`); }
     board.event(taskId, task.assigned_to ?? 'agente', 'agent.reply', eventKey('sys.events.agentReply', { status: { k: `sys.events.status.${STATUS_ES[task.status] ? task.status : 'other'}`, v: { status: task.status } }, result: task.result ? redactSecrets(task.result).slice(0, 1500) : { k: 'sys.events.noSummary' } }));
     if (board.settingJson(`followup:${task.id}`) && task.status !== 'cancelled') {
-      try { board.requeue(task.id, 'usuario'); } catch (error) { this.log(`seguimiento #${task.id}: ${error.message}`); }
+      try { board.requeue(task.id, 'usuario', 'task.followup', { own: true }); } catch (error) { this.log(`seguimiento #${task.id}: ${error.message}`); }
       return;
     }
     // Automatic cross review: another agent reads what this one did (read-only) before the user looks at it.
