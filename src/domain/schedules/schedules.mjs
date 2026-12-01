@@ -14,7 +14,7 @@ import { nextLocalRun, systemTz, ownerTz, isValidTz } from '../../shared/tz.mjs'
 export const EVERY = ['once', 'hourly', 'every_hours', 'daily', 'weekly', 'monthly'];
 const ONCE_AT = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d$/;
 const now = () => new Date();
-const parseRow = (r) => r && { ...r, enabled: Boolean(r.enabled), approved: Boolean(r.approved), readonly: Boolean(r.readonly), same_chat: Boolean(r.same_chat), notify_mobile: Boolean(r.notify_mobile), weekdays: (() => { try { const j = JSON.parse(r.weekdays || '[]'); return Array.isArray(j) ? j : []; } catch { return []; } })() };
+const parseRow = (r) => r && { ...r, enabled: Boolean(r.enabled), approved: Boolean(r.approved), readonly: Boolean(r.readonly), same_chat: Boolean(r.same_chat), notify_mobile: Boolean(r.notify_mobile), publish: Boolean(r.publish), weekdays: (() => { try { const j = JSON.parse(r.weekdays || '[]'); return Array.isArray(j) ? j : []; } catch { return []; } })() };
 
 // A zone a schedule may name: an IANA name the runtime knows (an offset such as «+01:00» is not a place and is refused).
 export const validScheduleTz = (tz) => typeof tz === 'string' && /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz) && isValidTz(tz);
@@ -50,7 +50,7 @@ export function listSchedules(board) {
 }
 // The fingerprint of what approving a schedule lets run on its own: whoever approves sends the one they saw, so an edit made
 // after the list was loaded is refused instead of approved unseen.
-export const scheduleHash = (s) => createHash('sha256').update(JSON.stringify([s.id, s.project, s.title, s.description, s.agent, s.model ?? null, Boolean(s.readonly), s.every, s.at_time, s.month_day ?? null, s.tz ?? null, [...(s.weekdays ?? [])], s.autonomy ?? null, Boolean(s.same_chat), Boolean(s.notify_mobile)])).digest('hex').slice(0, 32);
+export const scheduleHash = (s) => createHash('sha256').update(JSON.stringify([s.id, s.project, s.title, s.description, s.agent, s.model ?? null, Boolean(s.readonly), s.every, s.at_time, s.month_day ?? null, s.tz ?? null, [...(s.weekdays ?? [])], s.autonomy ?? null, Boolean(s.same_chat), Boolean(s.notify_mobile), Boolean(s.publish)])).digest('hex').slice(0, 32);
 export const getSchedule = (board, id) => parseRow(board.one('SELECT * FROM schedules WHERE id = ?', Number(id)));
 
 // `only` (an update) limits the checks to what the patch changes, so editing the title of a schedule whose agent is
@@ -100,9 +100,9 @@ export function createSchedule(board, a, actor, { desktop = false } = {}) {
   const user = actor === 'usuario';
   const approved = user ? 1 : 0;
   const conversation = a.same_chat && a.conversation_id != null && board.conversation(Number(a.conversation_id)) ? Number(a.conversation_id) : null;
-  const { lastInsertRowid } = board.run(`INSERT INTO schedules (project, title, description, agent, model, readonly, every, at_time, weekdays, enabled, approved, next_run, created_at, same_chat, conversation_id, tz, month_day, autonomy, notify_mobile)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, board.project(a.project).name, oneLine(a.title, 120), String(a.description), a.agent || 'any', a.model || null, Number(Boolean(a.readonly)), a.every, at, JSON.stringify(a.weekdays ?? []), approved, next.toISOString(), now().toISOString(), Number(Boolean(a.same_chat)), conversation,
-    tz, monthDay, clampAutonomy(a.autonomy, null, desktop), Number(!(user && a.notify_mobile === false)));
+  const { lastInsertRowid } = board.run(`INSERT INTO schedules (project, title, description, agent, model, readonly, every, at_time, weekdays, enabled, approved, next_run, created_at, same_chat, conversation_id, tz, month_day, autonomy, notify_mobile, publish)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, board.project(a.project).name, oneLine(a.title, 120), String(a.description), a.agent || 'any', a.model || null, Number(Boolean(a.readonly)), a.every, at, JSON.stringify(a.weekdays ?? []), approved, next.toISOString(), now().toISOString(), Number(Boolean(a.same_chat)), conversation,
+    tz, monthDay, clampAutonomy(a.autonomy, null, desktop), Number(!(user && a.notify_mobile === false)), Number(Boolean(a.publish) && user && desktop));
   const s = getSchedule(board, Number(lastInsertRowid));
   board.notice(tr('msg.schedules.created', { title: s.title, when: describe({ ...s, hours: at }), project: s.project }) + (approved ? '' : tr('msg.schedules.needsApproval')), 'success');
   board.changed('schedules');
@@ -110,7 +110,7 @@ export function createSchedule(board, a, actor, { desktop = false } = {}) {
 }
 
 // The fields a patch may change besides enabled / approved / title / description: the ones create takes, checked the same way.
-const EDITABLE = ['project', 'agent', 'model', 'readonly', 'every', 'at_time', 'hours', 'weekdays', 'month_day', 'tz', 'same_chat', 'notify_mobile', 'autonomy'];
+const EDITABLE = ['project', 'agent', 'model', 'readonly', 'every', 'at_time', 'hours', 'weekdays', 'month_day', 'tz', 'same_chat', 'notify_mobile', 'autonomy', 'publish'];
 const TIMING = ['every', 'at_time', 'hours', 'weekdays', 'month_day', 'tz'];
 const given = (patch, k) => patch[k] !== undefined;
 
@@ -143,6 +143,8 @@ export function updateSchedule(board, id, patch, { desktop = false } = {}) {
     if (given(patch, 'readonly') && (patch.readonly || !s.readonly || desktop)) fields.readonly = Number(Boolean(patch.readonly));
     if (given(patch, 'same_chat')) { fields.same_chat = Number(Boolean(patch.same_chat)); if (!patch.same_chat) fields.conversation_id = null; }
     if (given(patch, 'notify_mobile')) fields.notify_mobile = Number(patch.notify_mobile === true);
+    // like the permission level, only this PC's window may switch publishing on; any other channel may only switch it off
+    if (given(patch, 'publish') && (patch.publish !== true || desktop)) fields.publish = Number(patch.publish === true);
     if (given(patch, 'autonomy')) fields.autonomy = clampAutonomy(patch.autonomy, s.autonomy, desktop);
     if (timingEdit) {
       const { at, monthDay, tz, weekdays, next } = timingOf(merged);
@@ -177,7 +179,7 @@ export function runSchedule(board, s, actor = 'usuario') {
   const gone = s.agent && s.agent !== 'any' && board.availableAgents() && !board.availableAgents().includes(s.agent);
   // the next run first: if it cannot be worked out (a row written by hand), no task is created
   const next = s.every === 'once' ? null : nextRun({ every: s.every, at_time: s.every === 'every_hours' ? '00:00' : s.at_time, weekdays: s.weekdays, hours: Number(s.at_time), month_day: s.month_day ?? 1 }, now(), validScheduleTz(s.tz) ? s.tz : ownerTz(ctx.config));
-  const task = board.createTask({ project: s.project, title: tr('msg.schedules.runTitle', { title: s.title }), description: s.description, agent: gone ? 'any' : s.agent, model: gone ? null : s.model, readonly: s.readonly, schedule_id: s.id, conversation_id: chatOf(board, s), ...(s.autonomy === 'preguntar' ? { autonomy: 'preguntar' } : {}) }, s.approved ? 'usuario' : actor);
+  const task = board.createTask({ project: s.project, title: tr('msg.schedules.runTitle', { title: s.title }), description: s.description, agent: gone ? 'any' : s.agent, model: gone ? null : s.model, readonly: s.readonly, schedule_id: s.id, conversation_id: chatOf(board, s), ...(s.autonomy === 'preguntar' ? { autonomy: 'preguntar' } : {}), ...(s.approved && s.publish ? { publishAsked: true } : {}) }, s.approved ? 'usuario' : actor);
   if (gone) board.event(task.id, 'orb', 'note', `${s.agent} no está disponible en este PC: la ejecución va a cualquier agente disponible`);
   if (s.every === 'once') board.run('UPDATE schedules SET last_run = ?, last_task = ?, next_run = NULL, enabled = 0 WHERE id = ?', now().toISOString(), task.id, s.id);
   else {

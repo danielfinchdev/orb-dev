@@ -3,7 +3,7 @@ import { openDb, taskOptions, checkPolicy } from '../data/db.mjs';
 import { ctx, tr } from '../../platform/context.mjs';
 import { CATEGORIES } from '../../platform/paths.mjs';
 import { oneLine, MAX_DESCRIPTION } from '../../shared/text.mjs';
-import { contentHash, sign, verify, detectSensitivity, deletionAskedByUser, askedByUser, defaultApprovalKey } from '../security/approval.mjs';
+import { contentHash, sign, verify, detectSensitivity, deletionAskedByUser, askedByUser, publishVetoed, defaultApprovalKey } from '../security/approval.mjs';
 import { AUTONOMY, globalAutonomy, autonomyOf } from '../security/guard.mjs';
 import { BoardProjects } from './board-projects.mjs';
 import { BoardConversations } from './board-conversations.mjs';
@@ -166,7 +166,7 @@ export class Board {
   // readonly: the task only reads (research, review): it may run at the same time as others in the same folder.
   // conversation_id: the conversation that asked for it (its report goes back there); a subtask, a review or a join
   // task belongs to the one of the task it comes from.
-  createTask({ project, title, description, agent = 'any', account = null, model = null, reasoning, fast, launch = 'auto', priority = 2, depends_on = [], sensitivity = [], mode = 'carpeta', readonly = false, parent_id = null, review_of = null, schedule_id = null, level = null, fixedBrief = false, internal = false, conversation_id = null, autonomy, external = false, origin_session = null }, actor) {
+  createTask({ project, title, description, agent = 'any', account = null, model = null, reasoning, fast, launch = 'auto', priority = 2, depends_on = [], sensitivity = [], mode = 'carpeta', readonly = false, parent_id = null, review_of = null, schedule_id = null, level = null, fixedBrief = false, internal = false, conversation_id = null, autonomy, external = false, origin_session = null, publishAsked = false }, actor) {
     if (!MODES.includes(mode)) throw new Error(tr('sys.board.badMode'));
     const proj = this.project(project);
     if (!proj) throw new Error(tr('sys.board.unknownProject', { name: project }));
@@ -237,7 +237,12 @@ export class Board {
     if (auto) {
       const quiet = ['credential_access', 'destructive'];
       if (actor === 'orb' && !internal) { asked = askedByUser(this.currentRequest(convId)); if (asked.includes('publish')) quiet.push('publish'); }
-      if (actor === 'usuario') { asked = askedByUser(`${title}\n${description}`); if (asked.includes('publish')) quiet.push('publish'); }
+      if (actor === 'usuario') {
+        asked = askedByUser(`${title}\n${description}`);
+        // an approved schedule marked to publish: the owner's approval is the request, unless its own text forbids pushing
+        if (publishAsked && !asked.includes('publish') && !publishVetoed(`${title}\n${description}`)) asked = [...asked, 'publish'];
+        if (asked.includes('publish')) quiet.push('publish');
+      }
       for (const t of quiet) { const i = tags.indexOf(t); if (i >= 0) tags.splice(i, 1); }
       found = found.filter((t) => !quiet.includes(t));
       if (asked.includes('publish')) askedNote = eventKey('msg.board.askedByUser', { words: { k: 'msg.board.publishWords' } });

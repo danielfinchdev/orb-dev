@@ -319,7 +319,7 @@ const ADDED = [['tasks', 'account', 'TEXT'], ['tasks', 'run_account', 'TEXT'], [
   ['schedules', 'same_chat', 'INTEGER NOT NULL DEFAULT 0'], ['schedules', 'conversation_id', 'INTEGER'],
   // a schedule's own zone (IANA; none = Orb's), the day of the month of «monthly», the permission level its runs take
   // (none = Ajustes') and whether the phone is told when a run ends (on, as it always was).
-  ['schedules', 'tz', 'TEXT'], ['schedules', 'month_day', 'INTEGER'], ['schedules', 'autonomy', 'TEXT'], ['schedules', 'notify_mobile', 'INTEGER NOT NULL DEFAULT 1'],
+  ['schedules', 'tz', 'TEXT'], ['schedules', 'month_day', 'INTEGER'], ['schedules', 'autonomy', 'TEXT'], ['schedules', 'notify_mobile', 'INTEGER NOT NULL DEFAULT 1'], ['schedules', 'publish', 'INTEGER NOT NULL DEFAULT 0'],
   // The person's own notes on a chat (shown in its info panel) and the chat lines they pinned (when, null = not pinned).
   ['conversations', 'notes', 'TEXT'], ['chat', 'pinned_at', 'TEXT'],
   // 1 = the chat only ever uses its `account` (fixed); 0 = automatic: `account` is the one in use now and may change to
