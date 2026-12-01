@@ -295,6 +295,8 @@ export class Board {
     if (expect && !res.changes) throw new Error(tr('msg.board.notInState', { id, expect }));
     // «Iniciar de todos modos» on a manual task is good for one start: leaving the queue (launch, cancel…) uses it up.
     if (fields.status && fields.status !== 'queued' && this.setting(`start_now:${id}`)) this.setting(`start_now:${id}`, '');
+    // marked here, in the same step that makes it «done», so nothing that waits for it can start in between
+    if (fields.status || fields.result !== undefined) this.markVerdict(id);
     this.event(Number(id), actor, kind, fields.status ?? fields.result ?? '');
     this.changed('tasks');
     return this.task(id);
@@ -478,8 +480,15 @@ export class Board {
   depsDone(task) { return task.depends_on.every((dep) => this.depDone(this.task(dep))); }
   // A finished verification whose verdict is not «correct» (with failures, or none when it was asked for one) does not
   // release what waits for it until the user accepts that task (tasks.accept: only the app). → 'failed' | 'none' | null
+  // Only a verification that finished with this rule in place holds (verdict_held, set by the engine on every finish
+  // with a verdict that is not «correct», cleared on a new result or when the user accepts it): older ones never do.
+  markVerdict(id) {
+    const d = this.task(id);
+    const bad = d?.status === 'done' && isVerification(d) && verdictOf(d.result) !== 'correcto';
+    if (bad !== (this.setting(`verdict_held:${id}`) === '1')) this.setting(`verdict_held:${id}`, bad ? '1' : '');
+  }
   verdictHold(d) {
-    if (d?.status !== 'done' || !isVerification(d) || this.isAccepted(d.id)) return null;
+    if (d?.status !== 'done' || !isVerification(d) || this.isAccepted(d.id) || this.setting(`verdict_held:${d.id}`) !== '1') return null;
     const v = verdictOf(d.result);
     return v === 'correcto' ? null : v === 'con fallos' ? 'failed' : 'none';
   }
@@ -578,7 +587,7 @@ export class Board {
     for (const id of taskIds) {
       const task = this.task(id);
       if (!task || task.status !== 'done' || this.isAccepted(id)) continue;
-      this.setting(`accepted:${task.id}`, '1');
+      this.setting(`accepted:${task.id}`, '1'); this.setting(`verdict_held:${task.id}`, '');
       this.event(task.id, actor, 'task.accepted', eventKey('sys.events.accepted'));
       done.push(task);
     }

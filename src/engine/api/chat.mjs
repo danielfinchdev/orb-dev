@@ -213,7 +213,8 @@ export function chatMethods({ project, conversationId, accept, allowedImage, wit
       if (row.meta.tasks?.length && !shown.length) fail(tr('msg.api.reportRerun'));
       // only after the check: a refused OK must not leave the held tasks settled
       for (const tid of held) board.patch(tid, { status: 'done' }, 'usuario', 'task.review_accepted');
-      const out = accept([...shown, ...held], row.meta.project);
+      // a verification that ended badly and holds its dependants needs its own OK (tasks.accept), not the report's
+      const out = accept([...shown.filter((tid) => !board.verdictHold(board.task(tid))), ...held], row.meta.project);
       // the OK closes the conversation when nothing of it is still open (written in again, it opens).
       settleConversation(row.conversation_id);
       return out;

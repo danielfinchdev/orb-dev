@@ -191,3 +191,44 @@ test('a copy (isolated) task that wrote nothing is held; one that wrote is not; 
   await finish(noGit.id);
   assert.equal(board.task(noGit.id).status, 'done');
 });
+
+// ---- C: the hold is only for what finished under this rule, and the report's OK does not release it
+
+test('a verification marked when it finished holds also when its dependant comes later; an unmarked old one does not', () => {
+  const p = repo();
+  const check = mk(p, 'Verificación', { readonly: true, description: ASK });
+  finishedWith(check.id, 'VEREDICTO: CON FALLOS');
+  assert.equal(board.setting(`verdict_held:${check.id}`), '1', 'marked at the finish, with nothing waiting yet');
+  const late = mk(p, 'Llega tarde', { depends_on: [check.id] });
+  assert.equal(board.depsDone(board.task(late.id)), false, 'a dependant created later is held');
+  board.accept([check.id], 'usuario');
+  assert.equal(board.setting(`verdict_held:${check.id}`), '', 'cleared on accept');
+  assert.equal(board.depsDone(board.task(late.id)), true);
+  // finished before the mark existed: no hold
+  const old = mk(p, 'Antigua', { readonly: true, description: ASK });
+  finishedWith(old.id, 'VEREDICTO: CON FALLOS'); board.setting(`verdict_held:${old.id}`, '');
+  assert.equal(board.depsDone(board.task(mk(p, 'Tras antigua', { depends_on: [old.id] }).id)), true);
+  // a rerun clears the mark until it finishes again
+  const again = mk(p, 'Repetida', { readonly: true, description: ASK });
+  finishedWith(again.id, 'VEREDICTO: CON FALLOS');
+  board.patch(again.id, { status: 'running' }, 'orb', 'task.launched');
+  assert.equal(board.setting(`verdict_held:${again.id}`), '');
+  finishedWith(again.id, 'VEREDICTO: CORRECTO');
+  assert.equal(board.setting(`verdict_held:${again.id}`), '');
+});
+
+test('the OK to the coordinator\'s report does not accept a verification with a verdict hold', async () => {
+  const { buildApi } = await import('../src/engine/api/index.mjs');
+  const { DESKTOP } = await import('../src/domain/security/permissions.mjs');
+  const api = buildApi({ board, sessions: { list: () => [] }, orchestrator: null, scheduler: sched, emit: () => {}, log: () => {}, version: 'test', remoteRef: { current: null, link: null } });
+  const p = repo();
+  const check = mk(p, 'Verificación', { readonly: true, description: ASK }); const plain = mk(p, 'Normal');
+  board.patch(check.id, { status: 'running' }, 'orb', 'task.launched'); board.patch(plain.id, { status: 'running' }, 'orb', 'task.launched');
+  finishedWith(check.id, 'VEREDICTO: CON FALLOS'); finishedWith(plain.id, 'hecho');
+  const lastRun = (id) => board.one("SELECT MAX(id) AS id FROM events WHERE task_id = ? AND kind = 'task.launched'", id).id;
+  const report = board.addChat('assistant', 'informe', { kind: 'report', project: p.name, tasks: [check.id, plain.id], runs: { [check.id]: lastRun(check.id), [plain.id]: lastRun(plain.id) } });
+  const out = await api.call('chat.accept', { id: report.id }, DESKTOP);
+  assert.deepEqual(out, [plain.id]);
+  assert.equal(board.isAccepted(check.id), false);
+  assert.ok(board.verdictHold(board.task(check.id)), 'the wait reason stays');
+});
