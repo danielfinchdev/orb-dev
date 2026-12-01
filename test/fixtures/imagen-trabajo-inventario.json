@@ -1,0 +1,15 @@
+{
+  "image": {
+    "files": ["src/ui/components/image-viewer.jsx"],
+    "testids": ["generated-image", "image-editor", "image-canvas", "image-error", "image-change", "image-ask", "image-save", "image-save-pc"],
+    "keys": ["img.open", "img.unavailable", "img.title", "img.markHint", "img.zoneHint", "img.changePh", "img.changeZonePh", "img.clearZone", "img.ask", "img.save", "img.saved", "img.saveHere", "img.savedHere", "img.pickFolder", "img.askFailed", "img.whole", "img.zone", "img.editText"],
+    "tokens": ["export function GeneratedImage", "export const openImage", "export function ImagePreviewHost", "call('images.read'", "call('images.save'", "call('images.export'", "call('images.mark'", "call('sessions.send'", "bridge.pickFolder", "bridge.desktop", "getState().app?.activeProject?.name", "img-checker", "maxLength={1000}", "e.key === 'Enter'", "markedCopy", "naturalWidth", "line-clamp-2", "body.transparent", "notifyOk(", "notifyError("]
+  },
+  "working": {
+    "files": ["src/ui/components/chat-live.jsx", "src/ui/views/chat.jsx", "src/ui/views/session.jsx", "src/ui/components/chat-side.jsx", "src/ui/components/chat-tabs.jsx", "src/ui/views/orb/inbox.jsx"],
+    "testids": ["chat-activity", "chat-activity-steps", "chat-activity-summary", "chat-waiting-turn", "chat-status", "orb-working"],
+    "keys": ["chat.thinking", "chat.act.writing", "chat.queued", "chat.act.sec", "chat.act.min", "chat.act.hour", "session.side.thinking", "session.agentWorking", "session.working", "tabs.state.working", "chats.working"],
+    "keyPrefixes": ["chat.statusRunning."],
+    "tokens": ["aria-expanded={open}", "chat.since", "export function LiveActivity", "function LivePartial", "chat.queued", "stepText(t, last)"]
+  }
+}
