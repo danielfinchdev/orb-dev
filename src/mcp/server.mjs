@@ -18,7 +18,7 @@ import { git } from '../platform/git.mjs';
 import { copyIntoWorkdir } from '../domain/tasks/checkpoints.mjs';
 import { newProject } from '../domain/projects/projects.mjs';
 import { createSchedule, EVERY } from '../domain/schedules/schedules.mjs';
-import { mustOwnTask, ownsTask } from '../domain/security/permissions.mjs';
+import { mustOwnTask, ownsTask, relatedTask } from '../domain/security/permissions.mjs';
 import { globalAutonomy } from '../domain/security/guard.mjs';
 import { redeem, ticketFromArgs } from './auth-client.mjs';
 import { rpcHandler } from '../shared/mcp-protocol.mjs';
@@ -340,6 +340,13 @@ function taskBrief(id) {
     messages: d.messages.slice(-20).map((m) => ({ ...m, body: oneLine(m.body, 600) })),
     dependencies: d.dependencies.map((x) => x && { ...x, result: oneLine(x.result, 1500) }) };
 }
+// What a task sees of one it only reads (its dependencies, the one it reviews, those its brief names): status, result and the
+// last events; nothing of its messages or description.
+function relatedBrief(id) {
+  const d = board.taskDetail(id);
+  return { id: d.id, project: d.project, title: d.title, status: d.status, agent: d.assigned_to ?? d.agent, branch: d.branch, result: oneLine(d.result, 6000), readOnlyView: true,
+    events: d.events.slice(-10).map((e) => ({ ...e, detail: oneLine(e.detail, 300) })) };
+}
 // the accounts of the agents this PC can run (Orbe was offered gemini, opencode, qwen and copilot accounts that
 // do not exist here: every agent has a default one in the settings).
 const myAccounts = () => { try { return AVAILABLE.flatMap((a) => usableAccounts(a)); } catch { return []; } };
@@ -362,8 +369,8 @@ const tools = [
   { name: 'orb_list_tasks', description: BOSS ? 'Lista las tareas de esta conversación y de sus proyectos, con filtros opcionales.' : 'Lista tus tareas (y las que delegaste), con filtros opcionales.', readOnly: true,
     inputSchema: { type: 'object', properties: { project: str('Proyecto'), status: { type: 'string', enum: STATUSES }, agent: str('Agente'), limit: { type: 'integer', minimum: 1, maximum: 200 } } },
     run: (a) => { const projects = convProjects(); return board.tasks({ ...a, limit: 500 }).filter((t) => listsTask(t, projects)).slice(0, Math.min(Math.max(Number(a.limit) || 100, 1), 200)).map(({ id, project, title, agent, assigned_to, run_account, status, branch, depends_on }) => ({ id, project, title, agent: assigned_to ?? agent, ...(run_account ? { account: accountLabel(run_account) } : {}), status, branch, depends_on })); } },
-  { name: 'orb_get_task', description: 'Detalle de una tarea: descripción, resultado, eventos, mensajes y dependencias.', readOnly: true,
-    inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer' } } }, run: (a) => (seeTask(a.id), taskBrief(a.id)) },
+  { name: 'orb_get_task', description: 'Detalle de una tarea: descripción, resultado, eventos, mensajes y dependencias. De las tareas de las que dependes, la que revisas y las que tu encargo nombra con #n (de esta conversación) solo ves estado, resultado y últimos eventos.', readOnly: true,
+    inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer' } } }, run: (a) => (ownsTask(board, WHO, a.id) ? taskBrief(a.id) : relatedTask(board, WHO, a.id) ? relatedBrief(a.id) : (seeTask(a.id), taskBrief(a.id))) },
   { name: 'orb_update_task', description: BOSS ? 'Cambia una tarea: la devuelve a la cola ("queued", solo desde failed, blocked o cancelled), la cancela ("cancelled") o cambia agente, modelo, nivel u orden en una que no está en curso. Terminarla ("done") es cosa de su agente.' : 'Informa del progreso de tu tarea (progress y note) o ciérrala: status "done" con result, o "blocked"/"failed" con el motivo.',
     inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer' },
       status: { type: 'string', enum: BOSS ? ['queued', 'cancelled'] : ['done', 'failed', 'blocked'] }, note: str('Nota de progreso (con progress: qué haces ahora, en pocas palabras)'), result: str('Resumen final'),

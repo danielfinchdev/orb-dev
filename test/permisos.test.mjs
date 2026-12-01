@@ -175,6 +175,32 @@ test('MCP: el coordinador firmado solo actúa en su conversación; el trabajador
   } finally { boss.close(); worker.close(); }
 });
 
+// A task that verifies reads what it depends on, the task it reviews and the ones its brief names (same conversation): result and
+// status only; any other task stays refused.
+test('MCP: una tarea lee sus dependencias, lo que revisa y lo que su encargo nombra, y solo eso', async () => {
+  const conv = board.createConversation({ title: 'Verifica' }).id; const other = board.createConversation({ title: 'Otra' }).id;
+  const dep = board.createTask({ project: 'web', title: 'Dependencia', description: 'PRIVADO-DEP', conversation_id: conv }, 'orb');
+  const reviewed = board.createTask({ project: 'web', title: 'Revisada', description: 'PRIVADO-REV', conversation_id: conv }, 'orb');
+  const named = board.createTask({ project: 'web', title: 'Nombrada', description: 'PRIVADO-NOM', conversation_id: conv }, 'orb');
+  const stranger = board.createTask({ project: 'web', title: 'Ajena', description: 'x', conversation_id: other }, 'orb');
+  const notNamed = board.createTask({ project: 'web', title: 'Sin nombrar', description: 'x', conversation_id: conv }, 'orb');
+  board.patch(dep.id, { status: 'done', result: 'RESULTADO-DEP' }, 'claude', 'task.done');
+  const verifier = board.createTask({ project: 'web', title: 'Verifica', description: `Repite los pasos de #${named.id} y de #${stranger.id}`, conversation_id: conv, depends_on: [dep.id], review_of: reviewed.id }, 'orb');
+  const worker = mcp(signed('claude', { taskId: verifier.id, session: 'sesion-verifica' }));
+  try {
+    await worker.rpc('initialize', {});
+    const d = await worker.call('orb_get_task', { id: dep.id });
+    assert.equal(d.error, false, d.text);
+    assert.match(d.text, /RESULTADO-DEP/); assert.doesNotMatch(d.text, /PRIVADO-DEP/, 'no la descripción');
+    assert.equal((await worker.call('orb_get_task', { id: reviewed.id })).error, false, 'la que revisa');
+    assert.equal((await worker.call('orb_get_task', { id: named.id })).error, false, 'la que nombra su encargo');
+    assert.equal((await worker.call('orb_get_task', { id: stranger.id })).error, true, 'nombrada, pero de otra conversación');
+    assert.equal((await worker.call('orb_get_task', { id: notNamed.id })).error, true, 'una tarea cualquiera');
+    assert.equal((await worker.call('orb_update_task', { id: dep.id, note: 'x' })).error, true, 'no la cambia');
+    assert.equal((await worker.call('orb_get_task', { id: verifier.id })).error, false, 'la suya, completa');
+  } finally { worker.close(); }
+});
+
 // M1: «COGE TU TAREA» is a direct conversation's (no task, not the coordinator), and the task it takes is that
 // conversation's alone.
 test('MCP: solo una conversación directa coge una tarea manual, recibe su resumen y es la única que la trabaja', async () => {

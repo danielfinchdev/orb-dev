@@ -272,5 +272,27 @@ export function mustOwnTask(board, who, id) {
   if (!ownsTask(board, who, id)) throw Object.assign(new Error(tr('msg.authz.notYourTask', { id })), { userFacing: true });
   return true;
 }
+// relatedTask: a worker's task may read (never change or wait for) the result and status of the tasks it depends on and the
+// one it reviews, and the ones its brief names as #n or #a-#b when they belong to the same conversation. Only a worker with
+// a task of its own; anything else stays with ownsTask.
+export function relatedTask(board, who, id) {
+  if (!who?.signed || who.boss || !who.task) return false;
+  const target = Number(id);
+  if (!Number.isInteger(target) || target < 1) return false;
+  const one = (tid) => { try { return board.one('SELECT id, conversation_id, description, depends_on, review_of FROM tasks WHERE id = ?', Number(tid)); } catch { return null; } };
+  const mine = one(who.task); const other = one(target);
+  if (!mine || !other) return false;
+  let deps = []; try { deps = JSON.parse(mine.depends_on || '[]'); } catch { /* none */ }
+  if (deps.map(Number).includes(target) || Number(mine.review_of) === target) return true;
+  if (!mine.conversation_id || mine.conversation_id !== other.conversation_id) return false;
+  const named = new Set();
+  const text = String(mine.description ?? '');
+  for (const m of text.matchAll(/#(\d{1,7})(?:\s*(?:-|–|a|al|to)\s*#?(\d{1,7}))?/gi)) {
+    const a = Number(m[1]); const b = m[2] ? Number(m[2]) : a;
+    if (b >= a && b - a <= 20) for (let n = a; n <= b; n++) named.add(n);
+    else { named.add(a); named.add(b); }
+  }
+  return named.has(target);
+}
 // The vault's own entries that a data key authenticates and a new one never carries over (Hello's public key and the phones' approval keys).
 export const HELLO_ID_PREFIXES = Object.freeze(['master/hello', 'master/approve']);
