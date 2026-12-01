@@ -248,7 +248,7 @@ export class Sessions {
     // A chat without a project works in a folder of its own, made when its first turn starts.
     const own = kind === 'chat' && !project && (!cwd || isPrivateCwd(cwd));
     if (own) cwd = ownFolderOf(id);
-    else if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(tr('msg.sessions.noCwd', { cwd }));
+    else if (!isOwnFolder(cwd) && (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory())) throw new Error(tr('msg.sessions.noCwd', { cwd }));
     // No model chosen = the agent's default from Agentes (Sonnet for Claude), never its CLI's own default (which can be the
     // most expensive one).
     const chosen = model || ctx.config.agents[agent]?.defaultModel || null;
