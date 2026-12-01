@@ -885,7 +885,7 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
     timer.unref?.();
     const resumed = Boolean(s.cli_session);
     // a direct conversation in a project leaves a log entry for the files its turn changed (logs.mjs logDirect).
-    const direct = s.kind === 'chat' && s.project && s.permission !== 'leer';
+    const direct = s.kind === 'chat' && s.project && s.permission !== 'leer' && s.permission !== 'plan';
     const alive = () => { const c = this.get(id); return Boolean(c && !c.archived && !c.trashed_at); };
     let before = null; if (direct) { try { before = changedFiles(s.cwd); } catch { /* no entry */ } }
     let finished = false; // onFinish runs exactly once, also when the adapter itself fails
@@ -1084,7 +1084,7 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
     const summary = buildHandoff(rows, { fromLabel: from, toLabel: to });
     // «total» goes back to what the chat had before it (as grants.mjs does when it is taken back); never above that.
     const prev = this.board.settingJson(`grant_prev:${id}`);
-    const permission = s.permission !== 'total' ? s.permission : s.project ? (['leer', 'probar', 'editar', 'preguntar', 'auto'].includes(prev) ? prev : permissionOfAutonomy(globalAutonomy())) : 'leer';
+    const permission = s.permission !== 'total' ? s.permission : s.project ? (['leer', 'plan', 'probar', 'editar', 'preguntar', 'auto'].includes(prev) ? prev : permissionOfAutonomy(globalAutonomy())) : 'leer';
     this.board.settingJson(`grant_prev:${id}`, null);
     this.asked.delete(id); // what the user's words allowed the old agent is not the new agent's
     this.closeLive(id);

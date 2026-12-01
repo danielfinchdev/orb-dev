@@ -41,7 +41,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   // the agents' permission level for chats and tasks (Ajustes › Agentes; each chat may change its own): 'auto' works
   // without questions inside the project folder (undo instead of asking), 'preguntar' asks before risky commands and
   // before writing outside it (src/domain/security/guard.mjs).
-  permissions: { mode: 'auto' },
+  // classic: true brings back Orb's own command guard instead of each agent's native mode (src/domain/security/native-modes.mjs).
+  permissions: { mode: 'auto', classic: false },
   // The rails (src/domain/rules/rails.mjs): empty = all on; only the ones paused by the user are stored, as
   // { <id>: { enabled: false } }. The core rails have no switch.
   rails: {},

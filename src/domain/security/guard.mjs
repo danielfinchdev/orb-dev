@@ -38,7 +38,8 @@ export { plainAction, deleteTarget, looksEnglish, describeAction } from './guard
 
 //   probar     (read-only tasks: reviews, verification) read and run commands (tests, the build, a dev server to
 //              open in the browser), but change no file; risky commands ask first
-export const PERMISSIONS = ['leer', 'probar', 'editar', 'preguntar', 'auto', 'total'];
+// plan: the native «Planificar» mode; with this guard it is exactly «leer», so nothing can do more with it.
+export const PERMISSIONS = ['leer', 'plan', 'probar', 'editar', 'preguntar', 'auto', 'total'];
 // the two levels of the chat's switch (the others stay under «más opciones»): «Auto» and «Preguntar» (editar).
 export const AUTONOMY = ['auto', 'preguntar'];
 export const permissionOfAutonomy = (mode) => (mode === 'preguntar' ? 'editar' : 'auto');
@@ -78,7 +79,8 @@ export const decide = (action) => {
     return { decision: 'deny', reason: action?.lang === 'en' ? 'the guard could not judge it' : 'la guardia no pudo evaluarlo' };
   }
 };
-function decideNow({ permission = 'editar', tool, kind, command = '', paths = [], patterns = [], internalDir, cwd, lang = 'es', android = false, projectDir, userAsked = [] }) {
+function decideNow({ permission: given = 'editar', tool, kind, command = '', paths = [], patterns = [], internalDir, cwd, lang = 'es', android = false, projectDir, userAsked = [] }) {
+  const permission = given === 'plan' ? 'leer' : given;
   const T = (k) => translate(lang, `msg.guard.${k}`);
   const cls = toolClass(tool, kind);
   const text = [command, ...paths, ...patterns].join(' ');

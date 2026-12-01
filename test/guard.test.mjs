@@ -41,11 +41,11 @@ const CASES = [
 ];
 
 test('el guardia: tabla de casos en los seis modos de permiso', () => {
-  assert.deepEqual(PERMISSIONS, ['leer', 'probar', 'editar', 'preguntar', 'auto', 'total']);
+  assert.deepEqual(PERMISSIONS, ['leer', 'plan', 'probar', 'editar', 'preguntar', 'auto', 'total']);
   for (const [what, action, expected] of CASES) {
     for (const permission of PERMISSIONS) {
       const out = decide({ permission, internalDir: internal, ...action });
-      assert.equal(out.decision, expected[permission], `${what} con permiso «${permission}»: ${out.reason}`);
+      assert.equal(out.decision, expected[permission === 'plan' ? 'leer' : permission], `${what} con permiso «${permission}»: ${out.reason}`);
       assert.ok(out.reason, `${what}: siempre explica el motivo`);
     }
   }

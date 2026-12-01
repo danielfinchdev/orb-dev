@@ -68,7 +68,7 @@ export function createSecretRequests({ sessions, master, session = (id) => sessi
   const must = (id) => { const r = pending.get(Number(id)); if (!r) throw userError('msg.secrets.gone'); return r; };
   // May this command run for this chat? → the guard's warning ('' for none), or throws the refusal.
   const judge = (s, command) => {
-    if (s.permission === 'leer') throw userError('msg.secrets.readOnly');
+    if (s.permission === 'leer' || s.permission === 'plan') throw userError('msg.secrets.readOnly');
     const verdict = guard(s, command);
     if (verdict.decision === 'deny') throw userError('msg.secrets.denied', { reason: verdict.reason });
     return verdict.decision === 'ask' || verdict.auto ? String(verdict.reason) : '';

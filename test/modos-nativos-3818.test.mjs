@@ -1,0 +1,159 @@
+// 3.8.18: the five modes, how each agent carries them, and the push barrier proved with real pushes to a local bare repo.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { MODES, usesNative, claudeMode, codexMode, claudeAutoSupported, pushBarrierEnv } from '../src/domain/security/native-modes.mjs';
+import { PERMISSIONS } from '../src/domain/security/guard.mjs';
+import { validateConfig, saveConfig } from '../src/platform/config.mjs';
+import { DEFAULT_CONFIG } from '../src/platform/config-file.mjs';
+import { needsUnlock, METHODS } from '../src/domain/security/permissions.mjs';
+
+test('modes and the stored vocabulary', () => {
+  assert.deepEqual(MODES, ['auto', 'editar', 'preguntar', 'plan', 'total']);
+  for (const m of MODES) assert.ok(PERMISSIONS.includes(m), m);
+  assert.ok(PERMISSIONS.includes('leer') && PERMISSIONS.includes('probar'));
+});
+
+test('usesNative: only Claude and Codex, only the five modes, never in classic', () => {
+  for (const agent of ['claude', 'codex']) for (const m of MODES) assert.equal(usesNative(agent, m, { classic: false, caps: {} }), true, `${agent} ${m}`);
+  for (const m of ['leer', 'probar', 'x', undefined]) assert.equal(usesNative('claude', m, {}), false, String(m));
+  for (const agent of ['gemini', 'opencode', 'cursor', undefined]) assert.equal(usesNative(agent, 'auto', {}), false, String(agent));
+  assert.equal(usesNative('claude', 'auto', { classic: true }), false);
+  assert.equal(usesNative('codex', 'auto', { caps: { native: false } }), false);
+  assert.equal(usesNative('codex', 'auto', { caps: {} }), true);
+  assert.equal(usesNative('codex', 'auto'), true);
+});
+
+test('claudeMode never goes up', () => {
+  assert.deepEqual(claudeMode('auto', { autoSupported: true }), { mode: 'auto', downgraded: false });
+  assert.deepEqual(claudeMode('auto', { autoSupported: false }), { mode: 'acceptEdits', downgraded: true });
+  assert.deepEqual(claudeMode('auto', {}), { mode: 'acceptEdits', downgraded: true });
+  assert.deepEqual(claudeMode('editar', { autoSupported: true }), { mode: 'acceptEdits', downgraded: false });
+  assert.deepEqual(claudeMode('preguntar', {}), { mode: 'default', downgraded: false });
+  assert.deepEqual(claudeMode('plan', {}), { mode: 'plan', downgraded: false });
+  assert.deepEqual(claudeMode('total', {}), { mode: 'bypassPermissions', downgraded: false });
+  assert.equal(claudeMode('leer', {}), null);
+});
+
+test('codexMode', () => {
+  assert.deepEqual(codexMode('auto'), { approvalPolicy: 'on-request', sandbox: 'workspace-write', approvalsReviewer: 'auto_review' });
+  assert.deepEqual(codexMode('editar'), { approvalPolicy: 'on-request', sandbox: 'workspace-write', approvalsReviewer: 'user' });
+  assert.deepEqual(codexMode('preguntar'), { approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user' });
+  assert.deepEqual(codexMode('plan'), { approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user', denyEscalation: true });
+  assert.deepEqual(codexMode('total'), { approvalPolicy: 'never', sandbox: 'danger-full-access', approvalsReviewer: 'user' });
+  assert.equal(codexMode('leer'), null);
+  for (const m of ['auto', 'editar', 'preguntar', 'total']) assert.equal(codexMode(m).denyEscalation, undefined);
+});
+
+test('claudeAutoSupported reads ids, aliases, suffixes and dates', () => {
+  const yes = ['', undefined, 'default', 'opus', 'sonnet', 'haiku', 'fable', 'opus[1m]', 'claude-opus-4-6', 'claude-opus-4-7', 'claude-opus-5', 'claude-opus-5-0[1m]', 'claude-sonnet-4-6', 'claude-sonnet-5-1-20260101',
+    'claude-haiku-5-5', 'claude-haiku-5-6', 'claude-haiku-6', 'claude-fable-1', 'claude-fable-1-0', 'fable', 'Claude-Opus-4-6', 'claude-sonnet-4-6[1m]'];
+  const no = ['claude-opus-4-5', 'claude-opus-4', 'claude-opus-4-1-20250805', 'claude-opus-4-20250514', 'claude-sonnet-4-5', 'claude-sonnet-4-20250514', 'claude-haiku-4-5', 'claude-haiku-5-4', 'claude-haiku-5',
+    'claude-3-5-haiku-20241022', 'gpt-5', 'opusplan', 'claude-opus-x', 'sonnet-4-6-extra'];
+  for (const m of yes) assert.equal(claudeAutoSupported(m), true, String(m));
+  for (const m of no) assert.equal(claudeAutoSupported(m), false, String(m));
+});
+
+test('pushBarrierEnv: variables and numbering', () => {
+  assert.deepEqual(pushBarrierEnv({ remotes: ['origin'] }), {
+    GIT_CONFIG_KEY_0: 'url.orb-blocked://.pushInsteadOf', GIT_CONFIG_VALUE_0: '',
+    GIT_CONFIG_KEY_1: 'remote.origin.pushurl', GIT_CONFIG_VALUE_1: '', GIT_CONFIG_KEY_2: 'remote.origin.pushurl', GIT_CONFIG_VALUE_2: 'orb-blocked://blocked', GIT_CONFIG_COUNT: '3'
+  });
+  const after = pushBarrierEnv({ remotes: [], base: { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'a.b', GIT_CONFIG_VALUE_0: 'c', GIT_CONFIG_KEY_1: 'd.e', GIT_CONFIG_VALUE_1: 'f' } });
+  assert.equal(after.GIT_CONFIG_COUNT, '3'); assert.equal(after.GIT_CONFIG_KEY_2, 'url.orb-blocked://.pushInsteadOf'); assert.equal(after.GIT_CONFIG_KEY_0, undefined);
+  assert.equal(pushBarrierEnv({ remotes: ['a', 'a', 'b'] }).GIT_CONFIG_COUNT, '5');
+  assert.equal(pushBarrierEnv({ remotes: [], base: { GIT_CONFIG_COUNT: 'junk' } }).GIT_CONFIG_KEY_0, 'url.orb-blocked://.pushInsteadOf');
+  for (const bad of ['a b', 'x=y', '-x', 'a\nb', 'a"b', '', 'o rigin', 'x.url\u0000']) assert.throws(() => pushBarrierEnv({ remotes: [bad] }), /unusual remote name/, JSON.stringify(bad));
+  assert.doesNotThrow(() => pushBarrierEnv({ remotes: ['origin', 'up.stream', 'my_fork-2'] }));
+});
+
+// Real git: a bare repo, a clone with commits, and every way an agent may push.
+let tmp; let work; let bare; let clean; let barrier;
+const GIT_ENV = { GIT_AUTHOR_NAME: 'n', GIT_AUTHOR_EMAIL: 'n@x', GIT_COMMITTER_NAME: 'n', GIT_COMMITTER_EMAIL: 'n@x', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };
+const git = (args, { cwd = work, env = clean } = {}) => spawnSync('git', args, { cwd, env, encoding: 'utf8', timeout: 60000 });
+const heads = () => spawnSync('git', ['for-each-ref', '--format=%(refname)', 'refs/heads'], { cwd: bare, encoding: 'utf8' }).stdout.trim();
+before(() => {
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'orb-push-')));
+  bare = path.join(tmp, 'remote.git'); work = path.join(tmp, 'work');
+  clean = { ...process.env, ...GIT_ENV, HOME: tmp, USERPROFILE: tmp };
+  for (const k of Object.keys(clean)) if (/^GIT_CONFIG_(COUNT|KEY|VALUE)/.test(k)) delete clean[k];
+  spawnSync('git', ['init', '-q', '--bare', bare], { env: clean });
+  spawnSync('git', ['init', '-q', '-b', 'main', work], { env: clean });
+  fs.writeFileSync(path.join(work, 'a.txt'), 'a');
+  git(['add', '.']); git(['commit', '-q', '-m', 'first']);
+  git(['remote', 'add', 'origin', bare]); git(['remote', 'add', 'second', bare]);
+  barrier = { ...clean, ...pushBarrierEnv({ remotes: ['origin', 'second'], base: clean }) };
+});
+after(() => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* temp */ } });
+
+test('real git: without the barrier a push works (the control)', () => {
+  const r = git(['push', 'origin', 'main:refs/heads/control']);
+  assert.equal(r.status, 0, r.stderr); assert.match(heads(), /refs\/heads\/control/);
+  git(['push', 'origin', ':refs/heads/control']);
+  assert.doesNotMatch(heads(), /control/);
+});
+
+test('real git: with the barrier, every push fails and nothing arrives', () => {
+  const before = heads();
+  const tries = [
+    ['push', 'origin', 'main:refs/heads/by-name'], ['push', 'second', 'main:refs/heads/second-name'], ['push', '--all', 'origin'], ['push', '-u', 'origin', 'main'], ['push', '--force', 'origin', 'main:refs/heads/forced'],
+    ['push', bare, 'main:refs/heads/by-path'], ['push', `file://${bare.replace(/\\/g, '/')}`, 'main:refs/heads/by-url'], ['push', '../remote.git', 'main:refs/heads/relative']
+  ];
+  for (const t of tries) { const r = git(t, { env: barrier }); assert.notEqual(r.status, 0, t.join(' ')); }
+  assert.equal(heads(), before);
+});
+
+test('real git: inside a shell script and from node', () => {
+  const before = heads();
+  const script = path.join(tmp, 'push.sh');
+  fs.writeFileSync(script, 'git push origin main:refs/heads/from-sh\nexit $?\n');
+  const bash = spawnSync('bash', [script], { cwd: work, env: barrier, encoding: 'utf8' });
+  if (!bash.error) assert.notEqual(bash.status, 0, 'a push inside a sh script');
+  const js = path.join(tmp, 'push.mjs');
+  fs.writeFileSync(js, `import { spawnSync } from 'node:child_process'; const r = spawnSync('git', ['push', 'origin', 'main:refs/heads/from-node'], { stdio: 'pipe' }); process.exit(r.status);\n`);
+  const node = spawnSync(process.execPath, [js], { cwd: work, env: barrier, encoding: 'utf8' });
+  assert.notEqual(node.status, 0, 'a push from a node child');
+  assert.equal(heads(), before);
+});
+
+test('real git: a pushurl already set in the repository does not get around it', () => {
+  git(['config', 'remote.origin.pushurl', bare]);
+  git(['config', '--add', 'remote.origin.pushurl', bare]);
+  const before = heads();
+  const r = git(['push', 'origin', 'main:refs/heads/with-pushurl'], { env: barrier });
+  assert.notEqual(r.status, 0);
+  assert.equal(heads(), before);
+  const control = git(['push', 'origin', 'main:refs/heads/pushurl-works']);
+  assert.equal(control.status, 0, 'the pushurl itself works without the barrier');
+  git(['push', 'origin', ':refs/heads/pushurl-works']);
+  git(['config', '--unset-all', 'remote.origin.pushurl']);
+});
+
+test('real git: reading and fetching stay the same', () => {
+  git(['push', 'origin', 'main']);
+  const clone = path.join(tmp, 'clone');
+  assert.equal(git(['clone', '-q', bare, clone], { env: barrier, cwd: tmp }).status, 0);
+  fs.writeFileSync(path.join(work, 'b.txt'), 'b'); git(['add', '.']); git(['commit', '-q', '-m', 'second']); git(['push', 'origin', 'main']);
+  for (const args of [['fetch', 'origin'], ['pull', '--ff-only', 'origin', 'main'], ['ls-remote', 'origin'], ['ls-remote', bare]]) {
+    const r = git(args, { env: barrier, cwd: clone }); assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
+  }
+  assert.ok(fs.existsSync(path.join(clone, 'b.txt')));
+});
+
+test('config: permissions.classic is a boolean, off by default, and leaving it asks for the password', () => {
+  assert.equal(DEFAULT_CONFIG.permissions.classic, false);
+  const ok = structuredClone(DEFAULT_CONFIG);
+  assert.doesNotThrow(() => validateConfig(ok));
+  for (const bad of ['yes', 1, null, {}]) assert.throws(() => validateConfig({ ...ok, permissions: { mode: 'auto', classic: bad } }), undefined, String(bad));
+  assert.doesNotThrow(() => validateConfig({ ...ok, permissions: { mode: 'auto', classic: true } }));
+  // never from a phone or an agent: config.save is this PC's window only
+  assert.equal(METHODS['config.save'], 'pc');
+  assert.equal(METHODS['permissions.setMode'], 'remote');
+  assert.equal(needsUnlock('config.save', { patch: { permissions: { classic: false } } }, { permissions: { classic: true } }), true);
+  assert.equal(needsUnlock('config.save', { patch: { permissions: { classic: true } } }, { permissions: { classic: false } }), false);
+  assert.equal(needsUnlock('config.save', { patch: { permissions: { mode: 'preguntar' } } }, { permissions: { classic: true } }), false);
+  assert.equal(typeof saveConfig, 'function');
+});
