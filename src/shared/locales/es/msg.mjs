@@ -62,6 +62,8 @@ export default {
   "msg.api.noAccount": "esa cuenta no existe",
   "msg.api.noDoneTasks": "no hay tareas completadas pendientes de aceptar",
   "msg.api.noProject": "no existe el proyecto {name}",
+  "msg.sessions.ownFolder": "Este chat no tenía carpeta propia y ahora puede escribir: trabaja en una nueva carpeta suya, así que la conversación del agente empieza de cero.",
+  "msg.sessions.folderKept": "La carpeta del chat ({path}) tiene archivos y se ha conservado.",
   "msg.sessions.backgroundKeep": "Hay trabajo en segundo plano: los cambios de modo o de ajustes esperan a que termine para reiniciar el agente.",
   "msg.api.noScheduled": "esa tarea programada ya no existe",
   "msg.api.noTaskThat": "no existe esa tarea",

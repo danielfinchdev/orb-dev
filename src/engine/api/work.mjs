@@ -298,7 +298,7 @@ export function workMethods({ trash, project, cut, accept, taskRejected, modelLa
     },
     'sessions.create': (p) => {
       const proj = p.project ? project(p.project) : null;
-      const cwd = proj ? proj.path : ctx.paths.projects;
+      const cwd = proj ? proj.path : null; // a chat without a project gets its own folder (sessions.create)
       // «Acceso total» only through sessions.grantTotal (the master password), never at creation.
       if (p.permission === 'total') fail(tr('msg.grants.totalNeedsPassword'));
       // «Local» (the project's folder) or «Worktree» (its own git worktree and branch, made below); it changes where the chat works, never what it may do.
@@ -385,7 +385,7 @@ ${block}` : ''}` });
     // only this PC's window may loosen the permission level of a schedule (src/domain/schedules/schedules.mjs, clampAutonomy)
     'schedules.create': (p, principal) => withHash(createSchedule(board, { project: project(p.project).name, title: str(p.title, 'título', 120), description: str(p.description, 'descripción', 8000), agent: oneOf(p.agent, [...AGENT_IDS, 'any'], 'agente', 'any'), model: str(p.model, 'modelo', 80, { optional: true }) || null,
       readonly: Boolean(p.readonly), every: oneOf(p.every, EVERY, 'frecuencia'), at_time: str(p.at_time, 'hora', 16, { optional: true }) || '09:00', weekdays: Array.isArray(p.weekdays) ? p.weekdays.map(Number) : [], hours: Number(p.hours) || 6, same_chat: p.same_chat === true,
-      month_day: p.month_day == null ? undefined : Number(p.month_day), tz: str(p.tz, 'zona horaria', 64, { optional: true }) || null, autonomy: oneOf(p.autonomy, AUTONOMY, 'permiso', undefined), notify_mobile: p.notify_mobile !== false }, 'usuario', { desktop: principal?.channel === 'desktop' })),
+      month_day: p.month_day == null ? undefined : Number(p.month_day), tz: str(p.tz, 'zona horaria', 64, { optional: true }) || null, autonomy: oneOf(p.autonomy, AUTONOMY, 'permiso', undefined), notify_mobile: p.notify_mobile !== false, publish: p.publish === true }, 'usuario', { desktop: principal?.channel === 'desktop' })),
     // every field create takes may change, checked the same way; absent = unchanged
     'schedules.update': (p, principal) => withHash(updateSchedule(board, int(p.id, 'programada'), {
       enabled: p.enabled, approved: p.approve === true, hash: p.hash, title: p.title, description: p.description,
@@ -393,7 +393,7 @@ ${block}` : ''}` });
       ...(p.readonly !== undefined ? { readonly: p.readonly === true } : {}), ...(p.every != null ? { every: oneOf(p.every, EVERY, 'frecuencia') } : {}), ...(p.at_time != null ? { at_time: str(p.at_time, 'hora', 16) } : {}),
       ...(p.hours != null ? { hours: Number(p.hours) || 6 } : {}), ...(Array.isArray(p.weekdays) ? { weekdays: p.weekdays.map(Number) } : {}), ...(p.month_day != null ? { month_day: Number(p.month_day) } : {}),
       ...(p.tz !== undefined ? { tz: str(p.tz, 'zona horaria', 64, { optional: true }) || null } : {}), ...(p.same_chat !== undefined ? { same_chat: p.same_chat === true } : {}), ...(p.notify_mobile !== undefined ? { notify_mobile: p.notify_mobile === true } : {}),
-      ...(p.autonomy !== undefined ? { autonomy: oneOf(p.autonomy, AUTONOMY, 'permiso', null) } : {})
+      ...(p.autonomy !== undefined ? { autonomy: oneOf(p.autonomy, AUTONOMY, 'permiso', null) } : {}), ...(p.publish !== undefined ? { publish: p.publish === true } : {})
     }, { desktop: principal?.channel === 'desktop' })),
     'schedules.remove': ({ id }) => removeSchedule(board, int(id, 'programada')),
     // An unapproved schedule runs only with the fingerprint of what was seen, as approving it does.

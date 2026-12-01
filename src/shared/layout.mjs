@@ -4,6 +4,8 @@
 //   windows\ linux\ ios\ android\ web\       one folder per project
 //   multi\<project>\{<platform>…, compartido}  a multiplatform project: one folder, one repository
 export const CORE_DIR = 'core';
+// One folder per chat without a project, made when its first turn starts (<home>/sin-proyecto/<chat id>); not a category.
+export const NO_PROJECT_DIR = 'sin-proyecto';
 export const PLATFORMS = ['windows', 'linux', 'ios', 'android', 'web'];
 export const MULTI = 'multi';
 export const CATEGORIES = [...PLATFORMS, MULTI];

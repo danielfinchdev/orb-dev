@@ -17,7 +17,7 @@ export const AUTHOR = { github: 'danielfinchdev', url: 'https://github.com/danie
 
 // The folders of a workspace that are Orb's own, now or in older versions (platform/paths.mjs › isReservedName and
 // isReservedInCategory refuse them in the engine). Here so the dialog can refuse them while the user types.
-const ORB_FOLDERS = ['core', 'bitacora', 'mcp-servers', 'bitacoras', 'bots', 'node_modules', '$recycle.bin', 'system volume information', 'adb-tools'];
+const ORB_FOLDERS = ['core', 'sin-proyecto', 'bitacora', 'mcp-servers', 'bitacoras', 'bots', 'node_modules', '$recycle.bin', 'system volume information', 'adb-tools'];
 
 // What stops a new project from taking this name: → { key, vars } (a text of the locales), or null when it is fine.
 export function newProjectProblem(name) {

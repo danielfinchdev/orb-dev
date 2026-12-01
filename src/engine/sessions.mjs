@@ -108,6 +108,14 @@ export function placeAttachments(files, cwd, trusted) {
   return placed;
 }
 
+// Where the chats without a project work: <home>/sin-proyecto/<chat id>. The workspace's own folder and core are Orb's: a
+// chat that sat there before must not write in them.
+const ownFolderOf = (id) => path.join(ctx.paths.noProject, String(id));
+const isOwnFolder = (cwd) => Boolean(cwd) && isUnder(ctx.paths.noProject, cwd);
+const isPrivateCwd = (cwd) => Boolean(cwd) && (path.resolve(cwd).toLowerCase() === path.resolve(ctx.paths.home).toLowerCase() || isUnder(ctx.paths.core, cwd));
+const isUnder = (root, p) => { const r = path.relative(path.resolve(root), path.resolve(p)); return Boolean(r) && !r.startsWith('..') && !path.isAbsolute(r); };
+const READ_ONLY = new Set(['plan', 'leer']);
+
 // A file that is already inside the chat's attachments folder, as place() describes it.
 function describePlaced(file) {
   let st; try { st = fs.lstatSync(file); } catch { throw new Error(tr('msg.sessions.noAttachment', { file })); }
@@ -236,8 +244,11 @@ export class Sessions {
       : resolveAccount(this.board, { agent, account: wanted.account, fixed: Boolean(fixed), model }).acc;
     if (!acc || acc.agent !== agent) throw new Error(tr('msg.sessions.accountNotOf', { account, agent }));
     if (!PERMISSIONS.includes(permission)) throw new Error(tr('msg.sessions.badPermission'));
-    if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(tr('msg.sessions.noCwd', { cwd }));
     const id = crypto.randomUUID(); const at = now();
+    // A chat without a project works in a folder of its own, made when its first turn starts.
+    const own = kind === 'chat' && !project && (!cwd || isPrivateCwd(cwd));
+    if (own) cwd = ownFolderOf(id);
+    else if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(tr('msg.sessions.noCwd', { cwd }));
     // No model chosen = the agent's default from Agentes (Sonnet for Claude), never its CLI's own default (which can be the
     // most expensive one).
     const chosen = model || ctx.config.agents[agent]?.defaultModel || null;
@@ -285,6 +296,27 @@ export class Sessions {
     return s;
   }
 
+  // The working folder of a chat without a project exists from its first turn on (agents need it). A chat that sat in the
+  // workspace's own folder or core and now may write moves to a folder of its own, and starts a new conversation of the
+  // agent there (resuming needs the same folder), saying so.
+  ensureOwnFolder(id) {
+    const s = this.get(id);
+    if (!s || s.kind !== 'chat' || s.project) return;
+    if (isPrivateCwd(s.cwd) && !READ_ONLY.has(s.permission)) {
+      this.update(id, { cwd: ownFolderOf(id), ...(s.cli_session ? { cli_session: null, context: null } : {}) });
+      this.addItem(id, 'system', 'status', tr('msg.sessions.ownFolder'));
+    }
+    const cwd = this.get(id).cwd;
+    if (isOwnFolder(cwd)) fs.mkdirSync(cwd, { recursive: true });
+  }
+  // The folder of a removed chat without a project: gone when empty (and no other chat works in it), kept when it holds files.
+  // → the path kept, or null.
+  dropOwnFolder(s) {
+    if (s.kind !== 'chat' || s.project || !isOwnFolder(s.cwd) || !fs.existsSync(s.cwd)) return null;
+    if (this.board.one('SELECT id FROM sessions WHERE cwd = ? AND id <> ?', s.cwd, s.id)) return null;
+    try { fs.rmdirSync(s.cwd); return null; } catch { return s.cwd; }
+  }
+
   remove(id) {
     if (this.running.has(id)) throw new Error(tr('msg.sessions.stopFirst'));
     const s = this.must(id); if (s.kind === 'task') throw new Error(tr('msg.sessions.taskSession'));
@@ -297,8 +329,10 @@ export class Sessions {
     this.board.run('DELETE FROM sessions WHERE id = ?', id);
     this.board.settingJson(`goal:${id}`, null); this.board.settingJson(`debug:${id}`, null);
     for (const k of ['chatmoves', 'chatres', 'chatcopy_next', 'folder_note', 'chatresume']) this.board.settingJson(`${k}:${id}`, null);
-    this.emit('session:removed', { id });
+    const keptFolder = (() => { try { return this.dropOwnFolder(s); } catch { return null; } })();
+    this.emit('session:removed', { id, ...(keptFolder ? { keptFolder } : {}) });
     try { this.onRemoved?.(s); } catch { /* a listener must never break a removal */ }
+    return keptFolder ? { keptFolder, note: tr('msg.sessions.folderKept', { path: keptFolder }) } : { keptFolder: null };
   }
 
   // History in pages: the newest `limit` items, or those before `before` (older pages) / after `after` (new ones).
@@ -545,7 +579,7 @@ export class Sessions {
       internalDir: ctx.paths.internal, lang: ctx.config.language, log: writeLog, cfg: ctx.config.agents[s.agent] ?? {},
       // the project's folder for the guard's inside/outside rules (none in a chat without a project), and what the
       // user's own message of the turn asked for (read on every action: «súbelo» lets «Auto» push).
-      projectDir: s.project ? s.cwd : null,
+      projectDir: s.project || isOwnFolder(s.cwd) ? s.cwd : null,
       userAsked: () => this.asked.get(s.id) ?? [],
       // read on every action (the owner may take it back at any moment): adb by hand needs it (src/domain/security/guard.mjs).
       android: () => androidAllowed(this.get(s.id)),
@@ -906,6 +940,8 @@ export class Sessions {
       chat = this.must(id); s = planOnly ? { ...chat, permission: 'leer' } : chat;
     }
     const a = adapter(s.agent);
+    this.ensureOwnFolder(id);
+    chat = this.must(id); s = planOnly ? { ...chat, permission: 'leer' } : chat;
     // a queued message's pictures were copied into this chat's folder when it was queued: they are not copied again
     const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
     const own = real(path.join(s.cwd, ATTACH_DIR));

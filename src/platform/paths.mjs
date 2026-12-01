@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { PRODUCT, folderName } from '../shared/product.mjs';
-import { CORE_DIR, CATEGORIES } from '../shared/layout.mjs';
+import { CORE_DIR, CATEGORIES, NO_PROJECT_DIR } from '../shared/layout.mjs';
 
 export const CONFIG_FILE = 'orb.json';
 
@@ -23,7 +23,7 @@ export const CONFIG_FILE = 'orb.json';
 // Orb 3.7 kept .orb, orb.json, bitacora, mcp-servers and android\adb-tools at the top (LEGACY). .orb and orb.json are
 // Orb's own data and move into core when the engine starts; the others move only when the user says so in the window
 // (src/domain/workspace/core-folder.mjs › planWorkspace). A bitacora or adb-tools left at the top is used where it is (paths).
-export { CORE_DIR, CATEGORIES, PLATFORMS, MULTI, SHARED_DIR, DEFAULT_CATEGORY, DEFAULT_PROTECTED } from '../shared/layout.mjs';
+export { CORE_DIR, NO_PROJECT_DIR, CATEGORIES, PLATFORMS, MULTI, SHARED_DIR, DEFAULT_CATEGORY, DEFAULT_PROTECTED } from '../shared/layout.mjs';
 export const INTERNAL_DIR = CORE_DIR;
 export const LOGS_DIR = 'bitacora';
 export const MCP_DIR = 'mcp';
@@ -39,7 +39,7 @@ const OLD_ADB_DIR = LEGACY.adb[1];
 const lower = (name) => String(name ?? '').toLowerCase();
 const isDirSync = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 // Top-level folders that belong to Orb itself (or did in older versions), never to the user's projects.
-export const isConfigName = (name) => /^\./.test(String(name)) || [CORE_DIR, LEGACY.logs, LEGACY.mcp, OLD_LOGS_DIR, BOTS_DIR, 'node_modules', '$recycle.bin', 'system volume information'].includes(lower(name));
+export const isConfigName = (name) => /^\./.test(String(name)) || [CORE_DIR, NO_PROJECT_DIR, LEGACY.logs, LEGACY.mcp, OLD_LOGS_DIR, BOTS_DIR, 'node_modules', '$recycle.bin', 'system volume information'].includes(lower(name));
 export const isCategory = (name) => CATEGORIES.includes(lower(name));
 // Folders inside a category that are never projects (hidden ones, 3.7's Android tools until they move into core).
 export const isReservedInCategory = (category, name) => /^\./.test(String(name)) || ['node_modules', '$recycle.bin'].includes(lower(name)) || (lower(category) === 'android' && lower(name) === OLD_ADB_DIR);
@@ -67,7 +67,7 @@ export function paths(home) {
     home, core, internal: core, config: path.join(core, CONFIG_FILE), data, db: path.join(data, 'orb.db'), key: path.join(data, 'clave.bin'),
     logs, generalLog: path.join(logs, 'GENERAL.md'), projectLogs: path.join(logs, 'proyectos'),
     mcp: path.join(core, MCP_DIR), skills: path.join(core, SKILLS_DIR), rules: path.join(core, RULES_DIR), staging: path.join(core, STAGING_DIR), tools, adb: isDirSync(keptAdb) ? keptAdb : path.join(tools, 'adb'), secrets: path.join(core, 'secretos'),
-    projects: home, categories: Object.fromEntries(CATEGORIES.map((c) => [c, path.join(home, c)])),
+    projects: home, noProject: path.join(home, NO_PROJECT_DIR), categories: Object.fromEntries(CATEGORIES.map((c) => [c, path.join(home, c)])),
     runs: path.join(core, 'ejecuciones'),
     copies, worktrees: path.join(copies, 'aisladas'), chatTrees: path.join(copies, 'chats'), checkpoints: path.join(copies, 'fotos')
   };

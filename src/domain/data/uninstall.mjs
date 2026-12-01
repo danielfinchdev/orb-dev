@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { paths, homeKey, oldHomeKey, categoryOf, CATEGORIES, writeJson, isHome } from '../../platform/paths.mjs';
+import { paths, homeKey, oldHomeKey, categoryOf, CATEGORIES, NO_PROJECT_DIR, writeJson, isHome } from '../../platform/paths.mjs';
 import { DEFAULT_CONFIG, merge } from '../../platform/config-file.mjs';
 import { git, REF_PREFIX, BRANCH_PREFIX } from '../../platform/git.mjs';
 import { BOXES, normalizeKeep, keepsKey } from '../../shared/uninstall-boxes.mjs';
@@ -458,6 +458,9 @@ export async function settleWorkspace(env, plan) {
   fs.rmSync(path.join(env.p.core, 'proyectos-conservados.json'), { force: true });
   removeIfEmpty(env.p.core);
   for (const c of CATEGORIES) removeIfEmpty(path.join(env.home, c));
+  // the folders of chats without a project go only while they hold nothing; one with files stays, and so does its parent
+  for (const d of childrenOf(path.join(env.home, NO_PROJECT_DIR))) removeIfEmpty(path.join(env.home, NO_PROJECT_DIR, d));
+  removeIfEmpty(path.join(env.home, NO_PROJECT_DIR));
   removeIfEmpty(env.home);
   // the backups' own folder of this workspace, and the keys' folder, when nothing else is in them
   for (const k of keyNames(env)) removeIfEmpty(path.join(K.backupRoot(), k));

@@ -224,9 +224,11 @@ test('conversación directa con Codex: en directo y la segunda vez continúa la 
   const items = await until(async () => { const all = await call('sessions.items', { id: s.id }); return all.some((i) => /Codex sigue/.test(i.body)) && all; }, 'continuación');
   assert.ok(items.some((i) => i.kind === 'file'));
   await assert.rejects(call('sessions.create', { agent: 'otro' }), /agente no es válido/);
-  // Without a project the agent would sit in the assistant's own folder: read only.
-  await assert.rejects(call('sessions.create', { agent: 'codex', permission: 'editar' }), /solo tiene acceso de lectura/);
-  assert.equal((await call('sessions.create', { agent: 'codex' })).permission, 'leer');
+  // Without a project a chat has the same modes, and its own folder.
+  const free = await call('sessions.create', { agent: 'codex', permission: 'editar' });
+  assert.equal(free.permission, 'editar');
+  assert.match(free.cwd, /sin-proyecto/);
+  assert.equal((await call('sessions.create', { agent: 'codex' })).permission, 'auto');
   await assert.rejects(call('nada.raro'), /acción desconocida/);
 });
 

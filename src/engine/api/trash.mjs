@@ -145,7 +145,7 @@ export function trashTools({ board, sessions, orchestrator, scheduler, emit, log
       try { removeConversation(id); n++; } catch (error) { log(`papelera: conversación ${id}: ${error.message}`); }
     }
     for (const { id } of board.all("SELECT id FROM sessions WHERE trashed_at IS NOT NULL AND trashed_at <= ? AND kind <> 'task'", cutoff)) {
-      try { sessions.remove(id); n++; } catch (error) { log(`papelera: sesión ${id}: ${error.message}`); }
+      try { const r = sessions.remove(id); n++; if (r?.keptFolder) log(`papelera: carpeta conservada ${r.keptFolder}`); } catch (error) { log(`papelera: sesión ${id}: ${error.message}`); }
     }
     return n;
   }
