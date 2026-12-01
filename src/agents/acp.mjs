@@ -8,6 +8,7 @@ import { IS_WIN, firstFile, inPath, npmPrefixes, userHome, readOutput, discoverD
 import { clip } from './common.mjs';
 import { Turn, Approvals, JsonRpcPeer, spawnAgent, killTree, hidingEnvValues, maskingValues, onProcessEnd } from './live.mjs';
 import { decide } from '../domain/security/guard.mjs';
+import { asOldGuard } from '../domain/security/native-modes.mjs';
 import { tr } from '../platform/context.mjs';
 import { AGENT_KEY_NAMES } from '../domain/security/agent-keys.mjs';
 
@@ -99,6 +100,9 @@ const textOfContent = (content) => (Array.isArray(content) ? content : [content]
   return '';
 }).filter(Boolean).join('\n');
 
+// «Planificar» runs as read-only here until its native mode is wired.
+export const readOnlyMode = (permission, modes = []) => (asOldGuard(permission) === 'leer' ? modes.find((m) => /plan|read|ask/i.test(`${m.id} ${m.name}`)) : undefined);
+
 // the models an ACP agent offers in its answer to session/new (or session/load): the "model" config option
 // (options, maybe in groups, and its current value) or the older models field (availableModels, currentModelId).
 export function acpModels(res) {
@@ -129,7 +133,7 @@ export function acpAgent(id, spec) {
     const log = hidingEnvValues(o.log ?? (() => {}), o.mcpServers, o.secretValues);
     const mask = maskingValues(o.secretValues); // the agent's own API key (vault): never in an event, the chat or a log
     const approvals = new Approvals(onEvent);
-    let permission = o.permission ?? 'editar';
+    let permission = asOldGuard(o.permission ?? 'editar');
     let child = null; let peer = null; let sessionId = o.resumeId ?? null; let turn = null; let started = null; let closed = false;
     let agentCaps = {}; let loading = false; let text = ''; let thought = '';
     const live = { sessionId, caps, pid: null, get busy() { return Boolean(turn && !turn.done); } };
@@ -220,7 +224,7 @@ export function acpAgent(id, spec) {
       gone();
       // Read-only: the agent's own read-only mode when it has one (the guard denies changes anyway).
       const modes = res?.modes?.availableModes ?? [];
-      const ro = permission === 'leer' && modes.find((m) => /plan|read|ask/i.test(`${m.id} ${m.name}`));
+      const ro = readOnlyMode(permission, modes);
       if (ro) peer.request('session/set_mode', { sessionId, modeId: ro.id }).catch(() => {});
       // the models this agent offers, for the brain selector.
       const modelOpt = (res?.configOptions ?? []).find((c) => c.category === 'model' || c.id === 'model');
@@ -258,7 +262,7 @@ export function acpAgent(id, spec) {
     live.interrupt = async () => { approvals.clear(); if (peer && sessionId) peer.notify('session/cancel', { sessionId }); };
     live.respond = (requestId, decision) => approvals.respond(requestId, decision);
     live.setModel = (m) => { o.model = m; };
-    live.setPermission = (p) => { permission = p; };
+    live.setPermission = (p) => { permission = asOldGuard(p); };
     live.close = () => { closed = true; approvals.clear(); peer?.close(); killTree(child); };
     live.isClosed = () => closed;
     return live;

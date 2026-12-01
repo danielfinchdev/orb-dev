@@ -215,8 +215,6 @@ export function needsUnlock(method, params, current = {}) {
   if (patch.rails !== undefined) return true;
   if (railValuesChange(patch, current)) return true;
   if (patch.backup && typeof patch.backup === 'object' && Object.hasOwn(patch.backup, 'folder')) return true;
-  // leaving «Permisos clásicos» hands the limits back to the agents' own modes, so it asks for the password like the rails
-  if (current?.permissions?.classic === true && patch.permissions && Object.hasOwn(patch.permissions, 'classic') && patch.permissions.classic !== true) return true;
   if (Array.isArray(patch.protected) && (current?.protected ?? []).some((x) => !patch.protected.includes(x))) return true;
   return Array.isArray(patch.mcpServers) && writesKeys(current, patch.mcpServers);
 }

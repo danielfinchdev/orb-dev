@@ -5,11 +5,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { MODES, usesNative, claudeMode, codexMode, claudeAutoSupported, pushBarrierEnv } from '../src/domain/security/native-modes.mjs';
+import { MODES, usesNative, claudeMode, codexMode, claudeAutoSupported, pushBarrierEnv, asOldGuard } from '../src/domain/security/native-modes.mjs';
+import { gitPushBarrier, clearsPushurl } from '../src/domain/security/git-barrier.mjs';
+import { permissionModeOf } from '../src/agents/claude.mjs';
+import { policy } from '../src/agents/codex.mjs';
+import { cursorRules } from '../src/agents/cursor.mjs';
+import { readOnlyMode } from '../src/agents/acp.mjs';
+import { translate } from '../src/shared/i18n.mjs';
 import { PERMISSIONS } from '../src/domain/security/guard.mjs';
-import { validateConfig, saveConfig } from '../src/platform/config.mjs';
-import { DEFAULT_CONFIG } from '../src/platform/config-file.mjs';
-import { needsUnlock, METHODS } from '../src/domain/security/permissions.mjs';
 
 test('modes and the stored vocabulary', () => {
   assert.deepEqual(MODES, ['auto', 'editar', 'preguntar', 'plan', 'total']);
@@ -17,11 +20,10 @@ test('modes and the stored vocabulary', () => {
   assert.ok(PERMISSIONS.includes('leer') && PERMISSIONS.includes('probar'));
 });
 
-test('usesNative: only Claude and Codex, only the five modes, never in classic', () => {
-  for (const agent of ['claude', 'codex']) for (const m of MODES) assert.equal(usesNative(agent, m, { classic: false, caps: {} }), true, `${agent} ${m}`);
+test('usesNative: only Claude and Codex, only the five modes', () => {
+  for (const agent of ['claude', 'codex']) for (const m of MODES) assert.equal(usesNative(agent, m, { caps: {} }), true, `${agent} ${m}`);
   for (const m of ['leer', 'probar', 'x', undefined]) assert.equal(usesNative('claude', m, {}), false, String(m));
   for (const agent of ['gemini', 'opencode', 'cursor', undefined]) assert.equal(usesNative(agent, 'auto', {}), false, String(agent));
-  assert.equal(usesNative('claude', 'auto', { classic: true }), false);
   assert.equal(usesNative('codex', 'auto', { caps: { native: false } }), false);
   assert.equal(usesNative('codex', 'auto', { caps: {} }), true);
   assert.equal(usesNative('codex', 'auto'), true);
@@ -65,9 +67,28 @@ test('pushBarrierEnv: variables and numbering', () => {
   const after = pushBarrierEnv({ remotes: [], base: { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'a.b', GIT_CONFIG_VALUE_0: 'c', GIT_CONFIG_KEY_1: 'd.e', GIT_CONFIG_VALUE_1: 'f' } });
   assert.equal(after.GIT_CONFIG_COUNT, '3'); assert.equal(after.GIT_CONFIG_KEY_2, 'url.orb-blocked://.pushInsteadOf'); assert.equal(after.GIT_CONFIG_KEY_0, undefined);
   assert.equal(pushBarrierEnv({ remotes: ['a', 'a', 'b'] }).GIT_CONFIG_COUNT, '5');
-  assert.equal(pushBarrierEnv({ remotes: [], base: { GIT_CONFIG_COUNT: 'junk' } }).GIT_CONFIG_KEY_0, 'url.orb-blocked://.pushInsteadOf');
-  for (const bad of ['a b', 'x=y', '-x', 'a\nb', 'a"b', '', 'o rigin', 'x.url\u0000']) assert.throws(() => pushBarrierEnv({ remotes: [bad] }), /unusual remote name/, JSON.stringify(bad));
-  assert.doesNotThrow(() => pushBarrierEnv({ remotes: ['origin', 'up.stream', 'my_fork-2'] }));
+  // M3: a count git itself would refuse, or one that lists a missing entry, is no base to number from
+  for (const junk of ['2abc', '-1', 'junk', '1.5', '99999']) assert.throws(() => pushBarrierEnv({ remotes: [], base: { GIT_CONFIG_COUNT: junk } }), /GIT_CONFIG_COUNT/, junk);
+  assert.throws(() => pushBarrierEnv({ remotes: [], base: { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'a.b', GIT_CONFIG_VALUE_0: 'c' } }), /missing/);
+  assert.equal(pushBarrierEnv({ remotes: [], base: { GIT_CONFIG_COUNT: '' } }).GIT_CONFIG_COUNT, '1');
+  // Windows environment names ignore case: the spelling of the base is kept, so a merge replaces and never doubles
+  const lower = pushBarrierEnv({ remotes: [], base: { git_config_count: '1', git_config_key_0: 'a.b', git_config_value_0: 'c', git_config_key_1: 'stray' } });
+  assert.deepEqual(Object.keys(lower).sort(), ['GIT_CONFIG_VALUE_1', 'git_config_count', 'git_config_key_1']);
+  // I9: every name git accepts, none it refuses
+  for (const ok of ['origin', 'up.stream', 'my_fork-2', 'a/b', 'ñ', 'a+b', '_x', 'a"b', 'x=y']) assert.doesNotThrow(() => pushBarrierEnv({ remotes: [ok] }), ok);
+  for (const bad of ['a b', '-x', 'a\nb', '', 'o rigin', 'x.url\u0000', 'a..b', 'a:b', 'x.lock', 'a/', 'a~1']) assert.throws(() => pushBarrierEnv({ remotes: [bad] }), /unusual remote name/, JSON.stringify(bad));
+});
+
+test('B1: «plan» is «leer» wherever a mode is not wired yet', () => {
+  assert.equal(asOldGuard('plan'), 'leer');
+  for (const p of ['auto', 'editar', 'preguntar', 'total', 'leer', 'probar', undefined]) assert.equal(asOldGuard(p), p);
+  assert.equal(permissionModeOf('plan'), permissionModeOf('leer'));
+  assert.deepEqual(policy('plan'), policy('leer')); assert.equal(policy('plan').sandbox, 'read-only');
+  assert.deepEqual(cursorRules('plan', undefined), cursorRules('leer', undefined));
+  const modes = [{ id: 'agent', name: 'Agent' }, { id: 'plan', name: 'Plan' }];
+  assert.equal(readOnlyMode('plan', modes)?.id, 'plan'); assert.equal(readOnlyMode('leer', modes)?.id, 'plan');
+  assert.equal(readOnlyMode('auto', modes), undefined);
+  assert.equal(translate('es', 'permission.plan'), 'Planificar'); assert.equal(translate('en', 'permission.plan'), 'Plan');
 });
 
 // Real git: a bare repo, a clone with commits, and every way an agent may push.
@@ -143,17 +164,43 @@ test('real git: reading and fetching stay the same', () => {
   assert.ok(fs.existsSync(path.join(clone, 'b.txt')));
 });
 
-test('config: permissions.classic is a boolean, off by default, and leaving it asks for the password', () => {
-  assert.equal(DEFAULT_CONFIG.permissions.classic, false);
-  const ok = structuredClone(DEFAULT_CONFIG);
-  assert.doesNotThrow(() => validateConfig(ok));
-  for (const bad of ['yes', 1, null, {}]) assert.throws(() => validateConfig({ ...ok, permissions: { mode: 'auto', classic: bad } }), undefined, String(bad));
-  assert.doesNotThrow(() => validateConfig({ ...ok, permissions: { mode: 'auto', classic: true } }));
-  // never from a phone or an agent: config.save is this PC's window only
-  assert.equal(METHODS['config.save'], 'pc');
-  assert.equal(METHODS['permissions.setMode'], 'remote');
-  assert.equal(needsUnlock('config.save', { patch: { permissions: { classic: false } } }, { permissions: { classic: true } }), true);
-  assert.equal(needsUnlock('config.save', { patch: { permissions: { classic: true } } }, { permissions: { classic: false } }), false);
-  assert.equal(needsUnlock('config.save', { patch: { permissions: { mode: 'preguntar' } } }, { permissions: { classic: true } }), false);
-  assert.equal(typeof saveConfig, 'function');
+test('real git: any valid remote name gets its barrier, and git itself says which ones exist', async () => {
+  const repo = path.join(tmp, 'names'); spawnSync('git', ['init', '-q', '-b', 'main', repo], { env: clean });
+  const names = ['a/b', 'ñ', 'a+b', '_x', 'up.stream', 'origin'];
+  for (const n of names) assert.equal(spawnSync('git', ['remote', 'add', n, bare], { cwd: repo, env: clean }).status, 0, n);
+  const r = await gitPushBarrier(repo, { base: clean });
+  assert.equal(r.reason, null); assert.deepEqual(r.existing, []);
+  for (const n of names) {
+    const out = spawnSync('git', ['remote', 'get-url', '--push', n], { cwd: repo, env: { ...clean, ...r.env }, encoding: 'utf8' });
+    assert.equal(out.stdout.trim(), 'orb-blocked://blocked', n);
+  }
 });
+
+test('real git: the user\'s own pushInsteadOf is reported; remotes that exist stay blocked, a later one may not', async () => {
+  const repo = path.join(tmp, 'rewrite'); spawnSync('git', ['init', '-q', '-b', 'main', repo], { env: clean });
+  const g = (args, env = clean) => spawnSync('git', args, { cwd: repo, env, encoding: 'utf8' });
+  g(['config', `url.${fwdTmp(bare)}.pushInsteadOf`, 'https://example.invalid/']);
+  g(['remote', 'add', 'origin', 'https://example.invalid/r']);
+  const r = await gitPushBarrier(repo, { base: clean });
+  assert.deepEqual(r.existing, ['https://example.invalid/']);
+  const env = { ...clean, ...r.env };
+  assert.equal(g(['remote', 'get-url', '--push', 'origin'], env).stdout.trim(), 'orb-blocked://blocked');
+  // git keeps the first of equal prefixes and reads the environment last: repeating the user's prefix does not win
+  g(['remote', 'add', 'late', 'https://example.invalid/r2']);
+  const late = g(['remote', 'get-url', '--push', 'late'], env).stdout.trim();
+  assert.equal(late, `${fwdTmp(bare)}r2`, 'documented limit: only the git barrier of the launcher covers a remote added later');
+  const again = { ...env, GIT_CONFIG_COUNT: String(Number(env.GIT_CONFIG_COUNT) + 1), [`GIT_CONFIG_KEY_${env.GIT_CONFIG_COUNT}`]: 'url.orb-blocked://.pushInsteadOf', [`GIT_CONFIG_VALUE_${env.GIT_CONFIG_COUNT}`]: 'https://example.invalid/' };
+  assert.equal(g(['remote', 'get-url', '--push', 'late'], again).stdout.trim(), late, 're-adding the prefix changes nothing');
+});
+
+test('real git: too old a git, a broken repository and a count git refuses give no environment and a reason', async () => {
+  assert.equal(await clearsPushurl('git'), true);
+  const missing = await gitPushBarrier(tmp, { git: path.join(tmp, 'no-such-git') });
+  assert.equal(missing.env, null); assert.ok(missing.reason);
+  const notRepo = await gitPushBarrier(path.join(tmp, 'nothing-here'), { base: clean });
+  assert.equal(notRepo.env, null); assert.match(notRepo.reason, /remotes/);
+  const junk = await gitPushBarrier(work, { base: { ...clean, GIT_CONFIG_COUNT: '2abc' } });
+  assert.equal(junk.env, null); assert.match(junk.reason, /GIT_CONFIG_COUNT|settings/);
+});
+
+const fwdTmp = (p) => p.replace(/\\/g, '/') + '/';

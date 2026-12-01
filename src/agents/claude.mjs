@@ -9,6 +9,7 @@ import { IS_WIN, firstFile, inPath, npmPrefixes, userHome, cleanEnv, within, dis
 import { clip, clipCounted, describeInput, mcpEnvByRef } from './common.mjs';
 import { Turn, Approvals } from './live.mjs';
 import { decide, describeAction } from '../domain/security/guard.mjs';
+import { asOldGuard } from '../domain/security/native-modes.mjs';
 import { tr } from '../platform/context.mjs';
 import { redactSecretsForCard } from '../shared/secrets-scan.mjs';
 import { identityFromClaude } from './identity.mjs';
@@ -188,7 +189,7 @@ export function toolPatterns(toolName, toolInput) {
   const at = (p) => (base && !path.isAbsolute(p) && !path.win32.isAbsolute(p) && !/^~[\\/]/.test(p) ? path.join(base, p) : p);
   return (toolName === 'Grep' ? [toolInput?.glob] : [toolInput?.pattern, toolInput?.glob]).filter((x) => typeof x === 'string' && x).map(at);
 }
-export const permissionModeOf =(p) => (p === 'editar' || p === 'auto' ? 'acceptEdits' : 'default');
+export const permissionModeOf = (p) => (['editar', 'auto'].includes(asOldGuard(p)) ? 'acceptEdits' : 'default');
 
 // Orb's own tools always in the prompt (Claude Code's alwaysLoad), never behind its tool search: Orbe reported
 // spending three steps fetching orb_* tools before each use. The other servers (the user's connectors) stay deferrable.
@@ -203,7 +204,7 @@ export function createLive(o) {
   const approvals = new Approvals(onEvent);
   const input = inputQueue();
   const abort = new AbortController();
-  let permission = o.permission ?? 'editar';
+  let permission = asOldGuard(o.permission ?? 'editar');
   const background = new Set(); // the subagents the user let go on without the turn
   const subTasks = new Map(); // a subagent's tool call id -> its task id (what stopTask asks for)
   let startError = null; let turn = null; let query = null; let closed = false; let started = null; let child = null; let compactResult = null;
@@ -419,7 +420,7 @@ export function createLive(o) {
   live.hasBackground = () => background.size > 0;
   live.respond = (requestId, decision) => approvals.respond(requestId, decision);
   live.setModel = async (model) => { o.model = model; try { await query?.setModel(model || undefined); } catch { /* next start */ } };
-  live.setPermission = async (p) => { permission = p; try { await query?.setPermissionMode(permissionModeOf(p)); } catch { /* next start */ } };
+  live.setPermission = async (p) => { permission = asOldGuard(p); try { await query?.setPermissionMode(permissionModeOf(p)); } catch { /* next start */ } };
   live.close = () => { if (closed && !query) return; closed = true; approvals.clear(); input.close(); try { query?.close(); } catch { /* gone */ } try { abort.abort(); } catch { /* gone */ } try { killTree(child); } catch { /* gone */ } };
   // Who this process is signed in as. The SDK's input is held back until the first send(), so asking now is no turn and
   // spends nothing; the answer is null when Claude Code does not say within 10 s (an old version without accountInfo).

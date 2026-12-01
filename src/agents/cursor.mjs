@@ -11,6 +11,7 @@ import { Turn, spawnAgent, killTree, onProcessEnd } from './live.mjs';
 import { tr } from '../platform/context.mjs';
 import { isModelLimitText, parseReset, untilText } from '../domain/usage/budget.mjs';
 import { guardedRootsNow, appRootsNow, personalRootsNow } from '../domain/security/guard.mjs';
+import { asOldGuard } from '../domain/security/native-modes.mjs';
 
 export const id = 'cursor';
 export const label = 'Cursor';
@@ -144,7 +145,8 @@ const RISKY_ANYWHERE = ['git push', 'git -C * push', 'git remote add', 'git remo
   'gh pr ', 'gh release', 'gh repo', 'gh api', 'gh secret', 'npm publish', 'pnpm publish', 'yarn publish', 'cargo publish', 'twine upload',
   'rm -rf', 'rm -fr', 'taskkill', 'Stop-Process', 'stop-process', 'Invoke-Expression', 'invoke-expression', 'Set-ExecutionPolicy',
   'schtasks', 'Restart-Computer', 'Stop-Computer', 'reg add', 'reg delete', 'diskpart', 'bcdedit', '-EncodedCommand', '-encodedcommand'];
-export function cursorRules(permission, internalDir, { android = false } = {}) {
+export function cursorRules(requested, internalDir, { android = false } = {}) {
+  const permission = asOldGuard(requested);
   // «total» drops the risky-command rules, never the protected folders below (Cursor cannot ask Orb's guard).
   const deny = permission === 'total' ? [] : [...RISKY_SHELL.map((c) => `Shell(${c})`), ...RISKY_ANYWHERE.map((c) => `Shell(*${c}*)`)];
   // adb by hand only with «total» and «Usar mi móvil Android» (the phone itself goes through Orb's tools, which check the chat's grant).
@@ -218,7 +220,7 @@ export function prepareCursorFolder(cwd, { mcpServers = {}, deny = [] } = {}) {
 export function createLive(o) {
   const onEvent = o.onEvent ?? (() => {});
   const log = o.log ?? (() => {});
-  let model = o.model || null; let permission = o.permission ?? 'editar';
+  let model = o.model || null; let permission = asOldGuard(o.permission ?? 'editar');
   let child = null; let turn = null; let closed = false;
   const live = { sessionId: o.resumeId ?? null, caps, pid: null, get busy() { return Boolean(turn && !turn.done); } };
 
@@ -350,7 +352,7 @@ export function createLive(o) {
   live.interrupt = async () => { killTree(child); };
   live.respond = () => false;
   live.setModel = (m) => { model = m || null; };
-  live.setPermission = (p) => { permission = p; };
+  live.setPermission = (p) => { permission = asOldGuard(p); };
   live.close = () => { closed = true; killTree(child); };
   live.isClosed = () => closed;
   return live;

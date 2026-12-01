@@ -10,6 +10,7 @@ import { IS_WIN, firstFile, inPath, npmPrefixes, appDataDirs, userHome, discover
 import { clip } from './common.mjs';
 import { Turn, Approvals, JsonRpcPeer, spawnAgent, killTree, hidingEnvValues, onProcessEnd } from './live.mjs';
 import { decide } from '../domain/security/guard.mjs';
+import { asOldGuard } from '../domain/security/native-modes.mjs';
 import { identityFromCodex } from './identity.mjs';
 import { createGate, hookOutput, unmark } from './codex-gate.mjs';
 import { tr } from '../platform/context.mjs';
@@ -95,7 +96,8 @@ export function mcpArgs(servers) {
 
 // The guard decides every action, so Codex asks for anything that is not plainly safe ("untrusted"); the sandbox keeps
 // writes inside the folder. Read-only conversations cannot write at all; "total" runs without sandbox (still asking the guard).
-function policy(permission) {
+export function policy(requested) {
+  const permission = asOldGuard(requested);
   // read-only also asks Orb's guard (which denies anything that changes something) instead of trusting only the
   // sandbox: this is how a Codex brain coordinates.
   if (permission === 'leer') return { approvalPolicy: 'untrusted', sandbox: 'read-only' };
@@ -246,7 +248,7 @@ export function createLive(o) {
   const onEvent = o.onEvent ?? (() => {});
   const log = hidingEnvValues(o.log ?? (() => {}), o.mcpServers);
   const approvals = new Approvals(onEvent);
-  let permission = o.permission ?? 'editar';
+  let permission = asOldGuard(o.permission ?? 'editar');
   let model = o.model || null;
   let child = null; let peer = null; let threadId = null; let turn = null; let turnId = null; let started = null; let closed = false; let compacting = null; let pendingNote = null;
   const live = { sessionId: o.resumeId ?? null, caps, pid: null, get busy() { return Boolean(turn && !turn.done); } };
@@ -526,7 +528,7 @@ export function createLive(o) {
   live.interrupt = async () => { approvals.clear(); if (threadId && turnId) { try { await peer.request('turn/interrupt', { threadId, turnId }, { timeoutMs: 8000 }); } catch { /* finishing anyway */ } } };
   live.respond = (requestId, decision) => approvals.respond(requestId, decision);
   live.setModel = (m) => { model = m || null; }; // applied on the next turn/start
-  live.setPermission = (p) => { permission = p; };
+  live.setPermission = (p) => { permission = asOldGuard(p); };
   live.close = () => { releaseAll(); gate.close(); if (closed && !child) return; closed = true; approvals.clear(); peer?.close(); killTree(child); };
   // the plan's windows now (the usage panel's «Recargar»), handled as if Codex had sent them.
   live.refreshUsage = async () => {
