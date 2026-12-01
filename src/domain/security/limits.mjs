@@ -8,8 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { translate } from '../../shared/i18n.mjs';
-import { expandEnv } from './guard/shell-text.mjs';
-import { isOrbData, norm, realOf, rootsOf, withFsCache } from './guard/roots.mjs';
+import { expandEnv, winPath } from './guard/shell-text.mjs';
+import { guardedRoots, isOrbData, norm, realOf, rootsOf, withFsCache } from './guard/roots.mjs';
 export const limits = (action) => {
   try { return withFsCache(() => limitsNow(action ?? {})); } catch {
     return { decision: 'deny', reason: action?.lang === 'en' ? 'the guard could not judge it' : 'la guardia no pudo evaluarlo' };
@@ -50,7 +50,7 @@ function candidates(t) {
 }
 // Does the command name core? 0 no, 1 only its logs or skills (a reader may), 2 yes.
 function naming(command, internalDir, cwd) {
-  const roots = rootsOf(internalDir); const all = texts(command, cwd, roots[0]);
+  const roots = [...rootsOf(internalDir), ...guardedRoots]; const all = texts(command, cwd, roots[0]);
   const byText = () => all.some((t) => roots.some((r) => { for (let i = t.indexOf(r); i >= 0; i = t.indexOf(r, i + 1)) if (!/[a-z0-9_.-]/.test(t[i - 1] ?? '') && NAME_END.test(t.slice(i + r.length))) return true; return false; }));
   if (command.length > MAX_TEXT) return byText() ? 2 : 0;
   const found = all.map(candidates); const n = found.reduce((a, f) => a + f.out.size + f.words.length, 0);
@@ -59,7 +59,7 @@ function naming(command, internalDir, cwd) {
   const check = (c) => {
     if (!c || c.length > 520) return; // naming core and then going up (`core\..`) still names it
     for (let j = c.indexOf('\\..', 1); j > 0; j = c.indexOf('\\..', j + 1)) check(c.slice(0, j));
-    if (isOrbData(c, internalDir, cwd)) worst = Math.max(worst, isOrbData(c, internalDir, cwd, { read: ['bitacora', 'skills'] }) ? 2 : 1);
+    if (isOrbData(c, internalDir, cwd, { coreOnly: true })) worst = Math.max(worst, isOrbData(c, internalDir, cwd, { read: ['bitacora', 'skills'], coreOnly: true }) ? 2 : 1);
   };
   for (const { out, words } of found) {
     out.forEach(check);
@@ -80,6 +80,25 @@ function oneReader(command) {
     else paths++;
   }
   return paths === 1;
+}
+// The only shell use of a skill's script: a bare interpreter, the script as its first argument (after -File and the
+// harmless PowerShell options), a real file inside core\skills, and plain arguments that name core only inside that skill.
+function runsSkill(command, internalDir, cwd) {
+  if (/[(){}`$<>|&;\r\n]/.test(command)) return false;
+  const w = (command.trim().match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((x) => x.replace(/^(["'])(.*)\1$/, '$2'));
+  if (!/^(node|python|python3|py|bash|sh|pwsh|powershell)(\.exe)?$/i.test(w[0] ?? '')) return false;
+  let i = 1;
+  if (/^(pwsh|powershell)/i.test(w[0])) {
+    for (; /^-(noprofile|executionpolicy)$/i.test(w[i] ?? ''); i++) if (/^-executionpolicy$/i.test(w[i]) && !/^(bypass|remotesigned)$/i.test(w[++i] ?? '')) return false;
+    if (!/^-file$/i.test(w[i++] ?? '')) return false;
+  }
+  const script = w[i++];
+  if (!script || script.startsWith('-') || /[*?[\]]/.test(script)) return false;
+  const real = norm(realOf(path.resolve(cwd ?? '', winPath(script))));
+  const skills = rootsOf(path.join(internalDir, 'skills')).find((s) => real.startsWith(`${s}\\`));
+  try { if (!skills || !fs.statSync(path.resolve(cwd ?? '', winPath(script))).isFile()) return false; } catch { return false; }
+  const own = `${skills}\\${real.slice(skills.length + 1).split('\\')[0]}`;
+  return w.slice(i).every((a) => { const n = naming(a, internalDir, cwd); return n === 0 || (n === 1 && /^[^=]*$/.test(a) && norm(realOf(path.resolve(cwd ?? '', winPath(a)))).startsWith(`${own}\\`)); });
 }
 // Publishing, by program name at the start of a command (or after ; | & a new line, a wrapper or a shell's quote), so a commit
 // message or a grep that mentions it does not ask. `git push` is not here: the git barrier stops it.
@@ -105,16 +124,16 @@ function limitsNow({ permission = 'editar', tool, kind, command, paths, patterns
   const targets = list(paths); const pats = list(patterns);
   const base = targets[0] ? path.resolve(cwd ?? '', targets[0]) : cwd; // a pattern is relative to the folder searched
   for (const [p, from] of [...targets.map((x) => [x, cwd]), ...pats.map((x) => [x, base])]) {
-    if (!isOrbData(p, internalDir, from, { read })) continue;
-    return deny(T(!read && !isOrbData(p, internalDir, from, { read: ['bitacora'] }) ? 'internalLogs' : !read && !isOrbData(p, internalDir, from, { read: ['skills'] }) ? 'internalSkills' : 'internal'));
+    if (!isOrbData(p, internalDir, from, { read, coreOnly: true })) continue;
+    return deny(T(!read && !isOrbData(p, internalDir, from, { read: ['bitacora'], coreOnly: true }) ? 'internalLogs' : !read && !isOrbData(p, internalDir, from, { read: ['skills'], coreOnly: true }) ? 'internalSkills' : 'internal'));
   }
   if (read && internalDir && (/^(grep|search|glob)$/i.test(name) || String(kind).toLowerCase() === 'search')) {
     const starts = [...targets.map((p) => path.resolve(cwd ?? '', p)), ...pats.map(patternRoot).filter(Boolean).map((p) => path.resolve(base ?? '', p))];
-    if ((starts.length ? starts : [cwd && path.resolve(cwd)]).some((p) => p && holdsCore(p, rootsOf(internalDir)))) return deny(T('searchParent'));
+    if ((starts.length ? starts : [cwd && path.resolve(cwd)]).some((p) => p && holdsCore(p, [...rootsOf(internalDir), ...guardedRoots]))) return deny(T('searchParent'));
   }
   if (!cmd || isOrb) return null;
   const named = internalDir ? naming(cmd, internalDir, cwd) : 0;
-  if (named === 2 || (named === 1 && !oneReader(cmd))) return deny(T(named === 2 ? 'internal' : 'internalLogs'));
+  if (named === 2 || (named === 1 && !oneReader(cmd) && !(!['plan', 'leer'].includes(permission) && runsSkill(cmd, internalDir, cwd)))) return deny(T(named === 2 ? 'internal' : 'internalLogs'));
   if (permission !== 'total' && !userAsked.includes('publish') && publishes(cmd)) return { decision: 'ask', reason: T('publish') };
   return null;
 }

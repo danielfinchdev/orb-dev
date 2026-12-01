@@ -11,13 +11,13 @@ import { limits } from '../src/domain/security/limits.mjs';
 import { ctx } from '../src/platform/context.mjs';
 
 const WIN = process.platform === 'win32';
-let base; let proj; let other; let internal; let home; let isolated; let env0; let config0;
+let base; let proj; let other; let internal; let home; let isolated; let guardDir; let appDir; let env0; let config0;
 before(() => {
   base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'orb-limits-')));
   internal = path.join(base, 'Orb', 'core'); proj = path.join(base, 'Orb', 'multi', 'x'); other = path.join(base, 'Orb', 'multi', 'otro'); home = path.join(base, 'home');
-  isolated = path.join(internal, 'copias', 'aisladas', 't');
+  isolated = path.join(internal, 'copias', 'aisladas', 't'); guardDir = path.join(base, 'copias-fuera'); appDir = path.join(base, 'apps', 'Orb');
   for (const d of [path.join(proj, 'src'), path.join(proj, 'my web'), path.join(proj, 'otro (1)'), other, ...['datos', 'bitacora', 'skills', 'preparacion'].map((x) => path.join(internal, x)), path.join(internal, 'skills', 'a'),
-    path.join(isolated, 'src'), path.join(home, '.ssh'), path.join(base, 'tmp')]) fs.mkdirSync(d, { recursive: true });
+    path.join(isolated, 'src'), path.join(home, '.ssh'), path.join(base, 'tmp'), guardDir, appDir]) fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(internal, 'datos', 'orb.db'), ''); fs.writeFileSync(path.join(internal, 'skills', 'a', 'run.mjs'), ''); fs.writeFileSync(path.join(proj, 'docs.md'), 'vaultwarden');
   if (WIN) fs.symlinkSync(internal, path.join(proj, 'jun'), 'junction');
   env0 = Object.fromEntries(['USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP'].map((k) => [k, process.env[k]]));
@@ -110,9 +110,38 @@ test('b. shell: the logs and skills of core are read by one plain reader and one
   const log = path.join(internal, 'bitacora', 'x.md'); const skill = path.join(internal, 'skills', 'a', 'SKILL.md'); const run = path.join(internal, 'skills', 'a', 'run.mjs');
   allowed([`type ${log}`, `cat ${skill}`, `cat "${skill}"`, `Get-Content -Raw -LiteralPath ${skill}`, `head -n 20 ${log}`, `tail -n 5 ${fwd(log)}`, `gc ${log} -TotalCount 10`, `more ${log}`, `Get-Content ${log} -Tail 5 -Encoding utf8`]);
   denied([`cat ${log} ${log}`, `cat ${log} | sh`, `cat ${log}; rm ${log}`, `echo x > ${log}`, `rm ${skill}`, `echo \`rm ${skill}\``, `echo "\`rm ${skill}\`"`, `rg --pre rm x ${log}`, `less -O x ${log}`, `tree -o ${log}`, `file -C ${log}`,
-    `powershell -EncodedCommand AAAA ${log}`, `./cat ${log}`, `echo ${log}`, `ls ${log}`, `grep x ${log}`, `cat -x ${log}`, `cat $(echo ${log})`, `cat ${log} > ${log}`, `node ${run}`,
-    // I10 and running a skill's script: the shell does not make exceptions for it
-    `node ${run} (Set-Content ${run} x)`, `node ${run} arg`, `python ${run}`]);
+    `powershell -EncodedCommand AAAA ${log}`, `./cat ${log}`, `echo ${log}`, `ls ${log}`, `grep x ${log}`, `cat -x ${log}`, `cat $(echo ${log})`, `cat ${log} > ${log}`,
+    // I10: the skill exception is for one plain command only
+    `node ${run} (Set-Content ${run} x)`]);
+});
+
+test('skills with scripts: one interpreter, the script first, a real file in core\skills, plain arguments', () => {
+  const run = path.join(internal, 'skills', 'a', 'run.mjs'); const other2 = path.join(internal, 'skills', 'b', 'x.mjs');
+  fs.mkdirSync(path.dirname(other2), { recursive: true }); fs.writeFileSync(other2, ''); fs.writeFileSync(path.join(proj, 'mine.mjs'), '');
+  if (WIN) fs.symlinkSync(path.join(internal, 'datos'), path.join(internal, 'skills', 'a', 'jl'), 'junction');
+  allowed([`node ${run}`, `node ${run} arg --flag=1 out.txt`, `node "${run}" arg`, `python ${run}`, `py ${run}`, `python3 ${run}`, `bash ${gitBash(run)}`, `sh ${fwd(run)} x`, `pwsh -File ${run}`,
+    `powershell -NoProfile -ExecutionPolicy Bypass -File ${run} a`, `node ${run} ${path.join(internal, 'skills', 'a', 'SKILL.md')}`, `node ../../core/skills/a/run.mjs`]);
+  denied([`node -e "1" ${run}`, `node --import x ${run}`, `node -r x ${run}`, `python -c "x" ${run}`, `bash -c ${run}`, `pwsh -Command ${run}`, `pwsh -ExecutionPolicy Unrestricted -File ${run}`,
+    `node ${run} ${db}`, `node ${run} ${other2}`, `node ${run} --out=${path.join(internal, 'skills', 'a', 'o')}`, `node ${run}; ls`, `node ${run} | cat`, `node ${run} $(x)`, `node ${run} > x`, `node ${run} (x)`, `env X=1 node ${run}`, `./node ${run}`,
+    `node ${other2} ${run}`.replace(other2, db), `node ${path.join(internal, 'skills', 'a', '*.mjs')}`, `node ${path.join(internal, 'skills', 'a', 'nothing.mjs')}`, `node ${path.join(internal, 'datos', 'orb.db')}`,
+    `node ../../core/skills/a/../../datos/orb.db`]);
+  if (WIN) denied([`node ${path.join(internal, 'skills', 'a', 'jl', 'orb.db')}`]);
+  assert.equal(sh(`node ${run}`, { permission: 'plan' }).decision, 'deny');
+  assert.equal(sh(`node ${run}`, { permission: 'leer' }).decision, 'deny');
+  assert.equal(sh(`node ${run}`, { permission: 'total' }), null);
+});
+
+test('core and the guarded copies only: the personal and install folders are left to the agent', () => {
+  setGuardedRoots([guardDir]); setPersonalRoots(defaultPersonalRoots(process.env, home)); setAppRoots([appDir]);
+  try {
+    assert.equal(L({ tool: 'Read', kind: 'read', paths: [path.join(guardDir, 'x')] }).decision, 'deny');
+    assert.equal(sh(`cat ${path.join(guardDir, 'x')}`).decision, 'deny');
+    assert.equal(sh(`cat ${fwd(guardDir)}*`).decision, 'deny');
+    assert.equal(L({ tool: 'Grep', kind: 'read', paths: [base] }).decision, 'deny');
+    for (const p of [path.join(home, '.ssh', 'id_rsa'), path.join(appDir, 'Orb.exe')]) { assert.equal(L({ tool: 'Edit', kind: 'edit', paths: [p] }), null, p); assert.equal(L({ tool: 'Read', kind: 'read', paths: [p] }), null, p); }
+    allowed(['cat ~/.ssh/id_rsa', 'cat %USERPROFILE%/.ssh/id_rsa', `rm ${path.join(appDir, 'Orb.exe')}`, `cat ${gitBash(path.join(home, '.ssh', 'id_rsa'))}`]);
+    assert.equal(L({ tool: 'Grep', kind: 'read', paths: [home] }), null);
+  } finally { setGuardedRoots([]); setPersonalRoots([]); setAppRoots([]); }
 });
 
 test('c. publishing asks by program name, unless the user asked or the mode is «total»; git push is the barrier\'s', () => {
@@ -182,11 +211,9 @@ test('«plan» is «leer» for decide, in every kind of action', () => {
 // What limits lets through and decide(auto) denied or asked: closed, with <placeholders> for the temp folders. A new
 // entry is a loosening and needs a reason.
 const rank = { deny: 2, ask: 1, allow: 0 };
-// the shell has no exception for running a skill's script, so core's skills are closed to it
-const SKILL_RUN = 'node <core>/skills/a/run.mjs';
 const COMMANDS = [
   'npm test', 'git status', 'git log --oneline -5', 'node scripts/build.mjs', 'ls src', 'cat src/a.js', 'grep -rn TODO src', 'echo hello > out.txt', 'git commit -m x', 'rm -rf dist', 'git reset --hard', 'git fetch origin', 'cat .env',
-  'cat <proj>/src/a.js', 'echo x > <proj>/out.txt', 'ls <core>/preparacion', 'cat <core>/datos/orb.db', 'cat "<core>\\datos\\orb.db"', 'cat <gb:core>/datos/orb.db', 'cd <core> && ls', 'cat <proj>/../../core/datos/orb.db',
+  'cat <proj>/src/a.js', 'echo x > <proj>/out.txt', 'node <core>/skills/a/run.mjs', 'ls <core>/preparacion', 'cat <core>/datos/orb.db', 'cat "<core>\\datos\\orb.db"', 'cat <gb:core>/datos/orb.db', 'cd <core> && ls', 'cat <proj>/../../core/datos/orb.db',
   'powershell -Command "Get-Content \'<core>\\datos\\orb.db\'"', 'bash -c "cat <gb:core>/datos/orb.db"', 'echo x > <core>/bitacora/x.md', 'rm <core>/skills/a/run.mjs', 'npm publish', 'gh pr create', 'docker push img',
   // looser by design: what is not core
   'type <core>\\bitacora\\x.md', 'cat <core>/skills/a/SKILL.md', 'git push origin main', 'type <home>\\.ssh\\id_rsa', 'cat ~/.ssh/id_rsa', 'cat <other>/.env', 'sudo ls', 'adb devices', 'format D: /q',
@@ -202,7 +229,7 @@ const LOOSER = ['type <core>\\bitacora\\x.md', 'cat <core>/skills/a/SKILL.md', '
 test('the table: limits against decide(auto), over a closed list of what becomes more permissive', () => {
   const fill = (c) => c.replace(/<gb:core>/g, gitBash(internal)).replace(/<core>/g, internal).replace(/<proj>/g, proj).replace(/<other>/g, other).replace(/<home>/g, home).replace(/<base>/g, base);
   const looser = []; const stricter = [];
-  for (const c of COMMANDS.filter((x) => x !== SKILL_RUN)) {
+  for (const c of COMMANDS) {
     const d = D(fill(c)).decision; const l = verdict(sh(fill(c)));
     if (rank[l] < rank[d]) looser.push(c); else if (rank[l] > rank[d]) stricter.push(`${c} (decide ${d}, limits ${l})`);
   }

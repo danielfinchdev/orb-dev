@@ -94,9 +94,9 @@ const ids = new Map();
 const idOf = (p) => cached('id', p, idOfNow);
 const idOfNow = (p) => { try { const s = fs.statSync(p, { bigint: true }); return s.ino ? `${s.dev}:${s.ino}` : null; } catch { return null; } };
 const rootId = (r) => { if (!ids.has(r)) { const id = idOf(r); if (!id) return null; ids.set(r, id); } return ids.get(r); };
-function closedById(full, internalDir, read) {
+function closedById(full, internalDir, read, coreOnly) {
   const core = rootId(path.resolve(internalDir));
-  const others = [...guardedAsGiven, ...personalAsGiven, ...(read === true ? [] : appAsGiven)].map(rootId).filter(Boolean);
+  const others = [...guardedAsGiven, ...(coreOnly ? [] : [...personalAsGiven, ...(read === true ? [] : appAsGiven)])].map(rootId).filter(Boolean);
   if (!core && !others.length) return false;
   let at = full; const rest = [];
   for (let i = 0; i < 64; i++) {
@@ -150,7 +150,8 @@ export function setPersonalRoots(list) {
 }
 export const personalRootsNow = () => [...personalAsGiven];
 setPersonalRoots(defaultPersonalRoots());
-export function isOrbData(target, internalDir, cwd, { read = false } = {}) {
+// coreOnly: only core and the guarded copies count (the personal and install folders are left to the agent's own rules).
+export function isOrbData(target, internalDir, cwd, { read = false, coreOnly = false } = {}) {
   if (!internalDir || !target) return false;
   let p = winPath(String(target).trim()).replace(/^~(?=[\\/]|$)/, os.homedir());
   const local = localPath(p);
@@ -161,7 +162,7 @@ export function isOrbData(target, internalDir, cwd, { read = false } = {}) {
   const within = (root) => full === root || full.startsWith(`${root}\\`);
   const root = rootsOf(internalDir).find(within);
   if (root) return !openInCore(full.slice(root.length + 1).split('\\'), read);
-  if (read !== true && appRoots.some(within)) return true;
-  if (guardedRoots.some(within) || personalRoots.some(within)) return true;
-  return closedById(realOf(p), internalDir, read);
+  if (!coreOnly && read !== true && appRoots.some(within)) return true;
+  if (guardedRoots.some(within) || (!coreOnly && personalRoots.some(within))) return true;
+  return closedById(realOf(p), internalDir, read, coreOnly);
 }
