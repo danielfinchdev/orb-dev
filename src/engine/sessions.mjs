@@ -36,7 +36,7 @@ import { rememberModels, modelCatalog, levelsOf, nearestLevel } from './usage/ca
 import { snapshotBeforeTurn, snapshotAfterTurn, dropTurns } from '../domain/conversations/turns.mjs';
 import { dropRescues } from '../domain/conversations/rewind.mjs';
 import { changedFiles, logDirect } from '../domain/journal/journal.mjs';
-import { ATTACH_DIR, placeAttachments as copyAttachments, prepareAttachments } from './host/attachments.mjs';
+import { ATTACH_DIR, kindOf, placeAttachments as copyAttachments, prepareAttachments } from './host/attachments.mjs';
 import { goalAfterTurn, goalFailed, goalSteered, debugOn } from './modes.mjs';
 import { SideChats } from './side.mjs';
 import { Suggester } from './suggest.mjs';
@@ -106,6 +106,14 @@ export function placeAttachments(files, cwd, trusted) {
   const placed = copyAttachments(files, cwd, { trusted });
   if (placed.length) keepOutOfGit(cwd);
   return placed;
+}
+
+// A file that is already inside the chat's attachments folder, as place() describes it.
+function describePlaced(file) {
+  let st; try { st = fs.lstatSync(file); } catch { throw new Error(tr('msg.sessions.noAttachment', { file })); }
+  if (!st.isFile() || st.isSymbolicLink()) throw new Error(tr('msg.sessions.attachNotFile', { file }));
+  const name = path.basename(file);
+  return { path: path.resolve(file), name, kind: kindOf(name), size: st.size };
 }
 
 // The attachments folder (pictures, long instructions for Cursor) never goes into the project's git; nor do the files
@@ -398,8 +406,7 @@ export class Sessions {
     if (!s || s.kind !== 'chat' || this.running.has(id) || !this.queue(id).length || this.accountFor(s).problem) return;
     const hold = this.holds.get(id); if (hold?.timer) clearTimeout(hold.timer);
     this.holds.delete(id); this.clearProblem(id);
-    const next = this.takeQueued(id);
-    if (next) { try { this.send(id, next.text, { images: next.images }); } catch (error) { this.addItem(id, 'error', 'text', error.message); } }
+    this.sendQueued(id);
   }
   // «Esperar»: the held messages go by themselves when the account's limit ends.
   holdWait(id) {
@@ -493,8 +500,12 @@ export class Sessions {
   getLive(s, acc, { taskId, budgetUsd } = {}) {
     const key = this.liveKey(s, acc);
     const existing = this.lives.get(s.id);
-    if (existing && existing.key === key && !existing.live.isClosed?.()) { existing.lastUsed = Date.now(); return existing; }
-    if (existing) this.closeLive(s.id);
+    // a process that was started with less than this turn needs (a push barrier, tools taken away, a bypass it could not
+    // switch to) starts again here; the conversation resumes from the stored cli_session. Never in the middle of a turn.
+    if (existing && !this.running.has(s.id) && existing.live.needsRestart?.()) this.closeLive(s.id);
+    const current = this.lives.get(s.id);
+    if (current && current.key === key && !current.live.isClosed?.()) { current.lastUsed = Date.now(); return current; }
+    if (current) this.closeLive(s.id);
     const a = adapter(s.agent);
     const exe = executable(s.agent);
     const dir = path.join(ctx.paths.runs, s.kind === 'task' && s.task_id ? String(s.task_id) : path.join('conversaciones', s.id));
@@ -518,6 +529,9 @@ export class Sessions {
     entry.live = a.createLive({
       promptDir, secretValues: Object.values(keyEnv),
       exe, cwd: s.cwd, model: s.model, reasoning: s.reasoning, permission: s.permission,
+      // whether the chat may become «Omitir permisos» later (from the PC, with the password): the agent asks for that right
+      // at start, because it cannot be added to a running process
+      mayBeTotal: () => this.get(s.id)?.kind === 'chat',
       resumeId: forkFrom || s.cli_session || null, forkSession: Boolean(forkFrom), newSessionId,
       mcpServers: mcpServersOf(a, s.agent, { taskId, session: s.id, project: s.project || null }), budgetUsd,
       env: { ...accountEnv(acc), ...keyEnv, ORB_AGENT: s.agent, ...(taskId ? { ORB_TASK_ID: String(taskId) } : {}) },
@@ -709,6 +723,19 @@ export class Sessions {
     this.emit('session:queue', { id, queue: this.queue(id) });
     return next;
   }
+  // A taken message goes back to the front when its send fails, so what the user typed is never lost (its pictures were
+  // copied when it was queued and stay where they are).
+  putBack(id, row) {
+    const first = Number(this.board.one('SELECT COALESCE(MIN(position), 1) AS p FROM session_queue WHERE session_id = ?', id).p);
+    this.board.run('INSERT INTO session_queue (session_id, text, images, position, created_at) VALUES (?, ?, ?, ?, ?)', id, row.text, JSON.stringify(row.images ?? []), first - 1, row.created_at ?? now());
+    this.emit('session:queue', { id, queue: this.queue(id) });
+  }
+  // Takes the first queued message and sends it; when the send refuses, the message waits again and the chat says why.
+  sendQueued(id) {
+    const next = this.takeQueued(id); if (!next) return null;
+    try { return this.send(id, next.text, { images: next.images }); }
+    catch (error) { this.putBack(id, next); this.addItem(id, 'error', 'text', error.message); return null; }
+  }
 
   // A message to a conversation: a new turn if it is idle; if it is working, steer it (the agent reads it at its next
   // step) or queue it (sent when the turn ends). mode: 'auto' (steer when the agent can, else queue) | 'steer' | 'queue'.
@@ -865,7 +892,11 @@ export class Sessions {
       chat = this.must(id); s = planOnly ? { ...chat, permission: 'leer' } : chat;
     }
     const a = adapter(s.agent);
-    const attached = placeAttachments(images, s.cwd, this.recordedImages(id, images));
+    // a queued message's pictures were copied into this chat's folder when it was queued: they are not copied again
+    const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+    const own = real(path.join(s.cwd, ATTACH_DIR));
+    const placed = (f) => { const r = own && real(f); return Boolean(r) && (r + path.sep).toLowerCase().startsWith(own.toLowerCase() + path.sep); };
+    const attached = [...placeAttachments(images.filter((f) => !placed(f)), s.cwd, this.recordedImages(id, images)), ...images.filter(placed).map(describePlaced)].filter(Boolean);
     const shown = showUser ? this.addItem(id, 'user', 'text', attached.length ? { text, images: attached.map((f) => f.path) } : text) : null;
     let body = prompt ?? text;
     if (s.kind === 'chat' && debugOn(this.board, id)) body = `${tr('sys.debug.prompt')}
@@ -958,8 +989,7 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
         // a fixed chat whose account cannot take it now keeps its queue: send() would say why and the message would be lost
         const blocked = s.kind === 'chat' && this.queue(id).length ? this.accountFor(this.get(id) ?? s).problem : null;
         if (blocked) { this.addItem(id, 'system', 'status', accountProblemText(blocked)); this.emit('session:account', { id, problem: blocked }); }
-        const next = blocked || waitingMove ? null : this.takeQueued(id);
-        if (next) { try { this.send(id, next.text, { images: next.images }); } catch (error) { this.addItem(id, 'error', 'text', error.message); } }
+        if (!blocked && !waitingMove) this.sendQueued(id);
       }
     }).catch((error) => {
       // send() itself failed (the adapter threw instead of ending the turn): the turn is over all the same, and a task must
@@ -1031,8 +1061,7 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
     this.addItem(id, 'system', 'status', r?.ok ? tr('msg.sessions.compacted') : tr('msg.sessions.compactFailed', { label: a.label }));
     if (!r?.ok) this.log(`compactar ${id}: ${r?.error ?? 'sin respuesta'}`);
     // What was written meanwhile goes now.
-    const next = this.takeQueued(id);
-    if (next) { try { this.send(id, next.text, { images: next.images }); } catch (error) { this.addItem(id, 'error', 'text', error.message); } }
+    this.sendQueued(id);
     return { ok: Boolean(r?.ok), how: r?.ok ? 'compacted' : 'failed' };
   }
 
@@ -1055,7 +1084,8 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
     this.must(id);
     if (this.running.has(id)) return false;
     const next = this.takeQueued(id);
-    this.send(id, next?.text ?? 'Continúa donde lo dejaste.', { images: next?.images ?? [], showUser: Boolean(next) });
+    try { this.send(id, next?.text ?? 'Continúa donde lo dejaste.', { images: next?.images ?? [], showUser: Boolean(next) }); }
+    catch (error) { if (next) this.putBack(id, next); throw error; }
     return true;
   }
 
