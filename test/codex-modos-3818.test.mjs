@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fake } from './helpers.mjs';
 import { createLive, modeSettings, policy } from '../src/agents/codex.mjs';
-import { profileArgs, tomlString, profilePath, envArgs } from '../src/agents/codex-profile.mjs';
+import { profileArgs, tomlString, profilePath, envArgs, deniable } from '../src/agents/codex-profile.mjs';
 import { codexToolCall, nativeHookOutput, patchPaths, MARKERS } from '../src/agents/codex-gate.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-cxm-'));
@@ -306,4 +306,15 @@ test('the hook with a judge that says no or throws: no is a denial, and a throw 
   assert.equal(verdict(await nativeHookOutput(bash, { judge: async () => null, win: true })), 'allow');
   assert.equal((await nativeHookOutput(bash, { judge: async () => null, win: true })).hookSpecificOutput.updatedInput.command, `${MARKERS.powershell}ls`);
   await assert.rejects(nativeHookOutput(bash, { judge: async () => { throw new Error('boom'); } }));
+});
+
+test('a denied path whose parent is missing is denied at the first missing part, so that the Windows sandbox starts', () => {
+  const base = fs.mkdtempSync(path.join(tmp, 'deny-')); fs.mkdirSync(path.join(base, 'core'));
+  const slash = (p) => p.replaceAll(path.sep, '/');
+  assert.equal(deniable(path.join(base, 'core')), path.join(base, 'core'), 'there: as it is');
+  assert.equal(deniable(path.join(base, 'core', 'datos')), path.join(base, 'core', 'datos'), 'only the last part missing: as it is');
+  assert.equal(deniable(path.join(base, 'core', 'a', 'b', 'c')), path.join(base, 'core', 'a'), 'the first missing part');
+  assert.equal(deniable(path.join(path.parse(base).root, 'none', 'x'), () => false), null, 'nothing exists, nothing to deny');
+  const table = profileArgs({ denied: [path.join(base, 'core', 'a', 'b', 'c'), path.join(path.parse(base).root, 'none', 'x')], win: true, exists: (p) => p.startsWith(base) && fs.existsSync(p) }).find((a) => a.startsWith('permissions.orb_read.filesystem='));
+  assert.equal(table, `permissions.orb_read.filesystem={"${slash(path.join(base, 'core', 'a'))}"="deny"}`);
 });

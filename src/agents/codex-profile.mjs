@@ -1,6 +1,7 @@
 // The permissions profiles Orb gives Codex through the command line (nothing is written to the user's config): a
 // profile is a built-in base (workspace or read-only) plus a deny entry for each closed folder, so that no program a
 // command starts can read or change them, and, in «Automático» only, the network. They are named here and chosen per turn.
+import fs from 'node:fs';
 import path from 'node:path';
 
 export const PROFILE_OF = Object.freeze({ auto: 'orb_auto', editar: 'orb_edit', preguntar: 'orb_read', plan: 'orb_read', leer: 'orb_read' });
@@ -12,10 +13,19 @@ export const tomlString = (text) => `"${String(text).replace(/[\\"\u0000-\u001f\
 // A folder as Codex's profile names it: absolute, forward slashes, no trailing slash.
 export const profilePath = (dir) => path.resolve(String(dir)).replace(/\\/g, '/').replace(/(?<=.)\/+$/, '');
 
+// Windows' sandbox refuses to start («0x80070003») when the folder that holds a denied path does not exist, and then Codex
+// opens no conversation at all. The first missing part is denied instead: nothing is there yet, and nothing can be made
+// there. → null when the drive itself is missing.
+export function deniable(dir, exists = fs.existsSync) {
+  let at = path.resolve(String(dir)), up = path.dirname(at);
+  while (!exists(up)) { if (up === path.dirname(up)) return null; at = up; up = path.dirname(at); }
+  return at;
+}
+
 // The -c overrides for the three profiles and the sandbox of Windows («mxc» needs no installation and no administrator).
 // `denied` are the closed folders; each profile is told to deny all of them.
-export function profileArgs({ denied = [], win = process.platform === 'win32' } = {}) {
-  const deny = [...new Set(denied.filter((d) => typeof d === 'string' && d).map(profilePath))];
+export function profileArgs({ denied = [], win = process.platform === 'win32', exists = fs.existsSync } = {}) {
+  const deny = [...new Set(denied.filter((d) => typeof d === 'string' && d).map((d) => deniable(d, exists)).filter(Boolean).map(profilePath))];
   const table = deny.length ? `{${deny.map((d) => `${tomlString(d)}="deny"`).join(',')}}` : null;
   const args = win ? ['-c', 'windows.sandbox="mxc"'] : [];
   for (const [id, base, network] of [['orb_auto', ':workspace', true], ['orb_edit', ':workspace', false], ['orb_read', ':read-only', false]]) {
