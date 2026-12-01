@@ -9,6 +9,7 @@
 import { ctx, tr } from '../../platform/context.mjs';
 import { localeOf } from '../../shared/i18n.mjs';
 import { localDay, ownerTz } from '../../shared/tz.mjs';
+import { HEAVY_FAMILY, classifyModels } from '../../shared/model-facts.mjs';
 import { isRailOn } from '../rules/rails.mjs';
 import { account as findAccount, accounts, accountsOf, usableAccounts, signedOut } from './accounts.mjs';
 
@@ -36,10 +37,16 @@ const rules = (id, board = null) => {
   if (!f) return base;
   return { ...base, maxTasks: Math.max(1, Math.round(base.maxTasks * f)), maxHeavy: NO_HEAVY.has(plan) ? 0 : Math.round(base.maxHeavy * f), plan };
 };
-// Models that use the quota faster: the agent's heavyModels and any of a known heavy family (Opus, Fable, Pro…), so
-// a model Orb picks by its full name (claude-opus-5-5) counts as heavy too, not only the alias «opus».
-export const HEAVY_FAMILY = /opus|fable|(^|[-_.])pro($|[-_.])|ultra|max\b|xhigh|o3\b|o1\b/i;
-const isHeavy = (id, model) => Boolean(model && (rules(id).heavyModels.includes(model) || HEAVY_FAMILY.test(model)));
+
+// Models that use the quota faster: the agent's heavyModels, any of a known heavy family (Opus, Fable, Pro…), so a model
+// Orb picks by its full name (claude-opus-5-5) counts as heavy too, and the ones the agent itself declares as its most
+// capable (Codex's Astra), read from the list it reported.
+export { HEAVY_FAMILY };
+function declaredHeavy(board, id) {
+  const list = board?.settingJson?.(`models:${id}`) ?? board?.settingJson?.(`models:${agentOf(id)}`);
+  return Array.isArray(list) ? new Set(classifyModels(agentOf(id), list).filter((m) => m.tier === 'heavy').map((m) => m.id)) : new Set();
+}
+const isHeavy = (id, model, declared = null) => Boolean(model && (rules(id).heavyModels.includes(model) || HEAVY_FAMILY.test(model) || declared?.has(model)));
 
 // Optional per-task spending cap for Claude (--max-budget-usd), only when the user sets one.
 export function taskBudgetUsd(agent, model) {
@@ -55,7 +62,8 @@ function windowUsage(board, id) {
   const since = new Date(Date.now() - budgetConfig().windowHours * 3_600_000).toISOString();
   const rows = board.all(`SELECT json_extract(detail, '$.model') AS model FROM events
     WHERE kind = 'task.launch_options' AND at >= ? AND json_valid(detail) AND COALESCE(json_extract(detail, '$.account'), json_extract(detail, '$.agent')) = ?`, since, id);
-  return { tasks: rows.length, heavy: rows.filter((r) => isHeavy(id, r.model)).length };
+  const declared = declaredHeavy(board, id);
+  return { tasks: rows.length, heavy: rows.filter((r) => isHeavy(id, r.model, declared)).length };
 }
 
 export function cooldownUntil(board, id) {
@@ -192,11 +200,11 @@ export function modelName(board, id, model) {
 // own turns use this one, since its answers are not task launches.
 export function usageBrake(board, id) {
   const real = realRate(board, id);
-  if (isRailOn('freno-uso') && real?.utilization != null && real.utilization >= budgetConfig().stopAt) return { ok: false, resetAt: real.resetAt ?? undefined, reason: tr('msg.budget.realUsed', { name: nameOf(id), pct: Math.round(real.utilization * 100), reset: real.resetAt ? tr('msg.budget.realUsedReset', { time: hhmm(real.resetAt) }) : '' }) };
+  if (isRailOn('freno-uso') && real?.utilization != null && real.utilization >= budgetConfig().stopAt) return { ok: false, kind: windowMinutes(real.window) === 10080 ? 'weekly' : 'window', pct: Math.round(real.utilization * 100), resetAt: real.resetAt ?? undefined, reason: tr('msg.budget.realUsed', { name: nameOf(id), pct: Math.round(real.utilization * 100), reset: real.resetAt ? tr('msg.budget.realUsedReset', { time: hhmm(real.resetAt) }) : '' }) };
   // The weekly window of the whole account stops earlier than the 5-hour one: a week cannot be won back by waiting a few hours.
   // A window of one model (seven_day_opus, seven_day_<any model name>…) is excluded, as recordRate does.
   const weekly = !isRailOn('freno-semanal') ? null : rateWindows(board, id).find((w) => w.utilization != null && windowMinutes(w.window) === 10080 && !/^seven_day_/.test(String(w.window)) && w.utilization >= budgetConfig().weeklyStopAt);
-  if (weekly) return { ok: false, paused: weekly.resetAt ?? undefined, reason: tr('msg.budget.realUsed', { name: nameOf(id), pct: Math.round(weekly.utilization * 100), reset: weekly.resetAt ? tr('msg.budget.realUsedReset', { time: untilText(weekly.resetAt) }) : '' }) };
+  if (weekly) return { ok: false, kind: 'weekly', pct: Math.round(weekly.utilization * 100), paused: weekly.resetAt ?? undefined, reason: tr('msg.budget.realUsed', { name: nameOf(id), pct: Math.round(weekly.utilization * 100), reset: weekly.resetAt ? tr('msg.budget.realUsedReset', { time: untilText(weekly.resetAt) }) : '' }) };
   return null;
 }
 
@@ -213,7 +221,7 @@ export function canLaunch(board, id, model) {
   if (!isRailOn('tope-5h')) return { ok: true, reason: '' };
   const r = rules(id, board); const used = windowUsage(board, id); const h = budgetConfig().windowHours;
   if (used.tasks >= r.maxTasks) return { ok: false, reason: tr('msg.budget.maxTasks', { name: nameOf(id), tasks: used.tasks, h, max: r.maxTasks }) };
-  if (isHeavy(id, model) && used.heavy >= r.maxHeavy) return { ok: false, reason: tr('msg.budget.maxHeavy', { name: nameOf(id), heavy: used.heavy, h, max: r.maxHeavy }) };
+  if (isHeavy(id, model, declaredHeavy(board, id)) && used.heavy >= r.maxHeavy) return { ok: false, reason: tr('msg.budget.maxHeavy', { name: nameOf(id), heavy: used.heavy, h, max: r.maxHeavy }) };
   return { ok: true, reason: '' };
 }
 

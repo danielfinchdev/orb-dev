@@ -1034,7 +1034,7 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
         else this.addItem(id, 'system', 'status', tr('msg.sessions.cannotResume', { label: a.label }));
       } else if (!failed && this.board.settingJson(`chatresume:${id}`)) this.board.settingJson(`chatresume:${id}`, null);
       // A failure we recognise (no login, plan, model, network…) is explained with what to do.
-      if (failed && !onFinish) { const why = explainFailure(a.label, result.final, ctx.config.language); if (why) this.addItem(id, 'system', 'status', `${why.reason[0].toUpperCase()}${why.reason.slice(1)}. ${why.advice}`); }
+      if (failed && !onFinish) { const why = explainFailure(a.label, result.final, ctx.config.language, { model: this.get(id)?.model }); if (why) this.addItem(id, 'system', 'status', `${why.reason[0].toUpperCase()}${why.reason.slice(1)}. ${why.advice}`); }
       if (run.stopped && !run.timedOut) this.addItem(id, 'system', 'status', tr('msg.sessions.stopped'));
       const limited = Boolean(result.limit);
       this.update(id, { status: limited ? 'limited' : failed ? 'error' : 'idle' });

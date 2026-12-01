@@ -203,12 +203,13 @@ export function collabResult(item) {
 }
 
 // the answer of app-server's model/list as the brain selector wants it: the models Codex shows (hidden ones are left
-// out), with their own names, and which one Codex uses when none is chosen.
+// out), with their own names and words (its description and, for an older one, the model that replaces it), and which
+// one Codex uses when none is chosen.
 export function codexModels(r) {
   const rows = Array.isArray(r?.data) ? r.data : Array.isArray(r?.models) ? r.models : [];
   // the reasoning levels each model takes (supportedReasoningEfforts: strings or { reasoningEffort }).
   const effortsOf = (m) => { const list = (Array.isArray(m.supportedReasoningEfforts) ? m.supportedReasoningEfforts : []).map((e) => (typeof e === 'string' ? e : e?.reasoningEffort)).filter((e) => ['minimal', 'low', 'medium', 'high', 'xhigh'].includes(e)); return list.length ? { efforts: [...new Set(list)] } : {}; };
-  return rows.filter((m) => m && !m.hidden).map((m) => ({ id: m.model ?? m.id, label: m.displayName || m.model || m.id, ...(m.isDefault ? { default: true } : {}), ...effortsOf(m) })).filter((m) => m.id);
+  return rows.filter((m) => m && !m.hidden).map((m) => ({ id: m.model ?? m.id, label: m.displayName || m.model || m.id, ...(m.isDefault ? { default: true } : {}), ...(typeof m.description === 'string' && m.description ? { description: m.description } : {}), ...(typeof m.upgrade === 'string' && m.upgrade ? { upgrade: m.upgrade } : {}), ...effortsOf(m) })).filter((m) => m.id);
 }
 
 // the models of this Codex before any conversation: a short app-server (no thread, no prompt, nothing is spent) asked

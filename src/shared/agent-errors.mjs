@@ -22,8 +22,14 @@ const RULES = [
 ];
 
 // output: what the agent printed (final answer + error output). Returns null when there is nothing recognisable.
-export function explainFailure(who, output, lang = 'es') {
+// model: the one a chat asked for; a rejected model is then named, and the advice is about the chat's selector (Orb never
+// switches to another model on its own).
+export function explainFailure(who, output, lang = 'es', { model = null } = {}) {
   const text = String(output ?? '');
-  for (const rule of RULES) if (rule.re.test(text)) return { kind: rule.kind, reason: translate(lang, rule.text, { who }), advice: translate(lang, rule.advice, { who }) };
+  for (const rule of RULES) {
+    if (!rule.re.test(text)) continue;
+    if (rule.kind === 'model' && model) return { kind: rule.kind, reason: translate(lang, 'msg.agent.modelNamedText', { who, model }), advice: translate(lang, 'msg.agent.modelChatAdvice', { who, model }) };
+    return { kind: rule.kind, reason: translate(lang, rule.text, { who }), advice: translate(lang, rule.advice, { who }) };
+  }
   return null;
 }

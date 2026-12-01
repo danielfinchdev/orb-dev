@@ -30,6 +30,7 @@ import phoneEngine from './en/phone-engine.mjs';
 import master from './en/master.mjs';
 import uninstall from './en/uninstall.mjs';
 import cuentasUi from './en/cuentas-ui.mjs';
+import modelos from './en/modelos.mjs';
 import modos from './en/modos.mjs';
 import ola1 from './en/ola1.mjs';
 import mensajeria from './en/mensajeria.mjs';
@@ -81,6 +82,7 @@ export default {
   ...master,
   ...uninstall,
   ...cuentasUi,
+  ...modelos,
   ...modos,
   ...ola1,
   ...mensajeria,
