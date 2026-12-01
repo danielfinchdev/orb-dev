@@ -1,11 +1,12 @@
 // what the chat runs on, chosen under the message box: the brain (agent + model, one list grouped by agent), the
 // reasoning and, for a direct chat, the permissions. A bubble warns when the account's usage runs high.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BookOpen, Check, ChevronDown, ChevronRight, Flame, Lightbulb, Star, X } from 'lucide-react';
 import { AgentIcon } from './agent-icon.jsx';
 import { Button } from './ui/button.jsx';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuLabel, BubbleTip } from './ui/overlay.jsx';
 import { ModelGuide } from './model-guide.jsx';
+import { BrainSearch, Consumption, isNarrow, modelDescription } from './brain-search.jsx';
 import { form } from './dialogs.jsx';
 import { call, getState, useStore } from '@/lib/store.js';
 import { notify } from '@/lib/notify.js';
@@ -17,6 +18,7 @@ import { useFavoriteBrains, toggleFavoriteBrain } from '@/lib/favorite-brains.js
 import { isFavorite } from '../../shared/favorite-brains.mjs';
 import { markOf } from '../../shared/account-marks.mjs';
 import { REASONING_LEVELS, USUAL_LEVELS, knownLevels, nearestLevel } from '../../shared/reasoning-levels.mjs';
+import { filterModels, typedModel } from '../../shared/model-facts.mjs';
 
 // The installed agents with their models (engine: models.catalog), read again when the settings change. The
 // same catalog stays the same object (the memoised blocks of a direct conversation compare it by reference, and the app's
@@ -122,9 +124,7 @@ export function BrainPicker({ catalog, value, onChange, className }) {
       </BubbleTip>
       {/* closing the menu does not put the focus back on its button: that opened the bubble, which then covered
           the project picker next to it. */}
-      <DropdownMenuContent align="start" className="max-h-[60vh] w-72 overflow-y-auto" onCloseAutoFocus={(e) => e.preventDefault()}>
-        {!catalog?.length ? <div className="text-muted-foreground px-2 py-1.5 text-xs">{t('brain.none')}</div> : <><BrainFavorites catalog={catalog} value={value} onChange={onChange} /><BrainGroups catalog={catalog} value={value} onChange={onChange} /></>}
-      </DropdownMenuContent>
+      <BrainMenuContent catalog={catalog} value={value} onChange={onChange} align="start" />
     </DropdownMenu>
   );
 }
@@ -153,34 +153,77 @@ function BrainFavorites({ catalog, value, onChange }) {
   </>);
 }
 
+// The account a pick sends: 'auto' for the «Automática» group and for an agent with one account (the chat then follows the
+// agent's accounts, never one fixed by accident); an account group sends its own.
+const accountFor = (a, value, acc) => (acc === AUTO ? AUTO : acc?.id ?? (accountsOfAgent(a).length > 1 && value.agent === a.id && value.account && value.account !== AUTO ? value.account : AUTO));
+// Is this brain the one in use? (acc: the account group the row is in; null outside them)
+const isOn = (a, value, id, acc) => value.agent === a.id && (value.model ?? '') === id && (!acc || (acc === AUTO ? !value.account || value.account === AUTO : value.account === acc.id));
+// the search box keeps the focus while the pointer crosses the rows (the menu would move it to the row under it)
+const keepFocus = (e) => { if (document.activeElement?.matches?.('[data-testid=brain-search]')) e.preventDefault(); };
+
+// One model of the list: its name, what it is for (two lines, never cut), how much of the plan it uses, the flame of the heavy
+// ones and the tick of the one in use. kind: 'rec' (under «Recomendados») and 'find' (a search result) also name the agent.
+function ModelItem({ a, m, value, onChange, acc = null, kind = null }) {
+  const t = useT();
+  const locale = useLocale();
+  const withAgent = Boolean(kind);
+  const on = isOn(a, value, m.id, acc);
+  const desc = modelDescription(a, m, t);
+  return (
+    <DropdownMenuItem onSelect={() => onChange({ agent: a.id, model: m.id, account: accountFor(a, value, acc) })} onPointerMove={keepFocus} onPointerLeave={keepFocus} data-brain-row className={cn('items-start', m.limitedUntil && 'opacity-55')}
+      data-testid={`brain-${acc === AUTO ? `${a.id}-auto` : acc?.id ?? a.id}-${m.id || 'default'}${kind ? `-${kind}` : ''}`}>
+      {withAgent ? <AgentIcon agent={a.id} className="mt-1 ml-5 size-3.5" /> : null}
+      {/* each model says what it is for and how much it uses, so no one has to know the names. */}
+      <span className={cn('grid min-w-0 flex-1 gap-0.5', !withAgent && 'pl-5')}>
+        <span className="truncate">{withAgent ? `${a.label} · ` : ''}{labelOf(a, m, t)}</span>
+        {desc ? <span className="text-muted-foreground text-micro leading-snug whitespace-normal">{desc}</span> : null}
+        {m.limitedUntil ? <span className="text-warning-ink text-micro leading-tight whitespace-normal">{t('brain.noUsage', { when: untilShort(m.limitedUntil, locale) })}</span> : null}
+      </span>
+      {m.tier ? <Consumption tier={m.tier} /> : null}
+      {m.heavy ? <Flame className="text-warning! mt-0.5 size-3.5" aria-label={t('brain.heavy')} /> : null}
+      {on ? <Check className="text-primary-text! mt-0.5" /> : null}
+    </DropdownMenuItem>
+  );
+}
+
+// The models of one group: the main ones, the one in use even if it is an older one (or a name the user typed), and a
+// «Más modelos (n)» row that opens the rest in place; it stays open while the menu is.
+function ModelList({ a, models, value, onChange, acc = null, more, onMore, moreId }) {
+  const t = useT();
+  const picked = (m) => isOn(a, value, m.id, acc);
+  const main = models.filter((m) => !m.id || m.main !== false || picked(m));
+  const rest = models.filter((m) => m.id && m.main === false && !picked(m));
+  const here = value.agent === a.id && (!acc || (acc === AUTO ? !value.account || value.account === AUTO : value.account === acc.id));
+  // a model typed in the search box is not in any list: it still shows, so the one in use is always in sight
+  const typed = here && value.model && !models.some((m) => m.id === value.model) ? { id: value.model, label: modelLabel([a], a.id, value.model), typed: true } : null;
+  return (<>
+    {main.map((m) => <ModelItem key={m.id || 'default'} a={a} m={m} value={value} onChange={onChange} acc={acc} />)}
+    {typed ? <ModelItem a={a} m={typed} value={value} onChange={onChange} acc={acc} /> : null}
+    {rest.length ? <>
+      <DropdownMenuItem onSelect={(e) => { e.preventDefault(); onMore(moreId); }} aria-expanded={Boolean(more[moreId])} className="text-muted-foreground text-xs" data-testid={`brain-more-${moreId}`}>
+        <ChevronRight className={cn('ml-5 size-3.5 transition-transform motion-reduce:transition-none', more[moreId] && 'rotate-90')} />{t('brain.more', { n: rest.length })}
+      </DropdownMenuItem>
+      {more[moreId] ? <div className="animate-in fade-in slide-in-from-top-1 motion-reduce:animate-none">{rest.map((m) => <ModelItem key={m.id} a={a} m={m} value={value} onChange={onChange} acc={acc} />)}</div> : null}
+    </> : null}
+  </>);
+}
+
+// The models an agent offers for this brain, or just its default when it lists none.
+const modelsFor = (a, value, t, account = value.agent === a.id && value.account !== AUTO ? value.account : null) => {
+  const own = usableFirst(modelsOf(a, account));
+  return own.length ? own : [{ id: '', label: t('brain.defaultOf', { agent: a.label }) }];
+};
+
 // the list folded, so it stays short: «Recomendados» first (the assistant's Claude models and Codex's usual one),
 // then one group per agent; one group open at a time. The group of the brain in use says which model it is.
 function BrainGroups({ catalog, value, onChange }) {
   const t = useT();
   const locale = useLocale();
   const [open, setOpen] = useState(null);
-  const list = (a) => { const own = usableFirst(modelsOf(a, value.agent === a.id && value.account !== AUTO ? value.account : null)); return own.length ? own : [{ id: '', label: t('brain.defaultOf', { agent: a.label }) }]; };
+  const [more, setMore] = useState({});
+  const onMore = (id) => setMore((s) => ({ ...s, [id]: !s[id] }));
   const hide = useHideHelp();
-  const recommended = hide ? [] : catalog.flatMap((a) => list(a).filter((m) => m.recommended).map((m) => ({ a, m })));
-  // acc: the account of a group of its own (an agent with several accounts). The «Automática» group and an agent with one
-  // account send 'auto': the chat then follows the agent's accounts, never one fixed by accident.
-  const item = (a, m, key, withAgent, acc = null) => {
-    const account = acc === AUTO ? AUTO : acc?.id ?? (accountsOfAgent(a).length > 1 && value.agent === a.id && value.account && value.account !== AUTO ? value.account : AUTO);
-    const on = value.agent === a.id && (value.model ?? '') === m.id && (!acc || (acc === AUTO ? !value.account || value.account === AUTO : value.account === acc.id));
-    return (
-      <DropdownMenuItem key={key} onSelect={() => onChange({ agent: a.id, model: m.id, account })} className={cn(m.limitedUntil && 'opacity-55')} data-testid={`brain-${acc === AUTO ? `${a.id}-auto` : acc?.id ?? a.id}-${m.id || 'default'}${withAgent ? '-rec' : ''}`}>
-        {withAgent ? <AgentIcon agent={a.id} className="ml-5 size-3.5" /> : null}
-        {/* each model says what it is for (fast, balanced, most capable), so no one has to know the names. */}
-        <span className={cn('grid min-w-0 flex-1', !withAgent && 'pl-5')}>
-          <span className="truncate">{withAgent ? `${a.label} · ` : ''}{labelOf(a, m, t)}</span>
-          {m.limitedUntil ? <span className="text-warning-ink truncate text-micro leading-tight">{t('brain.noUsage', { when: untilShort(m.limitedUntil, locale) })}</span>
-            : m.tier ? <span className="text-muted-foreground truncate text-micro leading-tight">{t(`brain.tier.${m.tier}`)}</span> : null}
-        </span>
-        {m.heavy ? <Flame className="text-warning! size-3.5" aria-label={t('brain.heavy')} /> : null}
-        {on ? <Check className="text-primary-text!" /> : null}
-      </DropdownMenuItem>
-    );
-  };
+  const recommended = hide ? [] : catalog.flatMap((a) => modelsFor(a, value, t).filter((m) => m.recommended).map((m) => ({ a, m })));
   const header = (id, icon, label, note, sub = null) => (
     <DropdownMenuItem onSelect={(e) => { e.preventDefault(); setOpen((o) => (o === id ? null : id)); }} aria-expanded={open === id} className="text-control font-medium" data-testid={`brain-group-${id}`}>
       <ChevronRight className={cn('size-3.5 transition-transform', open === id && 'rotate-90')} />{icon}
@@ -191,7 +234,7 @@ function BrainGroups({ catalog, value, onChange }) {
   return (<>
     {recommended.length ? <>
       {header('rec', <Star className="text-warning! size-3.5" />, t('brain.recommended'))}
-      {open === 'rec' ? recommended.map(({ a, m }) => item(a, m, `rec-${a.id}-${m.id}`, true)) : null}
+      {open === 'rec' ? recommended.map(({ a, m }) => <ModelItem key={`rec-${a.id}-${m.id}`} a={a} m={m} value={value} onChange={onChange} kind="rec" />) : null}
       <DropdownMenuSeparator />
     </> : null}
     {catalog.map((a) => {
@@ -199,12 +242,12 @@ function BrainGroups({ catalog, value, onChange }) {
       // mark and usage; an account that cannot take work is listed dimmed with the reason and cannot be picked.
       const all = accountsOfAgent(a);
       if (all.length > 1) {
-        const autoModels = usableFirst(modelsOf(a, null)); const autoList = autoModels.length ? autoModels : [{ id: '', label: t('brain.defaultOf', { agent: a.label }) }];
+        const autoList = modelsFor(a, value, t, null);
         const autoNow = value.agent === a.id && (!value.account || value.account === AUTO) ? autoList.find((m) => m.id === (value.model ?? '')) : null;
         return (
           <div key={a.id}>
             {header(`${a.id}:auto`, <AgentIcon agent={a.id} className="size-3.5" />, `${a.label} · ${t('acct.auto')}`, autoNow ? labelOf(a, autoNow, t) : null, t('acct.autoNote'))}
-            {open === `${a.id}:auto` ? autoList.map((m) => item(a, m, `${a.id}-auto-${m.id || 'default'}`, false, AUTO)) : null}
+            {open === `${a.id}:auto` ? <ModelList a={a} models={autoList} value={value} onChange={onChange} acc={AUTO} more={more} onMore={onMore} moreId={`${a.id}:auto`} /> : null}
             {all.map((acc) => {
               if (acc.state !== 'ok') return (
                 <DropdownMenuItem key={acc.id} disabled className="text-control font-medium opacity-55" data-testid={`brain-group-${acc.id}`} data-state={acc.state}>
@@ -212,28 +255,80 @@ function BrainGroups({ catalog, value, onChange }) {
                   <span className="grid min-w-0 flex-1"><span className="truncate">{acc.label}</span><span className="text-muted-foreground truncate text-micro leading-tight font-normal">{acc.reason}</span></span>
                 </DropdownMenuItem>
               );
-              const own = usableFirst(modelsOf(a, acc.id)); const models = own.length ? own : [{ id: '', label: t('brain.defaultOf', { agent: acc.label }) }];
+              const models = modelsFor({ ...a, label: acc.label }, value, t, acc.id);
               const current = value.agent === a.id && value.account === acc.id ? models.find((m) => m.id === (value.model ?? '')) : null;
               const sub = acc.limitedUntil ? t('acct.limitUntil', { when: untilShort(acc.limitedUntil, locale) }) : acc.usage != null ? t('acct.used', { pct: Math.round(acc.usage * 100) }) : null;
               return (
                 <div key={acc.id}>
                   {header(acc.id, <AccountTag acc={acc} />, acc.label, current ? labelOf(a, current, t) : null, sub)}
-                  {open === acc.id ? models.map((m) => item(a, m, `${acc.id}-${m.id || 'default'}`, false, acc)) : null}
+                  {open === acc.id ? <ModelList a={a} models={models} value={value} onChange={onChange} acc={acc} more={more} onMore={onMore} moreId={acc.id} /> : null}
                 </div>
               );
             })}
           </div>
         );
       }
-      const current = value.agent === a.id ? list(a).find((m) => m.id === (value.model ?? '')) : null;
+      const models = modelsFor(a, value, t);
+      const current = value.agent === a.id ? models.find((m) => m.id === (value.model ?? '')) : null;
       return (
         <div key={a.id}>
           {header(a.id, <AgentIcon agent={a.id} className="size-3.5" />, a.label, current ? labelOf(a, current, t) : null)}
-          {open === a.id ? list(a).map((m) => item(a, m, m.id || 'default', false)) : null}
+          {open === a.id ? <ModelList a={a} models={models} value={value} onChange={onChange} more={more} onMore={onMore} moreId={a.id} /> : null}
         </div>
       );
     })}
   </>);
+}
+
+// What the search box finds: every model of every agent whose name, id, description or agent matches, and, when none does,
+// a row per agent to use the typed text as the model's name (the agent says at the start if it does not have it).
+function BrainResults({ catalog, value, onChange, query }) {
+  const t = useT();
+  const typed = typedModel(query);
+  const found = catalog.map((a) => ({ a, list: filterModels(modelsFor(a, value, t).map((m) => ({ ...m, keywords: `${a.label} ${modelDescription(a, m, t) ?? ''}` })), query) })).filter((g) => g.list.length);
+  return (<>
+    {found.map(({ a, list }) => (
+      <div key={a.id}>
+        <DropdownMenuLabel>{a.label}</DropdownMenuLabel>
+        {list.map((m) => <ModelItem key={m.id || 'default'} a={a} m={m} value={value} onChange={onChange} kind="find" />)}
+      </div>
+    ))}
+    {found.length ? null : <>
+      <div className="text-muted-foreground px-2 py-1.5 text-xs" role="status">{t('brain.noMatch')}</div>
+      {typed ? catalog.map((a) => (
+        <DropdownMenuItem key={a.id} onSelect={() => onChange({ agent: a.id, model: typed, account: accountFor(a, value, null) })} onPointerMove={keepFocus} onPointerLeave={keepFocus} data-brain-row data-testid={`brain-use-${a.id}`}>
+          <AgentIcon agent={a.id} className="size-3.5" />
+          <span className="grid min-w-0 flex-1"><span className="truncate">{t('brain.useTyped', { text: typed, agent: a.label })}</span><span className="text-muted-foreground text-micro leading-tight whitespace-normal">{t('brain.useTypedNote')}</span></span>
+        </DropdownMenuItem>
+      )) : null}
+    </>}
+  </>);
+}
+
+// The menu of a brain: the search box on top, then the favourites and the groups (or, while typing, what was found),
+// then whatever the caller adds (the reasoning levels). The box has the focus when it opens, except on a phone.
+export function BrainMenuContent({ catalog, value, onChange, children, className, ...props }) {
+  const t = useT();
+  const [query, setQuery] = useState('');
+  const input = useRef(null);
+  const narrow = isNarrow();
+  // Esc clears the box first and closes the menu the next time; ArrowUp on the first row goes back to the box.
+  const escape = (e) => { if (query) { e.preventDefault(); setQuery(''); input.current?.focus(); } };
+  const keys = (e) => {
+    if (e.key !== 'ArrowUp' || e.target === input.current) return;
+    const first = e.currentTarget.querySelector('[role=menuitem]:not([data-disabled])');
+    if (first === e.target) { e.preventDefault(); input.current?.focus(); }
+  };
+  return (
+    <DropdownMenuContent {...props} className={cn('max-h-[60vh] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto', className)} onCloseAutoFocus={(e) => e.preventDefault()} onEscapeKeyDown={escape} onKeyDown={keys}
+      onOpenAutoFocus={(e) => { if (!narrow) { e.preventDefault(); input.current?.focus(); } }}>
+      {!catalog?.length ? <div className="text-muted-foreground px-2 py-1.5 text-xs">{t('brain.none')}</div> : <>
+        <BrainSearch inputRef={input} query={query} onQuery={setQuery} />
+        {query.trim() ? <BrainResults catalog={catalog} value={value} onChange={onChange} query={query} /> : <><BrainFavorites catalog={catalog} value={value} onChange={onChange} /><BrainGroups catalog={catalog} value={value} onChange={onChange} /></>}
+      </>}
+      {children}
+    </DropdownMenuContent>
+  );
 }
 
 export { REASONING_LEVELS };
@@ -394,11 +489,10 @@ export function BrainChip({ catalog, value, onChange, onReasoning, className }) 
           </button>
         </DropdownMenuTrigger>
       </BubbleTip>
-      <DropdownMenuContent align="end" side="top" className="max-h-[70vh] w-72 overflow-y-auto" onCloseAutoFocus={(e) => e.preventDefault()} data-testid="reasoning-menu">
-        {!catalog?.length ? <div className="text-muted-foreground px-2 py-1.5 text-xs">{t('brain.none')}</div> : <><BrainFavorites catalog={catalog} value={value} onChange={onChange} /><BrainGroups catalog={catalog} value={value} onChange={onChange} /></>}
+      <BrainMenuContent catalog={catalog} value={value} onChange={onChange} align="end" side="top" className="max-h-[70vh]" data-testid="reasoning-menu">
         <DropdownMenuSeparator />
         <ReasoningTail list={list} current={current} onReasoning={onReasoning} />
-      </DropdownMenuContent>
+      </BrainMenuContent>
     </DropdownMenu>
   );
 }

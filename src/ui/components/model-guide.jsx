@@ -12,6 +12,9 @@ import { useT } from '@/lib/i18n.js';
 const LEVELS = [['simple', Feather], ['normal', Scale], ['complejo', Rocket]];
 const TIERS = ['light', 'balanced', 'heavy'];
 
+// why the most capable model was not chosen (the engine's reason: how much of which window is used, or its own words)
+const savingText = (saving, t) => (saving.kind === 'weekly' || saving.kind === 'window' ? t(`guide.saving.${saving.kind}`, { pct: saving.pct }) : saving.reason ? t('guide.saving.other', { reason: saving.reason }) : null);
+
 export function ModelGuide({ auto }) {
   const t = useT();
   const version = useStore((s) => s.version);
@@ -38,6 +41,10 @@ export function ModelGuide({ auto }) {
               );
             })}
           </div>
+          {(() => { const saving = LEVELS.map(([level]) => a.picks[level]?.saving).find(Boolean); const why = saving ? savingText(saving, t) : null; return why ? <div className="text-warning-ink text-micro leading-snug" data-testid={`model-guide-saving-${a.id}`}>{why}</div> : null; })()}
+          {/* writing never gets the light model, so «sencillo» and «habitual» are the same for it; said once. */}
+          {a.id !== 'cursor' && a.readPicks && a.readPicks.simple?.label !== a.picks.simple?.label ? <div className="text-muted-foreground text-micro leading-snug" data-testid={`model-guide-why-${a.id}`}>{t('guide.whySimple')}</div> : null}
+          {a.id === 'cursor' ? <div className="text-muted-foreground text-micro leading-snug" data-testid="model-guide-cursor">{t('guide.cursorDefault')}</div> : null}
           {/* read-only tasks (reviews, verifications) may use the light model: said here, so the table is the real rule. */}
           {a.readPicks && LEVELS.some(([level]) => a.readPicks[level]?.label !== a.picks[level]?.label) ? (
             <div className="text-muted-foreground text-micro leading-snug" data-testid={`model-guide-read-${a.id}`}>
