@@ -15,7 +15,7 @@ export const limits = (action) => {
     return { decision: 'deny', reason: action?.lang === 'en' ? 'the guard could not judge it' : 'la guardia no pudo evaluarlo' };
   }
 };
-const MAX_TEXT = 64 * 1024; const MAX_CANDIDATES = 4000; const MAX_WORDS = 300;
+const MAX_TEXT = 64 * 1024; const MAX_CANDIDATES = 300; const MAX_WORDS = 300;
 const SEP = /[\s"',:=@(){}[\]<>|&;?#*`]+/;
 const NAME_END = /^(?:$|[\\\s"',:=@(){}[\]<>|&;?#*`]|\.+(?:$|[\\\s"',:=@(){}[\]<>|&;?#*`]))/;
 const list = (x) => { if (x == null) return []; const a = Array.isArray(x) ? x : [x]; if (a.some((v) => typeof v !== 'string')) throw new Error('bad list'); return a; };
@@ -25,11 +25,13 @@ const list = (x) => { if (x == null) return []; const a = Array.isArray(x) ? x :
 // cannot be placed: it becomes the core folder itself.
 function texts(command, cwd, core) {
   const host = ['localhost', String.raw`127(?:\.\d+){3}`, String.raw`\[::1\]`, os.hostname().toLowerCase().replace(/[^a-z0-9-]/g, '')].join('|');
+  // `http://localhost/api` is a URL, not the share of this PC
+  const noScheme = String.raw`(?<![a-z][a-z0-9+.-]+:)`;
   const bare = command.replace(/['"`^]/g, '');
   return [...new Set([command, bare, bare.replace(/(?<=[\w.-])\\(?=[\w.-])/g, '')])].map((v) => expandEnv(v)
     .replace(/\$\{?pwd\}?|%cd%|\$\(pwd\)/gi, () => cwd ?? '').replace(/file:\/\/(?:localhost)?\//gi, '/').replace(/\//g, '\\')
-    .replace(/\\\\[?.]\\(?=[a-z]:)/gi, '').replace(new RegExp(String.raw`\\\\(?:[?.]\\unc\\)?(?:${host})\\([a-z])\$`, 'gi'), '$1:')
-    .replace(new RegExp(String.raw`\\\\[?.]\\(?:volume\{|globalroot)|\\\\(?:${host})\\(?![a-z]\$)`, 'gi'), () => `${core}\\`)
+    .replace(/\\\\[?.]\\(?=[a-z]:)/gi, '').replace(new RegExp(String.raw`${noScheme}\\\\(?:[?.]\\unc\\)?(?:${host})\\([a-z])\$`, 'gi'), '$1:')
+    .replace(new RegExp(String.raw`\\\\[?.]\\(?:volume\{|globalroot)|${noScheme}\\\\(?:${host})\\(?=[^\s"'\\])(?![a-z]\$)`, 'gi'), () => `${core}\\`)
     .replace(/\\{2,}/g, '\\').toLowerCase()
     .replace(/(^|[^\w.\\~-])\\(?:proc\\)?(?:cygdrive\\|mnt\\)?([a-z])(?=\\|$|\W)/g, '$1$2:').replace(/\\\.(?=\\|$)/g, ''));
 }
@@ -55,11 +57,17 @@ function naming(command, internalDir, cwd) {
   if (command.length > MAX_TEXT) return byText() ? 2 : 0;
   const found = all.map(candidates); const n = found.reduce((a, f) => a + f.out.size + f.words.length, 0);
   if (n > MAX_CANDIDATES) return byText() ? 2 : 0;
-  let worst = 0; let checked = 0;
-  const check = (c) => {
-    if (!c || c.length > 520) return; // naming core and then going up (`core\..`) still names it
-    for (let j = c.indexOf('\\..', 1); j > 0; j = c.indexOf('\\..', j + 1)) check(c.slice(0, j));
+  let worst = 0; let checked = 0; const seen = new Set();
+  // Going up after core (`core\..`) still names it, so each prefix cut at a `\..` is tried once; `seen` keeps equal
+  // prefixes of many candidates (`..\..\..`) from being judged again.
+  const test = (c) => {
+    if (seen.has(c)) return; seen.add(c);
     if (isOrbData(c, internalDir, cwd, { coreOnly: true })) worst = Math.max(worst, isOrbData(c, internalDir, cwd, { read: ['bitacora', 'skills'], coreOnly: true }) ? 2 : 1);
+  };
+  const check = (c) => {
+    if (!c || c.length > 520) return;
+    for (let j = c.indexOf('\\..', 1); j > 0; j = c.indexOf('\\..', j + 1)) test(c.slice(0, j));
+    test(c);
   };
   for (const { out, words } of found) {
     out.forEach(check);
@@ -67,15 +75,16 @@ function naming(command, internalDir, cwd) {
   }
   return worst;
 }
+const words = (command) => command.trim().match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
 // The only shell use of core's logs and skills: one plain reader, its few options, one literal path, no metacharacter.
 function oneReader(command) {
   if (/[;&|<>(){}`$%^*?!\r\n]/.test(command)) return false;
-  const w = command.trim().match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+  const w = words(command);
   if (!/^(cat|type|gc|get-content|head|tail|more)$/i.test(w[0] ?? '')) return false;
   let paths = 0;
   for (let i = 1; i < w.length; i++) {
     const a = w[i].toLowerCase();
-    if (/^-(n|tail|totalcount|encoding)$/.test(a)) { if (!/^[\w.-]+$/.test(w[++i] ?? '')) return false; } else if (/^-(\d+|n\d+|raw)$/.test(a)) continue;
+    if (/^-(n|c|tail|totalcount|encoding)$/.test(a)) { if (!/^[\w.-]+$/.test(w[++i] ?? '')) return false; } else if (/^-(\d+|n\d+|raw)$/.test(a)) continue;
     else if (/^-(path|literalpath)$/.test(a)) { if (!w[++i]) return false; paths++; } else if (a.startsWith('-')) return false;
     else paths++;
   }
@@ -85,7 +94,7 @@ function oneReader(command) {
 // harmless PowerShell options), a real file inside core\skills, and plain arguments that name core only inside that skill.
 function runsSkill(command, internalDir, cwd) {
   if (/[(){}`$<>|&;\r\n]/.test(command)) return false;
-  const w = (command.trim().match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((x) => x.replace(/^(["'])(.*)\1$/, '$2'));
+  const w = words(command).map((x) => x.replace(/^(["'])(.*)\1$/, '$2'));
   if (!/^(node|python|python3|py|bash|sh|pwsh|powershell)(\.exe)?$/i.test(w[0] ?? '')) return false;
   let i = 1;
   if (/^(pwsh|powershell)/i.test(w[0])) {
@@ -94,9 +103,9 @@ function runsSkill(command, internalDir, cwd) {
   }
   const script = w[i++];
   if (!script || script.startsWith('-') || /[*?[\]]/.test(script)) return false;
-  const real = norm(realOf(path.resolve(cwd ?? '', winPath(script))));
+  const file = path.resolve(cwd ?? '', winPath(script)); const real = norm(realOf(file));
   const skills = rootsOf(path.join(internalDir, 'skills')).find((s) => real.startsWith(`${s}\\`));
-  try { if (!skills || !fs.statSync(path.resolve(cwd ?? '', winPath(script))).isFile()) return false; } catch { return false; }
+  try { if (!skills || !fs.statSync(file).isFile()) return false; } catch { return false; }
   const own = `${skills}\\${real.slice(skills.length + 1).split('\\')[0]}`;
   return w.slice(i).every((a) => { const n = naming(a, internalDir, cwd); return n === 0 || (n === 1 && /^[^=]*$/.test(a) && norm(realOf(path.resolve(cwd ?? '', winPath(a)))).startsWith(`${own}\\`)); });
 }
@@ -127,7 +136,8 @@ function limitsNow({ permission = 'editar', tool, kind, command, paths, patterns
     if (!isOrbData(p, internalDir, from, { read, coreOnly: true })) continue;
     return deny(T(!read && !isOrbData(p, internalDir, from, { read: ['bitacora'], coreOnly: true }) ? 'internalLogs' : !read && !isOrbData(p, internalDir, from, { read: ['skills'], coreOnly: true }) ? 'internalSkills' : 'internal'));
   }
-  if (read && internalDir && (/^(grep|search|glob)$/i.test(name) || String(kind).toLowerCase() === 'search')) {
+  // WebSearch, WebFetch and ToolSearch search no folder, whatever kind the agent files them under
+  if (read && internalDir && !/^(websearch|webfetch|toolsearch)$/i.test(name) && (/^(grep|search|glob)$/i.test(name) || String(kind).toLowerCase() === 'search')) {
     const starts = [...targets.map((p) => path.resolve(cwd ?? '', p)), ...pats.map(patternRoot).filter(Boolean).map((p) => path.resolve(base ?? '', p))];
     if ((starts.length ? starts : [cwd && path.resolve(cwd)]).some((p) => p && holdsCore(p, [...rootsOf(internalDir), ...guardedRoots]))) return deny(T('searchParent'));
   }

@@ -250,3 +250,31 @@ test('structured searches whose root holds core are denied', () => {
   assert.equal(search({ paths: [path.join(internal, 'preparacion')] }), null);
   assert.equal(L({ tool: 'Glob', kind: 'read', patterns: ['src/**/*.js'] }), null);
 });
+
+test('naming does not explode on repeated ../ prefixes', () => {
+  const timed = (command) => { const t = Date.now(); const r = sh(command); return { r, ms: Date.now() - t }; };
+  const cases = [
+    `cat ${'../'.repeat(170)}`,
+    Array.from({ length: 12 }, (_, i) => `require('../../../a${i}')`).join(' '),
+    Array.from({ length: 1300 }, (_, i) => `../../a${i}/b/c`).join(' '),
+  ];
+  for (const c of cases) { const { r, ms } = timed(c); assert.ok(ms < 300, `${c.slice(0, 30)} ${ms} ms`); assert.ok(verdict(r) === 'allow' || verdict(r) === 'deny'); }
+  assert.equal(sh(`cat ${fwd(internal)}/datos/../datos/orb.db`).decision, 'deny');
+  assert.equal(sh(`cat ${fwd(internal)}/datos/../../x/../datos/orb.db`).decision, 'deny');
+});
+
+test('a URL to this PC is no UNC share, a real share still is', () => {
+  allowed(['curl "http://localhost/api"', 'curl http://127.0.0.1/api/v1', 'psql postgres://localhost/db', 'redis-cli -u redis://localhost/0', 'grep -rn "//localhost/" src']);
+  if (WIN) denied([`type \\\\localhost\\${internal[0].toLowerCase()}$\\${internal.slice(3)}\\datos\\orb.db`, `type \\\\127.0.0.1\\${internal[0]}$\\${internal.slice(3)}\\datos\\orb.db`]);
+});
+
+test('head and tail accept -c N; a skill script is still judged once', () => {
+  const log = path.join(internal, 'bitacora', 'x.md'); fs.writeFileSync(log, 'x');
+  allowed([`head -c 100 "${log}"`, `tail -c 100 "${log}"`]);
+  assert.equal(sh(`head -c "${log}"`)?.decision, 'deny');
+});
+
+test('WebSearch, WebFetch and ToolSearch have no folder to hold core', () => {
+  for (const tool of ['WebSearch', 'WebFetch', 'ToolSearch']) assert.equal(L({ tool, kind: 'search' }, { cwd: path.join(base, 'Orb') }), null, tool);
+  assert.equal(L({ tool: 'Grep', kind: 'search' }, { cwd: path.join(base, 'Orb') }).decision, 'deny');
+});

@@ -45,9 +45,13 @@ export const realOf = (p) => cached('real', p, realOfNow);
 const realOfNow = (p) => {
   let at = winClean(path.resolve(p)); const rest = [];
   for (let i = 0; i < 64; i++) {
-    try { return path.join(fs.realpathSync.native(at), ...rest.reverse()); } catch { /* not there: its parent */ }
-    // A link whose target is not there (yet): where it points.
-    try { if (fs.lstatSync(at).isSymbolicLink()) { at = path.resolve(path.dirname(at), fs.readlinkSync(at)); continue; } } catch { /* not a link */ }
+    // asked without throwing: a command naming hundreds of paths that do not exist must not pay an exception for each level
+    let seen = null; try { seen = fs.lstatSync(at, { throwIfNoEntry: false }); } catch { /* unreadable: tried below */ }
+    if (seen !== undefined) {
+      try { return path.join(fs.realpathSync.native(at), ...rest.reverse()); } catch { /* not there: its parent */ }
+      // A link whose target is not there (yet): where it points.
+      try { if (seen?.isSymbolicLink() ?? fs.lstatSync(at).isSymbolicLink()) { at = path.resolve(path.dirname(at), fs.readlinkSync(at)); continue; } } catch { /* not a link */ }
+    }
     const up = path.dirname(at); if (up === at) break;
     rest.push(path.basename(at)); at = up;
   }
@@ -92,7 +96,7 @@ export function localPath(p) {
 // folder (a share, a mount point, a drive letter made by subst) reaches it.
 const ids = new Map();
 const idOf = (p) => cached('id', p, idOfNow);
-const idOfNow = (p) => { try { const s = fs.statSync(p, { bigint: true }); return s.ino ? `${s.dev}:${s.ino}` : null; } catch { return null; } };
+const idOfNow = (p) => { try { const s = fs.statSync(p, { bigint: true, throwIfNoEntry: false }); return s?.ino ? `${s.dev}:${s.ino}` : null; } catch { return null; } };
 const rootId = (r) => { if (!ids.has(r)) { const id = idOf(r); if (!id) return null; ids.set(r, id); } return ids.get(r); };
 function closedById(full, internalDir, read, coreOnly) {
   const core = rootId(path.resolve(internalDir));

@@ -7,7 +7,6 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { MODES, usesNative, claudeMode, codexMode, claudeAutoSupported, pushBarrierEnv, asOldGuard } from '../src/domain/security/native-modes.mjs';
 import { gitPushBarrier, clearsPushurl } from '../src/domain/security/git-barrier.mjs';
-import { permissionModeOf } from '../src/agents/claude.mjs';
 import { policy } from '../src/agents/codex.mjs';
 import { cursorRules } from '../src/agents/cursor.mjs';
 import { readOnlyMode } from '../src/agents/acp.mjs';
@@ -79,10 +78,9 @@ test('pushBarrierEnv: variables and numbering', () => {
   for (const bad of ['a b', '-x', 'a\nb', '', 'o rigin', 'x.url\u0000', 'a..b', 'a:b', 'x.lock', 'a/', 'a~1']) assert.throws(() => pushBarrierEnv({ remotes: [bad] }), /unusual remote name/, JSON.stringify(bad));
 });
 
-test('B1: «plan» is «leer» wherever a mode is not wired yet', () => {
+test('B1: «plan» is «leer» wherever a mode is not wired yet (not Claude)', () => {
   assert.equal(asOldGuard('plan'), 'leer');
   for (const p of ['auto', 'editar', 'preguntar', 'total', 'leer', 'probar', undefined]) assert.equal(asOldGuard(p), p);
-  assert.equal(permissionModeOf('plan'), permissionModeOf('leer'));
   assert.deepEqual(policy('plan'), policy('leer')); assert.equal(policy('plan').sandbox, 'read-only');
   assert.deepEqual(cursorRules('plan', undefined), cursorRules('leer', undefined));
   const modes = [{ id: 'agent', name: 'Agent' }, { id: 'plan', name: 'Plan' }];
@@ -204,3 +202,12 @@ test('real git: too old a git, a broken repository and a count git refuses give 
 });
 
 const fwdTmp = (p) => p.replace(/\\/g, '/') + '/';
+
+test('real git: a folder with no repository gets the base barrier, told apart from a failure', async () => {
+  const empty = path.join(tmp, 'not-a-repo'); fs.mkdirSync(empty, { recursive: true });
+  const r = await gitPushBarrier(empty, { base: clean });
+  assert.equal(r.reason, null); assert.equal(r.notRepo, true);
+  assert.equal(r.env.GIT_CONFIG_KEY_0, 'url.orb-blocked://.pushInsteadOf'); assert.equal(r.env.GIT_CONFIG_COUNT, '1');
+  assert.equal((await gitPushBarrier(work, { base: clean })).notRepo, false);
+  assert.equal(await clearsPushurl('no-such-git-here'), false, 'a git that cannot run is not a git that cannot clear');
+});
