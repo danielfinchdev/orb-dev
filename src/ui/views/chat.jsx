@@ -531,7 +531,7 @@ export function ChatView({ route, onConversation, project: inProject }) {
   // the assistant cannot coordinate with Cursor as its brain (Cursor takes no tools of Orb's): turning the
   // «Orquestador» on moves the brain to Claude (or Codex) and says so, instead of doing nothing.
   const coordinator = ['claude', 'codex'].find((a) => catalog?.some((x) => x.id === a)) ?? null;
-  const setGlobalMode = (p) => act(call('permissions.setMode', { mode: p }), t('mode.changed', { name: PERMISSION[p] })).then(() => refresh());
+  const setGlobalMode = (p) => act(call('permissions.setMode', { chatMode: p }), t('mode.changed', { name: PERMISSION[p] })).then(() => refresh());
   const globalLevel = globalMode(app?.config);
   const newProject = inProject ?? app?.activeProject?.name ?? null;
   const fullHere = access.permission === 'total';

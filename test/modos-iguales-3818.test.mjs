@@ -33,10 +33,15 @@ test('«total» never comes from update or create, with or without a project', a
 });
 
 test('the global setting takes the four modes and refuses total', async () => {
-  for (const mode of ['plan', 'preguntar', 'auto', 'editar']) assert.deepEqual(await e.call('permissions.setMode', { mode }), { mode });
-  await assert.rejects(e.call('permissions.setMode', { mode: 'total' }), /./);
-  await assert.rejects(e.call('permissions.setMode', { mode: 'leer' }), /./);
+  for (const chatMode of ['plan', 'preguntar', 'auto', 'editar']) assert.deepEqual(await e.call('permissions.setMode', { chatMode }), { mode: chatMode === 'auto' ? 'auto' : 'preguntar', chatMode });
+  for (const bad of ['total', 'leer', 'probar']) await assert.rejects(e.call('permissions.setMode', { chatMode: bad }), /./);
   assert.equal((await e.call('sessions.create', { agent: 'claude' })).permission, 'editar');
+  // the apps of 3.8.17 and older send `mode` with its two values: 'preguntar' was «ask before commands», never «Manual»
+  assert.deepEqual(await e.call('permissions.setMode', { mode: 'preguntar' }), { mode: 'preguntar', chatMode: 'editar' });
+  assert.equal((await e.call('sessions.create', { agent: 'claude' })).permission, 'editar');
+  assert.deepEqual(await e.call('permissions.setMode', { mode: 'auto' }), { mode: 'auto', chatMode: 'auto' });
+  for (const bad of ['plan', 'editar', 'total']) await assert.rejects(e.call('permissions.setMode', { mode: bad }), /./, `mode ${bad}: only its two old values`);
+  await e.call('permissions.setMode', { chatMode: 'editar' });
 });
 
 test('a phone may choose the other four, never total', () => {

@@ -336,9 +336,15 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
       return value;
     },
     ...workMethods(hooks),
-    // the agents' level for everything that has none of its own (new chats, the tasks the assistant creates):
-    // one of the four modes. Also from a linked phone («Acceso total» never comes this way).
-    'permissions.setMode': ({ mode }) => { const m = oneOf(mode, CHAT_MODES, 'modo'); const c = saveConfig({ permissions: { mode: m === 'auto' ? 'auto' : 'preguntar', chatMode: m } }); emit('config:changed', c); return { mode: m }; },
+    // The mode of everything that has none of its own (new chats, the tasks the assistant creates). `chatMode` is one of
+    // the four modes. `mode` is what the apps of 3.8.17 and older send, with the meaning it had for them: 'auto', or
+    // 'preguntar' = ask before commands, which is «Aceptar ediciones» now (never «Manual»: an old phone app must not make
+    // the PC stricter than it says). Also from a linked phone («Omitir permisos» never comes this way).
+    'permissions.setMode': ({ mode, chatMode }) => {
+      const m = chatMode !== undefined ? oneOf(chatMode, CHAT_MODES, 'modo') : oneOf(mode, ['auto', 'preguntar'], 'modo') === 'auto' ? 'auto' : 'editar';
+      const c = saveConfig({ permissions: { mode: m === 'auto' ? 'auto' : 'preguntar', chatMode: m } }); emit('config:changed', c);
+      return { mode: c.permissions.mode, chatMode: m };
+    },
 
     // The phone read its notices: the PC's bell is a window thing (local storage), so the window is told. The phone's ids are
     // its own, not the bell's, so everything in the bell counts as seen.

@@ -247,7 +247,7 @@ export function PermissionsCard({ c }) {
       <Panel>
         <Setting label={t('settings.autonomyLabel')} hint={<><b className="text-control font-medium">{PERMISSION[mode]}:</b> {t(`mode.l1.${mode}`)}</>}>
           {/* the same action as the «Modo» menu of the assistant's chat */}
-          <Segmented value={mode} data-testid="settings-autonomy" aria-label={t('settings.autonomyLabel')} onChange={(p) => act(call('permissions.setMode', { mode: p }), t('mode.changed', { name: PERMISSION[p] })).then(() => refresh())}
+          <Segmented value={mode} data-testid="settings-autonomy" aria-label={t('settings.autonomyLabel')} onChange={(p) => act(call('permissions.setMode', { chatMode: p }), t('mode.changed', { name: PERMISSION[p] })).then(() => refresh())}
             options={CHAT_MODES.map((value) => ({ value, label: PERMISSION[value], testid: `settings-autonomy-${value}` }))} />
         </Setting>
         <Stack><Hint className="leading-[1.45]">{t('settings.autonomyAlways')}</Hint><Hint className="leading-[1.45]">{t('settings.autonomyMore')}</Hint></Stack>

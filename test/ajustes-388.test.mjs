@@ -163,7 +163,7 @@ test('8C-a: Ajustes follows the mock-up where it was out of order, and nothing i
   for (const id of ['music-theme', 'music-reactive', 'music-intensity', 'music-volume', 'music-on']) assert.ok(music.includes(`data-testid="${id}"`), id);
   // Permisos: Auto / Preguntar, waiting, protected paths; the two buttons make the same call
   assert.match(index, /<PermissionsCard c=\{c\} \/><ApprovalWaitCard c=\{c\} \/><ProtectedCard c=\{c\} \/><MasterCard \/>/);
-  assert.match(general, /<Segmented value=\{mode\} data-testid="settings-autonomy"[^\n]*call\('permissions\.setMode', \{ mode: p \}\)/);
+  assert.match(general, /<Segmented value=\{mode\} data-testid="settings-autonomy"[^\n]*call\('permissions\.setMode', \{ chatMode: p \}\)/);
   // Datos: the copies first and the core folder last
   assert.match(view('data.jsx'), /<BackupsCard \/><KeyCard \/><LegacyCard \/><TrashCard \/><WorktreesCard \/><CoreCard \/>/);
 });
@@ -214,7 +214,7 @@ test('9C-b: the solid caret is drawn 10 x 5 and not rescaled by the trigger\'s s
 test('9C-b: the explanation of Permisos names the chosen mode in bold and says what it does, with the menu\'s own words', () => {
   assert.match(general, /<b className="text-control font-medium">\{PERMISSION\[mode\]\}:<\/b> \{t\(`mode\.l1\.\$\{mode\}`\)\}/);
   assert.match(general, /options=\{CHAT_MODES\.map\(\(value\) => \(\{ value, label: PERMISSION\[value\], testid: `settings-autonomy-\$\{value\}` \}\)\)\}/, 'the four modes of a chat');
-  assert.match(general, /call\('permissions\.setMode', \{ mode: p \}\)/);
+  assert.match(general, /call\('permissions\.setMode', \{ chatMode: p \}\)/);
   for (const lang of ['es', 'en']) {
     const auto = fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', lang, 'auto.mjs'), 'utf8');
     assert.ok(!auto.includes("'settings.autonomyHint"), `${lang}: the keys of the two old levels are gone`);

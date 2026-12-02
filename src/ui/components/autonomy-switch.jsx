@@ -164,7 +164,7 @@ export function AutoNotice() {
       if (!config) return;
       setState({ app: { ...getState().app, config } });
       if (config.permissions?.mode === 'preguntar') return;
-      notify({ title: t('auto.noticeTitle'), body: t('msg.auto.notice'), tone: 'info', action: { label: t('auto.noticeAsk'), onClick: () => act(call('permissions.setMode', { mode: 'editar' }), t('mode.changed', { name: PERMISSION.editar })).then(() => refresh()) } }, { ms: 20_000 });
+      notify({ title: t('auto.noticeTitle'), body: t('msg.auto.notice'), tone: 'info', action: { label: t('auto.noticeAsk'), onClick: () => act(call('permissions.setMode', { chatMode: 'editar' }), t('mode.changed', { name: PERMISSION.editar })).then(() => refresh()) } }, { ms: 20_000 });
     }, 3000);
     return () => clearTimeout(id);
   }, [ready]);
