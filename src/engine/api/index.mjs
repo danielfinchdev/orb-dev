@@ -185,7 +185,12 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
   const ciWatch = createCiWatch({ board, sessions, gh: () => import('../host/github.mjs'), emit, log });
   if (scheduler) scheduler.ciWatch = ciWatch;
   // the HTML pages an agent shows in a chat (html-pages.mjs): sandboxed, internet off, switched on only on this PC.
-  const htmlPages = createHtmlPages({ sessions, emit: emitRaw, log });
+  // a page is kept in the board next to its chat (never its internet switch: that starts off each time)
+  const htmlPages = createHtmlPages({ sessions, emit: emitRaw, log, store: {
+    all: () => board.all("SELECT value FROM settings WHERE key LIKE 'htmlpage:%'").map((r) => { try { return JSON.parse(r.value); } catch { return null; } }).filter(Boolean),
+    put: (p) => board.settingJson(`htmlpage:${p.id}`, { id: p.id, session: p.session, title: p.title, html: p.html, choices: p.choices, createdAt: p.createdAt }),
+    drop: (id) => board.settingJson(`htmlpage:${id}`, null)
+  } });
   // the session as this turn runs it: a «/plan» turn is read-only for Orb's own tools too (the chat keeps its permission).
   const asRunning = (id) => {
     const s = sessions.get(id);
@@ -481,7 +486,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     ...uninstall.methods,
     // Orb locked (or a new password): the grants go, and so does whatever waits for a secret or runs with one.
     // under the lock screen the user's terminals take nothing and show nothing (user-terminal.mjs).
-    ...masterMethods({ ...shared, onUnlocked, onLock: (why) => { secrets.wipe(); prTools.wipe(); copyProposals.wipe(); htmlPages.wipe(); try { onLocked(); } catch (error) { log(`bloqueo: ${error.message}`); } return grants.revokeAll(why); }, onScreen: (v) => terminals.setLocked(v) }),
+    ...masterMethods({ ...shared, onUnlocked: () => { htmlPages.restore().catch((error) => log(`html: ${error.message}`)); onUnlocked(); }, onLock: (why) => { secrets.wipe(); prTools.wipe(); copyProposals.wipe(); htmlPages.wipe(); try { onLocked(); } catch (error) { log(`bloqueo: ${error.message}`); } return grants.revokeAll(why); }, onScreen: (v) => terminals.setLocked(v) }),
     // the private card of a secret an agent asked for (this PC only; saving or using a saved one asks for
     // the master password: permissions.mjs › needsUnlock).
     'secrets.pending': () => secrets.pending(),
