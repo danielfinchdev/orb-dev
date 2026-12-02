@@ -283,7 +283,6 @@ html.glass .orb-avatar-badge { background: var(--glass-solid); box-shadow: 0 0 0
 .side-search-box { background: color-mix(in oklch, var(--card) 70%, transparent); transition: border-color 0.15s, box-shadow 0.15s; }
 .side-search-box:focus-within { border-color: color-mix(in oklch, var(--ring) 70%, var(--border)); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 18%, transparent); }
 html[data-skin="retro"] .side-search-box, html[data-skin="retro"] .side-search button { border-radius: 0; border-width: 2px; border-style: dashed; }
-.orb-card { padding: 12px 14px 12px; }
 /* the foot of the sidebar: only icons (the mock-up's .fi), each with its bubble; the version sits at the right end. */
 .side-foot-icon { position: relative; display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: var(--r-ctl); color: var(--muted-foreground); cursor: pointer; transition: background-color 0.15s, color 0.15s; }
 .side-foot-icon:hover, .side-foot-icon:focus-visible, .side-foot-icon[aria-current="page"] { color: var(--foreground); background: var(--accent); }
@@ -353,11 +352,8 @@ html[data-skin="retro"] .notice-dot { border-radius: 0; }
 .orb.still { cursor: default; }
 /* the time of each message, bottom right, as in a messaging app. */
 .msg-time { float: right; margin: 0.35rem 0 -0.25rem 0.75rem; font-size: 0.68rem; line-height: 1.4; font-variant-numeric: tabular-nums; opacity: 0.6; white-space: nowrap; }
-/* in an agent's conversation the time shows while the pointer is over the message (always on touch screens). */
+/* in the message's header (message-box.jsx shows it on hover there) */
 .msg-time-inline { float: none; margin: 0; }
-.msg-time-hover { opacity: 0; transition: opacity 0.15s ease; }
-.msg-hover:hover .msg-time-hover, .msg-hover:focus-within .msg-time-hover { opacity: 0.6; }
-@media (hover: none) { .msg-time-hover { opacity: 0.6; } }
 
 /* the sidebar's edge, dragged to make it wider or narrower. */
 .sidebar-resize { position: absolute; top: 0; right: -3px; bottom: 0; width: 6px; cursor: col-resize; z-index: 5; -webkit-app-region: no-drag; app-region: no-drag; }
