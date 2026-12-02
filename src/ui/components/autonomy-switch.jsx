@@ -116,7 +116,7 @@ export function AutonomySwitch({ value, onChange, more = [], extra = [], main = 
             <Current className="size-3.5" />{t('mode.button', { name })}<ChevronDown className="size-3.5 opacity-60" />
           </button>
         </PopoverTrigger>
-        <PopoverContent align="start" side="top" className="max-h-[min(34rem,calc(100vh-6rem))] w-[320px] overflow-y-auto p-1">
+        <PopoverContent align="start" side="top" className="max-h-[min(36rem,calc(100vh-6rem))] w-[360px] overflow-y-auto p-1">
           <div id={list} onKeyDown={key}>
             <div className="text-faint-foreground px-2 pt-1 pb-1.5 text-xs font-medium" aria-hidden>{t('mode.title')}</div>
             <div role="listbox" aria-label={t('mode.title')}>

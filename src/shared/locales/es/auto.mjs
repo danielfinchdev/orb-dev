@@ -10,9 +10,9 @@ export default {
   'msg.guard.ignoredFiles': 'borra archivos que git ignora (no están en la foto de «Deshacer»)',
   'msg.sessions.autoStopped': 'Orb ha parado el turno: el agente ejecutó por su cuenta algo que no está permitido ({why}).',
   'msg.sessions.autoAllowed': 'Auto: {what} ({why}). Se puede deshacer.',
-  'msg.auto.notice': 'Los agentes trabajan sin preguntar dentro de la carpeta del proyecto y todo se puede deshacer. Siguen preguntando antes de publicar, enviar datos o salir de ella.',
-  'auto.noticeTitle': 'Modo Auto activado',
-  'auto.noticeAsk': 'Usar «Aceptar ediciones»',
+  'msg.auto.notice': 'Los agentes trabajan solos. Orb protege su propia carpeta y pregunta antes de publicar. Lo cambias en el menú «Modo» de cada chat.',
+  'auto.noticeTitle': 'Modo Automático activado',
+  'auto.noticeAsk': 'Que pregunte',
   'msg.board.publishWords': 'publicar',
   'msg.scheduler.safetyDeletedShare': 'ha eliminado {deleted} de {total} archivos del proyecto ({pct} %)',
   'settings.autonomy': 'Permisos de los agentes'

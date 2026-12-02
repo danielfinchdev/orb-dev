@@ -10,9 +10,9 @@ export default {
   'msg.guard.ignoredFiles': 'deletes files git ignores (they are not in the «Undo» snapshot)',
   'msg.sessions.autoStopped': 'Orb stopped the turn: the agent ran on its own something that is not allowed ({why}).',
   'msg.sessions.autoAllowed': 'Auto: {what} ({why}). It can be undone.',
-  'msg.auto.notice': 'Agents work without asking inside the project folder and everything can be undone. They still ask before publishing, sending data or leaving it.',
-  'auto.noticeTitle': 'Auto mode is on',
-  'auto.noticeAsk': 'Use «Accept edits»',
+  'msg.auto.notice': 'Agents work by themselves. Orb protects its own folder and asks before publishing. You change it in the «Mode» menu of each chat.',
+  'auto.noticeTitle': 'Automatic mode is on',
+  'auto.noticeAsk': 'Ask me',
   'msg.board.publishWords': 'publishing',
   'msg.scheduler.safetyDeletedShare': 'deleted {deleted} of the project’s {total} files ({pct} %)',
   'settings.autonomy': 'Agent permissions'
