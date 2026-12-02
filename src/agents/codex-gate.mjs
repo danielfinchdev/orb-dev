@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { IS_WIN } from '../platform/proc.mjs';
+import { pathValues } from './common.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./codex-hook.mjs', import.meta.url));
 export const HOOK_WAIT_SEC = 24 * 3600; // the hook waits for the user's answer to a card
@@ -64,10 +65,10 @@ export const denyOutput = (reason) => preToolUse({ permissionDecision: 'deny', p
 
 // The shell tools of Codex (the name depends on the version), and what a tool call of the hook names.
 export const isShellTool = (name) => /^(bash|exec_command|unified_exec|shell|shell_command|local_shell)$/i.test(String(name ?? ''));
-const PATCH_FILE = /^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$|^\*\*\* Move to: (.+?)\s*$/gm;
+const PATCH_FILE = /^\s*\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$|^\s*\*\*\* Move to: (.+?)\s*$/gm;
 export const patchPaths = (patch) => [...String(patch ?? '').matchAll(PATCH_FILE)].map((m) => (m[1] ?? m[2]).trim());
-// → { tool, command, paths } in the words limits() uses (Bash, Edit, Read), or null for what Orb does not judge
-// (another program's MCP tool: its own approval is Codex's). Anything it cannot read is { unreadable: true }.
+// → { tool, command, paths } in the words limits() uses (Bash, Edit, Read; any other tool under its own name with the
+// paths its input names), or null for a tool that names none. Anything it cannot read is { unreadable: true }.
 export function codexToolCall(event) {
   const name = String(event?.tool_name ?? ''); const input = event?.tool_input ?? {};
   if (isShellTool(name)) {
@@ -79,7 +80,9 @@ export function codexToolCall(event) {
     return text == null ? { unreadable: true } : { tool: 'Edit', command: '', paths: patchPaths(text) };
   }
   if (name === 'view_image') return typeof input.path === 'string' && input.path ? { tool: 'Read', command: '', paths: [path.resolve(event.cwd || '.', input.path)] } : { unreadable: true };
-  return null;
+  // a connector's tool (a filesystem server, say) reads and writes in its own process, past the sandbox
+  const paths = pathValues(input);
+  return paths.length ? { tool: name, command: '', paths } : null;
 }
 
 // A command goes on with the no-op in front (under the name its tool gives the command), or as it is when it is a patch.

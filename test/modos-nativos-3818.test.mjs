@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { MODES, usesNative, claudeMode, codexMode, claudeAutoSupported, pushBarrierEnv, asOldGuard } from '../src/domain/security/native-modes.mjs';
+import { MODES, usesNative, lowerThan, claudeModeAbove, wantsPushBarrier, claudeMode, codexMode, claudeAutoSupported, pushBarrierEnv, asOldGuard } from '../src/domain/security/native-modes.mjs';
 import { gitPushBarrier, clearsPushurl } from '../src/domain/security/git-barrier.mjs';
 import { policy } from '../src/agents/codex.mjs';
 import { cursorRules } from '../src/agents/cursor.mjs';
@@ -14,18 +14,24 @@ import { translate } from '../src/shared/i18n.mjs';
 import { PERMISSIONS } from '../src/domain/security/guard.mjs';
 
 test('modes and the stored vocabulary', () => {
-  assert.deepEqual(MODES, ['auto', 'editar', 'preguntar', 'plan', 'total']);
+  assert.deepEqual(MODES, ['plan', 'preguntar', 'editar', 'auto', 'total'], 'from the one that lets an agent do least to the one that lets it do most');
+  for (let i = 1; i < MODES.length; i++) { assert.equal(lowerThan(MODES[i - 1], MODES[i]), true); assert.equal(lowerThan(MODES[i], MODES[i - 1]), false); assert.equal(lowerThan(MODES[i], MODES[i]), false); }
+  for (const internal of ['leer', 'probar']) { assert.equal(lowerThan(internal, 'plan'), true, 'the internal values are below every mode'); assert.equal(lowerThan('plan', internal), false); }
+  for (const [a, b] of [['bypassPermissions', 'auto'], ['auto', 'acceptEdits'], ['acceptEdits', 'default'], ['default', 'plan']]) { assert.equal(claudeModeAbove(a, b), true, a); assert.equal(claudeModeAbove(b, a), false, b); assert.equal(claudeModeAbove(a, a), false); }
   for (const m of MODES) assert.ok(PERMISSIONS.includes(m), m);
   assert.ok(PERMISSIONS.includes('leer') && PERMISSIONS.includes('probar'));
 });
 
 test('usesNative: only Claude and Codex, only the five modes', () => {
-  for (const agent of ['claude', 'codex']) for (const m of MODES) assert.equal(usesNative(agent, m, { caps: {} }), true, `${agent} ${m}`);
-  for (const m of ['leer', 'probar', 'x', undefined]) assert.equal(usesNative('claude', m, {}), false, String(m));
-  for (const agent of ['gemini', 'opencode', 'cursor', undefined]) assert.equal(usesNative(agent, 'auto', {}), false, String(agent));
-  assert.equal(usesNative('codex', 'auto', { caps: { native: false } }), false);
-  assert.equal(usesNative('codex', 'auto', { caps: {} }), true);
-  assert.equal(usesNative('codex', 'auto'), true);
+  for (const agent of ['claude', 'codex']) for (const m of MODES) assert.equal(usesNative(agent, m), true, `${agent} ${m}`);
+  for (const m of ['leer', 'probar', 'x', undefined]) assert.equal(usesNative('claude', m), false, String(m));
+  for (const agent of ['gemini', 'opencode', 'cursor', undefined]) assert.equal(usesNative(agent, 'auto'), false, String(agent));
+  // the push barrier: every native mode but full access, unless the owner's own message asked to publish
+  for (const agent of ['claude', 'codex']) {
+    for (const m of ['plan', 'preguntar', 'editar', 'auto']) { assert.equal(wantsPushBarrier(agent, m, []), true, m); assert.equal(wantsPushBarrier(agent, m, ['publish']), false, m); }
+    for (const m of ['total', 'leer', 'probar']) assert.equal(wantsPushBarrier(agent, m, []), false, m);
+  }
+  assert.equal(wantsPushBarrier('cursor', 'auto', []), false);
 });
 
 test('claudeMode never goes up', () => {

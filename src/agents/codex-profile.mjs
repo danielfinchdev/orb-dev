@@ -23,18 +23,31 @@ export function deniable(dir, exists = fs.existsSync) {
 }
 
 // The -c overrides for the three profiles and the sandbox of Windows («mxc» needs no installation and no administrator).
-// `denied` are the closed folders; each profile is told to deny all of them.
-export function profileArgs({ denied = [], win = process.platform === 'win32', exists = fs.existsSync } = {}) {
-  const deny = [...new Set(denied.filter((d) => typeof d === 'string' && d).map((d) => deniable(d, exists)).filter(Boolean).map(profilePath))];
-  const table = deny.length ? `{${deny.map((d) => `${tomlString(d)}="deny"`).join(',')}}` : null;
+// `denied` are the closed folders; each profile is told to deny all of them. `git` ({ common, own }, git-barrier.mjs ›
+// gitFolders) is the repository the agent works in: the workspace profile keeps .git read-only, so a commit could never be
+// made without leaving the sandbox. The two that write get the repository's folder (and a worktree's own one, which the
+// sandbox does not take from its parent) for writing, with its settings and hooks still closed: a hook or an alias left
+// there would later run outside the sandbox, in Orb's own git commands. Checked with the sandbox of Codex 0.166.
+export function profileArgs({ denied = [], git = null, win = process.platform === 'win32', exists = fs.existsSync } = {}) {
+  const entries = (list, access) => [...new Set(list.filter((d) => typeof d === 'string' && d).map(profilePath))].map((d) => `${tomlString(d)}=${tomlString(access)}`);
+  const deny = entries(denied.filter((d) => typeof d === 'string' && d).map((d) => deniable(d, exists)).filter(Boolean), 'deny');
+  const repo = git?.common ? [...entries([git.common, ...(git.own && git.own !== git.common ? [git.own] : [])], 'write'), ...entries([path.join(git.common, 'config'), path.join(git.common, 'hooks')], 'read')] : [];
   const args = win ? ['-c', 'windows.sandbox="mxc"'] : [];
-  for (const [id, base, network] of [['orb_auto', ':workspace', true], ['orb_edit', ':workspace', false], ['orb_read', ':read-only', false]]) {
+  for (const [id, base, writes] of [['orb_auto', ':workspace', true], ['orb_edit', ':workspace', true], ['orb_read', ':read-only', false]]) {
     args.push('-c', `permissions.${id}.extends=${tomlString(base)}`);
-    if (network) args.push('-c', `permissions.${id}.network.enabled=true`);
-    if (table) args.push('-c', `permissions.${id}.filesystem=${table}`);
+    if (id === 'orb_auto') args.push('-c', `permissions.${id}.network.enabled=true`);
+    const table = [...(writes ? repo : []), ...deny];
+    if (table.length) args.push('-c', `permissions.${id}.filesystem={${table.join(',')}}`);
   }
   return [...args, '-c', 'default_permissions="orb_edit"'];
 }
 
-// The environment variables a command must keep (Codex drops names that look like keys unless they are set by name).
-export const envArgs = (env) => (Object.keys(env ?? {}).length ? ['-c', `shell_environment_policy.set={${Object.entries(env).map(([k, v]) => `${/^[A-Za-z0-9_-]+$/.test(k) ? k : tomlString(k)}=${tomlString(v)}`).join(',')}}`] : []);
+// Whether a Codex settings file narrows the environment its commands get to a list of names (`include_only`): Orb's own
+// variables would then not reach them, so nothing that depends on one (git's push barrier) can be counted on.
+export function narrowsEnvironment(files, read = (f) => fs.readFileSync(f, 'utf8')) {
+  return files.some((f) => { try { return /^\s*(?:shell_environment_policy\.)?include_only\s*=\s*\[\s*[^\]\s]/m.test(read(f)); } catch { return false; } });
+}
+
+// The environment variables a command must keep (Codex drops names that look like keys unless they are set by name). One
+// override per variable, so the user's own `shell_environment_policy.set` table stays as it is.
+export const envArgs = (env) => Object.entries(env ?? {}).flatMap(([k, v]) => ['-c', `shell_environment_policy.set.${/^[A-Za-z0-9_-]+$/.test(k) ? k : tomlString(k)}=${tomlString(v)}`]);

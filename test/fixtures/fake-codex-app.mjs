@@ -14,11 +14,13 @@
 // FAKE_READINESS: what windowsSandbox/readiness answers (default «ready»; «error»: the method is not known).
 // FAKE_HOOKS: hooks/list answers with the hook of the command line («otro»: without it; «error»: an error, as an older Codex).
 // FAKE_SANDBOX: JSON put as the effective "sandbox" in the answer of thread/start, resume and fork (a string or an object).
+// FAKE_NO_PROFILES: ends at once when the command line carries Orb's permissions profiles, as an older Codex does.
+// FAKE_PROFILE: the id put as activePermissionProfile in the answer of thread/start, resume and fork.
 // Every message received (and the command line) goes to FAKE_LOG when it is set.
 import fs from 'node:fs';
 import readline from 'node:readline';
 
-const sandbox = process.env.FAKE_SANDBOX ? { sandbox: JSON.parse(process.env.FAKE_SANDBOX) } : {};
+const sandbox = { ...(process.env.FAKE_SANDBOX ? { sandbox: JSON.parse(process.env.FAKE_SANDBOX) } : {}), ...(process.env.FAKE_PROFILE ? { activePermissionProfile: { id: process.env.FAKE_PROFILE } } : {}) };
 const log = (m) => { if (process.env.FAKE_LOG) fs.appendFileSync(process.env.FAKE_LOG, `${JSON.stringify(m)}\n`); };
 // FAKE_ONE_CHUNK: everything written in one go (the answer to turn/start and the whole turn), as a busy pipe delivers it.
 let pending = null;
@@ -30,6 +32,7 @@ const write = (m) => {
 };
 const notify = (method, params) => write({ method, params });
 log({ argv: process.argv.slice(2), codexHome: process.env.CODEX_HOME ?? null });
+if (process.env.FAKE_NO_PROFILES && process.argv.some((a) => a.startsWith('permissions.orb_'))) { process.stderr.write('error: unknown variant `mxc`\n'); process.exit(2); }
 let threadId = null; let n = 0; const waiting = new Map(); let wake = null;
 const request = (method, params) => new Promise((resolve) => { const id = `srv-${++n}`; waiting.set(id, resolve); write({ id, method, params }); });
 

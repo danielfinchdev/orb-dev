@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { IS_WIN, firstFile, inPath, npmPrefixes, userHome, cleanEnv, within, discoverDir, killTree } from '../platform/proc.mjs';
-import { clip, clipCounted, describeInput, mcpEnvByRef } from './common.mjs';
+import { clip, clipCounted, describeInput, mcpEnvByRef, pathValues } from './common.mjs';
 import { Turn, Approvals } from './live.mjs';
 import { decide, describeAction } from '../domain/security/guard.mjs';
 import { claudeMode, claudeAutoSupported, claudeModeAbove, usesNative, lowerThan } from '../domain/security/native-modes.mjs';
@@ -234,9 +234,7 @@ export function createLive(o) {
     get busy() { return Boolean(turn && !turn.done); }
   };
 
-  // The paths a tool call names, under whatever key its tool uses (file_path, notebook_path, LSP's filePath, directory…).
-  const PATH_KEY = /(?:path|file|dir|directory|folder)$/i;
-  const inputOf = (toolName, toolInput) => ({ tool: toolName, command: toolInput?.command ?? '', paths: Object.entries(toolInput ?? {}).filter(([k, v]) => PATH_KEY.test(k) && typeof v === 'string' && v).map(([, v]) => v), patterns: toolPatterns(toolName, toolInput) });
+  const inputOf = (toolName, toolInput) => ({ tool: toolName, command: toolInput?.command ?? '', paths: pathValues(toolInput), patterns: toolPatterns(toolName, toolInput) });
   const ask = (id, toolName, toolInput, reason) => {
     const { command, paths } = inputOf(toolName, toolInput);
     // summary: what the agent itself says the command is for (Claude's Bash tool asks it for a description).

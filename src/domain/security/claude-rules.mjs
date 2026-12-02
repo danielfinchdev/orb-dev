@@ -10,7 +10,7 @@ import { isOrbData, guardedRootsNow, personalRootsNow, appRootsNow } from './gua
 export const MANAGED_ALLOW = Object.freeze(['mcp__orb__*']);
 
 // Where core keeps closed things that may not exist yet, so the rule is there before the folder is.
-const CORE_HINTS = { '': ['datos', 'ejecuciones', 'secretos', 'bitacora', 'skills', 'copias', 'herramientas', 'preparacion'], copias: ['fotos', 'aisladas', 'chats'], herramientas: ['adb', 'ffmpeg', 'musica'] };
+const CORE_HINTS = { '': ['datos', 'ejecuciones', 'secretos', 'cuentas', 'imagenes', 'bitacora', 'skills', 'copias', 'herramientas', 'preparacion'], copias: ['fotos', 'aisladas', 'chats'], herramientas: ['adb', 'ffmpeg', 'musica'] };
 
 // The closed folders and files of core for reading (read: true) or writing, deepest rule needed: a closed folder with an
 // open one inside (copias) is not denied whole, and an open folder with a closed one inside (herramientas) is not either.

@@ -35,6 +35,14 @@ export async function clearsPushurl(git = 'git') {
   return answer === true;
 }
 
+// The folders of the repository `dir` belongs to: `common` (.git) and `own` (the same, or .git/worktrees/<name> for a
+// worktree). → null when it is no repository or git could not say.
+export async function gitFolders(dir, { git = 'git' } = {}) {
+  const r = await run(git, ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir', '--git-dir']);
+  const [common, own] = r.ok ? r.stdout.split(/\r?\n/).filter(Boolean) : [];
+  return common && own && path.isAbsolute(common) && path.isAbsolute(own) ? { common: path.resolve(common), own: path.resolve(own) } : null;
+}
+
 export async function gitPushBarrier(dir, { base = process.env, git = 'git' } = {}) {
   try {
     if (!(await clearsPushurl(git))) return { env: null, existing: [], reason: 'git is too old to clear a push URL, or could not be run' };

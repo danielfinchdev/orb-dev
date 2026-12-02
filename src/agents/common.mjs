@@ -50,6 +50,11 @@ export const clip = (value, max = 4000) => {
   return s.length > max ? `${s.slice(0, max)}… (${s.length - max} caracteres más)` : s;
 };
 
+// The paths a tool call names, under whatever key its tool uses (file_path, notebook_path, LSP's filePath, directory…):
+// what Orb's limits judge for a tool they do not know.
+const PATH_KEY = /(?:path|file|dir|directory|folder)$/i;
+export const pathValues = (input) => Object.entries(input && typeof input === 'object' ? input : {}).filter(([k, v]) => PATH_KEY.test(k) && typeof v === 'string' && v).map(([, v]) => v);
+
 // Tool inputs shown as one line: the most telling field first.
 export function describeInput(input) {
   if (!input || typeof input !== 'object') return clip(input, 300);

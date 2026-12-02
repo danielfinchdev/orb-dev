@@ -17,7 +17,8 @@ let seq = 0;
 // Runs two turns on a thread and returns the texts that reached turn/start and every event item Orb would show.
 async function run({ permission = 'auto', sandbox, resumeId, readiness = 'notConfigured', texts = ['Create the file a.txt'] }) {
   const logFile = path.join(tmp, `log-${++seq}.jsonl`);
-  const env = { FAKE_LOG: logFile, FAKE_READINESS: readiness, ...(sandbox === undefined ? {} : { FAKE_SANDBOX: JSON.stringify(sandbox) }) };
+  // the fake lists Orb's hook, as a Codex that can run the modes does
+  const env = { FAKE_LOG: logFile, FAKE_HOOKS: '1', FAKE_READINESS: readiness, ...(sandbox === undefined ? {} : { FAKE_SANDBOX: JSON.stringify(sandbox) }) };
   const items = [];
   const live = createLive({ exe: { cmd: process.execPath, pre: [fake('fake-codex-app.mjs')] }, cwd: tmp, resumeId, mcpServers: {}, permission, env, win: true, onEvent: (e) => items.push(e), log: () => {} });
   try { for (const text of texts) await live.send({ text }); } finally { live.close(); }

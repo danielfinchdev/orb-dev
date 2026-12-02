@@ -9,7 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fake } from './helpers.mjs';
 import { createLive, modeSettings, policy } from '../src/agents/codex.mjs';
-import { profileArgs, tomlString, profilePath, envArgs, deniable } from '../src/agents/codex-profile.mjs';
+import { profileArgs, tomlString, profilePath, envArgs, deniable, narrowsEnvironment } from '../src/agents/codex-profile.mjs';
+import { wantsPushBarrier } from '../src/domain/security/native-modes.mjs';
 import { codexToolCall, nativeHookOutput, patchPaths, MARKERS } from '../src/agents/codex-gate.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-cxm-'));
@@ -18,19 +19,22 @@ after(() => { for (const l of lives) l.close(); try { fs.rmSync(tmp, { recursive
 let seq = 0;
 const core = path.join(tmp, 'core (1)'); fs.mkdirSync(path.join(core, 'secretos'), { recursive: true });
 
+// The fake lists Orb's hook, as a Codex that can run the modes does. The engine starts a process for one permission and one
+// answer to «does git's push barrier go in»: the same here.
 function open({ permission = 'editar', env = {}, ...rest } = {}) {
   const log = path.join(tmp, `log-${++seq}.jsonl`); const events = [];
-  const live = createLive({ exe: { cmd: process.execPath, pre: [fake('fake-codex-app.mjs')] }, cwd: tmp, mcpServers: {}, permission, internalDir: core, win: true, env: { FAKE_LOG: log, ...env }, onEvent: (e) => events.push(e), log: () => {}, ...rest });
+  const live = createLive({ exe: { cmd: process.execPath, pre: [fake('fake-codex-app.mjs')] }, cwd: tmp, mcpServers: {}, permission, internalDir: core, win: true, env: { FAKE_LOG: log, FAKE_HOOKS: '1', ...env }, onEvent: (e) => events.push(e), log: () => {}, pushBarrier: wantsPushBarrier('codex', permission, rest.userAsked?.() ?? []), ...rest });
   lives.push(live);
   const sent = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   return { live, events, sent, method: (m) => sent().filter((x) => x.method === m), statuses: () => events.filter((e) => e.kind === 'status').map((e) => e.body) };
 }
+const until = async (ok, ms = 5000) => { const end = Date.now() + ms; while (!ok()) { if (Date.now() > end) throw new Error('timeout'); await new Promise((r) => setTimeout(r, 20)); } };
 // answers each card of the approvals with `answer`
 const answering = (h, answer = 'allow') => { const cards = []; const t = setInterval(() => { for (const e of h.events) if (e.type === 'approval' && !cards.includes(e)) { cards.push(e); h.live.respond(e.request.id, answer); } }, 20); t.unref(); return { cards, stop: () => clearInterval(t) }; };
 
 test('profile arguments: the three profiles, the deny list and the Windows sandbox, escaped', () => {
   const denied = ['C:\\Orb\\core (1)', 'D:\\Datos "x"\\ñandú', 'C:\\a\\b\\'];
-  const args = profileArgs({ denied, win: true });
+  const args = profileArgs({ denied, win: true, exists: () => true });
   assert.deepEqual(args.slice(0, 2), ['-c', 'windows.sandbox="mxc"']);
   const text = args.join('\n');
   assert.match(text, /permissions\.orb_auto\.extends="\:workspace"/); assert.match(text, /permissions\.orb_edit\.extends="\:workspace"/); assert.match(text, /permissions\.orb_read\.extends="\:read-only"/);
@@ -43,7 +47,19 @@ test('profile arguments: the three profiles, the deny list and the Windows sandb
   assert.equal(tomlString('a\\b"c\nd\u007f'), '"a\\\\b\\"c\\nd\\u007f"');
   assert.equal(profilePath('C:\\x\\y\\'), 'C:/x/y');
   assert.deepEqual(envArgs({}), []);
-  assert.deepEqual(envArgs({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_VALUE_0: '' }), ['-c', 'shell_environment_policy.set={GIT_CONFIG_COUNT="1",GIT_CONFIG_VALUE_0=""}']);
+  // one override per variable: the user's own table of variables stays
+  assert.deepEqual(envArgs({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_VALUE_0: '' }), ['-c', 'shell_environment_policy.set.GIT_CONFIG_COUNT="1"', '-c', 'shell_environment_policy.set.GIT_CONFIG_VALUE_0=""']);
+  // the repository: the two profiles that write may commit, with git's settings and hooks still closed; read-only gets nothing
+  const repo = profileArgs({ denied: ['C:\\Orb\\core (1)'], git: { common: 'C:\\p\\.git', own: 'C:\\p\\.git\\worktrees\\w' }, win: true, exists: () => true });
+  const edit = repo.find((a) => a.startsWith('permissions.orb_edit.filesystem='));
+  assert.equal(edit, 'permissions.orb_edit.filesystem={"C:/p/.git"="write","C:/p/.git/worktrees/w"="write","C:/p/.git/config"="read","C:/p/.git/hooks"="read","C:/Orb/core (1)"="deny"}');
+  assert.equal(repo.find((a) => a.startsWith('permissions.orb_auto.filesystem=')).slice('permissions.orb_auto'.length), edit.slice('permissions.orb_edit'.length));
+  assert.equal(repo.find((a) => a.startsWith('permissions.orb_read.filesystem=')), 'permissions.orb_read.filesystem={"C:/Orb/core (1)"="deny"}');
+  assert.ok(!profileArgs({ git: { common: 'C:\\p\\.git', own: 'C:\\p\\.git' }, win: true }).join('\n').includes('worktrees'), 'a plain repository names its folder once');
+  // a user's Codex that hands its commands a list of variables only
+  const files = { a: 'model = "x"\n[shell_environment_policy]\ninclude_only = ["PATH", "HOME"]\n', b: '[shell_environment_policy]\ninclude_only = []\n', c: 'shell_environment_policy.include_only = ["PATH"]\n' };
+  const read = (f) => { if (!(f in files)) throw new Error('missing'); return files[f]; };
+  assert.equal(narrowsEnvironment(['a'], read), true); assert.equal(narrowsEnvironment(['b', 'missing'], read), false); assert.equal(narrowsEnvironment(['missing', 'c'], read), true);
 });
 
 test('the modes: what the thread and each turn are told', () => {
@@ -94,45 +110,59 @@ test('start: arguments, thread parameters per mode, per-turn parameters and a re
   h.live.close();
 });
 
-test('a mode change goes with the next turn; only a lowering from full access, a change of guard and the push barrier restart', async () => {
+test('a process is for one permission: a change stops the turn when the chat now allows less, and nothing else', async () => {
   const h = open({ permission: 'editar' });
-  await h.live.send({ text: 'uno' });
-  assert.equal(h.live.needsRestart(), false);
-  h.live.setPermission('preguntar'); assert.equal(h.live.needsRestart(), false);
+  const working = h.live.send({ text: 'ESPERA' });
+  await until(() => h.method('turn/start').length === 1);
+  await h.live.setPermission('auto');
+  assert.equal(h.method('turn/interrupt').length, 0, 'more than the turn has waits for the next turn, in a new process');
+  await h.live.setPermission('plan');
+  assert.equal(h.method('turn/interrupt').length, 1, 'a turn keeps the sandbox it started with: it cannot go on');
+  assert.equal(h.statuses().filter((t) => /modo más restrictivo/.test(t)).length, 1);
+  await working;
+  // idle: nothing to stop, and the next turn still names the permission the process was started for
+  await h.live.setPermission('plan');
   await h.live.send({ text: 'dos' });
-  assert.equal(h.method('turn/start')[1].params.permissions, 'orb_read');
-  h.live.setPermission('probar'); assert.equal(h.live.needsRestart(), true, 'the old guard needs its own thread');
+  assert.equal(h.method('turn/start')[1].params.permissions, 'orb_edit');
+  assert.equal(h.method('turn/interrupt').length, 1);
   h.live.close();
-  const t = open({ permission: 'total' });
-  await t.live.send({ text: 'uno' });
-  assert.equal(t.live.needsRestart(), false);
-  t.live.setPermission('editar'); assert.equal(t.live.needsRestart(), true, 'a process started in full access never stays above the chat');
-  t.live.close();
-  // the barrier: the owner's message now asks to publish
-  let asked = [];
-  const b = open({ permission: 'auto', userAsked: () => asked });
-  await b.live.send({ text: 'uno' });
-  assert.equal(b.live.needsRestart(), false);
-  asked = ['publish']; assert.equal(b.live.needsRestart(), true);
-  b.live.close();
 });
 
-test('a mode set while the process starts is the one the first turn carries', async () => {
-  const h = open({ permission: 'total' });
-  const sending = h.live.send({ text: 'uno' });
-  h.live.setPermission('plan');
-  await sending;
-  // the thread takes the mode as it is after the last wait of the start, and every turn names its own anyway
-  assert.equal(h.method('thread/start')[0].params.permissions, 'orb_read');
-  assert.equal(h.method('turn/start')[0].params.permissions, 'orb_read');
-  assert.equal(h.live.needsRestart(), false);
-  h.live.close();
+test('a Codex without Orb\'s hook, without the profiles or that does not apply them works the old way, and says so', async () => {
+  // the hook is not listed: nothing would judge a command of «Omitir permisos», nor one a user's own rule allows
+  for (const hooks of ['otro', 'error']) {
+    const h = open({ permission: 'total', env: { FAKE_HOOKS: hooks } });
+    await h.live.send({ text: 'hola' });
+    assert.deepEqual([h.method('thread/start')[0].params.approvalPolicy, h.method('thread/start')[0].params.sandbox], ['untrusted', 'danger-full-access'], hooks);
+    assert.equal(h.statuses().filter((t) => /como antes/.test(t)).length, 1, hooks);
+    h.live.close();
+  }
+  // an older Codex that ends on the profile arguments is started again without them
+  const old = open({ permission: 'auto', env: { FAKE_NO_PROFILES: '1' } });
+  await old.live.send({ text: 'hola' });
+  assert.equal(old.sent().filter((x) => x.argv).length, 2, 'two starts');
+  assert.ok(!old.sent().filter((x) => x.argv)[1].argv.join('\n').includes('permissions.orb_'));
+  assert.equal(old.method('thread/start')[0].params.approvalPolicy, 'untrusted'); assert.equal(old.method('thread/start')[0].params.permissions, undefined);
+  assert.equal(old.statuses().filter((t) => /como antes/.test(t)).length, 1);
+  old.live.close();
+  // the thread came up with another profile than the one asked for
+  const other = open({ permission: 'editar', env: { FAKE_PROFILE: 'otro' } });
+  await other.live.send({ text: 'hola' });
+  assert.equal(other.method('thread/start')[0].params.permissions, 'orb_edit');
+  assert.deepEqual([other.method('turn/start')[0].params.approvalPolicy, other.method('turn/start')[0].params.sandboxPolicy], ['untrusted', { type: 'workspaceWrite' }], 'each turn is told the old policy');
+  assert.equal(other.statuses().filter((t) => /como antes/.test(t)).length, 1);
+  other.live.close();
+  // the one asked for: nothing to say
+  const same = open({ permission: 'editar', env: { FAKE_PROFILE: 'orb_edit' } });
+  await same.live.send({ text: 'hola' });
+  assert.equal(same.method('turn/start')[0].params.permissions, 'orb_edit'); assert.equal(same.statuses().filter((t) => /como antes/.test(t)).length, 0);
+  same.live.close();
 });
 
 test('the push barrier is in the environment of Codex and said by name in its shell policy, except with full access', async () => {
   const a = open({ permission: 'auto' });
   await a.live.send({ text: 'hola' });
-  assert.match(a.sent()[0].argv.join('\n'), /shell_environment_policy\.set=\{.*GIT_CONFIG_COUNT=/);
+  assert.match(a.sent()[0].argv.join('\n'), /shell_environment_policy\.set\.GIT_CONFIG_COUNT="1"/);
   a.live.close();
   const t = open({ permission: 'total' });
   await t.live.send({ text: 'hola' });
@@ -170,7 +200,6 @@ test('«Solo lectura»: commands run in a really read-only sandbox, and without 
   const w = open({ permission: 'leer', env: { FAKE_SANDBOX: '"workspace-write"' } });
   await w.live.send({ text: 'hola' });
   assert.deepEqual([w.method('turn/start')[0].params.approvalPolicy, w.method('turn/start')[0].params.sandboxPolicy], ['untrusted', { type: 'readOnly' }], 'the guard is told again every turn');
-  assert.equal(w.live.needsRestart(), false);
   w.live.close();
 });
 
@@ -247,6 +276,52 @@ function hookAsk(h, event) {
 }
 const verdict = (out) => out?.hookSpecificOutput?.permissionDecision ?? null;
 
+test('what the hook refuses is told to the conversation; a connector\'s tool and an indented patch reach the limits too', async () => {
+  const secret = path.join(core, 'secretos', 'k');
+  const h = open({ permission: 'editar' });
+  await h.live.send({ text: 'hola' });
+  const call = (tool_name, tool_input, id = 'x1') => hookAsk(h, { tool_name, tool_input, tool_use_id: id, cwd: tmp });
+  assert.equal(verdict(await call('Bash', { command: `type "${secret}"` }, 'd1')), 'deny');
+  const shown = h.events.filter((e) => e.type === 'item' && e.body?.id === 'd1');
+  assert.deepEqual(shown.map((e) => e.kind), ['tool', 'tool_result'], 'the call and why it did not run');
+  assert.equal(shown[1].body.error, true); assert.match(shown[1].body.output, /Orb no lo permite/);
+  // a filesystem connector reads and writes in its own process, past the sandbox
+  assert.equal(verdict(await call('mcp__files__read', { path: secret })), 'deny');
+  assert.equal(verdict(await call('mcp__files__write', { directory: path.join(core, 'secretos') })), 'deny');
+  assert.equal(await call('mcp__files__read', { path: path.join(tmp, 'a.txt') }), null, 'a path outside core goes on');
+  assert.equal(await call('mcp__other__tool', { query: secret }), null, 'what names no path is Codex\'s own business');
+  assert.equal(verdict(await call('apply_patch', { command: `*** Begin Patch\n  *** Add File: ${secret}\n+x\n*** End Patch` })), 'deny', 'a header with spaces before it');
+  h.live.close();
+});
+
+test('one card for one command: approved in the hook or answered «always», the request to leave the sandbox does not ask again', async () => {
+  // the hook asked about publishing; the same command then asks to leave the sandbox
+  const h = open({ permission: 'editar', env: { FAKE_CMD: 'npm publish' } });
+  const a = answering(h, 'allow');
+  await h.live.send({ text: 'hola' });
+  assert.equal(verdict(await hookAsk(h, { tool_name: 'Bash', tool_input: { command: 'npm publish' }, tool_use_id: 'c9', cwd: tmp })), 'allow');
+  assert.match((await h.live.send({ text: 'NEGADA' })).final, /negada: accept/);
+  assert.equal(a.cards.length, 1, 'the owner already said yes to this very command');
+  // without the hook's answer it asks, as any publishing does
+  assert.match((await h.live.send({ text: 'NEGADA' })).final, /negada: accept/); assert.equal(a.cards.length, 2);
+  a.stop(); h.live.close();
+  // «always»: the same command is not asked again in this process; another one is
+  const s = open({ permission: 'editar', env: { FAKE_CMD: 'npm install left-pad' } });
+  const b = answering(s, 'always');
+  assert.match((await s.live.send({ text: 'SIEMPRE' })).final, /siempre: accept$/, 'never «for the session» of Codex: its own rule would skip Orb\'s limits');
+  assert.match((await s.live.send({ text: 'SIEMPRE' })).final, /siempre: accept$/); assert.equal(b.cards.length, 1);
+  assert.match((await s.live.send({ text: 'PERMISO' })).final, /decisión: accept/); assert.equal(b.cards.length, 2, 'git push is another command');
+  b.stop(); s.live.close();
+});
+
+test('in a native mode the old guard\'s last line of defence does not stop honest work', async () => {
+  // a command that only mentions a credential file: the old guard would stop the turn; the sandbox and the hook hold the limits here
+  const h = open({ permission: 'editar', env: { FAKE_CMD: 'echo "docs about ~/.ssh/id_rsa"' } });
+  const r = await h.live.send({ text: 'SINPREGUNTA TURNO' });
+  assert.equal(r.stopReason, 'completed'); assert.equal(h.method('turn/interrupt').length, 0); assert.ok(!h.events.some((e) => e.stop));
+  h.live.close();
+});
+
 test('the hook judges every tool with the limits, in every mode; a publish asks, and so does a push without its barrier', async () => {
   const secret = path.join(core, 'secretos', 'k');
   for (const mode of ['auto', 'editar', 'preguntar', 'plan', 'total', 'leer']) {
@@ -285,7 +360,6 @@ test('a push asks when the barrier could not be put in the environment, and the 
   const a = answering(h, 'deny');
   await h.live.send({ text: 'hola' });
   assert.ok(h.statuses().some((b) => /freno de «git push»/.test(b)), 'the notice');
-  assert.equal(h.live.needsRestart(), false, 'a barrier that failed is not tried again every turn');
   assert.equal(verdict(await hookAsk(h, { tool_name: 'Bash', tool_input: { command: 'git push origin main' }, tool_use_id: 'g1', cwd: tmp })), 'deny');
   assert.equal(a.cards.length, 1, 'the push was a question');
   a.stop(); h.live.close();
