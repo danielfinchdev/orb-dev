@@ -71,7 +71,6 @@ export default {
   "link.code.confirmBody": "A device called \"{name}\" used the code from {ip}. Link it only if it is your phone.",
   "link.code.confirmYes": "Link",
   "link.code.confirmNo": "Do not link",
-  "link.code.confirmLeft": "Time left",
   "link.code.fpHint": "Compare it with the one the phone shows before going on: if it differs, do not link it.",
   "link.code.needOn": "Turn on phone access first (Settings > Access from other devices).",
 };

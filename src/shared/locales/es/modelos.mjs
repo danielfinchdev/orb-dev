@@ -4,7 +4,6 @@ export default {
   'msg.agent.modelNamedText': 'el modelo «{model}» no está disponible para {who} con esta cuenta',
   'msg.agent.modelChatAdvice': 'Orb no ha cambiado de modelo por su cuenta. Elige otro en el selector de modelos, bajo la caja de mensaje.',
   'brain.search': 'Buscar o escribir un modelo',
-  'brain.searchHint': 'Escribe para filtrar; si no está, puedes usar el nombre tal cual',
   'brain.useTyped': 'Usar «{text}» en {agent}',
   'brain.useTypedNote': 'Nombre escrito por ti; el agente lo comprueba al empezar',
   'brain.noMatch': 'Ningún modelo coincide',

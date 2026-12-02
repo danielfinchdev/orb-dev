@@ -89,7 +89,6 @@ export default {
   'schedules.agentModel': 'Agente y modelo',
   'schedules.tz': 'Zona horaria',
   'schedules.tzHint': 'La hora se lee en esta zona. Sin elegir otra, la de Orb.',
-  'schedules.tzDefault': 'Zona de Orb · {tz}',
   'schedules.perm': 'Permisos',
   'schedules.permHint': 'Si no respondes en {min} min, se deniega y el agente sigue por otro camino. Nunca da más permiso que Ajustes.',
   'schedules.permHintWait': 'Si no respondes en {min} min, te avisamos y la tarea sigue esperando. Nunca da más permiso que Ajustes.',

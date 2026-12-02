@@ -397,7 +397,6 @@ export default {
   'settings.dictationRecheck': 'Check again',
   'settings.dictationDetails': 'Show technical details',
   'settings.dictationFile': 'Program: {file}',
-  'settings.dictationVersion': 'Version: {version}',
   'settings.dictationModelFound': 'Voice model found.',
   'settings.dictationModelMissing': 'A voice model is missing; Orb doesn’t download it.',
   'settings.gitTitle': 'Git',

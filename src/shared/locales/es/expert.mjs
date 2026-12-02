@@ -135,7 +135,6 @@ export default {
   'expert.git.saveMore': "Más formas de guardar",
   'expert.git.saveAndPush': "Guardar y subir",
   'expert.git.saved': "Guardado: {files} archivos.",
-  'expert.git.savedNotPushed': "Guardado, pero no se subió. Puedes subirlo cuando quieras con «Subir rama (push)».",
   'expert.git.undo': "Deshacer el último guardado",
   'expert.git.undoWhy.pushed': "Ya se subió al remoto: no se puede deshacer.",
   'expert.git.undoWhy.merge': "Es una fusión: no se puede deshacer desde aquí.",

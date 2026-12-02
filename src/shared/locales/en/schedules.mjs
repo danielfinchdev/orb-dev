@@ -89,7 +89,6 @@ export default {
   'schedules.agentModel': 'Agent and model',
   'schedules.tz': 'Time zone',
   'schedules.tzHint': "The time is read in this zone. If you pick none, Orb's own.",
-  'schedules.tzDefault': "Orb's zone · {tz}",
   'schedules.perm': 'Permissions',
   'schedules.permHint': 'If you do not answer in {min} min, it is denied and the agent goes another way. It never gives more permission than Settings.',
   'schedules.permHintWait': 'If you do not answer in {min} min, you are notified and the task keeps waiting. It never gives more permission than Settings.',

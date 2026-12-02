@@ -135,7 +135,6 @@ export default {
   'expert.git.saveMore': "More ways to save",
   'expert.git.saveAndPush': "Save and push",
   'expert.git.saved': "Saved: {files} files.",
-  'expert.git.savedNotPushed': "Saved, but not pushed. You can push it any time with «Push branch».",
   'expert.git.undo': "Undo the last save",
   'expert.git.undoWhy.pushed': "It was already pushed to the remote: it cannot be undone.",
   'expert.git.undoWhy.merge': "It is a merge: it cannot be undone from here.",

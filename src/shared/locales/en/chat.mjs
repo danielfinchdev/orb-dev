@@ -121,7 +121,6 @@ export default {
   'brain.tier.heavy': 'Most capable · complex tasks (high usage)',
   'brain.recommended': 'Recommended',
   'brain.reasoning': 'Reasoning',
-  'brain.reasoningShort': 'Reasoning',
   'brain.close': 'Close',
   'brain.warnTitle': 'Careful',
   // only when the account's real usage is running high
@@ -135,7 +134,6 @@ export default {
   'bar.resume': 'Resume tasks',
   'bar.resumeText': 'Starts the tasks that were waiting.',
   'bar.games': 'Mini-games',
-  'bar.gamesText': 'Play while the agents work.',
   // notification centre and working folder in the bar
   'bar.notices': 'Notifications',
   'bar.noticesText': 'Everything Orb told you, in case you missed something.',
@@ -259,7 +257,6 @@ export default {
   'chat.trail.noReply': 'No reply yet',
   'chat.waitingTurn': 'Waiting its turn: other chats are answering.',
   'brain.noUsage': 'No usage on your plan until {when}',
-  'brain.noUsageDay': 'No usage on your plan until {when}',
   'chat.workspace.local': 'Local',
   'chat.workspace.worktree': 'Separate copy',
   'chat.workspace.worktreeHelp': 'Separate copy (worktree)',
