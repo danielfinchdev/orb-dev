@@ -235,10 +235,11 @@ export function createLive(o) {
   };
 
   const inputOf = (toolName, toolInput) => ({ tool: toolName, command: toolInput?.command ?? '', paths: pathValues(toolInput), patterns: toolPatterns(toolName, toolInput) });
-  const ask = (id, toolName, toolInput, reason) => {
+  // once: Orb's fixed limits asked (live.mjs › Approvals).
+  const ask = (id, toolName, toolInput, reason, { once = false } = {}) => {
     const { command, paths } = inputOf(toolName, toolInput);
     // summary: what the agent itself says the command is for (Claude's Bash tool asks it for a description).
-    return approvals.ask({ id: id ?? `${toolName}-${Date.now()}`, tool: toolName, title: approvalTitle({ tool: toolName, command, paths, lang: o.lang }), raw: typeof command === 'string' ? command : null, reason, input: describeInput(toolInput), summary: typeof toolInput?.description === 'string' ? toolInput.description.slice(0, 200) : undefined });
+    return approvals.ask({ id: id ?? `${toolName}-${Date.now()}`, tool: toolName, title: approvalTitle({ tool: toolName, command, paths, lang: o.lang }), raw: typeof command === 'string' ? command : null, reason, input: describeInput(toolInput), summary: typeof toolInput?.description === 'string' ? toolInput.description.slice(0, 200) : undefined, once });
   };
   // «Siempre» keeps the rules Claude Code proposes for this process only. Never a change of mode: that is Orb's to make.
   const sticky = (ctx) => { const rules = (ctx.suggestions ?? []).filter((s) => s?.type === 'addRules').map((s) => ({ ...s, destination: 'session' })); return rules.length ? { updatedPermissions: rules } : {}; };
@@ -288,7 +289,7 @@ export function createLive(o) {
       const deny = () => approvals.respond(id, 'deny');
       const giveUp = setTimeout(deny, HOOK_GIVE_UP_MS); giveUp.unref?.();
       signal?.addEventListener?.('abort', deny, { once: true });
-      const answer = await ask(id, input.tool_name, input.tool_input, verdict.reason).finally(() => { clearTimeout(giveUp); signal?.removeEventListener?.('abort', deny); });
+      const answer = await ask(id, input.tool_name, input.tool_input, verdict.reason, { once: true }).finally(() => { clearTimeout(giveUp); signal?.removeEventListener?.('abort', deny); });
       if (answer === 'deny') return reply('deny', DECLINED);
       // In plan mode a hook's «allow» would also skip the mode's own refusals: the mode decides, and canUseTool does not ask
       // again about this same call.
@@ -335,7 +336,7 @@ export function createLive(o) {
     if (toolName === 'ExitPlanMode' || toolName === 'AskUserQuestion') return allow();
     if (PLAN_WRITERS.test(toolName) && liveMode === 'plan') return refuse(refusal(tr('sys.agents.planReadOnly')));
     if (/^mcp__orb__/.test(toolName) || permission === 'total') return allow();
-    const answer = await ask(ctx.toolUseID, toolName, toolInput, reason);
+    const answer = await ask(ctx.toolUseID, toolName, toolInput, reason, { once: verdict?.decision === 'ask' });
     return answer === 'deny' ? refuse(DECLINED) : allow(answer === 'always' ? sticky(ctx) : {});
   };
 

@@ -716,7 +716,7 @@ export class Sessions {
 
   // A permission the user answers: its card in the conversation, and the notice.
   askApproval(id, r, run) {
-    const item = this.addItem(id, 'system', 'approval', { id: r.id, tool: r.tool, title: r.title, reason: r.reason, input: r.input, ...(r.summary ? { summary: r.summary } : {}), status: 'pending' });
+    const item = this.addItem(id, 'system', 'approval', { id: r.id, tool: r.tool, title: r.title, reason: r.reason, input: r.input, ...(r.summary ? { summary: r.summary } : {}), ...(r.once ? { once: true } : {}), status: 'pending' });
     this.approvals.set(`${id}:${r.id}`, item.id);
     if (run) run.last = describeItem(item);
     this.emit('approval:changed', { session: id });

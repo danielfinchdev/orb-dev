@@ -321,7 +321,7 @@ export function createLive(o) {
     if (verdict?.decision === 'deny') return no(refusal(verdict.reason));
     if (tool !== 'Bash' && paths.some((x) => isOrbData(x, o.internalDir, o.cwd, { read: false }))) return no(refusal(translate(o.lang ?? 'es', 'msg.guard.internal')));
     if (settings().total || answeredInHook.delete(item) || (tool === 'Bash' && !verdict && forSession.has(command))) return 'allow';
-    const d = await approvals.ask({ id: itemId, tool, title, raw: judged, reason: verdict?.reason ?? tr('sys.agents.codexAsks', { name: label }), input: clip(title, 400) });
+    const d = await approvals.ask({ id: itemId, tool, title, raw: judged, reason: verdict?.reason ?? tr('sys.agents.codexAsks', { name: label }), input: clip(title, 400), once: verdict?.decision === 'ask' });
     return d === 'deny' ? no(tr('sys.agents.declinedByUser')) : d;
   };
   // The hook of a native mode (codex-gate.mjs): Orb's limits for every tool, a question for what publishes. → null, or why
@@ -340,7 +340,7 @@ export function createLive(o) {
     if (call.tool !== 'Bash' && call.paths.some((x) => isOrbData(x, o.internalDir, cwd, { read: call.tool === 'Read' }))) return no(refusal(translate(o.lang ?? 'es', 'msg.guard.internal')));
     if (verdict?.decision !== 'ask') return null;
     if (settings().denyEscalation) return no(refusal(tr('sys.agents.planReadOnly')));
-    const d = await approvals.ask({ id, tool: call.tool, title, raw: call.command, reason: verdict.reason, input: title });
+    const d = await approvals.ask({ id, tool: call.tool, title, raw: call.command, reason: verdict.reason, input: title, once: true });
     if (d === 'deny') return no(tr('sys.agents.deniedHint', { title: clip(title, 200), reason: '' }));
     answeredInHook.add(id);
     return null;

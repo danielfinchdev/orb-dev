@@ -152,19 +152,21 @@ export class Approvals {
   constructor(onEvent) { this.onEvent = onEvent; this.waiting = new Map(); }
   // request.raw: the whole command as the agent sent it, kept in memory only (never enumerable, so never stored or sent) for
   // the engine to judge; what the card shows may be clipped or redacted.
+  // request.once: one of Orb's fixed limits asked it (publishing), which asks every time, so «always» is only this once.
   ask({ raw, ...shown }) {
     const request = Object.defineProperty(shown, 'raw', { value: typeof raw === 'string' ? raw : null, enumerable: false });
+    if (!request.once) delete request.once;
     // a repeated id would drop the first promise and leave its turn waiting for ever: the older request is denied
     if (this.waiting.has(request.id)) this.respond(request.id, 'deny');
     return new Promise((resolve) => {
-      this.waiting.set(request.id, resolve);
+      this.waiting.set(request.id, { resolve, once: Boolean(request.once) });
       this.onEvent({ type: 'approval', request });
     });
   }
   respond(id, decision) {
-    const resolve = this.waiting.get(id); if (!resolve) return false;
+    const { resolve, once } = this.waiting.get(id) ?? {}; if (!resolve) return false;
     this.waiting.delete(id);
-    const d = DECISIONS.includes(decision) ? decision : 'deny';
+    const d = !DECISIONS.includes(decision) ? 'deny' : once && decision === 'always' ? 'allow' : decision;
     this.onEvent({ type: 'approval_done', id, decision: d });
     resolve(d);
     return true;

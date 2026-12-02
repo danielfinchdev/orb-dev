@@ -100,6 +100,7 @@ test('the hook: limits deny, ask or pass, for the main thread and a subagent, in
       } else {
         const asking = s.answerNext('allow'); const r = s.hook('Bash', { command: 'gh pr create' }, who);
         const card = await asking; assert.equal(card.tool, 'Bash'); assert.ok(card.reason);
+        assert.equal(card.once, true, `${label}: a fixed limit asks every time, so the card offers no «always»`);
         // «allow» would also skip the refusals of plan mode: there the mode is left to decide
         if (permission === 'plan') assert.deepEqual(await r, {}, label); else assert.equal(verdictOf(await r), 'allow', label);
         const refused = s.answerNext('deny'); const d = s.hook('Bash', { command: 'gh pr create' }, who);

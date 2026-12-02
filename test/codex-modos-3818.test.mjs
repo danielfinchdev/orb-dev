@@ -360,7 +360,16 @@ test('the hook judges every tool with the limits, in every mode; a publish asks,
   await h.live.send({ text: 'hola' });
   assert.equal(verdict(await hookAsk(h, { tool_name: 'Bash', tool_input: { command: 'npm publish' }, tool_use_id: 'p1', cwd: tmp })), 'deny');
   assert.equal(a.cards.length, 1);
+  assert.equal(a.cards[0].request.once, true, 'a fixed limit asks every time: the card offers no «always»');
   a.stop(); h.live.close();
+  // «always» on such a card is this once: the next publish asks again
+  const again = open({ permission: 'editar' });
+  const b = answering(again, 'always');
+  await again.live.send({ text: 'hola' });
+  for (const id of ['q1', 'q2']) await hookAsk(again, { tool_name: 'Bash', tool_input: { command: 'npm publish' }, tool_use_id: id, cwd: tmp });
+  assert.equal(b.cards.length, 2);
+  assert.deepEqual(again.events.filter((e) => e.type === 'approval_done').map((e) => e.decision), ['allow', 'allow']);
+  b.stop(); again.live.close();
   const p = open({ permission: 'plan' });
   await p.live.send({ text: 'hola' });
   assert.equal(verdict(await hookAsk(p, { tool_name: 'Bash', tool_input: { command: 'gh release create v1' }, tool_use_id: 'p2', cwd: tmp })), 'deny');
