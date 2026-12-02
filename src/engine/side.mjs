@@ -45,8 +45,8 @@ export class SideChats {
 
   // a new question (or, with `side`, the next one of an open side chat). → the side chat, answering
   ask(parent, question, side = null) {
-    const s = this.sessions.must(parent);
-    if (s.kind !== 'chat') throw new Error(tr('msg.modes.onlyChats'));
+    if (this.sessions.must(parent).kind !== 'chat') throw new Error(tr('msg.modes.onlyChats'));
+    const s = this.sessions.ensureOwnFolder(parent); // the folder of a chat without a project exists (and is where it should be)
     const text = oneLine(String(question ?? ''), 4000);
     if (!text) throw new Error(tr('msg.side.empty'));
     // an agent Orb cannot guard has no «Solo lectura» to promise: no side chat with it

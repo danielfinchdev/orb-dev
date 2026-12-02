@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
 import { PRODUCT, folderName } from '../shared/product.mjs';
 import { CORE_DIR, CATEGORIES, NO_PROJECT_DIR } from '../shared/layout.mjs';
 
@@ -48,6 +49,14 @@ export const isReservedName = (name) => isConfigName(name) || lower(name) === OL
 
 // What the user decided in «Ordenar carpetas» about the logs at the top (core\carpetas.json, core-folder.mjs).
 const logsDecision = (core) => { try { return JSON.parse(fs.readFileSync(path.join(core, 'carpetas.json'), 'utf8'))?.decided?.bitacora ?? null; } catch { return null; } };
+// A folder outside core for the short helper agents (a title, a suggestion for the box, a commit message). An agent's own
+// sandbox closes core, the folder it starts in included, so they cannot start inside it.
+export function helperDir(home) {
+  const dir = path.join(os.tmpdir(), 'orb-ayudantes', crypto.createHash('sha256').update(path.resolve(String(home ?? '')).toLowerCase()).digest('hex').slice(0, 12));
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 export function paths(home) {
   const core = path.join(home, CORE_DIR);
   const data = path.join(core, 'datos');

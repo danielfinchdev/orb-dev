@@ -287,9 +287,9 @@ test('a long message or script is no reason to stop looking: only distinct names
   assert.equal(sh(`git commit -m "${words(400)}"`), null);
   // a 3000-line script full of slashes that cannot reach core: allowed and quick
   const script = `cat <<'EOF' > a.sh\n${Array.from({ length: 3000 }, (_v, i) => `curl https://example.com/a${i}/b/c && cp /usr/lib/x${i}/y src/dir${i}/z.txt # ${i}/${i}`).join('\n')}\nEOF\n`;
-  // the best of a few runs: a busy machine must not decide it
+  // the best of a few runs against a wide margin: a busy machine must not decide it (the freeze this guards against took seconds)
   const runs = Array.from({ length: 5 }, () => timed(script));
-  assert.ok(runs.every((x) => x.r === null)); assert.ok(Math.min(...runs.map((x) => x.ms)) < 150, `${runs.map((x) => Math.round(x.ms))} ms`);
+  assert.ok(runs.every((x) => x.r === null)); assert.ok(Math.min(...runs.map((x) => x.ms)) < 1500, `${runs.map((x) => Math.round(x.ms))} ms`);
   assert.equal(sh(`${script}\ncat ../../core/datos/orb.db`).decision, 'deny');
   assert.equal(sh(`${script}\ncat ${db}`).decision, 'deny');
   if (WIN) {

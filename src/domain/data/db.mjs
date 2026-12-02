@@ -338,7 +338,8 @@ export function migrate(db) {
   }
   // A chat without a project used to be read-only: it keeps exactly that (as «plan») now that it has the same modes as the
   // rest, so nothing it had is widened.
-  db.exec("UPDATE sessions SET permission = 'plan' WHERE kind = 'chat' AND permission = 'leer' AND (project IS NULL OR project = '')");
+  const noProjectLeer = "kind = 'chat' AND permission = 'leer' AND (project IS NULL OR project = '')";
+  if (db.prepare(`SELECT 1 FROM sessions WHERE ${noProjectLeer} LIMIT 1`).get()) db.exec(`UPDATE sessions SET permission = 'plan' WHERE ${noProjectLeer}`);
   for (const [table, column, type] of ADDED) {
     const has = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
     if (!has && addColumn(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`) && column === 'account_fixed') {

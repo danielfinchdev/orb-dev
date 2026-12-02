@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import { tr } from '../platform/context.mjs';
 import { AGENT_LABELS } from '../platform/config-file.mjs';
-import { globalPermission } from '../domain/security/guard.mjs';
+import { permissionAfterTotal } from '../domain/security/guard.mjs';
 import { photoBefore, photoMoved } from '../domain/conversations/turns.mjs';
 import { rewindFiles, undoRewindFiles } from '../domain/conversations/rewind.mjs';
 import { accountProblemText } from '../domain/usage/budget.mjs';
@@ -168,7 +168,7 @@ export async function editMessage(sessions, id, itemId, text, { rewind = false }
       // The copy holds the whole conversation as it was. It gets fresh ids in order, so its list reads top to bottom;
       // the originals from the edited message on leave this chat.
       copy = sessions.create({ kind: 'chat', agent: s.agent, account: s.account, accountFixed: Boolean(s.account_fixed), model: s.model, reasoning: s.reasoning,
-        permission: s.permission !== 'total' ? s.permission : globalPermission(),
+        permission: s.permission !== 'total' ? s.permission : permissionAfterTotal(board.settingJson(`grant_prev:${s.id}`), Boolean(s.project)),
         project: s.project, cwd: s.cwd, title: tr('msg.edit.copyTitle', { title: s.title }), parentId: s.id });
       // parseRow turned context into an object; the raw column is what goes into the copy
       const raw = board.one('SELECT cli_session, context FROM sessions WHERE id = ?', s.id);
@@ -182,7 +182,9 @@ export async function editMessage(sessions, id, itemId, text, { rewind = false }
         }
         board.run('DELETE FROM session_items WHERE session_id = ? AND id >= ?', s.id, mark);
         // the native conversation holds everything that was said, so the copy can be continued from there
-        board.run('UPDATE sessions SET cli_session = ?, context = ? WHERE id = ?', raw?.cli_session ?? null, raw?.context ?? null, copy.id);
+        // a copy that works in another folder cannot use the id of a conversation bound to this one: it goes on from a summary
+        if (copy.cwd === s.cwd) board.run('UPDATE sessions SET cli_session = ?, context = ? WHERE id = ?', raw?.cli_session ?? null, raw?.context ?? null, copy.id);
+        else sessions.keepMoveSummary(copy.id, 'copy');
       });
       moved = true; putBack = undo;
       sessions.addItem(copy.id, 'system', 'status', tr('msg.edit.copyNote', { title: s.title }));

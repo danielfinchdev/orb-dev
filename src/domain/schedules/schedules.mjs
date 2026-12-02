@@ -144,6 +144,8 @@ export function updateSchedule(board, id, patch, { desktop = false } = {}) {
     if (given(patch, 'same_chat')) { fields.same_chat = Number(Boolean(patch.same_chat)); if (!patch.same_chat) fields.conversation_id = null; }
     if (given(patch, 'notify_mobile')) fields.notify_mobile = Number(patch.notify_mobile === true);
     // like the permission level, only this PC's window may switch publishing on; any other channel may only switch it off
+    // The mark covers what the schedule says and where: an edit of any of it drops the mark unless this PC's window states it again.
+    if (['title', 'description', 'project', 'agent', 'readonly'].some((k) => given(patch, k))) fields.publish = 0;
     if (given(patch, 'publish') && (patch.publish !== true || desktop)) fields.publish = Number(patch.publish === true);
     if (given(patch, 'autonomy')) fields.autonomy = clampAutonomy(patch.autonomy, s.autonomy, desktop);
     if (timingEdit) {

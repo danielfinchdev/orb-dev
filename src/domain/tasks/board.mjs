@@ -3,7 +3,7 @@ import { openDb, taskOptions, checkPolicy } from '../data/db.mjs';
 import { ctx, tr } from '../../platform/context.mjs';
 import { CATEGORIES } from '../../platform/paths.mjs';
 import { oneLine, MAX_DESCRIPTION } from '../../shared/text.mjs';
-import { contentHash, sign, verify, detectSensitivity, deletionAskedByUser, askedByUser, publishVetoed, defaultApprovalKey } from '../security/approval.mjs';
+import { contentHash, sign, verify, detectSensitivity, deletionAskedByUser, askedByUser, defaultApprovalKey } from '../security/approval.mjs';
 import { AUTONOMY, globalAutonomy, autonomyOf } from '../security/guard.mjs';
 import { BoardProjects } from './board-projects.mjs';
 import { BoardConversations } from './board-conversations.mjs';
@@ -239,8 +239,8 @@ export class Board {
       if (actor === 'orb' && !internal) { asked = askedByUser(this.currentRequest(convId)); if (asked.includes('publish')) quiet.push('publish'); }
       if (actor === 'usuario') {
         asked = askedByUser(`${title}\n${description}`);
-        // an approved schedule marked to publish: the owner's approval is the request, unless its own text forbids pushing
-        if (publishAsked && !asked.includes('publish') && !publishVetoed(`${title}\n${description}`)) asked = [...asked, 'publish'];
+        // an approved schedule marked to publish: the owner's mark is the request
+        if (publishAsked && !asked.includes('publish')) asked = [...asked, 'publish'];
         if (asked.includes('publish')) quiet.push('publish');
       }
       for (const t of quiet) { const i = tags.indexOf(t); if (i >= 0) tags.splice(i, 1); }

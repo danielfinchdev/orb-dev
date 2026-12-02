@@ -22,7 +22,7 @@ test('a schedule marked to publish runs with the owner\'s request to publish; on
   assert.deepEqual(board.task(runSchedule(board, plain).id).user_asked, []);
 });
 
-test('only this PC marks it; a phone cannot, an unapproved one passes nothing, and its own «no push» wins', () => {
+test('only this PC marks it; a phone cannot, an unapproved one passes nothing (the mark is the permission, whatever the text says)', () => {
   assert.equal(createSchedule(board, { ...base, publish: true }, 'usuario', { desktop: false }).publish, false, 'not from a phone');
   const agentMade = createSchedule(board, { ...base, publish: true }, 'orb');
   assert.equal(agentMade.publish, false);
@@ -33,6 +33,6 @@ test('only this PC marks it; a phone cannot, an unapproved one passes nothing, a
   board.run('UPDATE schedules SET publish = 1, approved = 0 WHERE id = ?', agentMade.id);
   assert.deepEqual(board.task(runSchedule(board, getSchedule(board, agentMade.id), 'orb').id).user_asked, [], 'not approved: nothing passes');
   const vetoed = createSchedule(board, { ...base, description: 'Build the site. No push, no commits.', publish: true }, 'usuario', { desktop: true });
-  assert.deepEqual(board.task(runSchedule(board, vetoed).id).user_asked, []);
+  assert.deepEqual(board.task(runSchedule(board, vetoed).id).user_asked, ['publish']);
   assert.notEqual(scheduleHash(getSchedule(board, s.id)), scheduleHash({ ...getSchedule(board, s.id), publish: true }), 'the approval covers the mark');
 });

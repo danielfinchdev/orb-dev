@@ -505,7 +505,7 @@ export function createLive(o) {
         log(`fin con error: ${error?.stack ?? error}`);
         if (turn && !turn.done) turn.finish({ isError: true, final: closed ? tr('sys.agents.stopped') : tr('sys.agents.exitedWith', { name: label, error: error?.message ?? error }) });
       } finally {
-        closed = true; approvals.clear();
+        closed = true; approvals.clear(); background.clear();
         onEvent({ type: 'exit', code: 0, stderr: '' });
         if (turn && !turn.done) turn.finish({ isError: !turn.text, final: turn.text || tr('sys.agents.exitedEarly', { name: label }) });
       }

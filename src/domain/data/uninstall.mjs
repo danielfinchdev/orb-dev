@@ -459,8 +459,12 @@ export async function settleWorkspace(env, plan) {
   removeIfEmpty(env.p.core);
   for (const c of CATEGORIES) removeIfEmpty(path.join(env.home, c));
   // the folders of chats without a project go only while they hold nothing; one with files stays, and so does its parent
-  for (const d of childrenOf(path.join(env.home, NO_PROJECT_DIR))) removeIfEmpty(path.join(env.home, NO_PROJECT_DIR, d));
-  removeIfEmpty(path.join(env.home, NO_PROJECT_DIR));
+  // (only when it is a plain folder, never a link, and only the chats' own UUID names)
+  const noProject = path.join(env.home, NO_PROJECT_DIR);
+  if (plainChain(env.realHome, noProject) && lstatOrNull(noProject)?.isDirectory()) {
+    for (const d of childrenOf(noProject).filter((n) => /^[0-9a-f-]{36}$/i.test(n))) if (plainChain(env.realHome, path.join(noProject, d))) removeIfEmpty(path.join(noProject, d));
+    removeIfEmpty(noProject);
+  }
   removeIfEmpty(env.home);
   // the backups' own folder of this workspace, and the keys' folder, when nothing else is in them
   for (const k of keyNames(env)) removeIfEmpty(path.join(K.backupRoot(), k));

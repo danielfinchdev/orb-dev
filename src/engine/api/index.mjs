@@ -333,7 +333,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     ...workMethods(hooks),
     // the agents' level for everything that has none of its own (new chats, the tasks the assistant creates):
     // one of the four modes. Also from a linked phone («Acceso total» never comes this way).
-    'permissions.setMode': ({ mode }) => { const m = oneOf(mode, CHAT_MODES, 'modo'); const c = saveConfig({ permissions: { mode: m } }); emit('config:changed', c); return { mode: m }; },
+    'permissions.setMode': ({ mode }) => { const m = oneOf(mode, CHAT_MODES, 'modo'); const c = saveConfig({ permissions: { mode: m === 'auto' ? 'auto' : 'preguntar', chatMode: m } }); emit('config:changed', c); return { mode: m }; },
 
     // The phone read its notices: the PC's bell is a window thing (local storage), so the window is told. The phone's ids are
     // its own, not the bell's, so everything in the bell counts as seen.

@@ -137,7 +137,7 @@ test('acceso total y móvil: con la contraseña (5 min), se guardan al reiniciar
     await assert.rejects(e.call('sessions.create', { agent: 'claude', project: 'web', permission: 'total' }), /contraseña maestra/);
     assert.equal((await e.call('sessions.grantTotal', { id: p.id, unlock: fresh2 })).permission, 'total');
     await assert.rejects(e.call('sessions.update', { id: p.id, permission: 'editar' }), /contraseña maestra/, 'salir de total, solo retirándolo');
-    assert.equal((await e.call('sessions.fork', { id: p.id })).permission, 'auto', 'la copia no lo hereda (vuelve al nivel de todos: Auto)');
+    assert.equal((await e.call('sessions.fork', { id: p.id })).permission, 'probar', 'la copia no lo hereda (vuelve a lo que tenía antes)');
     const fresh3 = (await e.call('master.unlock', { password: PASS })).unlock;
     assert.equal((await e.call('sessions.grantAndroid', { id: p.id, unlock: fresh3 })).android, true, 'el móvil, en cualquier chat');
     // A copy of the chat does not take what the password gave.
@@ -427,7 +427,7 @@ test('revisión 3.8.2 (A2, B2, B3, M3): huellas de adb, paquete del apk, navegac
     assert.match(await run(tab, 'console', {}), /sin errores/);
     // M3: a new permission is a new agent process at the next turn (Codex's sandbox, Claude's tools).
     const { Sessions } = await import('../src/engine/sessions.mjs');
-    const key = (p) => Sessions.prototype.liveKey.call(null, { agent: 'codex', cwd: 'x', reasoning: 'medium', permission: p }, { id: 'a' });
+    const key = (p) => Sessions.prototype.liveKey.call({ asked: new Map() }, { id: 's', agent: 'codex', cwd: 'x', reasoning: 'medium', permission: p }, { id: 'a' });
     assert.notEqual(key('total'), key('editar'));
   } finally { t.cleanup(); }
 });

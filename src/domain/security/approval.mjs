@@ -184,7 +184,7 @@ const bulletAt = (tokens, k) => {
   if (/^\d+$/.test(t) && (tokens[k + 1] === '.' || tokens[k + 1] === ')')) return true;
   return t === '(' && /^\d+$/.test(tokens[k + 1] ?? '') && tokens[k + 2] === ')';
 };
-export function publishVetoed(text) {
+function publishVetoed(text) {
   const raw = [...squeeze(text).toLowerCase().matchAll(TOKEN)].map((m) => m[0].replace(/^'+|'+$/g, '') || m[0]);
   const tokens = [];
   for (let k = 0; k < raw.length; k += 1) {

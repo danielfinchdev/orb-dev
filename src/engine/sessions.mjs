@@ -30,12 +30,14 @@ import { browserKey } from './browser/browser-key.mjs';
 import { androidAllowed } from './host/android.mjs';
 import { PERMISSIONS, plainAction, pidKills, unwrapShell, globalAutonomy, globalPermission, permissionAfterTotal } from '../domain/security/guard.mjs';
 import { askedByUser } from '../domain/security/approval.mjs';
+import { wantsPushBarrier } from '../domain/security/native-modes.mjs';
 import { processList, taskProcesses, powershell } from '../platform/proc-list.mjs';
 import { explainFailure } from '../shared/agent-errors.mjs';
 import { rememberModels, modelCatalog, levelsOf, nearestLevel } from './usage/catalog.mjs';
 import { snapshotBeforeTurn, snapshotAfterTurn, dropTurns } from '../domain/conversations/turns.mjs';
 import { dropRescues } from '../domain/conversations/rewind.mjs';
 import { changedFiles, logDirect } from '../domain/journal/journal.mjs';
+import { NO_PROJECT_DIR } from '../shared/layout.mjs';
 import { ATTACH_DIR, kindOf, placeAttachments as copyAttachments, prepareAttachments } from './host/attachments.mjs';
 import { goalAfterTurn, goalFailed, goalSteered, debugOn } from './modes.mjs';
 import { SideChats } from './side.mjs';
@@ -111,11 +113,18 @@ export function placeAttachments(files, cwd, trusted) {
 // Where the chats without a project work: <home>/sin-proyecto/<chat id>. The workspace's own folder and core are Orb's: a
 // chat that sat there before must not write in them.
 const ownFolderOf = (id) => path.join(ctx.paths.noProject, String(id));
-const isOwnFolder = (cwd) => Boolean(cwd) && isUnder(ctx.paths.noProject, cwd);
-const isPrivateCwd = (cwd) => Boolean(cwd) && (path.resolve(cwd).toLowerCase() === path.resolve(ctx.paths.home).toLowerCase() || isUnder(ctx.paths.core, cwd));
-const isUnder = (root, p) => { const r = path.relative(path.resolve(root), path.resolve(p)); return Boolean(r) && !r.startsWith('..') && !path.isAbsolute(r); };
-const READ_ONLY = new Set(['plan', 'leer']);
+const inside = (root, p) => { const r = path.relative(path.resolve(root), path.resolve(p)); return !r.startsWith('..') && !path.isAbsolute(r); };
+// A chat without a project that may write needs a folder of its own: never the workspace's folder itself or core.
+const needsOwnFolder = ({ cwd, permission }) => !['plan', 'leer'].includes(permission)
+  && (!cwd || inside(ctx.paths.core, cwd) || path.resolve(cwd).toLowerCase() === path.resolve(ctx.paths.home).toLowerCase());
 
+// Whether a file is already inside the chat's attachments folder (a queued message's pictures were copied there when it was
+// queued: they are not copied again).
+function placedIn(cwd) {
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+  const own = real(path.join(cwd, ATTACH_DIR));
+  return (f) => { const r = own && real(f); return Boolean(r) && (r + path.sep).toLowerCase().startsWith(own.toLowerCase() + path.sep); };
+}
 // A file that is already inside the chat's attachments folder, as place() describes it.
 function describePlaced(file) {
   let st; try { st = fs.lstatSync(file); } catch { throw new Error(tr('msg.sessions.noAttachment', { file })); }
@@ -246,9 +255,8 @@ export class Sessions {
     if (!PERMISSIONS.includes(permission)) throw new Error(tr('msg.sessions.badPermission'));
     const id = crypto.randomUUID(); const at = now();
     // A chat without a project works in a folder of its own, made when its first turn starts.
-    const own = kind === 'chat' && !project && (!cwd || isPrivateCwd(cwd));
-    if (own) cwd = ownFolderOf(id);
-    else if (!isOwnFolder(cwd) && (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory())) throw new Error(tr('msg.sessions.noCwd', { cwd }));
+    if (kind === 'chat' && !project && (!cwd || needsOwnFolder({ cwd, permission }))) cwd = ownFolderOf(id);
+    else if (!inside(ctx.paths.noProject, cwd ?? '') && (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory())) throw new Error(tr('msg.sessions.noCwd', { cwd }));
     // No model chosen = the agent's default from Agentes (Sonnet for Claude), never its CLI's own default (which can be the
     // most expensive one).
     const chosen = model || ctx.config.agents[agent]?.defaultModel || null;
@@ -286,7 +294,7 @@ export class Sessions {
     if (entry) {
       if ('model' in fields) { if (entry.live.caps.models) entry.live.setModel?.(fields.model); else if (!this.running.has(id)) this.closeLive(id); }
       // a «/plan» turn runs in «Solo lectura»: a change made meanwhile applies from the next turn (its process is rebuilt then)
-      if ('permission' in fields && !this.running.get(id)?.planOnly) entry.live.setPermission?.(fields.permission);
+      if ('permission' in fields && !this.running.get(id)?.planOnly) Promise.resolve(entry.live.setPermission?.(fields.permission)).catch((error) => this.log?.(`permiso de ${id}: ${error?.message ?? error}`));
       if ('reasoning' in fields && !this.running.has(id)) this.closeLive(id);
       if ('cwd' in fields || 'account' in fields) this.closeLive(id); // not while running: that case waited above
     }
@@ -297,22 +305,33 @@ export class Sessions {
   }
 
   // The working folder of a chat without a project exists from its first turn on (agents need it). A chat that sat in the
-  // workspace's own folder or core and now may write moves to a folder of its own, and starts a new conversation of the
-  // agent there (resuming needs the same folder), saying so.
+  // workspace's own folder or core and now may write, or whose folder was restored under another workspace, moves to its own
+  // folder with its conversation (moveSession; a summary when the agent cannot follow). → the chat as it is now.
   ensureOwnFolder(id) {
     const s = this.get(id);
-    if (!s || s.kind !== 'chat' || s.project) return;
-    if (isPrivateCwd(s.cwd) && !READ_ONLY.has(s.permission)) {
-      this.update(id, { cwd: ownFolderOf(id), ...(s.cli_session ? { cli_session: null, context: null } : {}) });
-      this.addItem(id, 'system', 'status', tr('msg.sessions.ownFolder'));
-    }
-    const cwd = this.get(id).cwd;
-    if (isOwnFolder(cwd)) fs.mkdirSync(cwd, { recursive: true });
+    if (!s || s.kind !== 'chat' || s.project) return s;
+    const mine = ownFolderOf(id);
+    const stale = path.basename(s.cwd) === id && path.basename(path.dirname(s.cwd)).toLowerCase() === NO_PROJECT_DIR && path.resolve(s.cwd) !== path.resolve(mine);
+    if (stale || needsOwnFolder(s)) {
+      fs.mkdirSync(mine, { recursive: true });
+      this.moveSession(id, mine, 'copy');
+      if (!stale) this.addItem(id, 'system', 'status', tr('msg.sessions.ownFolder'));
+    } else if (inside(ctx.paths.noProject, s.cwd)) fs.mkdirSync(s.cwd, { recursive: true });
+    return this.get(id);
+  }
+  // Moves a chat to another folder keeping what the agent knows. ChatCopy sets `follow` (chat-copy.mjs › moveSession) so
+  // that the agent's own session goes with the chat; without it the next turn starts from a summary.
+  moveSession(id, toCwd, to) {
+    if (this.follow) return this.follow(id, toCwd, to);
+    const s = this.must(id);
+    if (s.cli_session) { this.keepMoveSummary(id, to); this.update(id, { cwd: toCwd, cli_session: null, context: null }); }
+    else this.update(id, { cwd: toCwd });
+    this.board.settingJson(`folder_note:${id}`, { path: toCwd, to });
   }
   // The folder of a removed chat without a project: gone when empty (and no other chat works in it), kept when it holds files.
   // → the path kept, or null.
   dropOwnFolder(s) {
-    if (s.kind !== 'chat' || s.project || !isOwnFolder(s.cwd) || !fs.existsSync(s.cwd)) return null;
+    if (s.kind !== 'chat' || s.project || !inside(ctx.paths.noProject, s.cwd) || !fs.existsSync(s.cwd)) return null;
     if (this.board.one('SELECT id FROM sessions WHERE cwd = ? AND id <> ?', s.cwd, s.id)) return null;
     try { fs.rmdirSync(s.cwd); return null; } catch { return s.cwd; }
   }
@@ -404,7 +423,10 @@ export class Sessions {
   levelFor(level, agent, model, account) {
     try { return nearestLevel(level, levelsOf(modelCatalog(this.board), agent, model, account)); } catch { return level; }
   }
-  liveKey(s, acc) { return [s.agent, acc.id, s.cwd, s.reasoning, s.permission].join('|'); }
+  // What an agent process is started for and keeps for its life: a turn that needs anything else gets a new process (the
+  // conversation resumes). The permission is the turn's own (a «/plan» turn has less than its chat), and the last part
+  // says whether git's push barrier goes in its environment (not when the owner's message of this turn asks to publish).
+  liveKey(s, acc) { return [s.agent, acc.id, s.cwd, s.reasoning, s.permission, wantsPushBarrier(s.agent, s.permission, this.asked.get(s.id) ?? []) ? 'barrier' : ''].join('|'); }
 
   closeLive(id) {
     // Its MCP servers' grants end with its process (a new process gets new tickets).
@@ -531,22 +553,17 @@ export class Sessions {
     return { final: r.text, text: '', isError: true, held: true };
   }
 
+  // The process of a conversation for this turn: the one it has when it was started for exactly what the turn needs
+  // (liveKey) and can go on; otherwise a new one. A turn never runs in a process that has more than its mode, so what the
+  // old one had in the background (subagents let go on) stops with it, and the chat says so.
   getLive(s, acc, { taskId, budgetUsd } = {}) {
     const key = this.liveKey(s, acc);
     const existing = this.lives.get(s.id);
-    // a process that was started with less than this turn needs (a push barrier, tools taken away, a bypass it could not
-    // switch to) starts again here; the conversation resumes from the stored cli_session. Never in the middle of a turn.
-    // Background work (subagents, a dev server) dies with the process: while there is any, nothing restarts; the chat says so
-    // once and the process it has goes on (its push barrier too, so a push keeps asking).
-    if (existing && !this.running.has(s.id) && (existing.live.needsRestart?.() || existing.key !== key) && existing.live.hasBackground?.()) {
-      if (!existing.keptNoted) { existing.keptNoted = true; this.addItem(s.id, 'system', 'status', tr('msg.sessions.backgroundKeep')); }
-      existing.lastUsed = Date.now();
-      return existing;
+    if (existing && existing.key === key && !existing.live.isClosed?.() && !existing.live.needsRestart?.()) { existing.lastUsed = Date.now(); return existing; }
+    if (existing) {
+      if (!existing.live.isClosed?.() && existing.live.hasBackground?.()) this.addItem(s.id, 'system', 'status', tr('msg.sessions.backgroundStopped'));
+      this.closeLive(s.id);
     }
-    if (existing && !this.running.has(s.id) && existing.live.needsRestart?.()) this.closeLive(s.id);
-    const current = this.lives.get(s.id);
-    if (current && current.key === key && !current.live.isClosed?.()) { current.lastUsed = Date.now(); return current; }
-    if (current) this.closeLive(s.id);
     const a = adapter(s.agent);
     const exe = executable(s.agent);
     const dir = path.join(ctx.paths.runs, s.kind === 'task' && s.task_id ? String(s.task_id) : path.join('conversaciones', s.id));
@@ -570,16 +587,14 @@ export class Sessions {
     entry.live = a.createLive({
       promptDir, secretValues: Object.values(keyEnv),
       exe, cwd: s.cwd, model: s.model, reasoning: s.reasoning, permission: s.permission,
-      // whether the chat may become «Omitir permisos» later (from the PC, with the password): the agent asks for that right
-      // at start, because it cannot be added to a running process
-      mayBeTotal: () => this.get(s.id)?.kind === 'chat',
+      pushBarrier: wantsPushBarrier(s.agent, s.permission, this.asked.get(s.id) ?? []),
       resumeId: forkFrom || s.cli_session || null, forkSession: Boolean(forkFrom), newSessionId,
       mcpServers: mcpServersOf(a, s.agent, { taskId, session: s.id, project: s.project || null }), budgetUsd,
       env: { ...accountEnv(acc), ...keyEnv, ORB_AGENT: s.agent, ...(taskId ? { ORB_TASK_ID: String(taskId) } : {}) },
       internalDir: ctx.paths.internal, lang: ctx.config.language, log: writeLog, cfg: ctx.config.agents[s.agent] ?? {},
       // the project's folder for the guard's inside/outside rules (none in a chat without a project), and what the
       // user's own message of the turn asked for (read on every action: «súbelo» lets «Auto» push).
-      projectDir: s.project || isOwnFolder(s.cwd) ? s.cwd : null,
+      projectDir: s.project || inside(ctx.paths.noProject, s.cwd) ? s.cwd : null,
       userAsked: () => this.asked.get(s.id) ?? [],
       // read on every action (the owner may take it back at any moment): adb by hand needs it (src/domain/security/guard.mjs).
       android: () => androidAllowed(this.get(s.id)),
@@ -645,7 +660,13 @@ export class Sessions {
     // only to this value, so an event can never raise a chat's permission.
     if (ev.type === 'permission') {
       const s = this.get(id);
-      if (s?.kind === 'chat' && ev.permission === 'preguntar' && ev.reason === 'plan-approved' && s.permission === 'plan' && !run?.planOnly) this.update(id, { permission: 'preguntar' });
+      if (s?.kind === 'chat' && ev.permission === 'preguntar' && ev.reason === 'plan-approved' && s.permission === 'plan' && !run?.planOnly) {
+        const next = this.update(id, { permission: 'preguntar' });
+        // a chat that sat in Orb's own folder must not write there: the turn stops and the chat moves before anything is written
+        if (needsOwnFolder(next)) {
+          if (run) { this.addItem(id, 'system', 'status', tr('msg.sessions.planMoveFirst')); this.stop(id); } else this.ensureOwnFolder(id);
+        }
+      }
       return;
     }
     if (ev.type === 'session') { if (ev.id) this.noteMoveResume(id, ev.id); if (ev.id && this.get(id)?.cli_session !== ev.id) this.update(id, { cli_session: ev.id }); return; }
@@ -740,11 +761,13 @@ export class Sessions {
   // reaches the user before anything is stored, and what waits never points into Orb's core.
   settle(id, files) {
     if (!files?.length) return files ?? [];
-    return placeAttachments(files, this.must(id).cwd, this.recordedImages(id, files)).map((f) => f.path);
+    const cwd = this.must(id).cwd; const placed = placedIn(cwd);
+    return [...placeAttachments(files.filter((f) => !placed(f)), cwd, this.recordedImages(id, files)).map((f) => f.path), ...files.filter(placed)];
   }
-  enqueue(id, text, images = []) {
+  // front: a message that was taken from the queue and could not go yet returns to the first place.
+  enqueue(id, text, images = [], { front = false } = {}) {
     images = this.settle(id, images);
-    const pos = Number(this.board.one('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM session_queue WHERE session_id = ?', id).p);
+    const pos = Number(this.board.one(front ? 'SELECT COALESCE(MIN(position), 1) - 1 AS p FROM session_queue WHERE session_id = ?' : 'SELECT COALESCE(MAX(position), 0) + 1 AS p FROM session_queue WHERE session_id = ?', id).p);
     this.board.run('INSERT INTO session_queue (session_id, text, images, position, created_at) VALUES (?, ?, ?, ?, ?)', id, String(text).slice(0, 20000), JSON.stringify(images), pos, now());
     this.emit('session:queue', { id, queue: this.queue(id) });
   }
@@ -771,18 +794,15 @@ export class Sessions {
     this.emit('session:queue', { id, queue: this.queue(id) });
     return next;
   }
-  // A taken message goes back to the front when its send fails, so what the user typed is never lost (its pictures were
-  // copied when it was queued and stay where they are).
-  putBack(id, row) {
-    const first = Number(this.board.one('SELECT COALESCE(MIN(position), 1) AS p FROM session_queue WHERE session_id = ?', id).p);
-    this.board.run('INSERT INTO session_queue (session_id, text, images, position, created_at) VALUES (?, ?, ?, ?, ?)', id, row.text, JSON.stringify(row.images ?? []), first - 1, row.created_at ?? now());
-    this.emit('session:queue', { id, queue: this.queue(id) });
-  }
-  // Takes the first queued message and sends it; when the send refuses, the message waits again and the chat says why.
+  // Sends the first queued message. When the send cannot go yet (an account at its limit, background work) it puts the message
+  // back in its place itself; when it refuses, the message returns to the front and the chat says why. A picture that is gone
+  // is named and the message goes without it.
   sendQueued(id) {
     const next = this.takeQueued(id); if (!next) return null;
-    try { return this.send(id, next.text, { images: next.images }); }
-    catch (error) { this.putBack(id, next); this.addItem(id, 'error', 'text', error.message); return null; }
+    const gone = next.images.filter((f) => !fs.existsSync(f));
+    if (gone.length) this.addItem(id, 'system', 'status', tr('msg.sessions.queuedFileGone', { files: gone.map((f) => path.basename(f)).join(', ') }));
+    try { return this.send(id, next.text, { images: next.images.filter((f) => !gone.includes(f)), fromQueue: true }); }
+    catch (error) { this.enqueue(id, next.text, next.images, { front: true }); this.addItem(id, 'error', 'text', error.message); return null; }
   }
 
   // A message to a conversation: a new turn if it is idle; if it is working, steer it (the agent reads it at its next
@@ -890,14 +910,15 @@ export class Sessions {
   // One turn. options: images (absolute paths), prompt (what the agent receives, if it differs from what the user typed),
   // timeoutMs, budgetUsd, taskId, showUser, onFinish({ code, state, stderr, logFile, stopped, timedOut, limit, halted }).
   // halted ({ why }): Orb stopped the turn, or it ended interrupted with no stop of the user's; never a finished one.
-  send(id, text, { images = [], prompt, timeoutMs = taskTimeoutMinutes() * 60_000, budgetUsd, taskId, onFinish, showUser = true, asked, turnPermission } = {}) {
+  send(id, text, { images = [], prompt, timeoutMs = taskTimeoutMinutes() * 60_000, budgetUsd, taskId, onFinish, showUser = true, asked, turnPermission, fromQueue = false } = {}) {
     // turnPermission: this one turn runs with less permission than the chat has («/plan»). Only «leer» exists, and only to lower
     // it: nothing here can make a turn more permissive than the chat.
     if (this.moving.has(id)) throw new Error(tr('msg.copy.working'));
     let chat = this.must(id);
     this.suggest.cancel(id); // a message of the user ends the proposal for the box
     const planOnly = turnPermission === 'leer';
-    let s = planOnly ? { ...chat, permission: 'leer' } : chat;
+    const asTurn = (c) => (planOnly ? { ...c, permission: 'leer' } : c);
+    let s = asTurn(chat);
     // what this turn may do because the user's own words asked for it: a task's comes from the scheduler (the
     // request it came from); a chat's, from the message the user typed now (a turn Orb sends by itself keeps the last).
     if (this.editing?.has(id) || this.editing?.has(chat.cwd)) throw new Error(tr('msg.sessions.stillWorking')); // a message is being edited
@@ -908,7 +929,7 @@ export class Sessions {
     // its project is being deleted (project-close.mjs): no new turn in a folder that is going away.
     if (s.kind !== 'task' && s.project && this.board.isDeleting(s.project)) throw new Error(tr('msg.projects.deleting', { name: s.project }));
     // An account change asked for during the last turn goes before the account is settled.
-    if (this.board.settingJson(`pending_account:${id}`)) { this.applyPendingAccount(id); chat = this.must(id); s = planOnly ? { ...chat, permission: 'leer' } : chat; }
+    if (this.board.settingJson(`pending_account:${id}`)) { this.applyPendingAccount(id); chat = this.must(id); s = asTurn(chat); }
     // The conversation's own account. A fixed chat never moves: when its account cannot take the turn the message does not go
     // and the chat says why (an automatic one moves to another account of its agent, and says so).
     const res = this.accountFor(s);
@@ -918,7 +939,7 @@ export class Sessions {
       // what the user typed is not lost: it waits in the chat's queue until the account can take it or the chat is changed
       // Only a plain message can wait: the queue keeps text and pictures, not a prompt, a «/plan» level or what the user asked for.
       const held = showUser && !onFinish && s.kind === 'chat' && prompt === undefined && !turnPermission && !Array.isArray(asked);
-      if (held) this.enqueue(id, text, images);
+      if (held) this.enqueue(id, text, images, { front: fromQueue });
       if (this.holds.get(id)?.sig !== sig) {
         const old = this.holds.get(id); if (old?.timer) clearTimeout(old.timer);
         if (held) this.holds.set(id, { problem: res.problem, sig, timer: null });
@@ -937,15 +958,12 @@ export class Sessions {
       if (res.switched && had) this.keepSummary(id, s.account, acc.id);
       this.update(id, { account: acc.id, ...(res.switched && had ? { cli_session: null, context: null } : {}) });
       if (res.switched) this.addItem(id, 'system', 'status', `${accountSwitchText(res.switched, acc)}${had ? ` ${tr('msg.acct.switchedFresh', { to: acc.label ?? acc.id })}` : ''}`);
-      chat = this.must(id); s = planOnly ? { ...chat, permission: 'leer' } : chat;
+      chat = this.must(id); s = asTurn(chat);
     }
+    chat = this.ensureOwnFolder(id); s = asTurn(chat);
     const a = adapter(s.agent);
-    this.ensureOwnFolder(id);
-    chat = this.must(id); s = planOnly ? { ...chat, permission: 'leer' } : chat;
     // a queued message's pictures were copied into this chat's folder when it was queued: they are not copied again
-    const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
-    const own = real(path.join(s.cwd, ATTACH_DIR));
-    const placed = (f) => { const r = own && real(f); return Boolean(r) && (r + path.sep).toLowerCase().startsWith(own.toLowerCase() + path.sep); };
+    const placed = placedIn(s.cwd);
     const attached = [...placeAttachments(images.filter((f) => !placed(f)), s.cwd, this.recordedImages(id, images)), ...images.filter(placed).map(describePlaced)].filter(Boolean);
     const shown = showUser ? this.addItem(id, 'user', 'text', attached.length ? { text, images: attached.map((f) => f.path) } : text) : null;
     let body = prompt ?? text;
@@ -1076,7 +1094,7 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
   // compaction). The history in Orb stays as it is; the agent goes on from its summary. While it works the conversation
   // is busy (what is written waits in the queue). → { ok }
   async compact(id) {
-    const s = this.must(id);
+    const s = this.ensureOwnFolder(id) ?? this.must(id); // its folder is there (the user may have deleted it)
     if (s.kind !== 'chat') throw new Error(tr('msg.sessions.compactNotHere'));
     if (this.running.has(id)) throw new Error(tr('msg.sessions.stillWorking'));
     const a = adapter(s.agent);
@@ -1133,9 +1151,8 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
   resume(id) {
     this.must(id);
     if (this.running.has(id)) return false;
-    const next = this.takeQueued(id);
-    try { this.send(id, next?.text ?? 'Continúa donde lo dejaste.', { images: next?.images ?? [], showUser: Boolean(next) }); }
-    catch (error) { if (next) this.putBack(id, next); throw error; }
+    if (this.queue(id).length) { this.sendQueued(id); return true; }
+    this.send(id, 'Continúa donde lo dejaste.', { showUser: false });
     return true;
   }
 
@@ -1157,13 +1174,13 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
     const a = adapter(other ?? s.agent);
     if (other && UNGUARDED_AGENTS.includes(other)) requireLevel('leer', AGENT_LABELS[other] ?? other); // the copy never keeps «total»
     // what was given with the master password stays with the original (also «total» of a project's chat).
-    const copy = this.create({ kind: 'chat', agent: other ?? s.agent, account: other ? null : s.account, accountFixed: other ? null : Boolean(s.account_fixed), model: other ? null : s.model, reasoning: other ? this.levelFor(s.reasoning, other, null, null) : s.reasoning, permission: s.permission !== 'total' ? s.permission : globalPermission(),
+    const copy = this.create({ kind: 'chat', agent: other ?? s.agent, account: other ? null : s.account, accountFixed: other ? null : Boolean(s.account_fixed), model: other ? null : s.model, reasoning: other ? this.levelFor(s.reasoning, other, null, null) : s.reasoning, permission: s.permission !== 'total' ? s.permission : permissionAfterTotal(this.board.settingJson(`grant_prev:${id}`), Boolean(s.project)),
       project: s.project, cwd: s.cwd, title: title || (other ? tr('msg.sessions.switchTitle', { title: s.title, agent: AGENT_LABELS[other] ?? other }) : tr('msg.sessions.forkTitle', { title: s.title })), parentId: s.id });
     this.board.run('UPDATE sessions SET titled = 1 WHERE id = ?', copy.id); // its title stays (not renamed by its next message)
     const old = this.board.all(`SELECT role, kind, body, at FROM session_items WHERE session_id = ? AND kind = 'text' AND role IN ('user', 'assistant')${cut != null ? ' AND id <= ?' : ''} ORDER BY id DESC LIMIT 40`, s.id, ...(cut != null ? [cut] : [])).reverse();
     for (const it of old) this.board.run('INSERT INTO session_items (session_id, role, kind, body, at) VALUES (?, ?, ?, ?, ?)', copy.id, it.role, it.kind, it.body, it.at);
     this.addItem(copy.id, 'system', 'status', other ? tr('msg.sessions.switched', { title: s.title, agent: AGENT_LABELS[other] ?? other }) : tr('msg.sessions.forked', { title: s.title }));
-    if (!other && cut == null && a.caps?.fork && s.cli_session) this.board.settingJson(`fork_pending:${copy.id}`, s.cli_session);
+    if (!other && cut == null && a.caps?.fork && s.cli_session && copy.cwd === s.cwd) this.board.settingJson(`fork_pending:${copy.id}`, s.cli_session);
     else if (old.length) this.board.settingJson(`fork_summary:${copy.id}`, old.map((it) => `${it.role === 'user' ? 'Usuario' : 'Agente'}: ${oneLine(bodyText(parseItem(it).body), 400)}`).join('\n'));
     return copy;
   }

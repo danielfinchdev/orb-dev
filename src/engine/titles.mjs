@@ -2,6 +2,7 @@
 // once; then the lightest model of the conversation's own agent (its account, read-only, no tools) writes a concise one in
 // a few seconds. If it cannot, the quick one stays.
 import { ctx } from '../platform/context.mjs';
+import { helperDir } from '../platform/paths.mjs';
 import { account, defaultAccount, accountEnv } from '../domain/usage/accounts.mjs';
 import { checkIdentity } from './identity.mjs';
 import { cleanTitle } from '../shared/titles.mjs';
@@ -22,7 +23,7 @@ export async function autoTitle(board, { agent, account: accountId, text }) {
   let live = null; let timer = null;
   try {
     live = adapter(agent).createLive({
-      exe: executable(agent), cwd: ctx.paths.runs, model: light.model || (agent === 'claude' ? 'haiku' : null), reasoning: 'low', permission: 'leer',
+      exe: executable(agent), cwd: helperDir(ctx.home), model: light.model || (agent === 'claude' ? 'haiku' : null), reasoning: 'low', permission: 'leer',
       mcpServers: {}, env: accountEnv(acc), internalDir: ctx.paths.internal, lang: ctx.config.language,
       ...(agent === 'claude' ? { tools: { allowed: [], disallowed: ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Skill', 'Read', 'Glob', 'Grep'] } } : {}),
       onEvent: () => {}

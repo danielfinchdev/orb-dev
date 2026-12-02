@@ -11,7 +11,7 @@ import { guardCall } from '../src/engine/transport/remote-calls.mjs';
 import { globalPermission, globalAutonomy, permissionAfterTotal } from '../src/domain/security/guard.mjs';
 
 let t; let e;
-before(async () => { t = tempHome({ permissions: { mode: 'editar' } }); e = await startEngine(t.home); await e.call('projects.create', { name: 'web' }); });
+before(async () => { t = tempHome({ permissions: { mode: 'preguntar', chatMode: 'editar' } }); e = await startEngine(t.home); await e.call('projects.create', { name: 'web' }); });
 after(async () => { await e?.stop(); t?.cleanup(); });
 
 test('a chat without a project takes the global mode and every mode but total', async () => {
@@ -85,16 +85,23 @@ test('an approved plan moves the chat to «preguntar», and nothing else raises 
   } finally { sessions.stopAll(); try { board.db.close(); } catch { /* closed */ } home.cleanup(); }
 });
 
-test('a live process with background work is not restarted; one without it is', () => {
+test('getLive keeps a process only for what it was started for: its permission and whether git\'s push barrier goes in', () => {
   const home = tempHome(); const board = new Board(); const sessions = new Sessions(board, { emit: () => {} });
   try {
-    const s = sessions.create({ agent: 'claude', cwd: home.home, title: 'b' });
+    const s = sessions.create({ agent: 'claude', cwd: home.home, title: 'b', permission: 'editar' });
     const acc = { id: 'claude' };
     const entry = sessions.getLive(sessions.get(s.id), acc);
-    entry.live.needsRestart = () => true; entry.live.hasBackground = () => true;
-    assert.equal(sessions.getLive(sessions.get(s.id), acc), entry, 'kept');
-    assert.ok(sessions.items(s.id).some((i) => i.kind === 'status' && /segundo plano/.test(String(i.body))), 'the chat says so');
-    entry.live.hasBackground = () => false;
-    assert.notEqual(sessions.getLive(sessions.get(s.id), acc), entry, 'restarted when nothing runs in the background');
+    assert.equal(sessions.getLive(sessions.get(s.id), acc), entry, 'the same turn shape: the same process');
+    sessions.asked.set(s.id, ['publish']);
+    const publishing = sessions.getLive(sessions.get(s.id), acc);
+    assert.notEqual(publishing, entry, 'a turn that publishes runs without the barrier: another process');
+    sessions.asked.set(s.id, []);
+    const again = sessions.getLive(sessions.get(s.id), acc);
+    assert.notEqual(again, publishing, 'and the next one with it again');
+    assert.notEqual(sessions.getLive({ ...sessions.get(s.id), permission: 'plan' }, acc), again, 'another permission: another process');
+    // full access has no barrier: what the message asks changes nothing
+    const total = sessions.getLive({ ...sessions.get(s.id), permission: 'total' }, acc);
+    sessions.asked.set(s.id, ['publish']);
+    assert.equal(sessions.getLive({ ...sessions.get(s.id), permission: 'total' }, acc), total);
   } finally { sessions.stopAll(); try { board.db.close(); } catch { /* closed */ } home.cleanup(); }
 });

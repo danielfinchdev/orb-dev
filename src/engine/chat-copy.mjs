@@ -80,6 +80,7 @@ export class ChatCopy {
     this.board = board; this.sessions = sessions; this.chatTrees = chatTrees; this.hold = hold; this.held = held; this.log = log;
     this.claudeDir = claudeDir ?? ((s) => { const acc = account(s.account); return acc ? accountDir(acc) : accountDir({ agent: 'claude' }); });
     this.working = new Set();
+    sessions.follow = (id, toCwd, to) => this.moveSession(id, toCwd, to); // a chat that must move takes its agent session along
     this.readyTimers = new Map(); this.readyMs = READY_MS;
   }
 
