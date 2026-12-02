@@ -228,6 +228,7 @@ export default {
   'sys.agents.classifierDenied': '{name} did not allow: {what}. {why}',
   'sys.agents.planReadOnly': 'Plan is read-only.',
   'sys.agents.planApproval': 'Once the plan is approved, {name} moves to «Manual»: each action will ask permission.',
+  'sys.agents.planApprovalBack': 'Once the plan is approved, {name} carries it out in the mode of this chat ({mode}).',
   'sys.agents.modeNotLowered': "{name} could not switch to the stricter mode you asked for: Orb stopped the turn and will apply it on the next message.",
   'sys.agents.modeStopsTurn': "You switched to a stricter mode: {name} stopped the turn. The new mode applies from your next message.",
   'sys.agents.pushBarrierUserRules':"You have your own pushInsteadOf rules in git ({rules}): Orb's «git push» block may not cover a remote you add later.",

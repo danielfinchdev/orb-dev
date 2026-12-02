@@ -308,7 +308,8 @@ test('an approved plan: the chat moves to «Manual» and the engine is told', as
   // a plan Claude entered by itself in another mode goes back to the chat's own mode, and the chat does not change
   const edit = await session({ permission: 'editar', script: [{ type: 'system', subtype: 'status', status: null, permissionMode: 'plan', session_id: 's1' }] });
   await new Promise((r) => setTimeout(r, 20));
-  const ok = edit.answerNext('allow'); const out = edit.can('ExitPlanMode', { plan: 'x' }); await ok;
+  const ok = edit.answerNext('allow'); const out = edit.can('ExitPlanMode', { plan: 'x' }); const asked = await ok;
+  assert.match(asked.reason, /Aceptar ediciones/, 'the card says the mode it goes on in, not «Manual»'); assert.doesNotMatch(asked.reason, /Manual/);
   assert.deepEqual((await out).updatedPermissions, [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]);
   assert.equal(edit.events.filter((e) => e.type === 'permission').length, 0);
   edit.live.close();

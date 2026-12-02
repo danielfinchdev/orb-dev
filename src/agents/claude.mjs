@@ -323,8 +323,8 @@ export function createLive(o) {
     // A plan is approved only by the owner. Claude then goes on in the chat's own mode, never above it; a chat in
     // «Planificar» goes on in «Manual», and the engine is told so that the chat shows and keeps it.
     if (toolName === 'ExitPlanMode' && liveMode === 'plan') {
-      if (await ask(ctx.toolUseID, toolName, toolInput, tr('sys.agents.planApproval', { name: label })) === 'deny') return refuse(DECLINED);
       const wasPlan = permission === 'plan';
+      if (await ask(ctx.toolUseID, toolName, toolInput, tr(wasPlan ? 'sys.agents.planApproval' : 'sys.agents.planApprovalBack', { name: label, mode: tr(`permission.${permission}`) })) === 'deny') return refuse(DECLINED);
       if (wasPlan) permission = 'preguntar';
       const { mode } = sdkModeOf(permission, o.model); const target = mode === 'bypassPermissions' && !bypass ? 'default' : mode;
       liveMode = target;

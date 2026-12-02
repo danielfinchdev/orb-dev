@@ -231,6 +231,7 @@ export default {
   'sys.agents.classifierDenied': '{name} no permitió: {what}. {why}',
   'sys.agents.planReadOnly': 'Planificar es de solo lectura.',
   'sys.agents.planApproval': 'Al aprobar el plan, {name} pasa a «Manual»: cada acción pedirá permiso.',
+  'sys.agents.planApprovalBack': 'Al aprobar el plan, {name} lo lleva a cabo en el modo de este chat ({mode}).',
   'sys.agents.modeNotLowered': '{name} no ha podido pasar al modo más restrictivo que pediste: Orb ha parado el turno y lo aplicará en el siguiente mensaje.',
   'sys.agents.modeStopsTurn': 'Has pasado a un modo más restrictivo: {name} ha parado el turno. El modo nuevo vale desde tu siguiente mensaje.',
   'sys.agents.pushBarrierUserRules':'Tienes reglas pushInsteadOf propias en git ({rules}): el freno de «git push» de Orb puede no cubrir un remoto que añadas después.',
