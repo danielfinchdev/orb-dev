@@ -77,7 +77,8 @@ test('the rows of the list: the agent mark (12 px), the working spinner and the 
   // the mark is small and pale in a row (10 px at 70 %), the robot's head only for Orbe's chat in the Orb theme
   assert.match(row, /<AgentIcon agent=\{agents\[0\]\} className="size-2\.5 opacity-70" \/>/);
   assert.match(read('components/agent-icon.jsx'), /cn\('ag size-3 shrink-0', className\)/, '12 px, no background');
-  assert.match(row, /<LoaderCircle [^>]*animate-spin/);
+  // since 3.8.18 the working mark is one of Orb's own four (work-mark.jsx), still 14 px and still named for a screen reader
+  assert.match(row, /<WorkMark className="shrink-0" seed=\{.+?\} size=\{14\} label=\{t\('chats\.working'\)\} data-testid="orb-working" \/>/);
   assert.match(row, /<OrbMenu item=\{item\} open=\{menu\} setOpen=\{setMenu\} className="absolute top-\[5px\] right-2" \/>/);
   assert.match(inbox, /<MoreButton small label=\{t\('chats\.menu'/, 'the ⋯ is the shared small icon button');
   assert.match(inbox, /group-hover\/row:opacity-100 group-focus-within\/row:opacity-100/, 'it shows on hover and on focus');

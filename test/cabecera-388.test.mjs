@@ -60,7 +60,9 @@ test('the open chats strip is 56 px, carries the window buttons and keeps how ta
   assert.match(tabs, /className="tabs-strip theme-band app-titlebar" data-testid="chat-tabs"/);
   assert.match(tabs, /<WindowControlsSlot \/>/);
   assert.match(tabs, /<AgentIcon agent=\{item\.agent\} \/>/);
-  assert.match(tabs, /<LoaderCircle[^>]*animate-spin motion-reduce:animate-none/);
+  // since 3.8.18 the working mark is one of Orb's own four; it stands still by itself when the system asks for less motion
+  assert.match(tabs, /<WorkMark className="otab-spin shrink-0" seed=\{.+?\} size=\{14\} label=\{t\('tabs\.state\.working'\)\} \/>/);
+  assert.match(read('src/ui/components/work-mark.css'), /prefers-reduced-motion/);
   assert.match(tabs, /<IconButton small tabIndex=\{-1\} label=\{t\('tabs\.close'/);
   assert.match(tabs, /T\.toggleSplit/);
   assert.match(rule('.tabs-strip'), /height: 56px/);
