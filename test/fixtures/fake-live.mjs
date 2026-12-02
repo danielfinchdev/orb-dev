@@ -190,7 +190,9 @@ function createFakeLive(agent, label, caps, o) {
     if (/CREA_IMAGEN/.test(scan) && o.internalDir) {
       const dir = path.join(o.internalDir, 'imagenes'); fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `prueba-${Date.now()}.png`);
-      fs.writeFileSync(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64'));
+      // FAKE_IMAGE: a real picture instead of one pixel, for looking at the image window (scripts/ver-interfaz.mjs)
+      if (process.env.FAKE_IMAGE) fs.copyFileSync(process.env.FAKE_IMAGE, file);
+      else fs.writeFileSync(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64'));
       item('assistant', 'image', { path: file, prompt: 'Un logotipo de prueba', transparent: false });
     }
     // 2.7: the advice to define a big request on the Pizarra (orb_pizarra).

@@ -1,6 +1,8 @@
 // Development only: opens the test build of Orb (cargo feature `e2e`) on a throwaway workspace with the fake agents and
-// takes pictures of the pieces a change must be looked at on screen: the «Modo» menu of a chat without a project and the
-// HTML page an agent shows, open, folded and enlarged. Never the real C:\Orb or the installed app (scripts/lib/e2e-window.mjs).
+// takes pictures of the pieces a change must be looked at on screen: the HTML page an agent shows (open, folded, enlarged
+// and after a lock), the «Modo» menu with Claude, Codex and Cursor, the model selector, a picture in the chat and in its
+// window, the working mark, and the window narrow and as narrow as a phone. Never the real C:\Orb or the installed app
+// (scripts/lib/e2e-window.mjs).
 //
 //   node scripts/ver-interfaz.mjs --out <folder> [--exe src-tauri/target-e2e/release/Orb.exe] [--keep 30]
 //
@@ -12,8 +14,12 @@ import { sandbox, arg, wait, until } from './lib/e2e-window.mjs';
 
 const out = path.resolve(arg('out', path.join(os.tmpdir(), 'orb-ver-interfaz')));
 fs.mkdirSync(out, { recursive: true });
-const { launch, quit } = await sandbox({ name: 'ver-interfaz' });
-const { throughStart } = await import('../test/fixtures/e2e-flows.mjs');
+const { launch, quit, configure } = await sandbox({ name: 'ver-interfaz' });
+// Codex and Cursor on (fake ones), for their «Modo» menus; the rest of the agents off, as the sandbox leaves them
+configure({ agents: { ...Object.fromEntries(['gemini', 'opencode', 'qwen', 'copilot', 'hermes'].map((a) => [a, { enabled: false }])), codex: { enabled: true }, cursor: { enabled: true } } });
+// the agent's picture: Orb's icon rather than one pixel, so the image window has something to show
+process.env.FAKE_IMAGE = path.resolve('src/ui/public/icon.png');
+const { throughStart, TEST_MASTER } = await import('../test/fixtures/e2e-flows.mjs');
 
 const run = await launch();
 const { page } = run;
@@ -48,6 +54,58 @@ try {
   // what each element measures, to compare without the picture
   const sizes = await page.evaluate(() => Object.fromEntries(['aux-panels', 'html-pages', 'html-page', 'html-frame', 'session-input'].map((id) => { const r = document.querySelector(`[data-testid=${id}]`)?.getBoundingClientRect(); return [id, r ? { top: Math.round(r.top), height: Math.round(r.height) } : null]; })));
   console.log(JSON.stringify({ window: await page.evaluate(() => ({ w: innerWidth, h: innerHeight })), sizes }));
+
+  // the pages come back after a lock: lock, unlock and look again
+  await call('master.lock', { reason: 'hand' });
+  await wait(800);
+  await shot('bloqueado');
+  await call('master.unlock', { password: TEST_MASTER });
+  await until(() => page.locator('[data-testid=html-frame]').count(), 'la página tras desbloquear', 30000);
+  await wait(800);
+  await shot('pagina-tras-bloqueo');
+
+  // the model selector of the chat, open
+  await page.locator('[data-testid=brain-picker]').first().click();
+  await shot('selector-modelo');
+  await page.keyboard.press('Escape');
+
+  // a picture the agent makes, in the chat and in its window
+  await call('sessions.send', { id: chat.id, text: 'CREA_IMAGEN' });
+  await until(() => page.locator('[data-testid=generated-image]').count(), 'la imagen del agente', 30000);
+  await wait(800);
+  await shot('imagen-en-chat');
+  await page.locator('[data-testid=generated-image]').first().click();
+  await page.locator('[data-testid=image-canvas]').waitFor();
+  await shot('imagen-ventana');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-testid=image-canvas]').waitFor({ state: 'detached' });
+
+  // the working mark while the agent works (DUERME: 30 s, stopped right after the picture)
+  await call('sessions.send', { id: chat.id, text: 'DUERME' });
+  await until(() => page.locator('[data-testid=activity-mark], [data-testid=orb-working]').count(), 'la marca de trabajo', 15000);
+  await wait(1200);
+  await shot('marca-trabajo');
+  await call('sessions.stop', { id: chat.id });
+
+  // the «Modo» menu of a Codex chat and of a Cursor chat (Cursor cannot take the two modes that ask)
+  for (const agent of ['codex', 'cursor']) {
+    const other = await call('sessions.create', { agent, title: `Modo ${agent}` });
+    await page.getByText(`Modo ${agent}`, { exact: true }).first().click();
+    await page.waitForSelector('[data-testid=session-input]');
+    await page.locator('[data-testid=session-permission-more]').click();
+    await shot(`menu-modo-${agent}`);
+    await page.keyboard.press('Escape');
+    console.log(`chat ${agent}: permiso ${other.permission}`);
+  }
+
+  // a narrow window and one as narrow as a phone: the chat and the «Modo» menu (a sheet from the bottom on the phone)
+  for (const [name, width] of [['estrecha', 760], ['como-movil', 400]]) {
+    await page.setViewportSize({ width, height: 820 });
+    await wait(600);
+    await shot(`ventana-${name}`);
+    const button = page.locator('[data-testid=session-permission-more]:visible');
+    if (await button.count()) { await button.first().click(); await shot(`ventana-${name}-modo`); await page.keyboard.press('Escape'); }
+  }
   fs.rmSync(page1, { force: true });
   await wait(Number(arg('keep', 0)) * 1000);
 } finally { await quit(run); }
