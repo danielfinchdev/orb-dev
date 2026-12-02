@@ -39,7 +39,6 @@ export const menuValue = (key) => (key === '' ? '-' : key);
 
 export const tokensOf = (r) => (r.tokensIn ?? 0) + (r.tokensOut ?? 0) + (r.tokensCache ?? 0);
 export const valueOf = (r, metric) => (metric === 'cost' ? r.usd ?? 0 : tokensOf(r));
-export const inDays = (records, from, to) => records.filter((r) => r.day >= from && r.day <= to);
 export const filterRecords = (records, f, from, to) => records.filter((r) => r.day >= from && r.day <= to && matches(r, f));
 
 export function totals(records) {

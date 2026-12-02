@@ -262,7 +262,6 @@ All in `src/ui/components/ui/` unless noted. Do not build a one-off when one of 
 | Action | `Button` (`default` primary, `outline`, `secondary`, `ghost`, `soft`, `danger`, `link`) | One `default` per view or card. Destructive confirm uses `destructive`; a destructive entry point uses `danger`. Infinitive verb label. Loading: spinner inside, label stays, button disabled. |
 | Icon-only action | `Button size="icon-sm"` + `BubbleTip` | Always `aria-label` and a tooltip with the same title. Ghost by default. 32 px (PC), 40–44 px target (phone). |
 | Tooltip | `BubbleTip` (title + optional one-line text) | Only informs, never holds controls. Not the only way to learn something essential. |
-| Rich hover card | `RichTip` | Sidebar conversation preview only. |
 | On/off | `Switch` | Applies at once (no Save). Label to the left on rows, to the right inline. **Small switch** (`size="sm"`, 28×16, thumb 12) for inline toolbars like the composer; regular elsewhere. |
 | Several choices | `Checkbox` / `DropdownMenuCheckboxItem` | |
 | One of few (≤ 4, visible) | Segmented `TabsList` or option cards (wizard) | |

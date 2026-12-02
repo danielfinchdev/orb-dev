@@ -42,8 +42,8 @@ test('the chat bars keep only the bell and pause; the rest goes into ⋯', () =>
 
 test('bubbles stay inside the window and the composer folder is a chip like the others', () => {
   const overlay = read('components', 'ui', 'overlay.jsx');
-  // Both bubbles keep their tail off the rounded corners (it hides instead of looking cut against the window's edge).
-  assert.equal([...overlay.matchAll(/collisionPadding=\{12\} arrowPadding=\{TAIL_PAD\}/g)].length, 2);
+  // The bubble keeps its tail off the rounded corners (it hides instead of looking cut against the window's edge).
+  assert.equal([...overlay.matchAll(/collisionPadding=\{12\} arrowPadding=\{TAIL_PAD\}/g)].length, 1);
   assert.match(read('components', 'sidebar.jsx'), /side="top" align=\{n === 0 \? 'start' : 'center'\}/);
   // the folder left the box: it is the «Carpeta» row of the panel's Ficha
   assert.match(read('views', 'orb', 'info.jsx'), /data-testid="session-folder">\{s\.cwd\}/);

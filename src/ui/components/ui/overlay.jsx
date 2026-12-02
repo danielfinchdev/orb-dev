@@ -17,7 +17,6 @@ import { useT } from '@/lib/i18n.js';
 const ANIM_FADE = "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0";
 const ANIM_ZOOM = `${ANIM_FADE} data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95`;
 export const Dialog = DialogPrimitive.Root;
-export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
 // The mock-up's .scrim > .dialog: a 12 px card on --background with a header (.dialog-h), a body (.dialog-b) and a footer
 // (.dialog-f, the main action on the right). size="sm" is the 440 px one for confirmations. Whatever a view puts between the
@@ -150,21 +149,6 @@ export function InfoTip({ text, className }) {
     <BubbleTip text={text} wide={false}>
       <button type="button" aria-label={text} onClick={(e) => e.preventDefault()} className={cn('text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 inline-grid size-4 shrink-0 cursor-help place-items-center rounded-full align-[-2px] outline-none focus-visible:ring-2', className)} data-testid="info-tip"><InfoIcon className="size-3.5" /></button>
     </BubbleTip>
-  );
-}
-// a bubble with richer content (the card of a conversation in the sidebar): the same look, any content inside.
-// onOpen: called when it shows (to fetch what it needs then, not before).
-export function RichTip({ content, children, side = 'right', align = 'start', offset = 12, onOpen }) {
-  return (
-    <TooltipPrimitive.Root delayDuration={450} onOpenChange={(open) => { if (open) onOpen?.(); }}>
-      <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
-      <TooltipPrimitive.Portal>
-        <TooltipPrimitive.Content side={side} align={align} sideOffset={offset} collisionPadding={12} arrowPadding={TAIL_PAD} className="orb-tip orb-card z-50 w-72" data-slot="tip" data-testid="rich-tip">
-          {content}
-          <TooltipPrimitive.Arrow asChild width={16} height={8}><span className="orb-tip-tail" aria-hidden="true" /></TooltipPrimitive.Arrow>
-        </TooltipPrimitive.Content>
-      </TooltipPrimitive.Portal>
-    </TooltipPrimitive.Root>
   );
 }
 // A one-line bubble (the label is its title).

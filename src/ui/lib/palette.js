@@ -4,7 +4,6 @@ const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLo
 // Ctrl+K (⌘K) alone.
 // The same palette from a button (no shortcut involved): the palette listens for this event.
 export const PALETTE_EVENT = 'orb:palette';
-export const openPalette = () => window.dispatchEvent(new Event(PALETTE_EVENT));
 
 // Ctrl+P / Ctrl+Shift+F: the same window, in the mode that searches the project's files ('files') or its text ('text').
 export const FINDER_EVENT = 'orb:finder';

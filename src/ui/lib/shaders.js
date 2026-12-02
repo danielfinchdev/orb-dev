@@ -104,7 +104,6 @@ const FRAG = {
     gl_FragColor=vec4(vec3(.15,1.,.35)*g*(1.+.04*sin(T*60.)),1.);}`
 };
 
-export const SHADER_SKINS = Object.keys(FRAG);
 export const hasShader = (skin) => Object.hasOwn(FRAG, skin);
 
 const SCALE = 0.5; // half resolution: the backdrop is soft and the GPU cost drops to a quarter

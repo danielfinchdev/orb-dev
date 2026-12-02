@@ -11,7 +11,6 @@ export function CardHeader({ className, ...props }) { return <div className={cn(
 export function CardTitle({ className, ...props }) { return <div data-slot="card-title" className={cn('font-(family-name:--title) leading-tight font-semibold text-card-title', className)} {...props} />; }
 export function CardDescription({ className, ...props }) { return <div className={cn('text-muted-foreground text-control', className)} {...props} />; }
 export function CardContent({ className, ...props }) { return <div className={cn('px-3', className)} {...props} />; }
-export function CardFooter({ className, ...props }) { return <div className={cn('flex items-center gap-2 px-3', className)} {...props} />; }
 
 // The mock-up's .badge: 20 px pill, 11 px semibold; each variant is one of its tones (.ok .warn .err .info .acc).
 const badgeVariants = cva('inline-flex h-5 items-center justify-center gap-1 rounded-full border border-transparent px-2 text-micro font-semibold w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 [&>svg]:pointer-events-none', {

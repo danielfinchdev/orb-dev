@@ -45,17 +45,6 @@ function FileRow({ f }) {
   );
 }
 
-// The same read as TaskChanges, for a screen that draws the files itself (the task panel of Tareas).
-export function useTaskDiff(taskId, version, enabled = true) {
-  const [data, setData] = useState(null);
-  useEffect(() => {
-    if (!enabled || taskId == null) { setData(null); return undefined; }
-    let alive = true;
-    call('tasks.diff', { id: taskId }).then((r) => alive && setData(r?.available && r.files.length ? r : null)).catch(() => alive && setData(null));
-    return () => { alive = false; };
-  }, [taskId, version, enabled]);
-  return data;
-}
 // The answer of tasks.diff as it is (also when there is nothing to show), so the Cambios tab can say why it is empty.
 // null while it is read or when there was nothing to ask.
 export function useTaskDiffRaw(taskId, version, enabled = true) {

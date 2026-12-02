@@ -43,5 +43,3 @@ export async function completeChat(item) {
   offer();
 }
 
-// Test seam: forgets what is waiting to be undone.
-export const forgetRecentDone = () => { recent.length = 0; };
