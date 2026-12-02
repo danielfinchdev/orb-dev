@@ -8,7 +8,7 @@
 // unfolded and the focus on the switch whose key is `focus`; it changes nothing by itself.
 import { useEffect, useId, useRef, useState } from 'react';
 import { Zap, Pencil, ShieldQuestion, ListChecks, Lock, Eye, FlaskConical, ChevronDown, ChevronRight, Check, SlidersHorizontal } from 'lucide-react';
-import { Popover, PopoverTrigger, PopoverContent, Switch } from '@/components/ui/overlay.jsx';
+import { Dialog, DialogContent, DialogDescription, DialogTitle, Popover, PopoverTrigger, PopoverContent, Switch } from '@/components/ui/overlay.jsx';
 import { cn } from '@/lib/utils.js';
 import { t } from '@/lib/i18n.js';
 import { AGENT, PERMISSION } from '@/lib/labels.js';
@@ -25,6 +25,8 @@ const OWN_LINE = { auto: ['claude', 'codex', 'cursor'], editar: ['claude', 'code
 const withAgent = (mode, agent) => (!agent || !OWN_LINE[mode] ? '' : t(`mode.l2.${mode}.${OWN_LINE[mode].includes(agent) ? agent : 'other'}`, { name: AGENT[agent] ?? agent }));
 // Cursor cannot ask Orb before it acts, so the two modes that ask are not for it.
 const unavailable = (mode, agent) => agent === 'cursor' && (mode === 'editar' || mode === 'preguntar');
+// The phone or a window as narrow as one: where dialogs rise from the bottom edge (glass.css).
+const narrow = () => Boolean(bridge.mobile) || Boolean(window.matchMedia?.('(max-width: 640px)').matches);
 const TONE = { auto: 'text-success', total: 'border-warning/50 bg-warning-soft text-warning-ink border font-medium', plan: 'text-info' };
 
 // main: the levels listed first (the four modes; the assistant's chat lists two).
@@ -33,6 +35,7 @@ export function AutonomySwitch({ value, onChange, more = [], extra = [], main = 
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
   const [expanded, setExpanded] = useState(false);
+  const [sheet, setSheet] = useState(narrow); // decided again each time it opens
   const list = useId();
   const refs = useRef([]);
   const extras = useRef(null);
@@ -104,21 +107,19 @@ export function AutonomySwitch({ value, onChange, more = [], extra = [], main = 
     );
   };
   const rule = <hr className="border-border my-1 h-0 shrink-0 border-0 border-t" />;
+  const toggle = (o) => { if (disabled) return; if (o) { setSheet(narrow()); begin(); } else aim.current = null; setOpen(o); };
+  const trigger = (
+    <button type="button" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls={list} aria-label={t('mode.button', { name })} title={`${t(`mode.l1.${value}`)} ${withAgent(value, agent)}`.trim()} disabled={disabled}
+      data-testid={`${testid}-more`} onClick={sheet ? () => toggle(true) : undefined}
+      className={cn('inline-flex h-full items-center gap-1.5 rounded-[var(--r-ctl)] px-2 text-control whitespace-nowrap transition-colors duration-200 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50',
+        TONE[value] ?? 'text-muted-foreground hover:text-foreground')}>
+      <Current className="size-3.5" />{t('mode.button', { name })}<ChevronDown className="size-3.5 opacity-60" />
+    </button>
+  );
 
-  return (
-    <div className="inline-flex h-[var(--ctl)] shrink-0 items-center" data-testid={testid} data-mode={value}>
-      <Popover open={open} onOpenChange={(o) => { if (disabled) return; if (o) begin(); else aim.current = null; setOpen(o); }}>
-        <PopoverTrigger asChild>
-          <button type="button" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls={list} aria-label={t('mode.button', { name })} title={`${t(`mode.l1.${value}`)} ${withAgent(value, agent)}`.trim()} disabled={disabled}
-            data-testid={`${testid}-more`}
-            className={cn('inline-flex h-full items-center gap-1.5 rounded-[var(--r-ctl)] px-2 text-control whitespace-nowrap transition-colors duration-200 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50',
-              TONE[value] ?? 'text-muted-foreground hover:text-foreground')}>
-            <Current className="size-3.5" />{t('mode.button', { name })}<ChevronDown className="size-3.5 opacity-60" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" side="top" className="max-h-[min(36rem,calc(100vh-6rem))] w-[360px] overflow-y-auto p-1">
+  const body = (
           <div id={list} onKeyDown={key}>
-            <div className="text-faint-foreground px-2 pt-1 pb-1.5 text-xs font-medium" aria-hidden>{t('mode.title')}</div>
+            {sheet ? null : <div className="text-faint-foreground px-2 pt-1 pb-1.5 text-xs font-medium" aria-hidden>{t('mode.title')}</div>}
             <div role="listbox" aria-label={t('mode.title')}>
               {first.map((o, i) => option(o, i))}
               {skip ? rule : null}
@@ -147,8 +148,27 @@ export function AutonomySwitch({ value, onChange, more = [], extra = [], main = 
               </div> : null}
             </div> : null}
           </div>
-        </PopoverContent>
-      </Popover>
+  );
+
+  // A narrow screen (the phone) gets the same list in a sheet from the bottom edge, like the chat's actions; the PC a
+  // bubble over the button.
+  return (
+    <div className="inline-flex h-[var(--ctl)] shrink-0 items-center" data-testid={testid} data-mode={value}>
+      {sheet ? <>
+        {trigger}
+        <Dialog open={open} onOpenChange={toggle}>
+          <DialogContent data-sheet="bottom" showClose={false} className="gap-1" data-testid={`${testid}-sheet`}>
+            <DialogTitle className="text-title px-2 font-semibold">{t('mode.title')}</DialogTitle>
+            <DialogDescription className="sr-only">{t('mode.button', { name })}</DialogDescription>
+            <div className="-mx-1 overflow-y-auto">{body}</div>
+          </DialogContent>
+        </Dialog>
+      </> : (
+        <Popover open={open} onOpenChange={toggle}>
+          <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+          <PopoverContent align="start" side="top" className="max-h-[min(36rem,calc(100vh-6rem))] w-[360px] overflow-y-auto p-1">{body}</PopoverContent>
+        </Popover>
+      )}
     </div>
   );
 }
