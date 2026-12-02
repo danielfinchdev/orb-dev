@@ -95,7 +95,7 @@ test('paso 7C1: el chat con Orbe muestra el terminal, las páginas HTML y los se
 test('step 7F: the pages of the tasks of a chat are ONE list (the internet rule sees them all), without answer buttons, and a paste reaches only its pane', async () => {
   const chat = fs.readFileSync(new URL('../src/ui/views/chat.jsx', import.meta.url), 'utf8');
   const side = chat.slice(chat.indexOf('function TaskSideCards'), chat.indexOf('function TaskLines'));
-  assert.match(side, /<HtmlPages sessionIds=\{list\} choices=\{false\} \/>/);
+  assert.match(side, /<HtmlPages sessionIds=\{list\} choices=\{false\} capped \/>/);
   assert.doesNotMatch(side, /<HtmlPages sessionId=/);
   const { sideSessionIds } = await import('../src/ui/lib/html-mount.js');
   const tasks = [{ id: 1, conversation_id: 'c', session_id: 'aaa' }, { id: 3, conversation_id: 'c', session_id: 'bbb' }, { id: 2, conversation_id: 'c', session_id: 'aaa' }, { id: 9, conversation_id: 'x', session_id: 'zzz' }, { id: 10, conversation_id: 'c', session_id: null }];

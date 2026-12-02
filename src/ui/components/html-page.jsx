@@ -66,7 +66,7 @@ function HtmlPage({ p, paused, sessionId, withChoices }) {
       <div className={cn('grid gap-2.5', folded && 'hidden')} data-testid="html-body">
       {paused
         ? <div className="text-muted-foreground bg-muted/40 rounded-md border px-3 py-6 text-center text-xs" data-testid="html-paused">{t('htmlpage.pausedNote')}</div>
-        : <PageFrame p={p} className="h-48 max-h-[28vh] min-h-24" testid="html-frame" />}
+        : <PageFrame p={p} className="h-[30vh] max-h-96 min-h-32" testid="html-frame" />}
       {paused || !withChoices ? null : <Choices pageId={p.id} sessionId={sessionId} choices={p.choices} />}
       <div className="flex items-center justify-between gap-3">
         <label className="flex items-center gap-2 text-xs font-medium" title={t('htmlpage.internetHint')}>
@@ -91,7 +91,9 @@ function HtmlPage({ p, paused, sessionId, withChoices }) {
 // The pages of one conversation.
 // `sessionIds` shows the pages of several sessions as ONE list (so the internet rule sees them all); `choices={false}` hides the
 // answer buttons where the engine would refuse them (they need a chat, not a task's session).
-export function HtmlPages({ sessionId, sessionIds, choices = true }) {
+// `capped`: the list keeps to half of the height and scrolls by itself. Only where nothing around it already does: inside a
+// box that is itself capped to half (a chat's aux-panels) a second half would leave the page a quarter, cut in two.
+export function HtmlPages({ sessionId, sessionIds, choices = true, capped = false }) {
   const [list, setList] = useState([]);
   const key = sessionIds ? sessionIds.join(',') : String(sessionId);
   useEffect(() => {
@@ -109,5 +111,5 @@ export function HtmlPages({ sessionId, sessionIds, choices = true }) {
   }, [key]);
   if (!list.length) return null;
   const live = mountable(list);
-  return <div className="mx-auto grid max-h-1/2 w-full max-w-3xl shrink-0 gap-2 overflow-y-auto px-5 pb-2" data-testid="html-pages">{list.map((p) => <HtmlPage key={p.id} p={p} paused={!live.has(p.id)} sessionId={p.session} withChoices={choices} />)}</div>;
+  return <div className={cn('mx-auto grid w-full max-w-3xl shrink-0 gap-2 px-5 pb-2', capped && 'max-h-1/2 overflow-y-auto')} data-testid="html-pages">{list.map((p) => <HtmlPage key={p.id} p={p} paused={!live.has(p.id)} sessionId={p.session} withChoices={choices} />)}</div>;
 }

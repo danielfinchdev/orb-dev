@@ -222,7 +222,7 @@ function TaskSideCards({ conversation }) {
   if (!ids || !fullPc()) return null;
   const list = ids.split(',');
   // one list of pages for all the sessions: the internet rule (html-mount.js) must see the whole set at once
-  return <>{list.map((sid) => <SecretCards key={sid} sessionId={sid} />)}<HtmlPages sessionIds={list} choices={false} /></>;
+  return <>{list.map((sid) => <SecretCards key={sid} sessionId={sid} />)}<HtmlPages sessionIds={list} choices={false} capped /></>;
 }
 
 // the tasks of this conversation that are running or waiting their turn, each as one live line in the

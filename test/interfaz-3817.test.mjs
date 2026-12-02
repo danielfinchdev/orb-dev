@@ -118,10 +118,15 @@ test('27: the support agents panel folds to one line, remembers the choice, clos
 test('29: the HTML page folds, is smaller, shares half the height with the support agents, and its choices wait for the turn', async () => {
   const jsx = ui('components', 'html-page.jsx');
   assert.match(jsx, /data-testid="html-fold"/);
-  assert.match(jsx, /h-48 max-h-\[28vh\]/);
+  assert.match(jsx, /h-\[30vh\] max-h-96 min-h-32/);
   assert.doesNotMatch(jsx, /h-\[320px\]/);
   assert.match(jsx, /folded && 'hidden'/, 'folded by CSS: the frame is not unmounted');
-  assert.match(jsx, /max-h-1\/2[^"]*overflow-y-auto/);
+  // The list keeps to half of the height only where nothing around it does. Under a chat it sits inside aux-panels, already
+  // capped to half: a second half there left the page a quarter of the height, cut in two when folded.
+  assert.match(jsx, /capped && 'max-h-1\/2 overflow-y-auto'/);
+  assert.doesNotMatch(jsx, /className="[^"]*max-h-1\/2/, 'never capped unconditionally');
+  assert.match(ui('views', 'session.jsx'), /<HtmlPages sessionId=\{s\.id\} \/>/, 'not capped again inside aux-panels');
+  assert.match(ui('views', 'chat.jsx'), /<HtmlPages sessionIds=\{list\} choices=\{false\} capped \/>/, 'capped where it stands alone');
   const sess = ui('views', 'session.jsx');
   const aux = sess.slice(sess.indexOf('data-testid="aux-panels"'), sess.indexOf('<SideChats'));
   assert.match(sess, /max-h-1\/2[^"]*" data-testid="aux-panels"/);
