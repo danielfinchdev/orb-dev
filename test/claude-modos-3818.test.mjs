@@ -423,6 +423,21 @@ test('the managed rules close core, the guarded copies and the credential folder
   } finally { setGuardedRoots([]); setAppRoots([]); setPersonalRoots(defaultPersonalRoots()); }
 });
 
+test('a closed folder named with brackets is denied by a rule whose pattern matches it, not only by a character class', () => {
+  const odd = path.join(base, 'copias [2]'); const plain = path.join(base, 'copias-llanas');
+  setGuardedRoots([odd, plain]);
+  try {
+    const deny = claudeDenyRules(internal);
+    const raw = `//${odd[0].toLowerCase()}${odd.slice(2).replace(/\\/g, '/')}`;
+    for (const tool of ['Read', 'Edit']) {
+      assert.ok(deny.includes(`${tool}(${raw})`) && deny.includes(`${tool}(${raw}/**)`), 'the plain form stays');
+      const wild = raw.replace(/[[\]]/g, '?');
+      assert.ok(deny.includes(`${tool}(${wild})`) && deny.includes(`${tool}(${wild}/**)`), 'and one that matches the real name');
+    }
+    assert.equal(deny.filter((r) => r.includes('copias-llanas')).length, 4, 'a name without brackets gets no extra rule');
+  } finally { setGuardedRoots([]); }
+});
+
 test('the push barrier: in the environment unless the owner asked to publish or the chat is total', async () => {
   const s = await session({ permission: 'auto', asked: [] });
   assert.equal(s.options.env.GIT_CONFIG_KEY_0, 'url.orb-blocked://.pushInsteadOf'); assert.equal(s.options.env.GIT_CONFIG_COUNT, '1');

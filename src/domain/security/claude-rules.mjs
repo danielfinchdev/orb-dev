@@ -33,13 +33,17 @@ export function closedCore(internalDir, { read }) {
   return closed;
 }
 
-// A rule path: `//c/dir` for an absolute one (`/dir` for a relative-to-root one on Unix), its parentheses escaped.
+// A rule path: `//c/dir` for an absolute one (`/dir` for a relative-to-root one on Unix), its parentheses escaped. Rule
+// paths are gitignore patterns, where `[x]` is a class that would not match a folder really named with brackets; a path
+// with them also gets a second rule with each bracket as `?` (any one character), so the deny is never narrower than
+// the folder. A `*` or `?` in a name (not possible on Windows) only makes the deny wider.
 const form = (p) => {
   const slash = path.resolve(p).replace(/\\/g, '/');
   const drive = /^([a-z]):(.*)$/i.exec(slash);
   return (drive ? `//${drive[1].toLowerCase()}${drive[2]}` : `/${slash}`).replace(/[()]/g, '\\$&');
 };
-const rulesFor = (tools, dirs) => [...new Set(dirs.flatMap((d) => tools.flatMap((t) => [`${t}(${form(d)})`, `${t}(${form(d)}/**)`])))];
+const forms = (p) => { const f = form(p); return /[[\]]/.test(f) ? [f, f.replace(/[[\]]/g, '?')] : [f]; };
+const rulesFor = (tools, dirs) => [...new Set(dirs.flatMap((d) => tools.flatMap((t) => forms(d).flatMap((f) => [`${t}(${f})`, `${t}(${f}/**)`]))))];
 
 // What no agent's own file tools may touch, for reading (read: true) or writing: the closed parts of core, the guarded copies
 // and the registered personal folders, and for writing the install folder too. One list for every agent that carries
