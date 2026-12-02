@@ -252,3 +252,25 @@ test('ACP: the key echoed by an agent in its answer or a tool never reaches the 
   assert.ok(!JSON.stringify({ events, r }).includes(SECRET));
   assert.match(r.final, /\*\*\*/);
 });
+
+test('OpenCode always starts told to ask Orb: a project or an account setting cannot switch it off, and a denial does not end the turn', async () => {
+  const { opencodeEnv } = await import('../src/agents/acp.mjs');
+  const agent = acpAgent('opencode', ACP_SPECS.opencode);
+  const envFile = path.join(dir, 'opencode-env.json');
+  // the account's own environment tries to allow everything and carries a setting of its own
+  const mine = { OPENCODE_PERMISSION: '{"*":"allow"}', OPENCODE_CONFIG_CONTENT: '{"theme":"x","experimental":{"other":1,"continue_loop_on_deny":false}}' };
+  const live = track(agent.createLive({ exe: node('fake-acp.mjs'), cwd: dir, env: { FAKE_ACP_ENVDUMP: envFile, ...mine }, permission: 'editar', onEvent: () => {}, mcpServers: {} }));
+  const r = await live.send({ text: 'hola' });
+  assert.equal(r.isError, false, r.final);
+  live.close();
+  const got = JSON.parse(fs.readFileSync(envFile, 'utf8'));
+  const asks = JSON.parse(got.OPENCODE_PERMISSION);
+  assert.equal(Object.keys(asks)[0], '*', 'the wildcard first: OpenCode uses the last rule that matches');
+  for (const tool of ['*', 'read', 'edit', 'bash', 'task', 'webfetch', 'external_directory', 'glob', 'grep', 'list', 'lsp', 'skill']) assert.equal(asks[tool], 'ask', tool);
+  assert.ok(!Object.values(asks).includes('allow') || Object.entries(asks).every(([k, v]) => v !== 'allow' || k === 'todowrite'), 'nothing that acts is allowed outright');
+  assert.deepEqual(JSON.parse(got.OPENCODE_CONFIG_CONTENT), { theme: 'x', experimental: { other: 1, continue_loop_on_deny: true } }, 'the account keeps its other settings');
+  // nothing to merge, or not JSON: only Orb's own
+  for (const base of [{}, { OPENCODE_CONFIG_CONTENT: 'no es json' }, { OPENCODE_CONFIG_CONTENT: '[1]' }]) assert.deepEqual(JSON.parse(opencodeEnv(base).OPENCODE_CONFIG_CONTENT), { experimental: { continue_loop_on_deny: true } });
+  // the other ACP agents get no variable they did not have
+  assert.equal(ACP_SPECS.gemini.env, undefined);
+});

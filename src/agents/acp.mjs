@@ -29,7 +29,18 @@ export function npmBin(pkg, bin) {
   return null;
 }
 
-// The ACP agents Orb knows. install: what the installer runs (official packages); acpArgs: ACP mode of the program;
+// OpenCode acts without asking anyone unless its `permission` setting says «ask»: then each tool call comes to Orb as a
+// permission request, which the guard answers (session/request_permission below). OPENCODE_PERMISSION is merged over
+// every settings file, the project's own included, so a project cannot switch it off; «*» first, as its last matching rule
+// wins. The second variable keeps the turn going after a denial instead of ending it. Read from OpenCode 1.19.6 itself.
+const OPENCODE_ASKS = { '*': 'ask', read: 'ask', edit: 'ask', glob: 'ask', grep: 'ask', list: 'ask', bash: 'ask', task: 'ask', external_directory: 'ask', webfetch: 'ask', websearch: 'ask', lsp: 'ask', skill: 'ask', doom_loop: 'ask', todowrite: 'allow', question: 'deny', plan_enter: 'deny', plan_exit: 'deny' };
+export function opencodeEnv(base = {}) {
+  let content = {};
+  try { const given = JSON.parse(base.OPENCODE_CONFIG_CONTENT ?? ''); if (given && typeof given === 'object' && !Array.isArray(given)) content = given; } catch { /* none, or not JSON */ }
+  return { OPENCODE_PERMISSION: JSON.stringify(OPENCODE_ASKS), OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...content, experimental: { ...(content.experimental ?? {}), continue_loop_on_deny: true } }) };
+}
+
+// The ACP agents Orb knows. env(base): variables the program must start with, whatever the account's own say. install: what the installer runs (official packages); acpArgs: ACP mode of the program;
 // login: files that show a saved login; loginArgs: the program's own login (opens in a console window).
 export const ACP_SPECS = {
   gemini: {
@@ -39,7 +50,7 @@ export const ACP_SPECS = {
   },
   opencode: {
     label: 'OpenCode', pkg: 'opencode-ai', bin: 'opencode', acpArgs: ['acp'], listArgs: ['models'],
-    login: ['.local/share/opencode/auth.json'], loginArgs: ['auth', 'login'], install: 'npm install -g opencode-ai',
+    login: ['.local/share/opencode/auth.json'], loginArgs: ['auth', 'login'], install: 'npm install -g opencode-ai', env: opencodeEnv,
     strengths: 'agente abierto con muchos proveedores y modelos', models: [], defaultModel: ''
   },
   qwen: {
@@ -180,7 +191,7 @@ export function acpAgent(id, spec) {
     // Starts the program in ACP mode and says hello. Versions change their flag (--acp / --experimental-acp): when the
     // first one makes the program quit before answering, the alternative is tried once.
     const connect = async (args) => {
-      const proc = spawnAgent(o.exe.cmd, [...o.exe.pre, ...args], { cwd: o.cwd, env: o.env, log });
+      const proc = spawnAgent(o.exe.cmd, [...o.exe.pre, ...args], { cwd: o.cwd, env: { ...(o.env ?? {}), ...(spec.env?.(o.env ?? {}) ?? {}) }, log });
       const p = new JsonRpcPeer(proc, { onNotification, onRequest, log });
       child = proc; peer = p; // known at once: close() during the start stops this process too
       const quit = new Promise((resolve) => {
