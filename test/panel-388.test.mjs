@@ -179,9 +179,10 @@ test('step 6C1: the Ficha lists the tasks of the chat with the approval of Tarea
 
 test('step 6C1: the permissions menu lists Preguntar then Auto with shield icons and an accent mark, and «Más opciones» from least to most access', () => {
   const menu = read('src/ui/components/autonomy-switch.jsx');
-  assert.match(menu, /main = \['editar', 'auto'\]/);
-  assert.match(menu, /MORE_ORDER = \['leer', 'probar', 'preguntar', 'total'\]/);
-  for (const [level, icon] of [['auto', 'ShieldCheck'], ['editar', 'ShieldQuestion'], ['preguntar', 'ShieldAlert'], ['total', 'ShieldOff']]) assert.match(menu, new RegExp(`${level}: \\{ Icon: ${icon},`));
+  // since 3.8.18 it is the «Modo» menu: the four modes first, «Omitir permisos» apart with a lock
+  assert.match(menu, /CHAT_MODES = \['auto', 'editar', 'preguntar', 'plan'\]/);
+  assert.match(menu, /main = CHAT_MODES/);
+  for (const [level, icon] of [['auto', 'Zap'], ['editar', 'Pencil'], ['preguntar', 'ShieldQuestion'], ['plan', 'ListChecks'], ['total', 'Lock']]) assert.match(menu, new RegExp(`\\b${level}: ${icon}\\b`));
   assert.match(menu, /<Check className=\{cn\('text-primary-text mt-0\.5/);
   // the calls are not in this file: it only draws the options and reports the one chosen
   assert.doesNotMatch(menu, /grantTotal|grantAndroid|revokeGrant|sessions\.update|unlockCore/);

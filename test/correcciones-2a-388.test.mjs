@@ -54,8 +54,9 @@ test('7: narrow window: the queue card stacks, the filters wrap, the header drop
 
 test('8: the permission menu texts are short', () => {
   for (const l of ['es', 'en']) {
-    const s = read(`src/shared/locales/${l}/auto.mjs`);
-    for (const k of ['session.autoTip', 'session.askTip']) {
+    // since 3.8.18 they are the lines of the «Modo» menu
+    const s = read(`src/shared/locales/${l}/modo.mjs`);
+    for (const k of ['mode.l1.auto', 'mode.l1.editar', 'mode.l1.preguntar', 'mode.l1.plan', 'mode.l1.total', 'mode.l2.auto.claude', 'mode.l2.auto.codex', 'mode.l2.editar.claude', 'mode.l2.plan.codex']) {
       const v = new RegExp(`'${k}': '([^']*)'`).exec(s)?.[1] ?? '';
       assert.ok(v.length > 0 && v.length <= 72, `${l} ${k} (${v.length})`);
     }

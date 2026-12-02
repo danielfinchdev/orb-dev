@@ -21,15 +21,16 @@ test('42: the composer shows the orchestrator icon, lit when on and dim when off
 test('43: the new chat has the full permissions menu and applies it to the chat it creates', () => {
   const chat = src('views', 'chat.jsx');
   assert.match(chat, /<AutonomySwitch \{\.\.\.newChatAccess\} testid="chat-autonomy"/);
-  assert.match(chat, /options\(PERMISSION\)\.filter/);
-  assert.match(chat, /value: orchestrate \? globalLevel : alone \? \(fullHere \? 'total' : 'leer'\) : access\.permission \|\| globalLevel/, 'a direct chat without project shows the level it is created with');
+  assert.match(chat, /value: orchestrate \? globalLevel : access\.permission \|\| globalLevel/, 'a direct chat shows the mode it is created with, the same with or without a project');
+  assert.match(chat, /agent: orchestrate \? null : brain\.agent/);
+  assert.doesNotMatch(chat, /permission: 'leer'/, 'a chat without a project is no longer forced to read-only');
   assert.match(chat, /key: 'android'/);
   // the chosen level goes to sessions.create; the total level and the phone are granted with the master password
   assert.match(chat, /\{ permission: level \}/);
   assert.match(chat, /sessions\.grantTotal/);
   assert.match(chat, /sessions\.grantAndroid/);
-  // a chat without a project groups «Solo lectura» as the main level and the rest under «Más opciones»
-  assert.match(src('views', 'session.jsx'), /<AutonomySwitch main=\{\['leer'\]\}/);
+  // a chat without a project has the same menu as one with a project
+  assert.doesNotMatch(src('views', 'session.jsx'), /<AutonomySwitch main=\{\['leer'\]\}/);
 });
 
 test('49: a project with no open chat has no group; the completed ones live in one place, by project; a fresh one lingers', async () => {

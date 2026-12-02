@@ -38,7 +38,8 @@ test('the permission levels and their calls are the same as before', () => {
   assert.match(session, /call\('sessions\.grantTotal', \{ id: s\.id, unlock \}\)/);
   assert.match(session, /call\('sessions\.update', \{ id: s\.id, permission \}\)/);
   assert.match(session, /grant: 'total'/);
-  for (const level of ['auto', 'editar', 'leer', 'probar', 'preguntar', 'total']) assert.ok(autonomy.includes(`  ${level}: { Icon:`), level);
+  const icons = autonomy.slice(autonomy.indexOf('const ICON = {'), autonomy.indexOf('};', autonomy.indexOf('const ICON = {')));
+  for (const level of ['auto', 'editar', 'leer', 'probar', 'preguntar', 'plan', 'total']) assert.match(icons, new RegExp(`\\b${level}: [A-Z]\\w+`), level);
 });
 
 test('the reasoning has its six bars with the accent and a bubble with what it suits and what it spends', () => {
@@ -168,7 +169,7 @@ test('«Volver atrás…» is not offered while the chat works, and says what it
 test('the «Móvil» chip is a button that opens the permissions on the phone switch, and the off text says what turning it on does', () => {
   assert.match(session, /<button type="button" onClick=\{\(\) => setPermAsk\(\{ at: Date\.now\(\), focus: 'android' \}\)\}[^>]*data-testid="session-android-chip"/);
   assert.match(session, /tip: s\.android \? t\('session\.androidOn'\) : t\('session\.androidOff'\)/);
-  assert.equal((session.match(/request=\{permAsk\}/g) ?? []).length, 2);
+  assert.equal((session.match(/request=\{permAsk\}/g) ?? []).length, 1, 'one «Modo» menu for chats with and without a project');
   // opening the menu grants nothing: the effect only unfolds, opens and aims the focus
   const effect = autonomy.slice(autonomy.indexOf('// opened from outside'), autonomy.indexOf('const pick'));
   assert.doesNotMatch(effect, /onChange|onToggle/);

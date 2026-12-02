@@ -12,20 +12,8 @@ export default {
   'msg.sessions.autoAllowed': 'Auto: {what} ({why}). It can be undone.',
   'msg.auto.notice': 'Agents work without asking inside the project folder and everything can be undone. They still ask before publishing, sending data or leaving it.',
   'auto.noticeTitle': 'Auto mode is on',
-  'auto.noticeAsk': 'Use Ask',
+  'auto.noticeAsk': 'Use «Accept edits»',
   'msg.board.publishWords': 'publishing',
   'msg.scheduler.safetyDeletedShare': 'deleted {deleted} of the project’s {total} files ({pct} %)',
-  'session.autoMode': 'Auto',
-  'session.askMode': 'Ask',
-  'session.autoTip': 'Works in the folder. Asks before publishing, sending data or leaving it',
-  'session.askTip': 'Asks before deleting folders, undoing git changes or leaving the folder',
-  'session.tip.leer': 'Only reads and analyses. Changes nothing',
-  'session.tip.probar': 'Reviews and runs tests. Does not edit files',
-  'session.tip.preguntar': 'Asks permission before every action',
-  'session.tip.total': 'The whole PC except Orb data. Asks for the master password',
-  'session.autoOn': 'Auto mode',
-  'session.askOn': 'Ask mode',
-  'settings.autonomy': 'Agent permissions',
-  'settings.autonomyHintAuto': 'they work without asking inside the project folder (it can be undone).',
-  'settings.autonomyHintAsk': 'they ask for permission before anything risky.'
+  'settings.autonomy': 'Agent permissions'
 };

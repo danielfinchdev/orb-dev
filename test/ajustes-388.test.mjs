@@ -163,7 +163,7 @@ test('8C-a: Ajustes follows the mock-up where it was out of order, and nothing i
   for (const id of ['music-theme', 'music-reactive', 'music-intensity', 'music-volume', 'music-on']) assert.ok(music.includes(`data-testid="${id}"`), id);
   // Permisos: Auto / Preguntar, waiting, protected paths; the two buttons make the same call
   assert.match(index, /<PermissionsCard c=\{c\} \/><ApprovalWaitCard c=\{c\} \/><ProtectedCard c=\{c\} \/><MasterCard \/>/);
-  assert.match(general, /<Segmented value=\{mode\} data-testid="settings-autonomy"[^\n]*call\('permissions\.setMode', \{ mode: p === 'auto' \? 'auto' : 'preguntar' \}\)/);
+  assert.match(general, /<Segmented value=\{mode\} data-testid="settings-autonomy"[^\n]*call\('permissions\.setMode', \{ mode: p \}\)/);
   // Datos: the copies first and the core folder last
   assert.match(view('data.jsx'), /<BackupsCard \/><KeyCard \/><LegacyCard \/><TrashCard \/><WorktreesCard \/><CoreCard \/>/);
 });
@@ -211,13 +211,13 @@ test('9C-b: the solid caret is drawn 10 x 5 and not rescaled by the trigger\'s s
   assert.match(overlay, /caret === 'solid' && 'pr-2\.5'/);
 });
 
-test('9C-b: the explanations of Permisos name Auto and Preguntar in bold, from two keys without the labels', () => {
-  assert.match(general, /<b className="text-control font-medium">\{t\('session\.autoMode'\)\}:<\/b> \{t\('settings\.autonomyHintAuto'\)\}/);
-  assert.match(general, /<b className="text-control font-medium">\{t\('session\.askMode'\)\}:<\/b> \{t\('settings\.autonomyHintAsk'\)\}/);
+test('9C-b: the explanation of Permisos names the chosen mode in bold and says what it does, with the menu\'s own words', () => {
+  assert.match(general, /<b className="text-control font-medium">\{PERMISSION\[mode\]\}:<\/b> \{t\(`mode\.l1\.\$\{mode\}`\)\}/);
+  assert.match(general, /options=\{CHAT_MODES\.map\(\(value\) => \(\{ value, label: PERMISSION\[value\], testid: `settings-autonomy-\$\{value\}` \}\)\)\}/, 'the four modes of a chat');
+  assert.match(general, /call\('permissions\.setMode', \{ mode: p \}\)/);
   for (const lang of ['es', 'en']) {
     const auto = fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', lang, 'auto.mjs'), 'utf8');
-    assert.ok(auto.includes("'settings.autonomyHintAuto'") && auto.includes("'settings.autonomyHintAsk'"), lang);
-    assert.ok(!auto.includes("'settings.autonomyHint'"), `${lang}: the old whole-sentence key is gone`);
+    assert.ok(!auto.includes("'settings.autonomyHint"), `${lang}: the keys of the two old levels are gone`);
   }
 });
 

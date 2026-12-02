@@ -12,20 +12,8 @@ export default {
   'msg.sessions.autoAllowed': 'Auto: {what} ({why}). Se puede deshacer.',
   'msg.auto.notice': 'Los agentes trabajan sin preguntar dentro de la carpeta del proyecto y todo se puede deshacer. Siguen preguntando antes de publicar, enviar datos o salir de ella.',
   'auto.noticeTitle': 'Modo Auto activado',
-  'auto.noticeAsk': 'Usar Preguntar',
+  'auto.noticeAsk': 'Usar «Aceptar ediciones»',
   'msg.board.publishWords': 'publicar',
   'msg.scheduler.safetyDeletedShare': 'ha eliminado {deleted} de {total} archivos del proyecto ({pct} %)',
-  'session.autoMode': 'Auto',
-  'session.askMode': 'Preguntar',
-  'session.autoTip': 'Trabaja en la carpeta. Pregunta antes de publicar, enviar datos o salir',
-  'session.askTip': 'Pregunta antes de borrar carpetas, deshacer git o salir de la carpeta',
-  'session.tip.leer': 'Solo lee y analiza. No cambia nada',
-  'session.tip.probar': 'Revisa y ejecuta pruebas. No edita archivos',
-  'session.tip.preguntar': 'Pide permiso antes de cada acción',
-  'session.tip.total': 'Todo el PC salvo los datos de Orb. Pide la contraseña maestra',
-  'session.autoOn': 'Modo Auto',
-  'session.askOn': 'Modo Preguntar',
-  'settings.autonomy': 'Permisos de los agentes',
-  'settings.autonomyHintAuto': 'trabajan sin preguntar dentro de la carpeta del proyecto (se puede deshacer).',
-  'settings.autonomyHintAsk': 'piden permiso antes de lo arriesgado.'
+  'settings.autonomy': 'Permisos de los agentes'
 };

@@ -643,21 +643,16 @@ export function SessionView({ route }) {
           <AttachMenu onAttach={async () => addImages(await bridge.pickAttachments())} onCapture={fullPc() && canCapture() ? capture : null} />
           {/* the permissions, the model and the reasoning around the box, like the chat's brain (the bar keeps the title). */}
           {s.kind === 'chat' ? (<>
-            {/* «Acceso total» of a project's chat also asks for the master password every time and goes when
-                Orb locks; taken back, the chat returns to its permission before, then takes the one chosen. */}
-            {/* «Auto» / «Preguntar» at one click, the other levels and «Usar mi móvil Android» under «Más opciones» (the phone may switch between levels, never to «total», and has no switch for its phone). */}
-            {s.project ? <AutonomySwitch value={s.permission} testid="session-permission" disabled={bridge.mobile && s.permission === 'total'} more={options(PERMISSION).filter((o) => o.value !== 'auto' && o.value !== 'editar' && (!bridge.mobile || o.value !== 'total'))} extra={androidRow} request={permAsk} onChange={async (permission) => {
-              if (permission === 'total') { const unlock = await unlockCore('fullAccess', { request: { method: 'sessions.grantTotal', params: { id: s.id } } }); if (unlock) act(call('sessions.grantTotal', { id: s.id, unlock }), t('session.permissionsChanged')); return; }
-              if (s.permission === 'total') { const back = await act(call('sessions.revokeGrant', { id: s.id, grant: 'total' })); if (!back || back.permission === permission) return; }
-              act(call('sessions.update', { id: s.id, permission }), permission === 'auto' ? t('session.autoOn') : permission === 'editar' ? t('session.askOn') : t('session.permissionsChanged'));
-            }} />
-              /* without a project, «Solo lectura» or «Acceso total al PC» (the master password every time; it goes
-                 when Orb locks). Never from the phone. */
-              : <AutonomySwitch main={['leer']} value={s.permission === 'total' ? 'total' : 'leer'} testid="session-permission" disabled={bridge.mobile} more={[{ value: 'leer', label: PERMISSION.leer }, { value: 'total', label: t('session.fullPc') }]} extra={androidRow} request={permAsk} onChange={async (permission) => {
-                if (permission !== 'total') { act(call('sessions.revokeGrant', { id: s.id, grant: 'total' }), t('session.permissionsChanged')); return; }
-                const unlock = await unlockCore('fullAccess', { request: { method: 'sessions.grantTotal', params: { id: s.id } } });
-                if (unlock) act(call('sessions.grantTotal', { id: s.id, unlock }), t('session.permissionsChanged'));
-              }} />}
+            {/* One «Modo» menu for every chat, with or without a project (the phone has no «Omitir permisos»). That mode asks for
+                the master password every time and goes when Orb locks; taken back, the chat returns to the mode it had before,
+                then takes the one chosen. A level of an older version the chat still has stays listed, under «Más opciones». */}
+            <AutonomySwitch value={s.permission} agent={s.agent} testid="session-permission" disabled={bridge.mobile && s.permission === 'total'}
+              more={[...(bridge.mobile ? [] : [{ value: 'total', label: PERMISSION.total }]), ...(['leer', 'probar'].includes(s.permission) ? [{ value: s.permission, label: PERMISSION[s.permission] }] : [])]}
+              extra={androidRow} request={permAsk} onChange={async (permission) => {
+                if (permission === 'total') { const unlock = await unlockCore('fullAccess', { request: { method: 'sessions.grantTotal', params: { id: s.id } } }); if (unlock) act(call('sessions.grantTotal', { id: s.id, unlock }), t('mode.changed', { name: PERMISSION.total })); return; }
+                if (s.permission === 'total') { const back = await act(call('sessions.revokeGrant', { id: s.id, grant: 'total' })); if (!back || back.permission === permission) return; }
+                act(call('sessions.update', { id: s.id, permission }), t('mode.changed', { name: PERMISSION[permission] }));
+              }} />
             {s.permission === 'total' ? <Tip label={t('session.fullPcTip')}><span tabIndex={0} className="inline-flex h-[var(--ctl)] shrink-0 items-center gap-1.5 rounded-[var(--r-ctl)] bg-warning-soft px-2 text-control whitespace-nowrap text-warning-ink" data-testid="session-fullpc"><ShieldAlert className="size-4" />{t('session.fullPcChip')}</span></Tip> : null}
             {/* says that the phone is in use and opens the permissions on its switch, where it is taken back. */}
             {s.android && !(!s.project && s.permission === 'total') ? <button type="button" onClick={() => setPermAsk({ at: Date.now(), focus: 'android' })} title={t('session.androidChipTip')} className="inline-flex h-[var(--ctl)] cursor-pointer items-center gap-1.5 rounded-[var(--r-ctl)] bg-success-soft px-2 text-control text-success outline-none focus-visible:ring-2 focus-visible:ring-ring/50" data-testid="session-android-chip"><Smartphone className="size-4" />{t('session.androidChip')}</button> : null}

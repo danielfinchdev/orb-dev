@@ -31,6 +31,7 @@ import master from './es/master.mjs';
 import uninstall from './es/uninstall.mjs';
 import cuentasUi from './es/cuentas-ui.mjs';
 import modelos from './es/modelos.mjs';
+import modo from './es/modo.mjs';
 import modos from './es/modos.mjs';
 import ola1 from './es/ola1.mjs';
 import mensajeria from './es/mensajeria.mjs';
@@ -83,6 +84,7 @@ export default {
   ...uninstall,
   ...cuentasUi,
   ...modelos,
+  ...modo,
   ...modos,
   ...ola1,
   ...mensajeria,

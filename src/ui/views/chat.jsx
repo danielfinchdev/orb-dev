@@ -52,7 +52,7 @@ import { baseName, cn } from '@/lib/utils.js';
 import { DECISION, AGENT, PERMISSION, options } from '@/lib/labels.js';
 import { unlockCore } from '@/lib/core-access.js';
 import { useT } from '@/lib/i18n.js';
-import { AutonomySwitch } from '@/components/autonomy-switch.jsx';
+import { AutonomySwitch, globalMode } from '@/components/autonomy-switch.jsx';
 import { OrchestratorIcon } from '@/components/orchestrator-icon.jsx';
 import { keepSame } from '@/lib/memo.js';
 import { useAutoScroll, Composer } from '@/components/conversation/composer.jsx';
@@ -497,8 +497,8 @@ export function ChatView({ route, onConversation, project: inProject }) {
         // (in God mode, in the project chosen there).
         const project = inProject ?? app.activeProject?.name ?? null;
         // «Acceso total» is never sent at creation: it is granted below, with the master password.
-        const level = project ? access.permission : access.permission === 'total' ? 'total' : 'leer';
-        const s = await act(call('sessions.create', { agent: brain.agent, account: brain.account && brain.account !== brain.agent && brain.account !== AUTO ? brain.account : undefined, model: brain.model || undefined, reasoning: brain.reasoning, project, ...(!project ? { permission: 'leer' } : level && level !== 'total' ? { permission: level } : {}), ...(project && where.mode === 'worktree' ? { workspace: 'worktree', ...(where.base ? { base: where.base } : {}) } : {}) }));
+        const level = access.permission;
+        const s = await act(call('sessions.create', { agent: brain.agent, account: brain.account && brain.account !== brain.agent && brain.account !== AUTO ? brain.account : undefined, model: brain.model || undefined, reasoning: brain.reasoning, project, ...(level && level !== 'total' ? { permission: level } : {}), ...(project && where.mode === 'worktree' ? { workspace: 'worktree', ...(where.base ? { base: where.base } : {}) } : {}) }));
         if (!s) { dropPending(mine); if (!moved()) giveBack(); return; }
         movePending(mine, `session:${s.id}`);
         // One unlock (5 minutes) covers both grants. If a grant the user asked for is not given, the message is not sent: it
@@ -531,22 +531,20 @@ export function ChatView({ route, onConversation, project: inProject }) {
   // the assistant cannot coordinate with Cursor as its brain (Cursor takes no tools of Orb's): turning the
   // «Orquestador» on moves the brain to Claude (or Codex) and says so, instead of doing nothing.
   const coordinator = ['claude', 'codex'].find((a) => catalog?.some((x) => x.id === a)) ?? null;
-  const setGlobalMode = (p) => act(call('permissions.setMode', { mode: p === 'auto' ? 'auto' : 'preguntar' }), p === 'auto' ? t('session.autoOn') : t('session.askOn')).then(() => refresh());
-  const globalLevel = app?.config?.permissions?.mode === 'preguntar' ? 'editar' : 'auto';
+  const setGlobalMode = (p) => act(call('permissions.setMode', { mode: p }), t('mode.changed', { name: PERMISSION[p] })).then(() => refresh());
+  const globalLevel = globalMode(app?.config);
   const newProject = inProject ?? app?.activeProject?.name ?? null;
   const fullHere = access.permission === 'total';
-  // a direct chat without a project may only look («Solo lectura») or take «Acceso total al PC»
-  const alone = !orchestrate && !newProject;
-  // The permissions menu of a new chat is the one of a started chat (session.jsx). A level beyond «Auto»/«Preguntar», or the
-  // phone, only exists in a direct chat, so choosing one turns the «Orquestador» off.
+  // The «Modo» menu of a new chat is the one of a started chat (session.jsx). With the assistant it sets the mode of new
+  // chats and of the tasks it creates (the global one); in a direct chat, the mode that chat starts in. «Omitir permisos»
+  // and the phone only exist in a direct chat, so choosing one turns the «Orquestador» off.
   const newChatAccess = {
-    // without a project a direct chat is created read-only (or with full access when chosen): show that, not «Auto»
-    value: orchestrate ? globalLevel : alone ? (fullHere ? 'total' : 'leer') : access.permission || globalLevel,
-    more: alone ? [{ value: 'leer', label: PERMISSION.leer }, ...(bridge.mobile ? [] : [{ value: 'total', label: t('session.fullPc') }])] : options(PERMISSION).filter((o) => o.value !== 'auto' && o.value !== 'editar' && (!bridge.mobile || o.value !== 'total')),
-    ...(alone ? { main: ['leer'] } : {}),
+    value: orchestrate ? globalLevel : access.permission || globalLevel,
+    agent: orchestrate ? null : brain.agent,
+    more: bridge.mobile ? [] : [{ value: 'total', label: PERMISSION.total }],
     extra: bridge.mobile || fullHere ? [] : [{ key: 'android', testid: 'session-android', Icon: Smartphone, label: t('session.android'), tip: access.android ? t('session.androidOn') : t('session.androidOff'), checked: access.android, onToggle: () => { setAccess((a) => ({ ...a, android: !a.android })); if (orchestrate) goDirect(); } }],
     onChange: (p) => {
-      if (p === 'auto' || p === 'editar') { setAccess((a) => ({ ...a, permission: null })); setGlobalMode(p); return; }
+      if (orchestrate && p !== 'total') { setAccess((a) => ({ ...a, permission: null })); setGlobalMode(p); return; }
       setAccess((a) => ({ ...a, permission: p })); if (orchestrate) goDirect();
     }
   };
@@ -720,7 +718,7 @@ export function ChatView({ route, onConversation, project: inProject }) {
           {/* «+»: attach a file and, on the PC, capture a window (the system's picker) as a picture, as in an agent's chat. */}
           <AttachMenu onAttach={async () => addImages(await bridge.pickAttachments())} onCapture={fullPc() && canCapture() ? capture : null} />
           {/* «Auto» / «Preguntar» for the tasks the assistant creates and the new chats (the global level, also from the phone); the other levels and the phone, under «Más opciones», go to the direct chat the first message creates. */}
-          {id == null ? <AutonomySwitch {...newChatAccess} testid="chat-autonomy" /> : <AutonomySwitch value={app?.config?.permissions?.mode === 'preguntar' ? 'editar' : 'auto'} testid="chat-autonomy" onChange={setGlobalMode} />}
+          {id == null ? <AutonomySwitch {...newChatAccess} testid="chat-autonomy" /> : <AutonomySwitch value={globalLevel} testid="chat-autonomy" onChange={setGlobalMode} />}
           {/* whether a NEW conversation is with the assistant or directly with the agent chosen; a conversation keeps
               the way it started. an icon and a small switch; the tooltip explains it. */}
           <OrchestratorSwitch on={orchestrate} onChange={toggleOrchestrator} name={name} cursor={brain.agent === 'cursor'} locked={id != null} />

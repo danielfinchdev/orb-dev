@@ -10,7 +10,8 @@ import { Badge, Input, Textarea } from '@/components/ui/basic.jsx';
 import { Segmented } from '@/components/ui/primitives.jsx';
 import { Select, Switch, Checkbox, Range, BubbleTip } from '@/components/ui/overlay.jsx';
 import { ModelGuide } from '@/components/model-guide.jsx';
-import { AGENT } from '@/lib/labels.js';
+import { AGENT, PERMISSION } from '@/lib/labels.js';
+import { CHAT_MODES, globalMode } from '@/components/autonomy-switch.jsx';
 import { act, call, refresh, bridge, go, openTerminal, closeSettings, fullPc, runTest, darkOnlySkin, lightOnlySkin, useStore } from '@/lib/store.js';
 import { cn } from '@/lib/utils.js';
 import { useT } from '@/lib/i18n.js';
@@ -240,14 +241,14 @@ export function ChatCard({ c }) {
 // the agents' permission level for everything that does not choose its own (new chats, the assistant's tasks).
 export function PermissionsCard({ c }) {
   const t = useT();
-  const mode = c.permissions?.mode === 'preguntar' ? 'editar' : 'auto';
+  const mode = globalMode(c);
   return (
     <Block title={t('settings.autonomy')} note={t('settings.autonomyNote')}>
       <Panel>
-        <Setting label={t('settings.autonomyLabel')} hint={<><b className="text-control font-medium">{t('session.autoMode')}:</b> {t('settings.autonomyHintAuto')} <b className="text-control font-medium">{t('session.askMode')}:</b> {t('settings.autonomyHintAsk')}</>}>
-          {/* the same action as the chat's selector (the pieces of the mock-up here: two buttons, Auto and Preguntar) */}
-          <Segmented value={mode} data-testid="settings-autonomy" aria-label={t('settings.autonomyLabel')} onChange={(p) => act(call('permissions.setMode', { mode: p === 'auto' ? 'auto' : 'preguntar' }), p === 'auto' ? t('session.autoOn') : t('session.askOn')).then(() => refresh())}
-            options={[{ value: 'auto', label: t('session.autoMode'), testid: 'settings-autonomy-auto' }, { value: 'editar', label: t('session.askMode'), testid: 'settings-autonomy-editar' }]} />
+        <Setting label={t('settings.autonomyLabel')} hint={<><b className="text-control font-medium">{PERMISSION[mode]}:</b> {t(`mode.l1.${mode}`)}</>}>
+          {/* the same action as the «Modo» menu of the assistant's chat */}
+          <Segmented value={mode} data-testid="settings-autonomy" aria-label={t('settings.autonomyLabel')} onChange={(p) => act(call('permissions.setMode', { mode: p }), t('mode.changed', { name: PERMISSION[p] })).then(() => refresh())}
+            options={CHAT_MODES.map((value) => ({ value, label: PERMISSION[value], testid: `settings-autonomy-${value}` }))} />
         </Setting>
         <Stack><Hint className="leading-[1.45]">{t('settings.autonomyAlways')}</Hint><Hint className="leading-[1.45]">{t('settings.autonomyMore')}</Hint></Stack>
       </Panel>

@@ -18,7 +18,7 @@ import { Select, Switch, BubbleTip, DropdownMenu, DropdownMenuTrigger, DropdownM
 import { MoreButton, IconButton, ListCard, ListRow, Segmented, SectionLabel, FieldError } from '@/components/ui/primitives.jsx';
 import { notifyError, notifyOk } from '@/lib/notify.js';
 import { useStore, call, act, go, getState, bridge, fullPc, refresh } from '@/lib/store.js';
-import { AGENT } from '@/lib/labels.js';
+import { AGENT, PERMISSION } from '@/lib/labels.js';
 import { activityPlain } from '@/lib/activity.js';
 import { modelsOf } from '@/components/brain-picker.jsx';
 import { canRetryFromRow } from './tasks.jsx';
@@ -147,7 +147,7 @@ function ScheduleDialog({ schedule = null, preset = {}, onDone }) {
   const zones = (() => { const named = zoneOptions(); const mine = named.find((o) => o.value === zoneName()); const own = [{ value: ORB_ZONE, label: mine?.label ?? zoneLabel(zoneName(), currentLocale()) }, ...named.filter((o) => o.value !== zoneName())]; return v.tz && !own.some((o) => o.value === v.tz) ? [...own, { value: v.tz, label: zoneLabel(v.tz, currentLocale()) }] : own; })();
   // the same number the engine waits (0 = no limit when the rail is paused)
   const wait = Number(app?.approvalWaitMinutes ?? 10);
-  const level = tr(app?.config?.permissions?.mode === 'preguntar' ? 'session.askMode' : 'session.autoMode');
+  const level = PERMISSION[app?.config?.permissions?.mode === 'preguntar' ? 'editar' : 'auto']; // what a task runs as
 
   const requestClose = async () => {
     if (dirty && !(await confirm(tr('schedules.discard.title'), tr('schedules.discard.body', { title: v.title.trim() || schedule?.title || tr('schedules.new.title') }), { ok: tr('schedules.discard.ok'), cancel: tr('schedules.discard.keep'), danger: true }))) return;

@@ -74,7 +74,6 @@ export default {
   'mcpext.until': 'Caduca el {date}',
   'master.ask.mcpExt': 'Para activar el MCP para agentes de fuera o crear sus tokens.',
   'master.ask.androidPair': 'Para emparejar un móvil Android.',
-  'session.fullPc': 'Acceso total al PC',
   'session.fullPcChip': 'Acceso total',
   'session.fullPcTip': 'El agente puede usar todo el PC salvo los datos de Orb y los elementos protegidos. Se retira al bloquear Orb.',
   'session.android': 'Usar mi móvil Android',
