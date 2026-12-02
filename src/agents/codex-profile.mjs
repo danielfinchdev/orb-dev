@@ -42,6 +42,12 @@ export function profileArgs({ denied = [], git = null, win = process.platform ==
   return [...args, '-c', 'default_permissions="orb_edit"'];
 }
 
+// Windows refuses a command line over 32,767 characters, and the deny table goes once per profile. Arguments that would
+// not fit (with room for the program, its own arguments and quoting) are not tried: Codex starts without the profiles
+// and Orb's guard decides, as when a Codex does not know them.
+export const COMMAND_LINE_ROOM = 30000;
+export const fitsCommandLine = (args, room = COMMAND_LINE_ROOM) => args.reduce((n, a) => n + String(a).length * 2 + 3, 0) <= room;
+
 // Whether a Codex settings file narrows the environment its commands get to a list of names (`include_only`): Orb's own
 // variables would then not reach them, so nothing that depends on one (git's push barrier) can be counted on.
 export function narrowsEnvironment(files, read = (f) => fs.readFileSync(f, 'utf8')) {

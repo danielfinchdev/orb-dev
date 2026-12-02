@@ -9,7 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fake } from './helpers.mjs';
 import { createLive, modeSettings, policy } from '../src/agents/codex.mjs';
-import { profileArgs, tomlString, profilePath, envArgs, deniable, narrowsEnvironment } from '../src/agents/codex-profile.mjs';
+import { profileArgs, tomlString, profilePath, envArgs, deniable, narrowsEnvironment, fitsCommandLine } from '../src/agents/codex-profile.mjs';
+import { setGuardedRoots } from '../src/domain/security/guard.mjs';
 import { wantsPushBarrier } from '../src/domain/security/native-modes.mjs';
 import { codexToolCall, nativeHookOutput, patchPaths, MARKERS } from '../src/agents/codex-gate.mjs';
 
@@ -145,6 +146,18 @@ test('a Codex without Orb\'s hook, without the profiles or that does not apply t
   assert.equal(old.method('thread/start')[0].params.approvalPolicy, 'untrusted'); assert.equal(old.method('thread/start')[0].params.permissions, undefined);
   assert.equal(old.statuses().filter((t) => /como antes/.test(t)).length, 1);
   old.live.close();
+  // a deny list too long for Windows' command line: one start, no profiles, the old way (never a cut list)
+  setGuardedRoots(Array.from({ length: 400 }, (_, i) => path.join(tmp, `copia-guardada-con-un-nombre-largo-${i}`)));
+  try {
+    const long = open({ permission: 'auto' });
+    await long.live.send({ text: 'hola' });
+    assert.equal(long.sent().filter((x) => x.argv).length, 1, 'one start');
+    assert.ok(!long.sent().find((x) => x.argv).argv.join('\n').includes('permissions.orb_'));
+    assert.equal(long.method('thread/start')[0].params.approvalPolicy, 'untrusted');
+    assert.equal(long.statuses().filter((t) => /como antes/.test(t)).length, 1);
+    long.live.close();
+  } finally { setGuardedRoots([]); }
+  assert.ok(fitsCommandLine(profileArgs({ denied: [core], win: true })) && !fitsCommandLine(['x'.repeat(15001)]));
   // the thread came up with another profile than the one asked for
   const other = open({ permission: 'editar', env: { FAKE_PROFILE: 'otro' } });
   await other.live.send({ text: 'hola' });

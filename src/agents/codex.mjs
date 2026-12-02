@@ -18,7 +18,7 @@ import { gitPushBarrier, gitFolders } from '../domain/security/git-barrier.mjs';
 import { translate } from '../shared/i18n.mjs';
 import { identityFromCodex } from './identity.mjs';
 import { createGate, hookOutput, nativeHookOutput, unmark } from './codex-gate.mjs';
-import { PROFILE_OF, profileArgs, profilePath, envArgs, narrowsEnvironment } from './codex-profile.mjs';
+import { PROFILE_OF, profileArgs, profilePath, envArgs, narrowsEnvironment, fitsCommandLine } from './codex-profile.mjs';
 import { tr } from '../platform/context.mjs';
 
 // Who connects to the app-server (def. 11: the product's version, read from Orb's own package.json).
@@ -572,7 +572,8 @@ export function createLive(o) {
     let profiles = native || permission === 'leer';
     if (profiles) {
       const args = profileArgs({ denied: o.internalDir ? closedFolders(o.internalDir, { read: true }) : [], git: await gitFolders(o.cwd ?? '.'), win });
-      try { await boot([...args, ...barrierArgs], env); } catch (error) {
+      if (!fitsCommandLine([...args, ...barrierArgs])) { log('codex sin perfiles de permisos: la lista de carpetas cerradas no cabe en la línea de órdenes'); profiles = false; await boot(barrierArgs, env); }
+      else try { await boot([...args, ...barrierArgs], env); } catch (error) {
         if (closing) throw error;
         log(`codex sin perfiles de permisos: ${error?.message ?? error}`);
         const old = child; child = null; peer?.close(); killTree(old);
