@@ -44,7 +44,11 @@ const sessionOf = (tab) => String(tab?.key ?? '').split(':').pop();
 // turn(session, running): a turn of that conversation started or ended (overAfterMs: how long its page is still drawn).
 export function createHostBrowser({ waiting = () => false, restGraceMs, overAfterMs = LINGER_MS, call = hostCall, language = () => 'es', skin = () => 'orb', label = (a) => a, project = () => null, pipEnabled = () => true, log = () => {}, idleMs, onPointed = () => {}, saveRecording = async () => null, now = () => Date.now() } = {}) {
   const pages = new Map(); // page id -> { listeners: method -> Set, rest }
-  const turns = createTurns({ graceMs: overAfterMs, onChange: () => casting() });
+  // A turn is over (its moment after the end has passed): the little window showing that conversation's page hides by
+  // itself. The agent's process, and with it its connection, lives on between turns, so nothing else would hide it. Not
+  // when the user opened it after the end (`kept`), nor while it records.
+  const kept = new Set();
+  const turns = createTurns({ graceMs: overAfterMs, onChange: () => { const s = pipTab ? sessionOf(pipTab) : null; if (shown && s != null && turns.over(s) && !kept.has(s) && !recording) hide(); else casting(); } });
   const tabOf = (id) => browser.tabs().find((t) => t.page?.id === id);
   // A call of the waking and sleeping itself: a page that does not answer never holds up the use that follows.
   async function brief(call) {
@@ -227,12 +231,12 @@ export function createHostBrowser({ waiting = () => false, restGraceMs, overAfte
     },
     // A permission was asked or answered in some conversation.
     attention: () => casting(),
-    turn: (session, running) => { if (!running) dismissed.delete(String(session)); turns.set(String(session), Boolean(running)); },
+    turn: (session, running) => { if (!running) dismissed.delete(String(session)); else kept.delete(String(session)); turns.set(String(session), Boolean(running)); },
     // The little window's buttons, and Ajustes › «Ver el navegador» (show): answers with the state. Point (x, y:
     // fractions of the picture, checked by the app too), grabar / parar.
     pip(action, args = {}) {
       // Opened or enlarged after the turn: fresh pictures for a moment.
-      if (pipTab && (action === 'show' || (MODES.includes(action) && action !== 'pildora'))) turns.look(sessionOf(pipTab));
+      if (pipTab && (action === 'show' || (MODES.includes(action) && action !== 'pildora'))) { if (turns.ended(sessionOf(pipTab))) kept.add(sessionOf(pipTab)); turns.look(sessionOf(pipTab)); }
       if (action === 'point') { point(args.x, args.y); return { ...browser.state(), pip: shown }; }
       if (action === 'grabar') startRecording();
       else if (action === 'parar') stopRecording();

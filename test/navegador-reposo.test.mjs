@@ -209,15 +209,18 @@ test('navegador del motor: acabado el turno, con la conexión abierta, la últim
     h.hb.turn('7', false); // a later change of the resting conversation (its title) restarts nothing
     await until(() => h.state() === 'asleep', 'suspended although the little window is shown', OVER * 2);
     assert.equal(h.casts.at(-1), 'stop');
-    assert.equal(h.hb.state().pip, true, 'the little window stays, with its last picture');
-    // A use after the turn (a subagent left in the background) wakes it, and it sleeps again.
+    // The agent's process (and its connection) lives on after the turn, so nothing else would hide the little window.
+    assert.equal(h.hb.state().pip, false, 'the little window hides by itself once the turn is over');
+    // A use after the turn (a subagent left in the background) shows it again for a moment, and it goes again.
     assert.equal((await c.act('screenshot')).ok, true);
-    await until(() => h.state() === 'asleep', 'asleep after the late use');
-    // The user opens or enlarges the little window: fresh pictures for a moment.
-    for (const action of ['grande', 'show']) {
+    assert.equal(h.hb.state().pip, true);
+    await until(() => h.state() === 'asleep' && h.hb.state().pip === false, 'hidden again after the late use', OVER * 3);
+    // The user opens it after the end, or enlarges it: fresh pictures for a moment, and it stays where they put it.
+    for (const action of ['show', 'grande']) {
       h.hb.pip(action);
       await until(() => h.state() === 'shown' && h.casts.at(-1) === 'start', `awake: ${action}`);
       await until(() => h.state() === 'asleep' && h.casts.at(-1) === 'stop', `asleep again: ${action}`);
+      assert.equal(h.hb.state().pip, true, `opened by the user, it stays: ${action}`);
     }
     h.hb.pip('pildora'); await wait(GRACE * 3);
     assert.equal(h.state(), 'asleep', 'the pill shows no picture');
