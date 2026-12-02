@@ -53,6 +53,7 @@ import dev.orb.app.ui.kit.OrbFab
 import dev.orb.app.ui.kit.OrbIconButton
 import dev.orb.app.ui.kit.OrbKit
 import dev.orb.app.ui.kit.OrbSheet
+import dev.orb.app.ui.kit.OrbSheetChoice
 import dev.orb.app.ui.kit.OrbSheetDivider
 import dev.orb.app.ui.kit.OrbSheetInfo
 import dev.orb.app.ui.kit.OrbSheetItem
@@ -94,6 +95,7 @@ fun DirectChatScreen(
     var stick by remember { mutableStateOf(true) }
     var renaming by remember { mutableStateOf(false) }
     var sheet by rememberSaveable { mutableStateOf(false) }
+    var modes by rememberSaveable { mutableStateOf(false) }
     var compactAsk by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
     val actions = remember(vm) { DirectActions(vm::decide, vm::retrySend, vm::discard, vm::resume, vm::askFork, vm::fork) }
@@ -133,7 +135,7 @@ fun DirectChatScreen(
                         else -> ChatTexts.directField(state.agentName)
                     },
                     busyChoices = choices,
-                    leading = { PermissionLabel(state) },
+                    leading = { PermissionLabel(state, onClick = { modes = true }) },
                     attach = vm.attach, mic = true,
                     mentions = mentions, commands = commands,
                     above = { text, clear ->
@@ -151,6 +153,7 @@ fun DirectChatScreen(
         // Floats over the box with some air, as the mockup's `.snack`.
         OrbSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 128.dp, start = 16.dp, end = 16.dp))
     }
+    if (modes) ModeSheet(state, onDismiss = { modes = false }, onPick = { modes = false; vm.setPermission(it) })
     if (sheet) ChatSheet(
         state, onDismiss = { sheet = false },
         MenuActions(
@@ -238,14 +241,33 @@ private fun ChatSheet(state: DirectChatState, onDismiss: () -> Unit, menu: MenuA
     }
 }
 
-/** The permission the agent works with, in the box's bottom row; where it cannot be said, the agent's name. */
+/** «Modo»: the four modes a phone may give the chat, each with what it does; the chat's own level stays marked. */
 @Composable
-private fun PermissionLabel(state: DirectChatState) {
-    val name = state.permission?.let(ChatTexts::permissionName)?.takeIf { it.isNotEmpty() } ?: (state.agentName ?: ChatTexts.AGENT_FALLBACK)
-    val icon = when (state.permission) {
-        "leer" -> OrbIcons.Eye; "editar" -> OrbIcons.FilePen; "auto" -> OrbIcons.ShieldCheck; "total" -> OrbIcons.ShieldAlert; else -> null
+private fun ModeSheet(state: DirectChatState, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    OrbSheet(onDismiss = onDismiss, title = ChatTexts.MODE_SHEET) {
+        if (!state.online) OrbSheetLabel(DirectTexts.NEEDS_PC_SHEET)
+        for (mode in ChatTexts.CHAT_MODES) {
+            val off = ChatTexts.modeUnavailable(mode, state.agent)
+            OrbSheetChoice(
+                ChatTexts.permissionName(mode), if (off) ChatTexts.MODE_CURSOR_WHY else ChatTexts.modeLine(mode), modeIcon(mode) ?: OrbIcons.ShieldQuestion,
+                selected = state.permission == mode, onClick = { onPick(mode) }, enabled = state.online && !off,
+            )
+        }
+        OrbSheetLabel(ChatTexts.MODE_ONLY_PC)
     }
-    OrbComposerLabel(name, icon = icon, description = "${DirectTexts.PERMISSION_LABEL}: $name")
+}
+
+private fun modeIcon(permission: String?) = when (permission) {
+    "leer", "plan" -> OrbIcons.Eye; "preguntar" -> OrbIcons.ShieldQuestion; "editar" -> OrbIcons.FilePen; "auto" -> OrbIcons.ShieldCheck; "total" -> OrbIcons.ShieldAlert; else -> null
+}
+
+/** The mode the agent works in, in the box's bottom row: it opens the «Modo» sheet. Where it cannot be said, the agent's name. */
+@Composable
+private fun PermissionLabel(state: DirectChatState, onClick: () -> Unit) {
+    val name = state.permission?.let(ChatTexts::permissionName)?.takeIf { it.isNotEmpty() } ?: (state.agentName ?: ChatTexts.AGENT_FALLBACK)
+    // «Omitir permisos» is given and taken back on the PC only: the phone shows it and offers nothing
+    val pick = state.permission != null && state.permission != "total" && !state.deleted
+    OrbComposerLabel(name, icon = modeIcon(state.permission), chevron = pick, onClick = if (pick) onClick else null, description = "${DirectTexts.PERMISSION_LABEL}: $name")
 }
 
 /** `.ctxbar`: how full the agent's context is and, at its end, what can be done about it. */

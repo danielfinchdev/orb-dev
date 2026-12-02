@@ -450,6 +450,14 @@ class DirectChatViewModel(
         viewModelScope.launch { backend.archive(session).fold({ _messages.trySend(ChatTexts.ASKED_ARCHIVE); _effects.trySend(DirectEffect.Leave) }, { say(it) }) }
     }
 
+    /** The chat's mode, one of the four a phone may choose. The label changes at once and goes back if the PC refuses. */
+    fun setPermission(permission: String) {
+        val before = info.value
+        if (permission !in ChatTexts.CHAT_MODES || before?.permission == permission || ChatTexts.modeUnavailable(permission, before?.agent)) return
+        info.update { it?.copy(permission = permission) }
+        viewModelScope.launch { backend.setPermission(session, permission).onFailure { info.value = before; say(it) } }
+    }
+
     fun rename(title: String) {
         val t = title.trim()
         if (t.isEmpty()) return

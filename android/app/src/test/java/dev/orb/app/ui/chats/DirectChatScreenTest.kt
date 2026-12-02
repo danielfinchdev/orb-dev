@@ -54,7 +54,7 @@ class DirectChatScreenTest {
     @Test fun paintsTheHeaderAndTheItems() {
         screen(FakeDirectChatBackend(thread.take(4)))
         rule.onNodeWithText("Límite de reintentos").assertIsDisplayed()
-        rule.onNodeWithText("Codex · api-pagos · Editar archivos").assertIsDisplayed()
+        rule.onNodeWithText("Codex · api-pagos · Aceptar ediciones").assertIsDisplayed()
         rule.onNodeWithText("Pon un límite de 3 intentos al cobro y pasa los tests.").assertIsDisplayed()
         rule.onNodeWithText("Ejecutó en el PC npm test").assertIsDisplayed()
         rule.onNodeWithText("Escribe a Codex…").assertIsDisplayed()
@@ -187,7 +187,7 @@ class DirectChatScreenTest {
         rule.onNodeWithText("Chat con Codex").assertIsDisplayed()
         for (t in listOf("Duplicar chat desde aquí", "Compactar contexto", "Reanudar sesión", "Dar por terminado", "Parar")) rule.onNodeWithText(t).assertIsDisplayed()
         rule.onNodeWithText("58 %").assertIsDisplayed()
-        rule.onNodeWithText("Acceso total, Usar mi móvil, bóveda y terminal: solo en el PC.").assertIsDisplayed()
+        rule.onNodeWithText("Omitir permisos, Usar mi móvil, bóveda y terminal: solo en el PC.").assertIsDisplayed()
         // nothing to resume and nothing running: those two are drawn but off, and say why
         rule.onNodeWithText("Reanudar sesión").assertIsNotEnabled()
         rule.onNodeWithText("Parar").assertIsNotEnabled()
@@ -276,9 +276,37 @@ class DirectChatScreenTest {
         rule.onNodeWithText("Pon un límite de 3 intentos al cobro y pasa los tests.").assertIsDisplayed()
     }
 
+    @Test fun theModeLabelOpensTheSheetWithTheFourModesAndAsksThePcForTheOneChosen() {
+        val b = FakeDirectChatBackend(thread.take(4))
+        screen(b)
+        rule.onNodeWithContentDescription("Permisos del agente: Aceptar ediciones").performClick()
+        rule.waitForIdle()
+        for (name in listOf("Automático", "Manual", "Planificar")) rule.onNodeWithText(name).assertIsDisplayed()
+        rule.onNodeWithText("Te pregunta antes de cada paso.").assertIsDisplayed()
+        // «Omitir permisos» is never offered on a phone, and the sheet says where it is
+        assertEquals(0, rule.onAllNodesWithText("Omitir permisos").fetchSemanticsNodes().size)
+        rule.onNodeWithText("«Omitir permisos» solo se activa desde el PC.").assertIsDisplayed()
+        rule.onNodeWithText("Planificar").performClick()
+        rule.waitForIdle()
+        assertTrue(b.calls.toString(), b.calls.contains("permission plan"))
+        rule.onNodeWithContentDescription("Permisos del agente: Planificar").assertIsDisplayed()
+    }
+
+    @Test fun aModeThePcRefusesGoesBackToTheOneTheChatHad() {
+        val b = FakeDirectChatBackend(thread.take(4))
+        b.actionResult = Result.failure(IllegalStateException("no"))
+        screen(b)
+        rule.onNodeWithContentDescription("Permisos del agente: Aceptar ediciones").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Automático").performClick()
+        rule.waitForIdle()
+        assertTrue(b.calls.toString(), b.calls.contains("permission auto"))
+        rule.onNodeWithContentDescription("Permisos del agente: Aceptar ediciones").assertIsDisplayed()
+    }
+
     @Test fun theBoxShowsThePermissionAndADisabledMicrophone() {
         screen(FakeDirectChatBackend(thread.take(4)))
-        rule.onNodeWithContentDescription("Permisos del agente: Editar archivos").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Permisos del agente: Aceptar ediciones").assertIsDisplayed()
         rule.onNodeWithContentDescription("Este móvil no tiene dictado por voz").assertIsNotEnabled()
     }
 

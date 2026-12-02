@@ -221,8 +221,8 @@ object ChatTexts {
     const val REMOVE = "Quitar"
 
     // Permission mode
-    const val MODE_AUTO = "Auto"
-    const val MODE_ASK = "Preguntar"
+    const val MODE_AUTO = "Automático"
+    const val MODE_ASK = "Aceptar ediciones"
     const val MODE_AUTO_HINT = "El PC decide solo lo que es seguro"
     const val MODE_ASK_HINT = "El PC te pregunta antes de lo delicado"
     const val MODE_MENU = "Permisos en el PC"
@@ -317,10 +317,14 @@ object ChatTexts {
     const val ASKED_SETTLE = "Pedido al PC: marcar como resuelta."
     const val ASKED_ARCHIVE = "Pedido al PC: archivar."
     const val FORKED = "Conversación duplicada en el PC. La original se conserva."
-    const val PERMISSION_READ = "Solo leer"
-    const val PERMISSION_EDIT = "Editar archivos"
-    const val PERMISSION_AUTO = "Auto"
-    const val PERMISSION_TOTAL = "Acceso total"
+    // The PC's permission modes, with its names (src/shared/locales/es/labels.mjs › permission.*).
+    const val PERMISSION_READ = "Solo lectura"
+    const val PERMISSION_TEST = "Revisar y probar"
+    const val PERMISSION_PLAN = "Planificar"
+    const val PERMISSION_MANUAL = "Manual"
+    const val PERMISSION_EDIT = "Aceptar ediciones"
+    const val PERMISSION_AUTO = "Automático"
+    const val PERMISSION_TOTAL = "Omitir permisos"
     const val IN_THE_PC = "en el PC"
     const val PLAN = "Plan"
     const val AGENT_FALLBACK = "El agente"
@@ -334,8 +338,24 @@ object ChatTexts {
     fun handoff(from: String?, to: String?) = "Traspasado de ${from.orEmpty().replaceFirstChar { it.uppercase() }} a ${to.orEmpty().replaceFirstChar { it.uppercase() }}"
     fun usage(input: Long?, output: Long?) =
         listOfNotNull(input?.let { "$it tokens de entrada" }, output?.let { "$it de salida" }).joinToString(" · ")
+    /** The modes a chat may be given from the phone, in the PC's order («Omitir permisos» is only for the PC). */
+    val CHAT_MODES = listOf("auto", "editar", "preguntar", "plan")
+    const val MODE_SHEET = "Modo"
+    const val MODE_ONLY_PC = "«Omitir permisos» solo se activa desde el PC."
+    const val MODE_CURSOR_WHY = "Cursor no puede preguntar a Orb, así que no admite este modo."
+    /** What a mode does, in the PC's words (src/shared/locales/es/modo.mjs › mode.l1.*). */
+    fun modeLine(mode: String) = when (mode) {
+        "auto" -> "Trabaja solo. Orb protege Orb core y publicar."
+        "editar" -> "Edita sin preguntar; lo demás, con tu OK."
+        "preguntar" -> "Te pregunta antes de cada paso."
+        "plan" -> "Propone un plan y no toca nada."
+        else -> ""
+    }
+    /** Cursor cannot ask Orb before it acts, so the two modes that ask are not for it. */
+    fun modeUnavailable(mode: String, agent: String?) = agent == "cursor" && (mode == "editar" || mode == "preguntar")
     fun permissionName(p: String?) = when (p) {
-        "leer" -> PERMISSION_READ; "editar" -> PERMISSION_EDIT; "auto" -> PERMISSION_AUTO; "total" -> PERMISSION_TOTAL; else -> p.orEmpty()
+        "leer" -> PERMISSION_READ; "probar" -> PERMISSION_TEST; "plan" -> PERMISSION_PLAN; "preguntar" -> PERMISSION_MANUAL
+        "editar" -> PERMISSION_EDIT; "auto" -> PERMISSION_AUTO; "total" -> PERMISSION_TOTAL; else -> p.orEmpty()
     }
 
     // Deleted chat
@@ -397,8 +417,8 @@ object ChatTexts {
 
     // Permissions selector under the header
     const val MODE_SELECTOR = "Permisos de las tareas"
-    const val MODE_NOTE_ASK = "Preguntar: te pido el OK antes de cada cambio."
-    const val MODE_NOTE_AUTO = "Auto: Orb aprueba lo normal y te pregunta lo delicado."
+    const val MODE_NOTE_ASK = "Aceptar ediciones: los agentes cambian archivos solos y te piden el OK para lo demás."
+    const val MODE_NOTE_AUTO = "Automático: los agentes trabajan solos; Orb protege su carpeta y pregunta antes de publicar."
     fun modeLabel(mode: String?) = when (mode) { "auto" -> MODE_AUTO; "preguntar" -> MODE_ASK; else -> MODE_UNKNOWN }
 
     // Task cards
@@ -416,7 +436,7 @@ object ChatTexts {
         if (fast) "modo rápido" else null,
         if (mode == "aislada") "en una copia aislada" else null,
         if (readonly) "solo lectura" else null,
-        if (autonomy == "preguntar") "permiso: Preguntar" else null,
+        if (autonomy == "preguntar") "modo: $MODE_ASK" else null,
     ).joinToString(" · ")
     fun asksBecause(reasons: List<String>) = "Pide tu OK porque: " + reasons.joinToString(", ") { reason(it) }
     const val AGENT_ANY = "Automático"

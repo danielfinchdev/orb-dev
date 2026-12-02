@@ -221,9 +221,9 @@ class OrbeChatScreenTest {
         b.brainOnPc = BrainInfo("Claude Code", "Opus", "high")
         screen(b)
         // The label of the box says the current mode; the selector itself is under the header only where an OK is asked.
-        assertEquals(0, rule.onAllNodesWithText("Preguntar").fetchSemanticsNodes().size)
-        rule.onNodeWithContentDescription("Permisos de las tareas: Preguntar").assertIsDisplayed()
-        assertEquals(0, rule.onAllNodesWithText("Preguntar: te pido el OK antes de cada cambio.").fetchSemanticsNodes().size)
+        assertEquals(0, rule.onAllNodesWithText("Aceptar ediciones").fetchSemanticsNodes().size)
+        rule.onNodeWithContentDescription("Permisos de las tareas: Aceptar ediciones").assertIsDisplayed()
+        assertEquals(0, rule.onAllNodesWithText("Aceptar ediciones: los agentes cambian archivos solos y te piden el OK para lo demás.").fetchSemanticsNodes().size)
         rule.onNodeWithContentDescription("Agente de este chat: Opus · alto").assertIsDisplayed()
         rule.onNodeWithContentDescription("Este móvil no tiene dictado por voz").assertIsNotEnabled()
         assertTrue(b.brainReads > 0)
@@ -233,8 +233,8 @@ class OrbeChatScreenTest {
         val b = FakeOrbeChatBackend(thread + attention)
         b.taskDetail = waiting42
         screen(b)
-        rule.onNodeWithText("Preguntar: te pido el OK antes de cada cambio.").assertIsDisplayed()
-        rule.onNodeWithText("Auto").performClick()
+        rule.onNodeWithText("Aceptar ediciones: los agentes cambian archivos solos y te piden el OK para lo demás.").assertIsDisplayed()
+        rule.onNodeWithText("Automático").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.toString(), b.calls.contains("mode auto"))
     }
@@ -244,8 +244,8 @@ class OrbeChatScreenTest {
         screen(b)
         rule.onNodeWithContentDescription("Más opciones").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Preguntar: te pido el OK antes de cada cambio.").assertIsDisplayed()
-        rule.onNodeWithText("Auto").performClick()
+        rule.onNodeWithText("Aceptar ediciones: los agentes cambian archivos solos y te piden el OK para lo demás.").assertIsDisplayed()
+        rule.onNodeWithText("Automático").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.toString(), b.calls.contains("mode auto"))
     }
@@ -372,7 +372,7 @@ class OrbeChatScreenTest {
         b.taskDetail = waiting42
         screen(b)
         rule.onNodeWithText("Delicado: pide tu OK").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Auto: Orb aprueba lo normal y te pregunta lo delicado.").assertIsDisplayed()
+        rule.onNodeWithText("Automático: los agentes trabajan solos; Orb protege su carpeta y pregunta antes de publicar.").assertIsDisplayed()
     }
 
     @Test fun aTaskAutoLetThroughSaysSoOnlyWhenThePcRecordsIt() {
@@ -464,8 +464,8 @@ class OrbeChatScreenTest {
     @Test fun theLabelOfTheBoxOnlyShowsTheMode() {
         val b = FakeOrbeChatBackend(thread)
         screen(b)
-        rule.onNodeWithContentDescription("Permisos de las tareas: Preguntar").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Permisos de las tareas: Preguntar").performClick()
+        rule.onNodeWithContentDescription("Permisos de las tareas: Aceptar ediciones").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Permisos de las tareas: Aceptar ediciones").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.none { it.startsWith("mode") })
     }

@@ -10,7 +10,7 @@ object DirectTexts {
     const val STOP = "Parar"
     const val MORE_OPTIONS = "Más opciones"
     const val MORE_BUTTON = "Más acciones del chat"
-    const val ONLY_ON_PC = "Acceso total, Usar mi móvil, bóveda y terminal: solo en el PC."
+    const val ONLY_ON_PC = "Omitir permisos, Usar mi móvil, bóveda y terminal: solo en el PC."
     const val MODEL = "Modelo"
     const val PERMISSIONS = "Permisos"
 

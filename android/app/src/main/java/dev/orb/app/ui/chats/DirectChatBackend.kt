@@ -69,6 +69,8 @@ interface DirectChatBackend {
     /** Whether the chat can be copied up to the line [item] (`sessions.rewindInfo`), and why not when it cannot. */
     suspend fun rewindInfo(session: String, item: Long): Result<ForkInfo>
     suspend fun settle(session: String): Result<Unit>
+    /** The chat's permission mode (`sessions.update`); the PC refuses «total» from a phone. */
+    suspend fun setPermission(session: String, permission: String): Result<Unit>
     suspend fun archive(session: String): Result<Unit>
     suspend fun rename(session: String, title: String): Result<Unit>
 }
@@ -164,6 +166,9 @@ class RuntimeDirectChatBackend(private val container: AppContainer, private val 
     override suspend fun compact(session: String) = api.sessions.compact(buildJsonObject { put("id", session) }).map { }
     override suspend fun resume(session: String) = api.sessions.resume(buildJsonObject { put("id", session) }).map { }
     override suspend fun settle(session: String) = api.sessions.settle(buildJsonObject { put("id", session) }).map { }
+
+    override suspend fun setPermission(session: String, permission: String) =
+        api.sessions.update(buildJsonObject { put("id", session); put("permission", permission) }).map { }
 
     override suspend fun archive(session: String) =
         api.sessions.update(buildJsonObject { put("id", session); put("archived", true) }).map { }

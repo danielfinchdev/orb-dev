@@ -97,6 +97,7 @@ class FakeDirectChatBackend(initial: List<String> = emptyList()) : DirectChatBac
     var forkInfoOnPc: Result<ForkInfo> = Result.success(ForkInfo(true, ""))
     override suspend fun rewindInfo(session: String, item: Long): Result<ForkInfo> { calls += "rewindInfo $item"; return forkInfoOnPc }
     override suspend fun settle(session: String): Result<Unit> { calls += "settle"; return actionResult }
+    override suspend fun setPermission(session: String, permission: String): Result<Unit> { calls += "permission $permission"; return actionResult }
     override suspend fun archive(session: String): Result<Unit> { calls += "archive"; return actionResult }
     override suspend fun rename(session: String, title: String): Result<Unit> { calls += "rename $title"; return actionResult }
 
