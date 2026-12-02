@@ -2,11 +2,22 @@
 // stored vocabulary: auto = Automático, editar = Aceptar ediciones, preguntar = Manual, plan = Planificar, total = Omitir
 // permisos; 'leer' and 'probar' stay internal and always use the guard. Pure: nothing here reads the disk or the config.
 
-export const MODES = Object.freeze(['auto', 'editar', 'preguntar', 'plan', 'total']);
+// From the mode that lets an agent do least by itself to the one that lets it do most.
+export const MODES = Object.freeze(['plan', 'preguntar', 'editar', 'auto', 'total']);
+// Whether permission `a` lets an agent do less than `b`. The internal values are below every mode.
+export const lowerThan = (a, b) => MODES.indexOf(a) < MODES.indexOf(b);
 
 // Whether the agent's own mode decides (with limits.mjs on top) or the guard of decide does.
-export const usesNative = (agent, permission, { caps } = {}) => (agent === 'claude' || agent === 'codex')
-  && MODES.includes(permission) && caps?.native !== false;
+export const usesNative = (agent, permission) => (agent === 'claude' || agent === 'codex') && MODES.includes(permission);
+
+// An agent process is started for one permission and one answer to this question, and both stay for its life: the engine
+// starts another process when either changes (sessions.mjs › liveKey). Git's push barrier belongs in the environment of
+// every native mode but «Omitir permisos», unless the owner's own message asked to publish.
+export const wantsPushBarrier = (agent, permission, userAsked = []) => usesNative(agent, permission) && permission !== 'total' && !userAsked.includes('publish');
+
+// Claude Code's own modes in the same order, to tell a process that has more than its chat.
+const CLAUDE_MODES = ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'];
+export const claudeModeAbove = (a, b) => CLAUDE_MODES.indexOf(a) > CLAUDE_MODES.indexOf(b);
 
 // A mode never goes up: a model without Claude's automatic mode runs «Aceptar ediciones» and the chat says so.
 export function claudeMode(permission, { autoSupported } = {}) {

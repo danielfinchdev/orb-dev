@@ -9,7 +9,7 @@ import { IS_WIN, firstFile, inPath, npmPrefixes, userHome, cleanEnv, within, dis
 import { clip, clipCounted, describeInput, mcpEnvByRef } from './common.mjs';
 import { Turn, Approvals } from './live.mjs';
 import { decide, describeAction } from '../domain/security/guard.mjs';
-import { claudeMode, claudeAutoSupported, usesNative } from '../domain/security/native-modes.mjs';
+import { claudeMode, claudeAutoSupported, claudeModeAbove, usesNative, lowerThan } from '../domain/security/native-modes.mjs';
 import { limits } from '../domain/security/limits.mjs';
 import { gitPushBarrier } from '../domain/security/git-barrier.mjs';
 import { claudeDenyRules, MANAGED_ALLOW } from '../domain/security/claude-rules.mjs';
@@ -194,8 +194,10 @@ export function toolPatterns(toolName, toolInput) {
 export const sdkModeOf = (permission, model) => claudeMode(permission, { autoSupported: claudeAutoSupported(model) }) ?? { mode: 'default', downgraded: false };
 // Claude edits files natively in plan mode too, so its writers are what «Planificar» must keep refusing.
 const PLAN_WRITERS = /^(edit|write|multiedit|notebookedit)$/i;
-// How long a PreToolUse hook may wait for the owner's answer to a card (seconds).
+// How long a PreToolUse hook may wait for the owner's answer to a card (seconds), and when Orb itself denies the card:
+// before that, because a hook that runs out of time counts as «no objection».
 const HOOK_WAIT = 86400;
+const HOOK_GIVE_UP_MS = 23 * 3600_000;
 
 // Orb's own tools always in the prompt (Claude Code's alwaysLoad), never behind its tool search: Orbe reported
 // spending three steps fetching orb_* tools before each use. The other servers (the user's connectors) stay deferrable.
@@ -215,15 +217,16 @@ export function createLive(o) {
   const subTasks = new Map(); // a subagent's tool call id -> its task id (what stopTask asks for)
   const calls = new Map(); // the tool calls in flight: id -> { name, input }, to say what the classifier refused
   let startError = null; let turn = null; let query = null; let closed = false; let started = null; let child = null; let compactResult = null;
-  // What the process was started with and cannot change while it runs: its mode (a plan approved by the owner moves it),
-  // the right to bypass permissions, the push barrier in its environment and whether tools were taken away.
-  let liveMode = null; let skipAllowed = false; let startedBarrier = null; let startedWith = null; let startedRestricted = false;
+  // What the process is started for and keeps for its life (the engine starts another one for anything else, sessions.mjs
+  // › liveKey): the modes of Claude Code or the old guard with its tools taken away, the right to bypass permissions, and
+  // the push barrier (barrierOn: whether git's settings really are in its environment).
+  const born = permission; const native = usesNative('claude', born); const bypass = born === 'total'; let barrierOn = false;
+  // Claude Code's own mode as the process last reported it or Orb last set it. `permission` follows the chat while a turn
+  // runs; every change of mode goes through followMode, one at a time. broken: a lower mode could not be set.
+  let liveMode = null; let modeWork = Promise.resolve(); let broken = false;
   const said = new Set();
   const say = (key, vars = {}) => { if (!said.has(key)) { said.add(key); onEvent({ type: 'item', role: 'system', kind: 'status', body: tr(key, { name: label, ...vars }) }); } };
-  const approved = new Set(); // tool calls the owner already answered in the hook: canUseTool must not ask again
-  const native = () => usesNative('claude', permission);
-  // git is told to refuse every push unless the owner's own message asked to publish or the chat has full access
-  const barrierWanted = () => permission !== 'total' && !(o.userAsked?.() ?? []).includes('publish');
+  const approved = new Map(); // plan mode only: tool call id → its input, for calls the owner already answered in the hook
   const live = {
     sessionId: o.resumeId ?? o.newSessionId ?? null,
     caps: { steer: true, approvals: true, fork: true, interrupt: true, context: true, models: true, compact: true },
@@ -231,34 +234,73 @@ export function createLive(o) {
     get busy() { return Boolean(turn && !turn.done); }
   };
 
-  const inputOf = (toolName, toolInput) => ({ tool: toolName, command: toolInput?.command ?? '', paths: [toolInput?.file_path, toolInput?.path, toolInput?.notebook_path].filter(Boolean), patterns: toolPatterns(toolName, toolInput) });
+  // The paths a tool call names, under whatever key its tool uses (file_path, notebook_path, LSP's filePath, directory…).
+  const PATH_KEY = /(?:path|file|dir|directory|folder)$/i;
+  const inputOf = (toolName, toolInput) => ({ tool: toolName, command: toolInput?.command ?? '', paths: Object.entries(toolInput ?? {}).filter(([k, v]) => PATH_KEY.test(k) && typeof v === 'string' && v).map(([, v]) => v), patterns: toolPatterns(toolName, toolInput) });
   const ask = (id, toolName, toolInput, reason) => {
     const { command, paths } = inputOf(toolName, toolInput);
     // summary: what the agent itself says the command is for (Claude's Bash tool asks it for a description).
     return approvals.ask({ id: id ?? `${toolName}-${Date.now()}`, tool: toolName, title: approvalTitle({ tool: toolName, command, paths, lang: o.lang }), raw: typeof command === 'string' ? command : null, reason, input: describeInput(toolInput), summary: typeof toolInput?.description === 'string' ? toolInput.description.slice(0, 200) : undefined });
   };
+  // «Siempre» keeps the rules Claude Code proposes for this process only. Never a change of mode: that is Orb's to make.
+  const sticky = (ctx) => { const rules = (ctx.suggestions ?? []).filter((s) => s?.type === 'addRules').map((s) => ({ ...s, destination: 'session' })); return rules.length ? { updatedPermissions: rules } : {}; };
   // Orb's fixed limits (core, publishing) on top of the mode, for every call of the main thread and of its subagents.
-  const limitsOf = (toolName, toolInput) => limits({ ...inputOf(toolName, toolInput), permission, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, userAsked: o.userAsked?.() ?? [] });
+  const limitsOf = (toolName, toolInput) => limits({ ...inputOf(toolName, toolInput), permission, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, userAsked: o.userAsked?.() ?? [], pushBarrier: barrierOn });
   const refusal = (reason) => `Orb no lo permite: ${reason}.`;
+  const DECLINED = 'El usuario no lo ha permitido. Busca otra forma o explica qué necesitas.';
 
-  // The hook runs before the mode decides: a denial is final, a question goes to the owner's card, and what passes is left
-  // to the mode (nothing is said). Whatever fails while deciding is a denial.
-  const preToolUse = async (input, toolUseID) => {
+  // Claude Code's mode follows the chat's permission and the model (one without the automatic mode runs «Aceptar
+  // ediciones»; the chat says it once). One change at a time, each reading what is wanted when its turn comes, so two quick
+  // changes can never cross. A process that was not started to bypass permissions cannot be told to: the next turn starts
+  // one that can. A lower mode that cannot be set stops the turn, and the engine starts the process again.
+  const followMode = () => {
+    modeWork = modeWork.then(async () => {
+      if (!native || !query || closed) return;
+      const { mode, downgraded } = sdkModeOf(permission, o.model);
+      if (downgraded) say('sys.agents.autoDowngraded');
+      if (mode === liveMode || (mode === 'bypassPermissions' && !bypass)) return;
+      try { await query.setPermissionMode(mode); liveMode = mode; } catch (error) {
+        log(`modo ${mode}: ${error?.message ?? error}`);
+        if (claudeModeAbove(liveMode, mode)) { broken = true; say('sys.agents.modeNotLowered'); live.interrupt(); }
+      }
+    });
+    return modeWork;
+  };
+  // What the process says its mode is (at the start of each turn and when it changes). Above the chat's, it is put back.
+  const noteMode = (reported) => {
+    if (!native || reported === liveMode) return;
+    liveMode = reported;
+    if (claudeModeAbove(reported, sdkModeOf(permission, o.model).mode)) { log(`modo de Claude por encima del chat: ${reported}`); followMode(); }
+  };
+
+  // The hook runs before the mode decides, on every call: a denial is final, a question goes to the owner's card, and what
+  // passes is left to the mode (nothing is said). A change of mode on its way lands first. Whatever fails is a denial.
+  const preToolUse = async (input, toolUseID, { signal } = {}) => {
     const reply = (decision, reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason } });
     try {
-      if (!native()) return {};
+      if (!native) return {};
+      await modeWork;
+      if (broken) return reply('deny', tr('sys.agents.modeNotLowered', { name: label }));
       const verdict = limitsOf(input.tool_name, input.tool_input);
       if (!verdict) return {};
       if (verdict.decision === 'deny') return reply('deny', refusal(verdict.reason));
-      const id = input.tool_use_id ?? toolUseID;
-      if (await ask(id, input.tool_name, input.tool_input, verdict.reason) === 'deny') return reply('deny', 'El usuario no lo ha permitido. Busca otra forma o explica qué necesitas.');
-      // answered: the mode may still ask, but not the owner again. In plan mode a hook's «allow» would also skip its refusals.
-      approved.add(id);
-      return liveMode === 'plan' ? {} : reply('allow', 'El usuario lo ha permitido.');
+      const id = input.tool_use_id ?? toolUseID ?? `hook-${Date.now()}`;
+      // Claude Code takes a hook that ran out of time as «no objection»: the card is denied before that, and when Claude
+      // itself gives the call up
+      const deny = () => approvals.respond(id, 'deny');
+      const giveUp = setTimeout(deny, HOOK_GIVE_UP_MS); giveUp.unref?.();
+      signal?.addEventListener?.('abort', deny, { once: true });
+      const answer = await ask(id, input.tool_name, input.tool_input, verdict.reason).finally(() => { clearTimeout(giveUp); signal?.removeEventListener?.('abort', deny); });
+      if (answer === 'deny') return reply('deny', DECLINED);
+      // In plan mode a hook's «allow» would also skip the mode's own refusals: the mode decides, and canUseTool does not ask
+      // again about this same call.
+      if (liveMode !== 'plan') return reply('allow', 'El usuario lo ha permitido.');
+      approved.set(id, JSON.stringify(input.tool_input ?? null));
+      return {};
     } catch { return reply('deny', 'Orb no pudo evaluarlo.'); }
   };
 
-  const canUseTool = (toolName, toolInput, ctx) => (native() ? judgeNative : judge)(toolName, toolInput, ctx).catch(() => ({ behavior: 'deny', message: 'Orb no pudo evaluarlo.' }));
+  const canUseTool = (toolName, toolInput, ctx) => (native ? judgeNative : judge)(toolName, toolInput, ctx).catch(() => ({ behavior: 'deny', message: 'Orb no pudo evaluarlo.' }));
   // «Solo lectura» and «Revisar y probar»: the old guard decides every call.
   const judge = async (toolName, toolInput, ctx = {}) => {
     const { command, paths, patterns } = inputOf(toolName, toolInput);
@@ -268,36 +310,35 @@ export function createLive(o) {
     if (verdict.decision === 'allow') return { behavior: 'allow', updatedInput: toolInput };
     if (verdict.decision === 'deny') return { behavior: 'deny', message: refusal(verdict.reason) };
     const answer = await ask(ctx.toolUseID, toolName, toolInput, verdict.reason);
-    if (answer === 'deny') return { behavior: 'deny', message: 'El usuario no lo ha permitido. Busca otra forma o explica qué necesitas.' };
-    return { behavior: 'allow', updatedInput: toolInput, ...(answer === 'always' && ctx.suggestions ? { updatedPermissions: ctx.suggestions } : {}) };
+    if (answer === 'deny') return { behavior: 'deny', message: DECLINED };
+    return { behavior: 'allow', updatedInput: toolInput, ...(answer === 'always' ? sticky(ctx) : {}) };
   };
-  // The modes of Claude Code: what its mode would ask reaches the owner's card, and nothing else does. A call the hook
-  // already asked about was answered; a plan is approved only by the owner, and then Claude never goes above the mode the
-  // chat has (a chat in «Planificar» goes on in «Manual»).
+  // The modes of Claude Code: what its mode would ask reaches the owner's card, and nothing else does.
   const judgeNative = async (toolName, toolInput, ctx = {}) => {
     const allow = (extra = {}) => ({ behavior: 'allow', updatedInput: toolInput, ...extra });
     const refuse = (message) => ({ behavior: 'deny', message });
-    if (approved.delete(ctx.toolUseID)) return allow();
+    const answered = approved.get(ctx.toolUseID); approved.delete(ctx.toolUseID);
+    if (answered !== undefined && answered === JSON.stringify(toolInput ?? null)) return allow();
     const verdict = limitsOf(toolName, toolInput);
     if (verdict?.decision === 'deny') return refuse(refusal(verdict.reason));
     const reason = verdict?.reason ?? (typeof ctx.decisionReason === 'string' && ctx.decisionReason ? ctx.decisionReason : tr('sys.agents.claudeAsks', { name: label }));
-    const answered = async (why, extra, sticky = true) => {
-      const answer = await ask(ctx.toolUseID, toolName, toolInput, why);
-      if (answer === 'deny') return refuse('El usuario no lo ha permitido. Busca otra forma o explica qué necesitas.');
-      return allow(sticky && answer === 'always' && ctx.suggestions ? { updatedPermissions: ctx.suggestions } : extra);
-    };
+    // A plan is approved only by the owner. Claude then goes on in the chat's own mode, never above it; a chat in
+    // «Planificar» goes on in «Manual», and the engine is told so that the chat shows and keeps it.
     if (toolName === 'ExitPlanMode' && liveMode === 'plan') {
-      const target = permission === 'plan' || (sdkModeOf(permission, o.model).mode === 'bypassPermissions' && !skipAllowed) ? 'default' : sdkModeOf(permission, o.model).mode;
-      const result = await answered(tr('sys.agents.planApproval', { name: label }), { updatedPermissions: [{ type: 'setMode', mode: target, destination: 'session' }] }, false);
-      if (result.behavior === 'allow') liveMode = target;
-      return result;
+      if (await ask(ctx.toolUseID, toolName, toolInput, tr('sys.agents.planApproval', { name: label })) === 'deny') return refuse(DECLINED);
+      const wasPlan = permission === 'plan';
+      if (wasPlan) permission = 'preguntar';
+      const { mode } = sdkModeOf(permission, o.model); const target = mode === 'bypassPermissions' && !bypass ? 'default' : mode;
+      liveMode = target;
+      if (wasPlan) onEvent({ type: 'permission', permission: 'preguntar', reason: 'plan-approved' });
+      return allow({ updatedPermissions: [{ type: 'setMode', mode: target, destination: 'session' }] });
     }
-    // asking the owner a question and the plan's own exit work as they always did
-    if (toolName === 'ExitPlanMode') return allow();
-    if (toolName === 'AskUserQuestion') return permission === 'plan' ? refuse(refusal(tr('sys.agents.planReadOnly'))) : permission === 'preguntar' ? answered(reason) : allow();
+    // leaving a plan Claude entered by itself and asking the owner a question change nothing
+    if (toolName === 'ExitPlanMode' || toolName === 'AskUserQuestion') return allow();
     if (PLAN_WRITERS.test(toolName) && liveMode === 'plan') return refuse(refusal(tr('sys.agents.planReadOnly')));
     if (/^mcp__orb__/.test(toolName) || permission === 'total') return allow();
-    return answered(reason);
+    const answer = await ask(ctx.toolUseID, toolName, toolInput, reason);
+    return answer === 'deny' ? refuse(DECLINED) : allow(answer === 'always' ? sticky(ctx) : {});
   };
 
   const handle = (m) => {
@@ -310,6 +351,7 @@ export function createLive(o) {
     // how a compaction went (/compact): the status line says whether it worked, the boundary how much was left.
     if (m.type === 'system' && m.subtype === 'status' && m.compact_result) compactResult = { ok: m.compact_result === 'success', error: m.compact_error ?? null };
     if (m.type === 'system' && m.subtype === 'compact_boundary') { compactResult ??= { ok: true, error: null }; onEvent({ type: 'compacted', before: m.compact_metadata?.pre_tokens ?? null, after: m.compact_metadata?.post_tokens ?? null }); }
+    if (m.type === 'system' && (m.subtype === 'init' || m.subtype === 'status') && typeof m.permissionMode === 'string') noteMode(m.permissionMode);
     // what Claude's classifier refused (nothing to approve): one quiet line
     if (m.type === 'system' && m.subtype === 'permission_denied') {
       const call = calls.get(m.tool_use_id); const { command, paths } = inputOf(m.tool_name, call?.input);
@@ -345,7 +387,7 @@ export function createLive(o) {
     // it as the answer, a task resumed after a close passed as done in seconds while Claude was still working.
     if (m.type === 'result' && !answersOrb(m)) { log(`resultado de ${m.origin.kind}: no es la respuesta al mensaje de Orb`); return; }
     if (m.type === 'result') {
-      calls.clear();
+      calls.clear(); approved.clear();
       const usage = { costUsd: m.total_cost_usd ?? null, inputTokens: m.usage?.input_tokens ?? null, outputTokens: m.usage?.output_tokens ?? null, cacheReadTokens: m.usage?.cache_read_input_tokens ?? null, cacheWriteTokens: m.usage?.cache_creation_input_tokens ?? null, turns: m.num_turns ?? null, costCumulative: true, costScope: m.session_id ?? null };
       onEvent({ type: 'item', role: 'system', kind: 'usage', body: usage });
       const isError = Boolean(m.is_error) || Boolean(m.subtype && m.subtype !== 'success');
@@ -389,19 +431,19 @@ export function createLive(o) {
       log(`ajustes del proyecto sin cargar: ${risky.join(', ')}`);
       onEvent({ type: 'item', role: 'system', kind: 'status', body: tr('sys.agents.projectSettingsSkipped', { keys: risky.join(', ') }) });
     }
-    // The mode the permission means for this model; the right to bypass permissions is asked for only when the chat is, or
-    // may become, «Omitir permisos» (the SDK refuses a switch to it otherwise).
-    const { mode, downgraded } = sdkModeOf(permission, o.model);
-    if (downgraded) say('sys.agents.autoDowngraded');
-    liveMode = mode; startedWith = permission; skipAllowed = permission === 'total' || Boolean(o.mayBeTotal?.());
-    // Every push fails inside the agent's environment (and its scripts) unless the owner asked to publish; the guard's
-    // question about publishing is the other half. A folder without a repository has the base barrier alone.
+    // Every push fails inside the agent's environment (and its scripts) when the engine asks for the barrier. Without it
+    // (not asked for, or git could not make it) limits.mjs asks the owner about each `git push` instead. A folder without a
+    // repository has the base barrier alone.
     let env = cleanEnv({ ...(o.env ?? {}), ...mcp.env });
-    startedBarrier = native() && barrierWanted();
-    if (startedBarrier) {
+    if (native && o.pushBarrier) {
       const barrier = await gitPushBarrier(o.cwd ?? '.', { base: env });
-      if (barrier.env) { env = { ...env, ...barrier.env }; if (barrier.existing.length) say('sys.agents.pushBarrierUserRules', { rules: barrier.existing.join(', ') }); } else say('sys.agents.pushBarrierFailed', { reason: barrier.reason });
+      barrierOn = Boolean(barrier.env);
+      if (barrierOn) { env = { ...env, ...barrier.env }; if (barrier.existing.length) say('sys.agents.pushBarrierUserRules', { rules: barrier.existing.join(', ') }); } else say('sys.agents.pushBarrierFailed', { reason: barrier.reason });
     }
+    // The mode the process is started for. A change of the chat's that came while starting is followed once it runs.
+    const { mode, downgraded } = sdkModeOf(born, o.model);
+    if (downgraded) say('sys.agents.autoDowngraded');
+    liveMode = mode;
     const options = {
       cwd: o.cwd,
       pathToClaudeCodeExecutable: o.exe.cmd,
@@ -417,7 +459,7 @@ export function createLive(o) {
       canUseTool,
       hooks: { PreToolUse: [{ hooks: [preToolUse], timeout: HOOK_WAIT }] },
       permissionMode: mode,
-      ...(skipAllowed ? { allowDangerouslySkipPermissions: true } : {}),
+      ...(bypass ? { allowDangerouslySkipPermissions: true } : {}),
       stderr: (d) => log(`stderr: ${d}`),
       // no hooks of the project's .claude/settings*.json: a task could leave one there that later agents in the same
       // folder (other conversations) would run with their environment. (Managed policy hooks still apply.)
@@ -447,8 +489,7 @@ export function createLive(o) {
     if (o.tools?.allowed?.length) options.allowedTools = o.tools.allowed;
     // PushNotification is Claude Code's own push to the user's phone (it answers «not sent» while the terminal is active): the
     // owner is told through Orb's notices, and the assistant has orb_notify_phone for it. No agent uses it.
-    startedRestricted = permission === 'leer' || permission === 'probar';
-    const disallowed = [...new Set(['PushNotification', ...(o.tools?.disallowed ?? []), ...(permission === 'leer' ? ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : permission === 'probar' ? ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : [])])];
+    const disallowed = [...new Set(['PushNotification', ...(o.tools?.disallowed ?? []), ...(born === 'leer' ? ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : born === 'probar' ? ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : [])])];
     if (disallowed.length) options.disallowedTools = disallowed;
     // no Claude in Chrome (it drives the user's own Chrome); every agent's browser is Orb's
     // (orb_browser_*), with Orb's browser rules. Under «Acceso total» the PC is used through the terminal.
@@ -457,6 +498,7 @@ export function createLive(o) {
     // them («orb-skills:<name>») and loads one when it fits. Checked with the real Claude Code (supportedCommands).
     if (o.skills?.list?.length) options.plugins = [{ type: 'local', path: o.skills.plugin }];
     query = sdkQuery({ prompt: input, options });
+    if (permission !== born) { const now = permission; permission = born; live.setPermission(now); }
     (async () => {
       // the streamed pieces of each answer are not written to the run log one by one (a disk write per token); the
       // whole message that follows them is.
@@ -512,19 +554,18 @@ export function createLive(o) {
   // subagents let go in the background that have not ended yet: they outlive the turn that started them
   live.hasBackground = () => background.size > 0;
   live.respond = (requestId, decision) => approvals.respond(requestId, decision);
-  // A model without the automatic mode runs «Aceptar ediciones», and one that has it again goes back; the chat says it once.
-  const applyMode = async () => {
-    const { mode, downgraded } = sdkModeOf(permission, o.model);
-    if (downgraded) say('sys.agents.autoDowngraded');
-    if (!query || mode === liveMode || (mode === 'bypassPermissions' && !skipAllowed)) return;
-    try { await query.setPermissionMode(mode); liveMode = mode; } catch { /* next start */ }
+  live.setModel = async (model) => { o.model = model; try { await query?.setModel(model || undefined); } catch { /* next start */ } await followMode(); };
+  // The chat's permission changed while this process has a turn (the engine starts another process for the next one).
+  // Between the modes of Claude Code the process follows at once. What it cannot follow (the old guard's tools were taken
+  // away or given at start) stops the turn when the chat now allows less; when it allows more, that waits for the next turn.
+  live.setPermission = async (p) => {
+    const before = permission; permission = p;
+    if (!query || closed) return;
+    if (native && usesNative('claude', p)) return followMode();
+    if (native && live.busy && lowerThan(p, before)) { say('sys.agents.modeStopsTurn'); await live.interrupt(); }
   };
-  live.setModel = async (model) => { o.model = model; try { await query?.setModel(model || undefined); } catch { /* next start */ } await applyMode(); };
-  live.setPermission = async (p) => { permission = p; await applyMode(); };
-  // Whether the process must be started again (the conversation resumes) before the next turn, because something fixed when
-  // it started no longer fits: a switch to «Omitir permisos» it cannot make, the push barrier in its environment (the
-  // owner's message now asks to publish, or no longer does) or the tools «Solo lectura» took away.
-  live.needsRestart = () => !closed && Boolean(query) && ((startedRestricted && permission !== startedWith) || (permission === 'total' && !skipAllowed) || (native() && barrierWanted() !== startedBarrier));
+  // Whether the process must not serve another turn: a lower mode could not be set in it.
+  live.needsRestart = () => broken;
   live.close = () => { if (closed && !query) return; closed = true; approvals.clear(); input.close(); try { query?.close(); } catch { /* gone */ } try { abort.abort(); } catch { /* gone */ } try { killTree(child); } catch { /* gone */ } };
   // Who this process is signed in as. The SDK's input is held back until the first send(), so asking now is no turn and
   // spends nothing; the answer is null when Claude Code does not say within 10 s (an old version without accountInfo).
