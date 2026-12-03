@@ -39,6 +39,7 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) {
             container.openFromNotification(intent)
             container.receiveShare(intent)
+            container.receiveAccountCallback(intent)
         }
         setContent { OrbApp(container) }
     }
@@ -48,6 +49,7 @@ class MainActivity : FragmentActivity() {
         setIntent(intent)
         container.openFromNotification(intent)
         container.receiveShare(intent)
+        container.receiveAccountCallback(intent)
     }
 
     override fun onDestroy() {

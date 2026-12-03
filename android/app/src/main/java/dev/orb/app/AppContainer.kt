@@ -100,6 +100,21 @@ class AppContainer(private val app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val http: OkHttpClient = OkHttpClient.Builder().build()
     val log = EventLog()
+
+    /** The optional Orb account; null (and nothing of it shown) unless an issuer and client id were configured at build time. */
+    val account: dev.orb.app.account.AccountService? by lazy {
+        val config = dev.orb.app.account.AccountConfig.fromBuild()
+        if (!config.configured) null else dev.orb.app.account.AccountService(
+            config, dev.orb.app.account.OidcClient(http), dev.orb.app.account.AccountStore(dev.orb.app.account.SecureAccountStorage(app)), scope,
+            openBrowser = { url -> dev.orb.app.account.CustomTabs.open(app, url) },
+        )
+    }
+
+    /** Hands the account sign-in redirect to the account; any other intent is none of its business. */
+    fun receiveAccountCallback(intent: android.content.Intent?) {
+        val data = intent?.takeIf { it.action == android.content.Intent.ACTION_VIEW }?.data ?: return
+        if (data.toString().startsWith(dev.orb.app.account.AccountConfig.REDIRECT_URI)) account?.handleCallback(data.toString())
+    }
     /** How the app looks; not a secret, kept in plain preferences. */
     val themePrefs = ThemePrefs(SharedPrefsStore(app.getSharedPreferences("orb.theme", android.content.Context.MODE_PRIVATE)))
     val deviceName: String = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
