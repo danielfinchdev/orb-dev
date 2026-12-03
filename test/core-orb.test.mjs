@@ -275,6 +275,7 @@ test('por defecto un permiso que nadie responde no se deniega: la tarea espera, 
   assert.equal(x.status, 'running', 'la tarea sigue esperando, ni denegada ni cerrada');
   const line = (await call('chat.list')).find((m) => m.meta?.kind === 'task-approval' && m.meta.task === task.id);
   assert.equal(line?.meta?.status ?? 'pending', 'pending', 'el permiso sigue pendiente');
+  assert.equal(line.meta.once, undefined, 'lo que pregunta la guardia admite «siempre»; solo un límite fijo lleva once');
   await call('sessions.approve', { id: line.meta.session, request: line.meta.request, decision: 'allow' });
   const done = await engine.taskDone(task.id, 20000);
   assert.equal(done.status, 'done');

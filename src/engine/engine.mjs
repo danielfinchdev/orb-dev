@@ -408,7 +408,7 @@ async function run(board, { home, version, restored, restoreFailed = null, repai
     const says = shown ? tr('msg.engine.agentSays', { text: shown }) : '';
     let agent = s.agent; try { agent = adapter(s.agent).label; } catch { /* id */ }
     board.addChat('system', tr(wait > 0 ? (approvalWaitAction() === 'deny' ? 'msg.engine.taskNeedsPermissionWait' : 'msg.engine.taskNeedsPermissionRemind') : 'msg.engine.taskNeedsPermission', { id: s.task_id, agent, what: what + inline, reason: item.body?.reason ?? '', min: wait }) + says,
-      { kind: 'task-approval', session: s.id, task: s.task_id, request: item.body?.id, detail: clipCounted(item.body?.title ?? '', 4000, ctx.config.language) });
+      { kind: 'task-approval', session: s.id, task: s.task_id, request: item.body?.id, detail: clipCounted(item.body?.title ?? '', 4000, ctx.config.language), ...(item.body?.once ? { once: true } : {}) });
   };
   // the chat line of a task's permission shows how it ended (answered here or in the task, nobody answered, the task
   // stopped), instead of staying «pending» with buttons that no longer work.

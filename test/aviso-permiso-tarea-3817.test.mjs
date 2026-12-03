@@ -8,6 +8,11 @@ const CMD = 'git status; node evil.js --all; some-tool wipe';
 const line = (body, detail) => ({ id: 1, role: 'system', body, meta: { kind: 'task-approval', session: 's1', task: 7, request: 'r1', ...(detail === undefined ? {} : { detail }) } });
 const act = (note, id) => note.actions.find((a) => a.id === id);
 
+test('3.8.18 the Orbe chat line of a task\'s permission carries once from the card, so its windows offer no «always»', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../src/engine/engine.mjs', import.meta.url), 'utf8');
+  assert.match(src, /kind: 'task-approval',[^\n]*\.\.\.\(item\.body\?\.once \? \{ once: true \} : \{\}\)/);
+});
+
 test('3.8.17 task permission note: plain summary only, Allow opens the chat, Deny still acts', () => {
   const note = buildNote({ chat, line: line('The task needs to check the repository.', CMD) });
   assert.equal(act(note, 'allow').open, true);
