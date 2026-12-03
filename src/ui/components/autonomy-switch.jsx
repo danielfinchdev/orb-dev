@@ -174,7 +174,7 @@ export function AutonomySwitch({ value, onChange, more = [], extra = [], main = 
 }
 
 // the one notice that «Auto» is on (also for an install that had chats, which moved to «Auto»), once per workspace
-// (orb.json › ui.autoNoticed), with «Usar Preguntar» one click away. Not on the phone, nor before the first-run tour ends.
+// (orb.json › ui.autoNoticed), with «Que pregunte» (Accept edits) one click away. Not on the phone, nor before the first-run tour ends.
 export function AutoNotice() {
   const ready = useStore((s) => Boolean(s.app?.config) && s.app.config.ui?.autoNoticed !== true && s.app.config.ui?.tourDone === true);
   useEffect(() => {
@@ -183,7 +183,7 @@ export function AutoNotice() {
       const config = await call('config.save', { patch: { ui: { autoNoticed: true } } }).catch(() => null);
       if (!config) return;
       setState({ app: { ...getState().app, config } });
-      if (config.permissions?.mode === 'preguntar') return;
+      if (globalMode(config) !== 'auto') return; // it speaks of Automatic only
       notify({ title: t('auto.noticeTitle'), body: t('msg.auto.notice'), tone: 'info', action: { label: t('auto.noticeAsk'), onClick: () => act(call('permissions.setMode', { chatMode: 'editar' }), t('mode.changed', { name: PERMISSION.editar })).then(() => refresh()) } }, { ms: 20_000 });
     }, 3000);
     return () => clearTimeout(id);
