@@ -50,7 +50,7 @@ const stepOf = (m) => (m.parent_tool_use_id ? { parent: m.parent_tool_use_id } :
 // The card's line: describeAction cuts a command at 400 characters, and the owner must be able to read all of what they allow.
 // A longer command is kept up to 4000 in all, with its secrets redacted (the card is stored in the database as it is shown) and, when
 // it is cut, an ending that says how many characters are missing: the owner must know there is more than they read.
-export const APPROVAL_COMMAND_MAX = 4000;
+const APPROVAL_COMMAND_MAX = 4000;
 export const approvalTitle = ({ tool, command, paths, lang }) => (typeof command === 'string' && command.length > 400
   ? clipCounted(redactSecretsForCard(command, lang), APPROVAL_COMMAND_MAX, lang) : describeAction({ tool, command, paths, lang }));
 export const COORDINATOR_DENIED = ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Skill', 'PushNotification'];

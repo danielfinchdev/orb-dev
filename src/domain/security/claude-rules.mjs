@@ -14,7 +14,7 @@ const CORE_HINTS = { '': ['datos', 'ejecuciones', 'secretos', 'cuentas', 'imagen
 
 // The closed folders and files of core for reading (read: true) or writing, deepest rule needed: a closed folder with an
 // open one inside (copias) is not denied whole, and an open folder with a closed one inside (herramientas) is not either.
-export function closedCore(internalDir, { read }) {
+function closedCore(internalDir, { read }) {
   const closed = []; const asked = { read, coreOnly: true };
   const isClosed = (p) => isOrbData(p, internalDir, null, asked);
   const walk = (dir, hints, depth) => {

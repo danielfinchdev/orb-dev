@@ -61,7 +61,7 @@ export function shellOfCall(file, callId) {
 export const APPLY_PATCH = /^\s*apply_?patch\s*<</;
 
 const preToolUse = (decision) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...decision } });
-export const denyOutput = (reason) => preToolUse({ permissionDecision: 'deny', permissionDecisionReason: reason || 'Orb: not allowed.' });
+const denyOutput = (reason) => preToolUse({ permissionDecision: 'deny', permissionDecisionReason: reason || 'Orb: not allowed.' });
 
 // The shell tools of Codex (the name depends on the version), and what a tool call of the hook names.
 export const isShellTool = (name) => /^(bash|exec_command|unified_exec|shell|shell_command|local_shell)$/i.test(String(name ?? ''));

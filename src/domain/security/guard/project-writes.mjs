@@ -91,7 +91,7 @@ const targetsOf = (exe, ws, shell = null) => {
 // A relative target is judged from the folder the command runs in AND from each folder a cd may have left it in (a cd can
 // fail); one that follows a cd that cannot be placed ($VAR, cd -, a substitution) counts as outside. An absolute one does not depend on it.
 const isAbsTarget = (t) => { const p = winPath(String(t).trim()); return /^~(?=[\\/]|$)/.test(p) || path.isAbsolute(p) || path.win32.isAbsolute(p) || p.startsWith('//'); };
-export function insideFrom(t, part, roots, cwd) {
+function insideFrom(t, part, roots, cwd) {
   if (isAbsTarget(t) || /[$%]/.test(t)) return insideProject(t, part?.dir ?? cwd, roots);
   if (part?.unknown) return false;
   const dirs = part?.alts?.length ? part.alts : [part?.dir ?? cwd];

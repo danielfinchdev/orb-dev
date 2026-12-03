@@ -114,7 +114,7 @@ export function policy(requested) {
 }
 // The sandbox the app-server reports for a thread, as a lower-case word without separators ("readonly"), or null when it says
 // nothing. It answers with a string or with an object ({ type: "readOnly" }) depending on the version.
-export function effectiveSandbox(res) {
+function effectiveSandbox(res) {
   const raw = res?.sandbox ?? res?.sandboxPolicy ?? res?.sandbox_policy ?? res?.thread?.sandbox;
   const word = typeof raw === 'string' ? raw : (raw && typeof raw === 'object' ? raw.type ?? raw.mode : null);
   return typeof word === 'string' && word ? word.toLowerCase().replace(/[^a-z]/g, '') : null;
@@ -123,7 +123,7 @@ export function effectiveSandbox(res) {
 // workspace-write; an agent that believes it then gives up or probes with writes. Only when Orb fell back to asking the
 // owner for each write (`fallback`), this note put before the first turn of the thread says what really holds. It is part of
 // the turn's input, never of the text Orb stores as the user's.
-export function sandboxNote(permission, res, brief = '', { fallback = false } = {}) {
+function sandboxNote(permission, res, brief = '', { fallback = false } = {}) {
   if (!fallback || policy(permission).sandbox !== 'workspace-write' || permission === 'probar') return null;
   if (effectiveSandbox(res) !== 'readonly') return null;
   if (/[áéíóúñ¿¡]|\b(el|los|las|para|una|que|con|del)\b/i.test(brief)) {

@@ -147,7 +147,7 @@ export const UNLOCK_METHODS = Object.freeze(new Set(['backup.restore', 'backup.v
 // Asked for a recent unlock only when the vault has a master password: a reset is also the way out of a vault that cannot be opened.
 export const UNLOCK_IF_MASTER = Object.freeze(new Set(['uninstall.plan', 'uninstall.run', 'uninstall.resume', 'uninstall.discard', 'previous.delete']));
 export const FRESH_UNLOCK = Object.freeze({ 'projects.deleteCheck': 'deleteProject', 'rails.set': 'rails', 'rails.restore': 'rails', 'rules.restoreDefaults': 'ruleSeed', 'backup.newKey': 'newKey' });
-export const RULE_PURPOSE = 'ruleSeed';
+const RULE_PURPOSE = 'ruleSeed';
 export const RAILS_PURPOSE = 'rails';
 // a secret an agent asked for, saved in the vault or taken from it, asks every time too (its
 // token is for that one action); the purpose depends on what the card does.

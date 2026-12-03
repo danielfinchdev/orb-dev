@@ -38,7 +38,7 @@ export const FILES = { master: 'maestra.json', code: 'maestra-codigo.json', mach
 export const KEPT = [FILES.master, FILES.code, FILES.machine, FILES.vault];
 export { MIN_LENGTH, MAX_LENGTH };
 export const UNLOCK_MS = 5 * 60_000;
-export const FRESH_MS = 2 * 60_000; // a token for one action that asks for the password every time (issue(purpose))
+const FRESH_MS = 2 * 60_000; // a token for one action that asks for the password every time (issue(purpose))
 export const FREE_TRIES = 5;
 export const CHANNELS = ['pc', 'pair', 'recovery'];
 // The vault's own entries (never a connector's key).
