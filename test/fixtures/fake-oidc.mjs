@@ -1,0 +1,149 @@
+// Minimal in-process OIDC provider for tests: discovery, JWKS, authorize (302 to a loopback redirect), token with
+// PKCE verification and refresh rotation, revocation and end-session. Failure behaviour is switched by `fake.mode`.
+import http from 'node:http';
+import { createHash, createSign, generateKeyPairSync, randomBytes } from 'node:crypto';
+
+const b64u = (b) => Buffer.from(b).toString('base64url');
+const rand = () => randomBytes(18).toString('base64url');
+
+export async function startFakeOidc({ clientId = 'orb-desktop', mode = null } = {}) {
+  const makeKey = (kid) => {
+    const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    return { kid, privateKey, jwk: { ...publicKey.export({ format: 'jwk' }), kid, alg: 'RS256', use: 'sig' } };
+  };
+  const key = makeKey('key-1');
+  const otherKey = makeKey('key-1'); // same kid, different material: a forged signature
+  const codes = new Map();
+  const refreshTokens = new Map();
+  const revoked = new Set();
+  const counters = { discovery: 0, jwks: 0, authorize: 0, token: 0, refresh: 0, revoke: 0, endSession: 0 };
+  let issuer = '';
+
+  const fake = {
+    mode, revoked, counters,
+    // The first N JWKS responses are empty, which simulates a key published after the client cached the set.
+    jwksEmptyResponses: 0,
+    lastAuthorize: null,
+    revokeRefreshToken(token) { refreshTokens.delete(token); revoked.add(token); },
+    get refreshTokens() { return [...refreshTokens.keys()]; }
+  };
+
+  function sign(claims, { alg = 'RS256', signWith = key } = {}) {
+    const header = b64u(JSON.stringify({ alg, typ: 'JWT', kid: key.kid }));
+    const payload = b64u(JSON.stringify(claims));
+    if (alg === 'none') return `${header}.${payload}.`;
+    const sig = createSign('RSA-SHA256').update(`${header}.${payload}`).sign(signWith.privateKey);
+    return `${header}.${payload}.${b64u(sig)}`;
+  }
+
+  function idToken(nonce) {
+    const now = Math.floor(Date.now() / 1000);
+    const claims = {
+      iss: fake.mode === 'wrongIssuer' ? `${issuer}/other` : issuer,
+      sub: 'user-1', email: 'user@example.test', name: 'Test User',
+      aud: fake.mode === 'wrongAudience' ? 'another-client' : clientId,
+      iat: now, exp: fake.mode === 'expired' ? now - 3600 : now + 600
+    };
+    if (nonce !== undefined) claims.nonce = fake.mode === 'wrongNonce' ? 'not-the-nonce' : nonce;
+    return sign(claims, {
+      alg: fake.mode === 'algNone' ? 'none' : 'RS256',
+      signWith: fake.mode === 'badSignature' ? otherKey : key
+    });
+  }
+
+  function issueTokens(nonce) {
+    const refresh_token = `rt-${rand()}`;
+    refreshTokens.set(refresh_token, { nonce });
+    return { access_token: `at-${rand()}`, token_type: 'Bearer', expires_in: 600, refresh_token, id_token: idToken(nonce) };
+  }
+
+  const json = (res, status, body) => {
+    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(body));
+  };
+
+  async function readForm(req) {
+    let raw = '';
+    for await (const c of req) raw += c;
+    return new URLSearchParams(raw);
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, issuer);
+    const p = url.pathname;
+    if (p === '/.well-known/openid-configuration') {
+      counters.discovery++;
+      return json(res, 200, {
+        issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks`,
+        revocation_endpoint: `${issuer}/revoke`, end_session_endpoint: `${issuer}/end_session`,
+        code_challenge_methods_supported: ['S256']
+      });
+    }
+    if (p === '/jwks') {
+      counters.jwks++;
+      const empty = counters.jwks <= fake.jwksEmptyResponses;
+      return json(res, 200, { keys: empty ? [] : [key.jwk] });
+    }
+    if (p === '/authorize') {
+      counters.authorize++;
+      const q = url.searchParams;
+      let redirect;
+      try { redirect = new URL(q.get('redirect_uri')); } catch { return json(res, 400, { error: 'invalid_request' }); }
+      const okRedirect = redirect.protocol === 'http:' && redirect.hostname === '127.0.0.1' && redirect.pathname === '/callback';
+      if (q.get('client_id') !== clientId || q.get('response_type') !== 'code' || q.get('code_challenge_method') !== 'S256' ||
+          !q.get('code_challenge') || !okRedirect) return json(res, 400, { error: 'invalid_request' });
+      fake.lastAuthorize = Object.fromEntries(q);
+      if (fake.mode === 'deny') redirect.searchParams.set('error', 'access_denied');
+      else {
+        const code = `code-${rand()}`;
+        codes.set(code, { challenge: q.get('code_challenge'), nonce: q.get('nonce') ?? undefined, redirectUri: q.get('redirect_uri'), used: false });
+        redirect.searchParams.set('code', code);
+      }
+      redirect.searchParams.set('state', q.get('state') || '');
+      res.writeHead(302, { location: redirect.toString() });
+      return res.end();
+    }
+    if (p === '/token' && req.method === 'POST') {
+      counters.token++;
+      const f = await readForm(req);
+      if (f.get('client_id') !== clientId) return json(res, 400, { error: 'invalid_client' });
+      if (f.get('grant_type') === 'authorization_code') {
+        const entry = codes.get(f.get('code'));
+        if (!entry || entry.used || entry.redirectUri !== f.get('redirect_uri')) return json(res, 400, { error: 'invalid_grant' });
+        entry.used = true;
+        const challenge = createHash('sha256').update(f.get('code_verifier') || '').digest('base64url');
+        if (challenge !== entry.challenge) return json(res, 400, { error: 'invalid_grant' });
+        return json(res, 200, issueTokens(entry.nonce));
+      }
+      if (f.get('grant_type') === 'refresh_token') {
+        counters.refresh++;
+        const old = f.get('refresh_token');
+        if (!refreshTokens.has(old)) return json(res, 400, { error: 'invalid_grant' });
+        refreshTokens.delete(old);
+        return json(res, 200, issueTokens(undefined));
+      }
+      return json(res, 400, { error: 'unsupported_grant_type' });
+    }
+    if (p === '/revoke' && req.method === 'POST') {
+      counters.revoke++;
+      const f = await readForm(req);
+      const t = f.get('token');
+      if (t) { revoked.add(t); refreshTokens.delete(t); }
+      res.writeHead(200).end();
+      return;
+    }
+    if (p === '/end_session') {
+      counters.endSession++;
+      res.writeHead(200, { 'content-type': 'text/plain' }).end('bye');
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  issuer = `http://127.0.0.1:${server.address().port}`;
+  fake.issuer = issuer;
+  fake.clientId = clientId;
+  fake.close = () => new Promise((r) => { server.close(r); server.closeAllConnections?.(); });
+  return fake;
+}
