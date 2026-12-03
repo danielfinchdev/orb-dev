@@ -320,7 +320,8 @@ export function createLive(o) {
     if (answered !== undefined && answered === JSON.stringify(toolInput ?? null)) return allow();
     const verdict = limitsOf(toolName, toolInput);
     if (verdict?.decision === 'deny') return refuse(refusal(verdict.reason));
-    const reason = verdict?.reason ?? (typeof ctx.decisionReason === 'string' && ctx.decisionReason ? ctx.decisionReason : tr('sys.agents.claudeAsks', { name: label }));
+    // Claude Code words its own reason in English only, so it is shown to an owner who reads Orb in English.
+    const reason = verdict?.reason ?? (o.lang === 'en' && typeof ctx.decisionReason === 'string' && ctx.decisionReason ? ctx.decisionReason : tr('sys.agents.claudeAsks', { name: label }));
     // A plan is approved only by the owner. Claude then goes on in the chat's own mode, never above it; a chat in
     // «Planificar» goes on in «Manual», and the engine is told so that the chat shows and keeps it.
     if (toolName === 'ExitPlanMode' && liveMode === 'plan') {
