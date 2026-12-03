@@ -282,7 +282,8 @@ export function ApprovalCard({ sessionId, body, compact = false }) {
           {done ? <Badge variant={done[1]} className="mt-2">{done[0]}</Badge> : (
             <div className={cn('mt-2.5 flex flex-wrap gap-2', compact && 'gap-1.5')}>
               <Button size="sm" disabled={busy} onClick={() => answer('allow')} data-testid="approve-allow"><Check />{t('session.allow')}</Button>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => answer('always')}><CheckCheck />{t('session.allowAlways')}</Button>
+              {/* once: one of Orb's fixed limits asked (publishing), which asks every time: no lasting answer to offer */}
+              {body.once ? null : <Button size="sm" variant="outline" disabled={busy} onClick={() => answer('always')} data-testid="approve-always"><CheckCheck />{t('session.allowAlways')}</Button>}
               <Button size="sm" variant="outline" disabled={busy} onClick={() => answer('deny')} data-testid="approve-deny"><X />{t('session.deny')}</Button>
             </div>
           )}

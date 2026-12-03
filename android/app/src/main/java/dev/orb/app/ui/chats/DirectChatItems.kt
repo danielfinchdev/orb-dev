@@ -328,12 +328,12 @@ fun AgentApprovalCard(
                 }
                 if (pending) {
                     if (!online) Text(ChatTexts.NEEDS_PC_TO_ANSWER, color = OrbKit.mutedForeground, fontSize = 12.sp, lineHeight = 16.sp)
-                    Text(DirectTexts.PERMIT_ALWAYS_SCOPE, color = OrbKit.faintForeground, fontSize = 12.sp, lineHeight = 16.sp)
+                    if (!a.once) Text(DirectTexts.PERMIT_ALWAYS_SCOPE, color = OrbKit.faintForeground, fontSize = 12.sp, lineHeight = 16.sp)
                 }
             },
             footer = if (!pending) null else ({
                 OrbButton(ChatTexts.DENY, { onDecide("deny") }, small = true, enabled = enabled)
-                OrbButton(
+                if (!a.once) OrbButton(
                     DirectTexts.PERMIT_ALWAYS_SHORT, { onDecide("always") }, Modifier.semantics { contentDescription = ChatTexts.PERMIT_ALWAYS }, small = true, enabled = enabled,
                 )
                 OrbButton(ChatTexts.PERMIT, { onDecide("allow") }, kind = OrbButtonKind.Primary, small = true, enabled = enabled)

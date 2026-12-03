@@ -28,7 +28,8 @@ sealed interface MsgCard {
     data class Report(val tasks: List<Long>, val accepted: Boolean) : MsgCard
 
     /** An agent asks to run something (`task-approval`/`approval`): answered with sessions.approve. */
-    data class Permission(val session: String?, val request: String?, val task: Long?, val detail: String?, val status: String) : MsgCard
+    /** [once]: one of Orb's fixed limits asked (publishing), which asks every time: no «always». */
+    data class Permission(val session: String?, val request: String?, val task: Long?, val detail: String?, val status: String, val once: Boolean = false) : MsgCard
 
     /** A task that waits for the person's OK (`attention`): its current state is read from the PC. */
     data class TaskAttention(val task: Long) : MsgCard
@@ -170,6 +171,7 @@ object OrbeParser {
                 session = meta.str("session"), request = meta.str("request"), task = meta.long("task"), detail = meta.str("detail"),
                 // The assistant's own old requests are over once it is not waiting any more; only a task's can still be open.
                 status = meta.str("status") ?: if (meta.str("kind") == "task-approval") "pending" else "expired",
+                once = meta.bool("once"),
             )
             "attention" -> meta.long("task")?.let { MsgCard.TaskAttention(it) } ?: MsgCard.None
             // A task that ended without a written result still ends: its card is drawn from the task itself.

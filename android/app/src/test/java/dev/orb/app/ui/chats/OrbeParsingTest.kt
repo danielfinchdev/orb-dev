@@ -39,6 +39,9 @@ class OrbeParsingTest {
         assertTrue(OrbeParser.parse(raw(8, "orb", "a", """{"kind":"games"}"""))!!.card is MsgCard.None)
         val p = OrbeParser.parse(raw(9, "system", "a", """{"kind":"approval","session":"s","request":"r"}"""))!!.card as MsgCard.Permission
         assertEquals("expired", p.status)
+        assertFalse(p.once)
+        val once = OrbeParser.parse(raw(10, "system", "a", """{"kind":"task-approval","session":"s","request":"r","once":true}"""))!!.card as MsgCard.Permission
+        assertTrue(once.once)
     }
 
     @Test fun clientIdEchoIsRead() {

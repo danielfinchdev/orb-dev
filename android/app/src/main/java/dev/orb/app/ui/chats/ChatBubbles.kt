@@ -587,7 +587,7 @@ private fun PermissionCard(m: ChatMessage, p: MsgCard.Permission, online: Boolea
                 OrbButton(ChatTexts.DENY, { actions.decideRequest(m, "deny") }, Modifier.weight(1f), big = true, block = true, enabled = enabled)
                 OrbButton(ChatTexts.PERMIT, { actions.decideRequest(m, "allow") }, Modifier.weight(1f), kind = OrbButtonKind.Primary, big = true, block = true, enabled = enabled)
             }
-            OrbButton(ChatTexts.PERMIT_ALWAYS, { actions.decideRequest(m, "always") }, kind = OrbButtonKind.Ghost, big = true, block = true, enabled = enabled)
+            if (!p.once) OrbButton(ChatTexts.PERMIT_ALWAYS, { actions.decideRequest(m, "always") }, kind = OrbButtonKind.Ghost, big = true, block = true, enabled = enabled)
         } else {
             Text(
                 when (p.status) {

@@ -169,7 +169,7 @@ function ChatApproval({ m }) {
       <div className="chat-actions mt-2 flex flex-wrap items-center gap-2 pl-6">
         {done ? <Badge variant={badge[1]}>{badge[0]}</Badge> : (<>
           <Button size="xs" className="px-2.5" onClick={() => answer('allow')}><Check />{t('chat.allow')}</Button>
-          <Button size="xs" className="px-2.5" variant="outline" onClick={() => answer('always')}><CheckCheck />{t('chat.always')}</Button>
+          {m.meta.once ? null : <Button size="xs" className="px-2.5" variant="outline" onClick={() => answer('always')} data-testid="chat-approve-always"><CheckCheck />{t('chat.always')}</Button>}
           <Button size="xs" className="px-2.5" variant="outline" onClick={() => answer('deny')}><X />{t('chat.deny')}</Button>
         </>)}
         {task ? <Button size="xs" className="px-2.5" variant="ghost" onClick={() => go({ view: 'session', id: m.meta.session })}><ExternalLink />{t('chat.viewTask')}</Button> : null}
