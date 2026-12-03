@@ -2,7 +2,9 @@ package dev.orb.app.account
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -12,6 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.security.MessageDigest
@@ -54,8 +58,13 @@ class AccountService(
     private val openBrowser: (String) -> Boolean,
     private val clock: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
+    /** Whether the phone will route the sign-in redirect to this app (a verified App Link); false hides the sign-in. */
+    private val appLinkReady: () -> Boolean = { true },
+    /** Secure-storage reads decrypt with the Keystore, so every public call hops here and never runs on the main thread. */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val logoutWaitsForRefreshMs: Long = 3000,
 ) {
-    private class Flow(val gen: Int, val pending: Pending) {
+    private class Flow(val gen: Int, var pending: Pending) {
         var consumed = false
         var job: Job? = null
     }
@@ -66,27 +75,33 @@ class AccountService(
     private var lastError: String? = null
     private var offline = false
     private var refreshing: Deferred<Unit>? = null
+    private var restored = false
+
+    // A rotated refresh token the secure store refused to take. It is the only valid one, so it is kept here and written
+    // again before the next use, instead of falling back to the store's (already spent) copy.
+    private var unsaved: String? = null
 
     // Bumped whenever the session changes under a request in flight (sign-in start, sign-out, cancel): a late answer from
     // an older generation must not write, wipe or change anything.
     private var generation = 0
 
-    private val _status = MutableStateFlow(AccountStatus(AccountState.Off))
+    private val _status = MutableStateFlow(AccountStatus(if (config.configured) AccountState.SignedOut else AccountState.Off))
     val status: StateFlow<AccountStatus> = _status.asStateFlow()
 
-    init {
-        restorePending()
-        publish()
-    }
+    /** Reads the stored session (and any sign-in the process lost) into [status]. Idempotent; every other call does it first. */
+    suspend fun load() { withContext(io) { synchronized(lock) { ensureRestored() }; publish() } }
+
+    fun appLinkReady(): Boolean = appLinkReady.invoke()
 
     // A sign-in whose browser tab outlived the process is picked up again, unless it is stale or for another provider.
-    private fun restorePending() {
-        if (!config.configured) return
-        val p = try { store.pending() } catch (e: Exception) { return } ?: return
-        synchronized(lock) {
-            if (isStale(p) || p.issuer != config.issuer || p.clientId != config.clientId) safely { store.clearPending() }
-            else flow = Flow(generation, p)
-        }
+    // A busy Keystore leaves it undone, and the next call (the callback itself, usually) tries again.
+    private fun ensureRestored() {
+        if (restored || !config.configured) return
+        val p = try { store.pending() } catch (e: Exception) { return }
+        restored = true
+        if (p == null || flow != null) return
+        if (isStale(p) || p.issuer != config.issuer || p.clientId != config.clientId) safely { store.clearPending() }
+        else flow = Flow(generation, p)
     }
 
     private fun isStale(p: Pending): Boolean {
@@ -96,7 +111,7 @@ class AccountService(
 
     private inline fun safely(block: () -> Unit) { try { block() } catch (e: Exception) { log("account: storage error") } }
 
-    private fun bump() { generation += 1; refreshing = null }
+    private fun bump() { generation += 1; refreshing = null; unsaved = null }
 
     private fun boundTo(): Binding? = store.binding()?.takeIf { it.issuer == config.issuer && it.clientId == config.clientId }
 
@@ -105,7 +120,8 @@ class AccountService(
         if (flow != null) return AccountStatus(AccountState.SigningIn, error = lastError)
         val profile: Profile?; val hasRefresh: Boolean; val bound: Boolean
         try {
-            profile = store.profile(); hasRefresh = store.refreshToken() != null; bound = boundTo() != null
+            flushUnsaved()
+            profile = store.profile(); hasRefresh = unsaved != null || store.refreshToken() != null; bound = boundTo() != null
         } catch (e: Exception) {
             return AccountStatus(AccountState.SignedOut, error = "storage_busy")
         }
@@ -119,7 +135,9 @@ class AccountService(
     private fun publish() { synchronized(lock) { _status.value = computeStatus() } }
 
     /** Drops a sign-in the user never finished in the browser (10 minutes). */
-    fun expirePending() {
+    suspend fun expirePending() { withContext(io) { expirePendingNow() } }
+
+    private fun expirePendingNow() {
         synchronized(lock) {
             val f = flow ?: return
             if (f.consumed || !isStale(f.pending)) return
@@ -131,8 +149,12 @@ class AccountService(
     // ---- Sign-in -----------------------------------------------------------------------------------------------------
 
     /** Starts the browser sign-in. Returns once the browser was asked to open; the callback finishes it. */
-    suspend fun login(): LoginResult {
+    suspend fun login(): LoginResult = withContext(io) { loginNow() }
+
+    private suspend fun loginNow(): LoginResult {
         if (!config.configured) return LoginResult(false, "not_configured")
+        if (!appLinkReady()) return LoginResult(false, "app_link_unverified")
+        synchronized(lock) { ensureRestored() }
         val signedIn = try { store.profile() != null && store.refreshToken() != null && boundTo() != null } catch (e: Exception) { return LoginResult(false, "storage_busy") }
         if (signedIn) return LoginResult(false, "signed_in")
         val f: Flow
@@ -147,20 +169,33 @@ class AccountService(
             flow = f
         }
         publish()
-        val url = try {
-            val meta = oidc.discover(config.issuer)
-            oidc.buildAuthorizeUrl(meta, config.clientId, config.redirectUri, f.pending.state, f.pending.nonce, OidcClient.pkceChallenge(f.pending.verifier))
+        try {
+            val url = try {
+                val meta = oidc.discover(config.issuer)
+                synchronized(lock) { f.pending = f.pending.withIssRequired(meta.issParameterRequired) }
+                oidc.buildAuthorizeUrl(meta, config.clientId, config.redirectUri, f.pending.state, f.pending.nonce, OidcClient.pkceChallenge(f.pending.verifier))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return fail(f, codeOf(e))
+            }
+            synchronized(lock) {
+                if (flow !== f) return LoginResult(false, "cancelled")
+                try { store.savePending(f.pending) } catch (e: Exception) { return fail(f, "storage") }
+            }
+            val opened = try { openBrowser(url) } catch (e: Exception) { false }
+            if (!opened) return fail(f, "open_failed")
+            return LoginResult(true)
         } catch (e: CancellationException) {
+            // The caller went away: never leave the flow half open.
+            release(f)
             throw e
-        } catch (e: Exception) {
-            return fail(f, codeOf(e))
         }
-        synchronized(lock) {
-            if (flow !== f) return LoginResult(false, "cancelled")
-            try { store.savePending(f.pending) } catch (e: Exception) { return fail(f, "storage") }
-        }
-        if (!openBrowser(url)) return fail(f, "open_failed")
-        return LoginResult(true)
+    }
+
+    private fun release(f: Flow) {
+        synchronized(lock) { if (flow === f) { flow = null; safely { store.clearPending() } } }
+        publish()
     }
 
     private fun fail(f: Flow, code: String): LoginResult {
@@ -182,10 +217,13 @@ class AccountService(
      * The App Link the browser came back with. Returns whether the URI was consumed. Anything that is not our redirect,
      * arrives with no pending sign-in or carries a wrong state is ignored, so it cannot disturb a sign-in in progress.
      */
-    suspend fun onCallback(uri: String): Boolean {
+    suspend fun onCallback(uri: String): Boolean = withContext(io) { onCallbackNow(uri) }
+
+    private suspend fun onCallbackNow(uri: String): Boolean {
         if (!oidc.isRedirect(uri, config.redirectUri)) return false
         val f: Flow; val code: String
         synchronized(lock) {
+            ensureRestored()
             val cur = flow ?: return false
             if (cur.consumed) return false
             if (isStale(cur.pending)) {
@@ -193,7 +231,7 @@ class AccountService(
                 publish(); return false
             }
             val parsed = try {
-                oidc.parseCallback(uri, config.redirectUri, cur.pending.state, cur.pending.issuer)
+                oidc.parseCallback(uri, config.redirectUri, cur.pending.state, cur.pending.issuer, cur.pending.requireIss)
             } catch (e: OidcException) {
                 if (e.code == "state_mismatch") return false
                 flow = null; lastError = e.code; safely { store.clearPending() }
@@ -229,6 +267,8 @@ class AccountService(
                 // Written only now that everything checked out: a failed sign-in leaves nothing behind.
                 store.saveSession(Binding(p.issuer, p.clientId), Profile(sub, claims.text("name"), claims.text("email")), idToken, refresh)
                 flow = null; expired = false; lastError = null; offline = false
+                // A refresh that started for an earlier session must not land on this one.
+                bump()
             }
             log("account: signed in (${subHashOf(sub)})")
         } catch (e: CancellationException) {
@@ -248,7 +288,9 @@ class AccountService(
     }
 
     /** Gives up the sign-in in progress (the Cancel button, or the user left the browser). */
-    fun cancel() {
+    suspend fun cancel() { withContext(io) { cancelNow() } }
+
+    private fun cancelNow() {
         synchronized(lock) {
             // Only a running sign-in is cancelled: bumping without one would drop a refresh the provider already rotated.
             flow?.let { bump(); it.job?.cancel(); flow = null }
@@ -261,8 +303,11 @@ class AccountService(
     // ---- Refresh -----------------------------------------------------------------------------------------------------
 
     /** Refreshes the session; concurrent callers share one request (a rotated refresh token must not be spent twice). */
-    suspend fun refreshNow(): AccountStatus {
+    suspend fun refreshNow(): AccountStatus = withContext(io) { refreshNowImpl() }
+
+    private suspend fun refreshNowImpl(): AccountStatus {
         if (!config.configured) return status.value
+        synchronized(lock) { ensureRestored() }
         val d: Deferred<Unit>
         synchronized(lock) {
             if (flow != null) return status.value
@@ -277,18 +322,21 @@ class AccountService(
     }
 
     private suspend fun doRefresh() {
-        val read = try { store.refreshToken()?.let { it to boundTo() } } catch (e: Exception) { null }
+        // The generation is taken before anything is read: a sign-out or new sign-in during the (slow) Keystore reads
+        // must make this refresh stale, not leave it free to write over the new session.
+        val gen = synchronized(lock) { generation }
+        fun stale() = synchronized(lock) { gen != generation }
+        val read = try { (synchronized(lock) { flushUnsaved(); unsaved } ?: store.refreshToken())?.let { it to boundTo() } } catch (e: Exception) { null }
+        if (stale()) return
         // No session, or one that belongs to another provider: nobody is contacted.
         val old = read?.first ?: return
         val bound = read.second ?: return
-        val gen = synchronized(lock) { generation }
-        fun stale() = synchronized(lock) { gen != generation }
         try {
             val meta = oidc.discover(bound.issuer)
             val tokens = oidc.refresh(meta, bound.clientId, old)
             if (stale()) return
             // A rotated refresh token is saved first: if anything below fails, the old one is already spent.
-            tokens.refreshToken?.let { synchronized(lock) { if (!stale()) store.saveRefreshToken(it) } }
+            tokens.refreshToken?.let { persistRotated(it, gen) }
             if (tokens.idToken != null) {
                 val claims = oidc.validateIdToken(tokens.idToken, meta, bound.clientId, nonce = null, skipNonce = true)
                 val prev = store.profile()
@@ -309,26 +357,48 @@ class AccountService(
                 when (code) {
                     "offline", "timeout" -> offline = true
                     // A refused refresh token (also what reuse detection looks like) ends the whole session.
-                    "invalid_grant" -> { safely { store.wipe() }; expired = true; offline = false; lastError = null }
+                    "invalid_grant" -> { unsaved = null; safely { store.wipe() }; expired = true; offline = false; lastError = null }
                     else -> { lastError = code; log("account: refresh failed ($code)") }
                 }
             }
         }
     }
 
+    private fun persistRotated(token: String, gen: Int) {
+        synchronized(lock) {
+            if (gen != generation) return
+            unsaved = token
+            flushUnsaved(attempts = 2)
+            if (unsaved != null) log("account: could not save the refresh token")
+        }
+    }
+
+    // Caller holds the lock.
+    private fun flushUnsaved(attempts: Int = 1) {
+        val t = unsaved ?: return
+        repeat(attempts) { try { store.saveRefreshToken(t); unsaved = null; return } catch (e: Exception) { /* keep it in memory */ } }
+    }
+
     // ---- Sign-out ----------------------------------------------------------------------------------------------------
 
     /** Wipes the session at once, then tells the provider (best effort) and ends its browser session if it has one. */
-    suspend fun logout(): AccountStatus {
-        val gen: Int
-        synchronized(lock) { bump(); gen = generation; flow?.job?.cancel(); flow = null }
+    suspend fun logout(): AccountStatus = withContext(io) { logoutNow() }
+
+    private suspend fun logoutNow(): AccountStatus {
+        // A refresh in flight may be rotating the token: let it land first, so the token revoked below is the live one.
+        val inflight = synchronized(lock) { refreshing }
+        if (inflight != null) withTimeoutOrNull(logoutWaitsForRefreshMs) {
+            try { inflight.await() } catch (e: Exception) { if (e is CancellationException && !currentCoroutineContext().isActive) throw e }
+        }
+        val gen: Int; val rotated: String?
+        synchronized(lock) { rotated = unsaved; bump(); gen = generation; flow?.job?.cancel(); flow = null }
         // A sign-in started while this sign-out waits on the network must not be ended by it.
         fun superseded() = synchronized(lock) { gen != generation }
         var token: String? = null; var idToken: String? = null; var binding: Binding? = null
         try {
             // Only a session bound to the current provider is revoked, and always with the values it was created with.
             binding = boundTo()
-            if (binding != null) { token = store.refreshToken(); idToken = store.idToken() }
+            if (binding != null) { token = rotated ?: store.refreshToken(); idToken = store.idToken() }
         } catch (e: Exception) { /* nothing to revoke */ }
         safely { store.wipe() }
         synchronized(lock) { lastError = null; offline = false; expired = false }

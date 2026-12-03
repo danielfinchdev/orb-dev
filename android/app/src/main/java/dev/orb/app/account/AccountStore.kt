@@ -28,7 +28,9 @@ data class Binding(val issuer: String, val clientId: String)
 
 /** A sign-in waiting for the browser. Kept only so it survives the process dying; every field is a secret. */
 @Serializable
-class Pending(val verifier: String, val state: String, val nonce: String, val issuer: String, val clientId: String, val startedAt: Long) {
+class Pending(val verifier: String, val state: String, val nonce: String, val issuer: String, val clientId: String, val startedAt: Long, val requireIss: Boolean = false) {
+    fun withIssRequired(required: Boolean) = Pending(verifier, state, nonce, issuer, clientId, startedAt, required)
+
     override fun toString() = "Pending(redacted)"
 }
 

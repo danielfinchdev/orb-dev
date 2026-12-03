@@ -20,4 +20,13 @@ class AccountTextsTest {
         assertEquals("Sesión caducada", AccountTexts.title(AccountStatus(AccountState.Expired)))
         assertEquals("Esperando al navegador…", AccountTexts.title(AccountStatus(AccountState.SigningIn)))
     }
+
+    @Test fun providerNamesAreBoundedAndStrippedOfInvisibleCharacters() {
+        assertEquals("Ada", AccountTexts.clean("A\u202Ed\u200Ba\u0007"))
+        assertEquals(80, AccountTexts.clean("x".repeat(200))!!.length)
+        assertNull(AccountTexts.clean("\u202E\u200B  "))
+        assertNull(AccountTexts.clean(null))
+        val s = AccountStatus(AccountState.SignedIn, name = "A\u202Eda", email = "e".repeat(300))
+        assertEquals("Ada · " + "e".repeat(80), AccountTexts.subtitle(s))
+    }
 }

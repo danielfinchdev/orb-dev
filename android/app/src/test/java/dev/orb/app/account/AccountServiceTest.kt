@@ -27,8 +27,21 @@ import java.util.concurrent.CopyOnWriteArrayList
 class MemoryStorage : AccountStorage {
     val map = ConcurrentHashMap<String, String>()
     @Volatile var failReads = false
-    override fun get(key: String): String? { if (failReads) throw IllegalStateException("keystore busy"); return map[key] }
-    override fun set(key: String, value: String) { map[key] = value }
+    @Volatile var failSets: Set<String> = emptySet()
+    /** Runs after a read, before its value is returned: a way to change the world while a Keystore read is in progress. */
+    @Volatile var afterGet: ((String) -> Unit)? = null
+    val setAttempts = ConcurrentHashMap<String, Int>()
+    override fun get(key: String): String? {
+        if (failReads) throw IllegalStateException("keystore busy")
+        val v = map[key]
+        afterGet?.invoke(key)
+        return v
+    }
+    override fun set(key: String, value: String) {
+        setAttempts.merge(key, 1, Int::plus)
+        if (key in failSets) throw IllegalStateException("keystore busy")
+        map[key] = value
+    }
     override fun remove(key: String) { map.remove(key) }
     fun accountKeys() = map.keys.filter { it.startsWith("account.") }.sorted()
 }
@@ -50,19 +63,25 @@ class AccountServiceTest {
 
     @After fun tearDown() { scope.cancel(); runCatching { p.stop() } }
 
-    private fun service(config: AccountConfig = AccountConfig(p.issuer, CLIENT_ID), store: MemoryStorage = storage) = AccountService(
+    private var openThrows = false
+
+    private fun service(
+        config: AccountConfig = AccountConfig(p.issuer, CLIENT_ID), store: MemoryStorage = storage,
+        appLink: () -> Boolean = { true }, logoutWaitMs: Long = 3000,
+    ) = AccountService(
         config, OidcClient(OkHttpClient(), { p.now.get() }), AccountStore(store), scope,
-        { url -> opened.add(url); openOk }, { p.now.get() }, { logs.add(it) },
-    )
+        { url -> if (openThrows) throw SecurityException("no") else { opened.add(url); openOk } }, { p.now.get() }, { logs.add(it) },
+        appLinkReady = appLink, logoutWaitsForRefreshMs = logoutWaitMs,
+    ).also { runBlocking { it.load() } }
 
     private fun authorize() = opened.last { it.startsWith("${p.issuer}/authorize") }.toHttpUrl()
 
     /** Starts a sign-in and returns the callback URL the provider would redirect to. */
-    private suspend fun begin(svc: AccountService, code: String = "code-1"): String {
+    private suspend fun begin(svc: AccountService, code: String = "code-1", refresh: String = "rt-0"): String {
         val r = svc.login()
         assertTrue("login: ${r.error}", r.started)
         val u = authorize()
-        p.expectCode(code, u.queryParameter("nonce")!!, u.queryParameter("code_challenge")!!)
+        p.expectCode(code, u.queryParameter("nonce")!!, u.queryParameter("code_challenge")!!, refresh)
         return "$cb?code=$code&state=${u.queryParameter("state")}"
     }
 
@@ -518,5 +537,114 @@ class AccountServiceTest {
         assertTrue("some lines were logged", logs.isNotEmpty())
         for (line in logs) for (s in secrets) assertFalse("log line leaks a secret: $line", line.contains(s))
         for (s in svc.status.value.run { listOfNotNull(error, subHash) }) assertFalse(s.contains("user-1"))
+    }
+
+    // ---- Review fixes ----------------------------------------------------------------------------------------------------
+
+    @Test fun aRefreshStartedBeforeASignOutDuringTheKeystoreReadWritesNothing() = run {
+        val svc = service(logoutWaitMs = 50); signIn(svc)
+        val grantsBefore = refreshGrants()
+        storage.afterGet = { key ->
+            if (key == "account.refresh") {
+                storage.afterGet = null
+                Thread { runBlocking { svc.logout() } }.also { it.start() }.join()
+            }
+        }
+        svc.refreshNow()
+        assertEquals("no request goes out for a session that is already gone", grantsBefore, refreshGrants())
+        assertEquals(emptyList<String>(), storage.accountKeys())
+    }
+
+    @Test fun aRefreshOfASignedOutSessionNeverLandsOnTheNewAccount() = run {
+        val svc = service(logoutWaitMs = 100); signIn(svc)
+        p.tokenDelayMs = 700
+        val refresh = scope.async { svc.refreshNow() }
+        waitFor("refresh request") { refreshGrants() == 1 }
+        svc.logout()
+        p.tokenDelayMs = 0
+        p.claimOverrides = mapOf("sub" to "user-2")
+        assertTrue(svc.onCallback(begin(svc, "code-b", "rt-B")))
+        refresh.await()
+        delay(100)
+        assertEquals("rt-B", storage.map["account.refresh"])
+        assertEquals("user-2", Json.parseToJsonElement(storage.map["account.profile"]!!).jsonObject["sub"]!!.jsonPrimitive.content)
+        assertEquals(AccountState.SignedIn, svc.status.value.state)
+    }
+
+    @Test fun aRotatedTokenTheStoreRefusedIsKeptAndSavedLater() = run {
+        val svc = service(); signIn(svc)
+        storage.failSets = setOf("account.refresh")
+        assertEquals(AccountState.SignedIn, svc.refreshNow().state)
+        assertTrue("one retry right away", (storage.setAttempts["account.refresh"] ?: 0) >= 3)
+        assertEquals("the store still has the spent token", "rt-0", storage.map["account.refresh"])
+        storage.failSets = emptySet()
+        assertEquals(AccountState.SignedIn, svc.refreshNow().state)
+        assertEquals("the rotated token is the one used next", "rt-1", p.tokenForms.last()["refresh_token"])
+        assertEquals("rt-2", storage.map["account.refresh"])
+    }
+
+    @Test fun signOutRevokesTheTokenAnInFlightRefreshRotatedTo() = run {
+        val svc = service(); signIn(svc)
+        p.tokenDelayMs = 300
+        val refresh = scope.async { svc.refreshNow() }
+        waitFor("refresh request") { refreshGrants() == 1 }
+        svc.logout()
+        refresh.await()
+        assertEquals(listOf("rt-1"), p.revoked)
+        assertEquals(emptyList<String>(), storage.accountKeys())
+    }
+
+    @Test fun aProviderThatAlwaysSendsIssRequiresItOnTheCallback() = run {
+        p.extraDiscovery = mapOf("authorization_response_iss_parameter_supported" to true)
+        val svc = service(); begin(svc)
+        val state = authorize().queryParameter("state")
+        assertTrue(svc.onCallback("$cb?code=code-1&state=$state"))
+        assertEquals("issuer_mismatch", svc.status.value.error)
+        assertEquals(0, p.tokenForms.size)
+        // And with it, the same sign-in works (also after the process died in between).
+        val good = begin(svc)
+        val again = service()
+        val iss = java.net.URLEncoder.encode(p.issuer, "UTF-8")
+        assertTrue(again.onCallback("$good&iss=$iss"))
+        assertEquals(AccountState.SignedIn, again.status.value.state)
+    }
+
+    @Test fun aBusyKeystoreAtStartupIsRetriedWhenTheCallbackArrives() = run {
+        val good = begin(service())
+        storage.failReads = true
+        val second = service()
+        storage.failReads = false
+        assertTrue(second.onCallback(good))
+        assertEquals(AccountState.SignedIn, second.status.value.state)
+    }
+
+    @Test fun withoutAVerifiedAppLinkTheSignInIsNotStarted() = run {
+        val svc = service(appLink = { false })
+        val r = svc.login()
+        assertEquals("app_link_unverified", r.error)
+        assertTrue(opened.isEmpty())
+        assertEquals(0, p.server.requestCount)
+    }
+
+    @Test fun aBrowserThatThrowsLeavesNoStuckFlow() = run {
+        openThrows = true
+        val svc = service()
+        assertEquals("open_failed", svc.login().error)
+        assertEquals(AccountState.SignedOut, svc.status.value.state)
+        assertNull(storage.map["account.pending"])
+        openThrows = false
+        assertTrue(svc.login().started)
+    }
+
+    @Test fun aCancelledLoginReleasesTheFlow() = run {
+        p.discoveryDelayMs = 600
+        val svc = service()
+        val job = scope.async { svc.login() }
+        waitFor("discovery") { p.count("/.well-known/openid-configuration") >= 1 }
+        job.cancel()
+        job.join()
+        p.discoveryDelayMs = 0
+        assertEquals(AccountState.SignedOut, svc.status.value.state)
+        assertTrue(svc.login().started)
     }
 }

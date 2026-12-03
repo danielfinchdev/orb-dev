@@ -305,6 +305,40 @@ class OidcClientTest {
         assertEquals("bad_config", codeOf { oidc.validateIdToken(p.mint(claims()), p.meta(), "", "n") })
     }
 
+    @Test fun es256SignaturesWithLeadingZeroBytesVerify() {
+        // About 1 signature in 64 has a leading zero byte in r or s, which makes its DER form shorter than the usual one.
+        var found = 0
+        for (i in 0 until 6000) {
+            val t = p.mint(claims("jti" to "j$i"), alg = "ES256")
+            val sig = OidcClient.b64urlDecode(t.substringAfterLast('.'))
+            if (sig[0].toInt() == 0 || sig[32].toInt() == 0) {
+                validate(t)
+                if (++found == 3) break
+            }
+        }
+        assertEquals(3, found)
+    }
+
+    @Test fun rsaKeysShorterThan2048BitsAreRefused() {
+        val weak = java.security.KeyPairGenerator.getInstance("RSA").apply { initialize(1024) }.generateKeyPair()
+        p.jwks = { listOf(p.rsaJwk("weak", weak)) }
+        assertEquals("bad_signature", codeOf { validate(p.mint(claims(), kid = "weak", signWith = weak)) })
+    }
+
+    @Test fun callbackWithoutIssIsRefusedWhenTheProviderAlwaysSendsIt() {
+        assertEquals("issuer_mismatch", codeOf { oidc.parseCallback("$cb?code=a&state=st", cb, "st", "https://issuer.example", requireIss = true) })
+        assertEquals("a", oidc.parseCallback("$cb?code=a&state=st&iss=https%3A%2F%2Fissuer.example", cb, "st", "https://issuer.example", requireIss = true))
+        // State still comes first.
+        assertEquals("state_mismatch", codeOf { oidc.parseCallback("$cb?code=a&state=zz", cb, "st", "https://issuer.example", requireIss = true) })
+    }
+
+    @Test fun discoveryReadsTheIssParameterFlag() {
+        assertFalse(run { oidc.discover(p.issuer) }.issParameterRequired)
+        p.now.addAndGet(TimeUnit.HOURS.toMillis(25))
+        p.extraDiscovery = mapOf("authorization_response_iss_parameter_supported" to true)
+        assertTrue(run { oidc.discover(p.issuer) }.issParameterRequired)
+    }
+
     // ---- Token endpoint ------------------------------------------------------------------------------------------------
 
     @Test fun invalidGrantIsTyped() {

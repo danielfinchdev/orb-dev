@@ -50,6 +50,8 @@ class ProviderMeta(
     val jwksUri: String,
     val revocationEndpoint: String?,
     val endSessionEndpoint: String?,
+    /** RFC 9207: the provider says it always names itself in the authorization response, so a response without `iss` is refused. */
+    val issParameterRequired: Boolean = false,
 )
 
 class TokenResponse(val idToken: String?, val refreshToken: String?) {
@@ -102,6 +104,7 @@ class OidcClient(
         val meta = ProviderMeta(
             issuer, endpoint("authorization_endpoint")!!, endpoint("token_endpoint")!!, endpoint("jwks_uri")!!,
             endpoint("revocation_endpoint"), endpoint("end_session_endpoint"),
+            issParameterRequired = (doc["authorization_response_iss_parameter_supported"] as? JsonPrimitive)?.takeIf { !it.isString }?.content == "true",
         )
         synchronized(cacheLock) { metaCache[issuer] = meta to clock() }
         return meta
@@ -135,13 +138,14 @@ class OidcClient(
     }
 
     /** The authorization code of a callback. State is checked first so a forged redirect cannot make us act on its error or code. */
-    fun parseCallback(url: String, redirectUri: String, expectedState: String, expectedIssuer: String): String {
+    fun parseCallback(url: String, redirectUri: String, expectedState: String, expectedIssuer: String, requireIss: Boolean = false): String {
         if (!isRedirect(url, redirectUri)) throw OidcException("bad_redirect", "Not the sign-in redirect")
         val u = url.toHttpUrl()
         if (expectedState.isEmpty() || !constantTimeEquals(u.queryParameter("state") ?: "", expectedState)) {
             throw OidcException("state_mismatch", "The sign-in response does not match this request")
         }
         // RFC 9207: a provider that names itself must be the one we asked.
+        if (requireIss && "iss" !in u.queryParameterNames) throw OidcException("issuer_mismatch", "The sign-in response does not name its issuer")
         if ("iss" in u.queryParameterNames && !constantTimeEquals(u.queryParameter("iss") ?: "", expectedIssuer)) {
             throw OidcException("issuer_mismatch", "The sign-in response comes from another issuer")
         }
@@ -270,7 +274,10 @@ class OidcClient(
 
     private fun verifySignature(alg: String, jwk: JsonObject, signed: ByteArray, sig: ByteArray): Boolean = try {
         if (alg == "RS256") {
-            val key = KeyFactory.getInstance("RSA").generatePublic(RSAPublicKeySpec(bigInt(jwk["n"]), bigInt(jwk["e"])))
+            val modulus = bigInt(jwk["n"])
+            // A short modulus is forgeable; the provider's key set is trusted for who signs, not for how strongly.
+            if (modulus.bitLength() < MIN_RSA_BITS) throw IllegalArgumentException("weak key")
+            val key = KeyFactory.getInstance("RSA").generatePublic(RSAPublicKeySpec(modulus, bigInt(jwk["e"])))
             Signature.getInstance("SHA256withRSA").run { initVerify(key); update(signed); verify(sig) }
         } else {
             // A JWS ES256 signature is raw r||s; java.security wants it DER encoded.
@@ -313,6 +320,7 @@ class OidcClient(
         const val SCOPE = "openid profile email offline_access"
         const val TIMEOUT_MS = 10_000L
         const val MAX_AGE_MS = 24L * 60 * 60 * 1000
+        private const val MIN_RSA_BITS = 2048
         private const val MAX_BODY = 1L shl 20
         private val STD_ERROR = Regex("^[a-z_]{1,40}$")
         private val LOOPBACK = setOf("127.0.0.1", "localhost", "::1", "[::1]")

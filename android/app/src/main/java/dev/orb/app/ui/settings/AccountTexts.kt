@@ -19,8 +19,16 @@ object AccountTexts {
     const val OFFLINE = "Sin conexión: se vuelve a comprobar al reconectar."
     const val NOTE = "Solo identifica tu cuenta. Nada de lo que hace Orb en tu PC depende de ella."
 
+    const val APP_LINK_PENDING = "Este móvil aún no puede recibir la vuelta de la cuenta."
+
+    private const val MAX_SHOWN = 80
+    private val INVISIBLE = Regex("""[\p{Cf}\p{Cc}]""")
+
+    /** Provider text is shown plainly but bounded: no control or invisible formatting characters (bidi tricks), at most 80 characters. */
+    fun clean(text: String?): String? = text?.replace(INVISIBLE, "")?.trim()?.take(MAX_SHOWN)?.trim()?.takeIf { it.isNotEmpty() }
+
     fun subtitle(s: AccountStatus): String? = when (s.state) {
-        AccountState.SignedIn -> listOfNotNull(s.name?.takeIf { it.isNotBlank() }, s.email?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null }
+        AccountState.SignedIn -> listOfNotNull(clean(s.name), clean(s.email)).joinToString(" · ").ifEmpty { null }
         AccountState.SigningIn -> WAITING_HINT
         AccountState.Expired -> EXPIRED_HINT
         else -> SIGN_IN_HINT
@@ -43,6 +51,7 @@ object AccountTexts {
         "bad_signature", "bad_issuer", "bad_audience", "bad_claims", "token_expired" -> "No se pudo verificar la respuesta del servicio de cuentas."
         "bad_discovery", "bad_config" -> "El servicio de cuentas no está bien configurado."
         "no_refresh_token" -> "El servicio no permite mantener la sesión."
+        "app_link_unverified" -> APP_LINK_PENDING
         "storage", "storage_busy" -> "No se pudo guardar la sesión de forma segura. Vuelve a probar."
         "provider_error", "missing_code" -> "El servicio de cuentas rechazó el acceso."
         "cancelled", "busy", "signed_in" -> null

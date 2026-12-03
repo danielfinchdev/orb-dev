@@ -76,7 +76,7 @@ class FakeProvider : Dispatcher() {
     var refreshCounter = 0
 
     /** code -> (nonce, challenge) */
-    private val codes = ConcurrentHashMap<String, Pair<String, String>>()
+    private val codes = ConcurrentHashMap<String, Triple<String, String, String>>()
     val validRefresh: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     val issuer: String get() = "http://127.0.0.1:${server.port}"
@@ -96,7 +96,7 @@ class FakeProvider : Dispatcher() {
     }
 
     fun expectCode(code: String, nonce: String, challenge: String, refresh: String = "rt-0") {
-        codes[code] = nonce to challenge
+        codes[code] = Triple(nonce, challenge, refresh)
         validRefresh.add(refresh)
     }
 
@@ -163,11 +163,11 @@ class FakeProvider : Dispatcher() {
         if (f["client_id"] != CLIENT_ID) return json(mapOf("error" to "invalid_client"), 401)
         return when (f["grant_type"]) {
             "authorization_code" -> {
-                val (nonce, challenge) = codes.remove(f["code"]) ?: return json(mapOf("error" to "invalid_grant"), 400)
+                val (nonce, challenge, issuedRefresh) = codes.remove(f["code"]) ?: return json(mapOf("error" to "invalid_grant"), 400)
                 val verifier = f["code_verifier"] ?: ""
                 val ok = OidcClient.pkceChallenge(verifier) == challenge && f["redirect_uri"] == AccountConfig.REDIRECT_URI
                 if (!ok) return json(mapOf("error" to "invalid_grant"), 400)
-                json(mapOf("access_token" to "at", "token_type" to "Bearer", "id_token" to mint(defaultClaims(nonce) + claimOverrides), "refresh_token" to validRefresh.first()))
+                json(mapOf("access_token" to "at", "token_type" to "Bearer", "id_token" to mint(defaultClaims(nonce) + claimOverrides), "refresh_token" to issuedRefresh))
             }
             "refresh_token" -> {
                 val old = f["refresh_token"] ?: ""
