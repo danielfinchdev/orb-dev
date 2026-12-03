@@ -391,8 +391,19 @@ export function AgentChip({ catalog, agent, account, live, models, model, modelN
   const list = levelsFor(catalog, { agent, account, model });
   const current = levelNow(list, reasoning);
   const name = t(`reasoning.${current}`);
+  // the agent as the catalog knows it (without it, e.g. models named only in Ajustes, the plain list below)
+  const a = catalog?.find((x) => x.id === agent) ?? null;
+  const value = { agent, model, account };
+  const pick = (v) => onModel(v.model);
+  const [query, setQuery] = useState('');
+  const [more, setMore] = useState({});
+  const onMore = (id) => setMore((s) => ({ ...s, [id]: !s[id] }));
+  const input = useRef(null);
+  const narrow = isNarrow();
+  // Esc clears the box first and closes the menu the next time, as in BrainMenuContent.
+  const escape = (e) => { if (query) { e.preventDefault(); setQuery(''); input.current?.focus(); } };
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(o) => { if (!o) setQuery(''); }}>
       <BubbleTip title={t('brain.title')} text={t('brain.titleText')} side="top">
         <DropdownMenuTrigger asChild>
           <button type="button" disabled={disabled} aria-label={t('brain.title')} data-testid="session-model"
@@ -407,7 +418,8 @@ export function AgentChip({ catalog, agent, account, live, models, model, modelN
           </button>
         </DropdownMenuTrigger>
       </BubbleTip>
-      <DropdownMenuContent align="end" side="top" className="max-h-[70vh] w-[240px] overflow-y-auto" onCloseAutoFocus={(e) => e.preventDefault()} data-testid="reasoning-menu">
+      <DropdownMenuContent align="end" side="top" className={cn('max-h-[70vh] overflow-y-auto', a ? 'w-[min(22rem,calc(100vw-1.5rem))]' : 'w-[240px]')} onCloseAutoFocus={(e) => e.preventDefault()} onEscapeKeyDown={escape}
+        onOpenAutoFocus={(e) => { if (a && !narrow) { e.preventDefault(); input.current?.focus(); } }} data-testid="reasoning-menu">
         {mark && onAccount ? <>
           <DropdownMenuLabel>{t('acct.account')}</DropdownMenuLabel>
           <DropdownMenuItem onSelect={() => onAccount(AUTO)} data-testid="session-account-auto" data-selected={mark.auto || undefined}>
@@ -423,7 +435,15 @@ export function AgentChip({ catalog, agent, account, live, models, model, modelN
           ))}
           <DropdownMenuSeparator />
         </> : null}
-        {models.length ? <>
+        {a ? <>
+          {/* the agent's own models as in every selector: a search box, the main ones with «Más modelos», what each is for,
+              and a name typed by hand; the chat keeps its agent, so only its models are listed. */}
+          <DropdownMenuLabel>{t('session.model')}</DropdownMenuLabel>
+          <BrainSearch inputRef={input} query={query} onQuery={setQuery} />
+          {query.trim() ? <BrainResults catalog={[a]} value={value} onChange={pick} query={query} />
+            : <ModelList a={a} models={modelsFor(a, value, t)} value={value} onChange={pick} more={more} onMore={onMore} moreId={a.id} />}
+          <DropdownMenuSeparator />
+        </> : models.length ? <>
           <DropdownMenuLabel>{t('session.model')}</DropdownMenuLabel>
           {models.map((m) => (
             <DropdownMenuItem key={m.value} onSelect={() => onModel(m.value)} data-testid={`session-model-${m.value}`} data-selected={m.value === model || undefined}>
