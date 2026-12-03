@@ -23,6 +23,9 @@ const { throughStart, TEST_MASTER } = await import('../test/fixtures/e2e-flows.m
 
 const run = await launch();
 const { page } = run;
+// what breaks in the page is said, not only seen
+page.on('pageerror', (e) => console.log(`ERROR de la página: ${e.message}\n${(e.stack ?? '').split('\n').slice(1, 4).join('\n')}`));
+page.on('console', (m) => { if (m.type() === 'error') console.log(`consola: ${m.text().slice(0, 400)}`); });
 const shot = async (name) => { await wait(400); await page.screenshot({ path: path.join(out, `${name}.png`) }); console.log(`captura: ${name}.png`); };
 const call = (method, params = {}) => page.evaluate(([m, p]) => window.orb.call(m, p), [method, params]);
 try {
@@ -59,13 +62,17 @@ try {
   await call('master.lock', { reason: 'hand' });
   await wait(800);
   await shot('bloqueado');
-  await call('master.unlock', { password: TEST_MASTER });
-  await until(() => page.locator('[data-testid=html-frame]').count(), 'la página tras desbloquear', 30000);
+  // unlocked from its own screen, as a person does (the engine's answer alone does not close it)
+  await page.locator('[data-testid=master-locked] [data-testid=master-password] input, [data-testid=master-locked] input[data-testid=master-password]').first().fill(TEST_MASTER);
+  await page.locator('[data-testid=master-unlock]').click();
+  await page.locator('[data-testid=master-locked]').waitFor({ state: 'detached', timeout: 30000 });
+  const back = await until(() => page.locator('[data-testid=html-frame]').count(), 'la página tras desbloquear', 30000).then(() => true, () => false);
+  console.log(`la página tras desbloquear: ${back ? 'vuelve' : 'NO VUELVE'}`);
   await wait(800);
   await shot('pagina-tras-bloqueo');
 
   // the model selector of the chat, open
-  await page.locator('[data-testid=brain-picker]').first().click();
+  await page.locator('[data-testid=session-model]').first().click();
   await shot('selector-modelo');
   await page.keyboard.press('Escape');
 
@@ -74,11 +81,11 @@ try {
   await until(() => page.locator('[data-testid=generated-image]').count(), 'la imagen del agente', 30000);
   await wait(800);
   await shot('imagen-en-chat');
-  await page.locator('[data-testid=generated-image]').first().click();
-  await page.locator('[data-testid=image-canvas]').waitFor();
+  await page.locator('[data-testid=generated-image] button').first().click();
+  const opened = await page.locator('[data-testid=image-editor]').waitFor({ timeout: 8000 }).then(() => true, () => false);
+  console.log(`la ventana de la imagen: ${opened ? 'se abre' : 'NO SE ABRE'}`);
   await shot('imagen-ventana');
-  await page.keyboard.press('Escape');
-  await page.locator('[data-testid=image-canvas]').waitFor({ state: 'detached' });
+  if (opened) { await page.keyboard.press('Escape'); await page.locator('[data-testid=image-editor]').waitFor({ state: 'detached' }); }
 
   // the working mark while the agent works (DUERME: 30 s, stopped right after the picture)
   await call('sessions.send', { id: chat.id, text: 'DUERME' });
