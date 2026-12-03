@@ -143,7 +143,8 @@ try {
       try {
         const t0 = Date.now();
         const ids = (statuses.find((a) => a.id === agent)?.models ?? []).map((m) => (typeof m === 'string' ? m : m.id ?? m.value));
-        const model = agent === 'claude' ? 'haiku' : ids.find((m) => /mini/i.test(String(m)));
+        // the cheapest model of each agent; Codex names its light family differently in each generation
+        const model = agent === 'claude' ? 'haiku' : process.env.ORB_REAL_CODEX_MODEL || ids.find((m) => /mini|nano|luna/i.test(String(m)));
         const file = 'numeros-' + agent + '.txt';
         const s = await call('sessions.create', { agent, project: 'prueba-real', ...(model ? { model } : {}), permission: 'editar', title: 'Copia ' + agent });
         const idle = async (what) => { await page.waitForTimeout(3000); await until(async () => (await call('sessions.list')).find((x) => x.id === s.id)?.status === 'idle', what, 240000); };
