@@ -106,6 +106,8 @@ try {
   }
 
   // a narrow window and one as narrow as a phone: the chat and the «Modo» menu (a sheet from the bottom on the phone)
+  // the one notice that Automatic is on lasts 20 s and would cover the message box of a phone-wide window
+  for (const x of await page.locator('[data-sonner-toast] [data-close-button]').all()) await x.click().catch(() => {});
   for (const [name, width] of [['estrecha', 760], ['como-movil', 400]]) {
     await page.setViewportSize({ width, height: 820 });
     await wait(600);
