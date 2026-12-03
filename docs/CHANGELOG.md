@@ -1,15 +1,46 @@
 ## Download
 
-### [Descargar para Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.16/Orb-3.8.16-instalador.exe)
+### [Descargar para Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.18/Orb-3.8.18-instalador.exe)
 
-`Orb-3.8.16-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
+`Orb-3.8.18-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
 It needs Microsoft Edge WebView2, which Windows 11 and an up-to-date Windows 10 already have (if it is missing, the
 installer gets it). Since it isn't signed yet, SmartScreen warns you the first time: "More info" → "Run anyway".
 
-### [Descargar para Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.16/Orb-3.8.16-android.apk)
+### [Descargar para Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.18/Orb-3.8.18-android.apk)
 
-`Orb-3.8.16-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
+`Orb-3.8.18-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
 the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](docs/ANDROID.md).
+
+## What's new in 3.8.18
+
+### Added
+
+- Permission modes: a single "Mode" menu under the message box with Automatic, Accept edits, Manual and Plan, and Skip permissions apart (master password, this PC only). Each mode says what it does with the agent of the chat. Claude Code and Codex now run in their own modes (Claude's automatic classifier; Codex's sandbox, with its automatic reviewer in Automatic) instead of asking Orb's guard about every command, and Orb keeps two fixed limits on top in every mode: its own core folder and publishing.
+- `git push` is stopped by git itself inside an agent's environment, also from a script, unless your own message asks to publish; other publishing commands (`gh`, `npm publish`, `docker push`…) ask first.
+- Chats without a project have the same modes as chats in a project and work in a folder of their own (`sin-proyecto/<chat>` in the workspace) instead of being read-only.
+- The model selector has a search box at the top, shows the main models first with "More models", takes a model typed by hand, and describes each model from what its agent declares (also in a direct chat's model menu); the model guide no longer recommends the same model for everything.
+- A picture opens in a full-window viewer with zoom, pan and a zone you can drag, and can be saved on this PC; a capture or a marked zone can be sent to the agent.
+- Four original working marks (orbit, ink, orb and quill), picked per turn, replace the spinner while an agent works; they stand still when the system asks for less motion.
+- Android: the direct chat has a "Mode" sheet with the four modes a phone may choose; in the phone's browser and in a window as narrow as a phone the "Mode" menu rises from the bottom edge too.
+
+### Changed
+
+- The levels are renamed after the modes: "Auto" is Automatic, "Preguntar" is Accept edits, "Preguntar todo" is Manual and "Acceso total" is Skip permissions. Settings › Agents chooses the mode new chats start in among the four.
+- An agent process serves one permission mode: changing the mode of a chat starts its agent again on the next message (the conversation goes on). While a turn runs, Claude follows the change at once and Codex stops the turn if the new mode allows less.
+- The little browser window hides by itself once the turn is over, unless you opened it after the end.
+- OpenCode is started told to ask Orb before each tool, whatever a project's `opencode.json` says, so "read-only" and the asking modes hold with it.
+- A verification task can read the tasks it verifies and the ones it depends on.
+
+### Fixed
+
+- The HTML page an agent shows in a chat was cut off with empty space under it, and cut in two when folded: its height was halved twice. It now reaches the message box and folds whole.
+- The pages an agent showed were lost when Orb locked or was started again, while the chat still said it showed them: they are kept with their chat and come back, with internet off.
+- Codex in a read-only chat could not read any file, and a command Orb refused was stored as if it had run; a refused command is now an error with its reason.
+- A Codex turn that had just started could miss a stop asked for in its first moments.
+- An older phone app switching to "Preguntar" no longer makes the PC stricter than its switch says.
+- A card asked by one of Orb's fixed limits (publishing) no longer offers "Allow always here", on the PC, the phone and the Android app: it asks every time, so "always" only ever meant this once.
+- A folder closed to an agent whose name has brackets is denied by a pattern that matches it, and when Codex's list of closed folders would not fit Windows' command line it goes straight to Orb's guard instead of failing to start first.
+- In a narrow window the title of a chat keeps its project in sight instead of cutting it to nothing.
 
 ## What's new in 3.8.17
 
