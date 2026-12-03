@@ -104,7 +104,6 @@ export { IMAGE_NAME };
 // A file name from the phone made safe to show and to log: no folders or drives, no characters Windows refuses, no
 // reserved device names, no invisible or direction-changing characters, bounded length. Never used to build a path.
 const RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
-// eslint-disable-next-line no-control-regex
 const BAD_CHARS = /[\x00-\x1f\x7f-\x9f<>:"|?*\\/]/g;
 const INVISIBLE = /[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g;
 export function sanitizeUploadName(name, fallback = 'archivo') {
@@ -140,7 +139,6 @@ export function sniffUpload(b, hint = '') {
   if (b.subarray(0, 5).toString('latin1') === '%PDF-') return 'pdf';
   let text;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return null; }
-  // eslint-disable-next-line no-control-regex
   if (/[\x00-\x08\x0b\x0e-\x1f\x7f]/.test(text)) return null;
   const head = text.replace(/^﻿/, '').trimStart();
   if (/^(#!|<)/.test(head)) return null;
