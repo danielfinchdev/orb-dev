@@ -2,23 +2,16 @@ package dev.orb.app.ui.chats
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -31,34 +24,6 @@ import dev.orb.app.ui.kit.OrbSubtitle
 import dev.orb.app.ui.kit.OrbSwipeAction
 import dev.orb.app.ui.kit.OrbSwipeRow
 import dev.orb.app.ui.kit.OrbUnread
-import dev.orb.app.ui.kit.ProjectDot
-import dev.orb.app.ui.kit.ProjectDotSize
-
-/** The mark of a chat: its agent for a direct chat, Orbe otherwise, with the project's dot at the corner (used by the sheets). */
-@Composable
-fun ChatAvatar(row: ChatRow, modifier: Modifier = Modifier) {
-    Box(modifier.size(24.dp), contentAlignment = Alignment.TopCenter) {
-        AgentMark(if (row.direct) row.agent ?: "acp" else "orbe", Modifier.align(Alignment.Center), size = 20.dp)
-        if (row.project != null) {
-            ProjectDot(row.project, Modifier.align(Alignment.BottomEnd), ProjectDotSize.Small)
-        }
-    }
-}
-
-// Orbe has no picture in the app: a soft orb in the primary colour.
-@Composable
-internal fun OrbeCircle() {
-    val primary = MaterialTheme.colorScheme.primary
-    val soft = MaterialTheme.colorScheme.primaryContainer
-    Box(
-        Modifier.size(40.dp).clip(CircleShape).background(soft).drawBehind {
-            drawCircle(
-                Brush.radialGradient(listOf(primary.copy(alpha = 0.95f), primary.copy(alpha = 0.55f)), center = Offset(size.width * 0.38f, size.height * 0.34f), radius = size.width * 0.5f),
-                radius = size.minDimension * 0.30f,
-            )
-        },
-    )
-}
 
 /** What the second line of a row says, decided from what the PC reported; nothing is made up. */
 internal sealed interface RowLine {

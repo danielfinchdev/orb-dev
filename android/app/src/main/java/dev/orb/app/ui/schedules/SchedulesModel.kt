@@ -11,9 +11,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 
-/** The frequencies the PC accepts, in the order the form offers them. */
-val ScheduleEvery = listOf("daily", "weekly", "monthly", "every_hours", "hourly", "once")
-
 @Immutable
 data class ScheduleItem(
     val id: Long,
