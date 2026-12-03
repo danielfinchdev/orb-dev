@@ -54,8 +54,9 @@ export function keyRepeater({ delay = 150, every = 45 } = {}) {
 // The visual theme in use: html[data-skin] (predeterminado | cristal | orb | vaporwave | candy | retro) and html.dark.
 export const skin = () => document.documentElement.dataset.skin || 'predeterminado';
 export const isDark = () => document.documentElement.classList.contains('dark');
-// Less motion: only when the system asks for it. No theme turns the games' motion off.
-export const reducedMotion = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+// Less motion: the system asks for it, or «Movimiento: mínimo» is set. No theme turns the games' motion off.
+import { reducedMotion } from '../lib/motion.js';
+export { reducedMotion };
 
 // The colours of the visual theme in use, for the canvas (read at most every 250 ms: getComputedStyle is not free).
 let cache = null; let cacheAt = 0; let cacheKey = '';

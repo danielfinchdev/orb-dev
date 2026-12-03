@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button.jsx';
 import { call, act, useStore } from '@/lib/store.js';
 import { notify } from '@/lib/notify.js';
 import { quiet } from '@/lib/quiet.js';
+import { scrollBehavior } from '@/lib/motion.js';
 import { useT } from '@/lib/i18n.js';
 
 const MAX_NOTES = 4000;
@@ -57,7 +58,7 @@ export function PinnedList({ conversation, assistant, you }) {
   if (!list.length) return null;
   const goTo = (id) => {
     const el = document.getElementById(`msg-${id}`);
-    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); else notify({ title: t('pins.notLoaded'), tone: 'info' }, { record: false });
+    if (el) el.scrollIntoView({ block: 'center', behavior: scrollBehavior() }); else notify({ title: t('pins.notLoaded'), tone: 'info' }, { record: false });
   };
   const unpin = async (id) => { if ((await act(call('chat.pin', { conversation, id, pinned: false }))) !== undefined) setList((l) => l.filter((x) => x.id !== id)); };
   return (

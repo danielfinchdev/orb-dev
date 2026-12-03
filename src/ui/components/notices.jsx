@@ -67,7 +67,7 @@ export function Notices() {
   const ok = notice.level === 'ok';
   return (
     <div key={notice.key} className="pointer-events-none fixed right-4 bottom-32 z-50 flex items-end gap-1" data-testid="robot-notice">
-      <div className={cn('bg-card text-card-foreground animate-in fade-in-0 slide-in-from-right-4 pointer-events-auto relative mb-10 max-w-64 rounded-2xl border px-3.5 py-2.5 shadow-xl duration-500', ok ? 'border-success/40' : 'border-warning/50')}>
+      <div className={cn('bg-card text-card-foreground animate-in fade-in-0 slide-in-from-right-4 pointer-events-auto relative mb-10 max-w-64 rounded-2xl border px-3.5 py-2.5 shadow-xl duration-300', ok ? 'border-success/40' : 'border-warning/50')}>
         <button className="text-muted-foreground hover:text-foreground absolute top-2 right-2 cursor-pointer rounded p-0.5" onClick={close} aria-label={t('brain.close')}><X className="size-3.5" /></button>
         <div className="flex items-center gap-2 pr-5 text-body font-medium">
           {ok ? <CircleCheck className="text-success size-4.5" /> : <TriangleAlert className="text-warning-ink size-4.5" />}{notice.title}
@@ -76,7 +76,7 @@ export function Notices() {
         <Button size="xs" variant={ok ? 'soft' : 'default'} className="mt-2" onClick={() => { go(notice.go); close(); }}>{t('notice.open')}</Button>
         <span className="bg-card absolute -right-1.5 bottom-6 size-3 rotate-45 border-t border-r" aria-hidden="true" />
       </div>
-      <div className="animate-in fade-in-0 slide-in-from-bottom-8 pointer-events-auto duration-700">
+      <div className="animate-in fade-in-0 slide-in-from-bottom-8 pointer-events-auto duration-[400ms]">
         <button className="cursor-pointer drop-shadow-xl" onClick={() => { go(notice.go); close(); }} aria-label={notice.title}>
           <Robot size={92} mood={ok ? 'happy' : 'worried'} gesture={ok ? 'hop' : undefined} live />
         </button>

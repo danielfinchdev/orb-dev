@@ -166,7 +166,7 @@ export function GamesDialog() {
                 const Icon = ICONS[x.id]; const n = best(x.id, level);
                 return (
                   <button key={x.id} onClick={() => start(x.id)} data-testid={`game-${x.id}`}
-                    className="bg-card border-border hover:bg-accent focus-visible:outline-ring rounded-card flex cursor-pointer flex-col items-start gap-1 border p-2.5 text-left transition-[background-color,transform] duration-200 outline-none hover:-translate-y-0.5 focus-visible:outline-2">
+                    className="bg-card border-border hover:bg-accent focus-visible:outline-ring rounded-card flex cursor-pointer flex-col items-start gap-1 border p-2.5 text-left transition-[background-color,translate] duration-200 ease-out outline-none hover:-translate-y-0.5 motion-reduce:hover:translate-y-0 focus-visible:outline-2">
                     <span className="bg-primary-soft text-primary-text relative grid h-18 w-full place-items-center rounded-ctl"><Icon className="size-6" />{n > 0 ? <Badge className="absolute top-1.5 right-1.5 tabular-nums">{n}</Badge> : null}</span>
                     <b className="text-control leading-[1.45] font-medium">{t(`games.${x.id}`)}</b>
                     <span className="text-muted-foreground text-caption leading-[1.45]">{t('games.record', { n })}</span>

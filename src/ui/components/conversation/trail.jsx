@@ -2,6 +2,7 @@
 // It reads the transcript's DOM instead of its data, and pointer/scroll effects are written straight to the
 // ticks, so the transcript never re-renders because of it.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { reducedMotion } from '@/lib/motion.js';
 import { useT } from '@/lib/i18n.js';
 import { cardTop, collapse, gutterFits, magnify, nearestIndex, readingIndex, tickCenter, TICK_PITCH, TICK_REST } from '@/lib/trail.js';
 
@@ -19,7 +20,6 @@ function bodyText(article, max) {
   return collapse(out, max);
 }
 
-const reducedMotion = () => document.documentElement.dataset.motion === 'minima' || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 // Gives a view one stable ref callback that feeds the auto-scroll hook and also exposes the node to the trail.
 export function useTrailScroll(scroll) {

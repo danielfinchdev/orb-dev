@@ -152,7 +152,7 @@ export default function Chess({ level, onScore, onOver, paused }) {
                   !end && g.turn === 'w' && !thinking && 'hover:brightness-105')}>
                 {(i & 7) === 0 ? <span className={cn('pointer-events-none absolute top-0.5 left-1 text-micro font-bold', dark ? 'text-[#f7ecd8]/85' : 'text-[#6b4f36]/75')}>{8 - (i >> 3)}</span> : null}
                 {i >= 56 ? <span className={cn('pointer-events-none absolute right-1 bottom-px text-micro font-bold', dark ? 'text-[#f7ecd8]/85' : 'text-[#6b4f36]/75')}>{FILES[i & 7]}</span> : null}
-                {p && !hidden ? <Piece code={p} size={SQ} className={cn('drop-shadow-[0_2px_2px_rgb(60_30_10/0.35)]', pick === i && '-translate-y-1 scale-110 drop-shadow-[0_5px_5px_rgb(60_30_10/0.4)]')} style={{ transition: 'transform 120ms, filter 120ms' }} /> : null}
+                {p && !hidden ? <Piece code={p} size={SQ} className={cn('drop-shadow-[0_2px_2px_rgb(60_30_10/0.35)]', pick === i && '-translate-y-1 scale-110 drop-shadow-[0_5px_5px_rgb(60_30_10/0.4)]')} style={{ transition: 'translate 120ms var(--ease-out), scale 120ms var(--ease-out), filter 120ms' }} /> : null}
                 {target ? <span className={cn('pointer-events-none absolute rounded-full', p ? 'inset-[2px] border-[5px] border-[rgb(60_30_10/0.3)]' : 'size-4 bg-[rgb(60_30_10/0.3)] shadow-[inset_0_0_0_2px_rgb(255_255_255/0.25)]')} /> : null}
               </button>
             );

@@ -13,6 +13,7 @@ import { useTurns } from '@/lib/turn-data.js';
 import { useT } from '@/lib/i18n.js';
 import { addComment, removeComment, useComments } from '@/lib/turn-comments.js';
 import { cn } from '@/lib/utils.js';
+import { scrollBehavior } from '@/lib/motion.js';
 
 const ICON = { A: FilePlus2, D: FileMinus2 };
 const TONE = { A: 'text-success', D: 'text-destructive' };
@@ -96,7 +97,7 @@ export function TurnChanges({ session, turn, turnAt }) {
     const middle = scroller ? scroller.getBoundingClientRect().top + scroller.clientHeight / 2 : 0;
     const at = (r) => r.getBoundingClientRect().top;
     const target = dir > 0 ? rows.find((r) => at(r) > middle + 12) : [...rows].reverse().find((r) => at(r) < middle - 12);
-    if (target) { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+    if (target) { target.scrollIntoView({ block: 'center', behavior: scrollBehavior() }); return; }
     const { files: list, path } = latest.current;
     const next = list[list.findIndex((f) => f.path === path) + dir];
     if (next) { setPick(next.path); setSeek({ dir }); }
@@ -107,7 +108,7 @@ export function TurnChanges({ session, turn, turnAt }) {
     let frame = 0; let tries = 0;
     const look = () => {
       const rows = starts();
-      if (rows.length) { (seek.dir > 0 ? rows[0] : rows.at(-1)).scrollIntoView({ block: 'center', behavior: 'smooth' }); setSeek(null); return; }
+      if (rows.length) { (seek.dir > 0 ? rows[0] : rows.at(-1)).scrollIntoView({ block: 'center', behavior: scrollBehavior() }); setSeek(null); return; }
       if (shown && tries++ < 10) { frame = requestAnimationFrame(look); return; }
       // nothing to walk through here (binary, too big, no text): on to the next file
       const list = latest.current.files; const i = list.findIndex((f) => f.path === current.path) + seek.dir;
@@ -120,7 +121,7 @@ export function TurnChanges({ session, turn, turnAt }) {
   useEffect(() => {
     if (!reveal || !data) return undefined;
     if (current?.path !== reveal.path) { if (!files.some((f) => f.path === reveal.path)) setReveal(null); return undefined; }
-    const frame = requestAnimationFrame(() => { box.current?.querySelector(`[data-comment="${reveal.key}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); setReveal(null); });
+    const frame = requestAnimationFrame(() => { box.current?.querySelector(`[data-comment="${reveal.key}"]`)?.scrollIntoView({ block: 'center', behavior: scrollBehavior() }); setReveal(null); });
     return () => cancelAnimationFrame(frame);
   }, [reveal, data, current?.path]); // eslint-disable-line react-hooks/exhaustive-deps
   const show = (c) => {

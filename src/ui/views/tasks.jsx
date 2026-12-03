@@ -542,7 +542,7 @@ function TaskRow({ t, live, selected, onOpen, busy, run, reviewer }) {
     <div className="prog shrink-0" title={live.percent != null ? `${live.percent} %` : tr('tasks.progress.steps', { n: live.steps })}>
       <div className="bg-muted relative h-1.5 w-[84px] overflow-hidden rounded-full" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={live.percent ?? undefined}>
         {live.percent != null
-          ? <div className={cn('h-full rounded-full transition-[width] duration-700', quiet ? 'bg-warning' : 'bg-primary-text')} style={{ width: `${Math.max(3, live.percent)}%` }} />
+          ? <div className={cn('h-full rounded-full transition-[width] duration-300 ease-out', quiet ? 'bg-warning' : 'bg-primary-text')} style={{ width: `${Math.max(3, live.percent)}%` }} />
           : <div className={cn('absolute inset-y-0 left-0 w-1/3 rounded-full animate-[orb-indeterminate_1.6s_ease-in-out_infinite]', quiet ? 'bg-warning' : 'bg-primary-text')} />}
       </div>
     </div>

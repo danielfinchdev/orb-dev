@@ -176,7 +176,7 @@ export function Prepare({ name, onDone, onAgents = null }) {
       <WizardCard kick={t('setup.kick', { n: 5 })}>
         <div className="flex items-center gap-4">
           <StartMark icon={icon} mood={running ? 'thinking' : finished ? 'happy' : progress?.interrupted ? 'worried' : 'hello'} title={name} />
-          <WizardTitle key={running ? n : title} className="animate-in fade-in slide-in-from-bottom-1 duration-500" aria-live="polite" data-testid="prepare-title">{title}</WizardTitle>
+          <WizardTitle key={running ? n : title} className="animate-in fade-in slide-in-from-bottom-1 duration-300" aria-live="polite" data-testid="prepare-title">{title}</WizardTitle>
         </div>
         <WizardText>{t(desc)}</WizardText>
         {progress?.steps.length && (running || (finished && failed)) ? <InstallCard progress={progress} /> : null}

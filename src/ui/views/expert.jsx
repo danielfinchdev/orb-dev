@@ -264,7 +264,7 @@ function Bar({ label, value, max, detail }) {
   return (
     <div className="flex flex-col gap-1 text-caption">
       <div className="text-muted-foreground flex items-center justify-between gap-2"><span className="min-w-0 truncate">{label}</span><span className="shrink-0">{detail ?? `${pct}%`}</span></div>
-      <div className="bg-muted h-1.5 overflow-hidden rounded-full"><div className={cn('h-full rounded-full transition-all', pct > 85 ? 'bg-destructive' : pct > 65 ? 'bg-warning' : 'bg-primary-text')} style={{ width: `${pct}%` }} /></div>
+      <div className="bg-muted h-1.5 overflow-hidden rounded-full"><div className={cn('h-full rounded-full transition-[width,background-color] duration-300 ease-out', pct > 85 ? 'bg-destructive' : pct > 65 ? 'bg-warning' : 'bg-primary-text')} style={{ width: `${pct}%` }} /></div>
     </div>
   );
 }
