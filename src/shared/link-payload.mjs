@@ -105,9 +105,6 @@ export function passwordPageOk({ protocol, hostname } = {}, { app = false } = {}
 // The secret both sides derive the pairing key from (src/ui/lib/web-bridge.js on the phone, src/engine/transport/remote.mjs on the
 // PC): the QR's code as is, the short one marked.
 export const pairingSecret = (p) => (p.via === 'code' ? `corto:${normalCode(p.code)}` : p.code);
-// A link made with a one-use code (no master password) is the QR's «link» way, or an 8-character code the PC says is one
-// (GET /api/hello: short 4, with the code's salt).
-export const passwordFree = (p) => p?.via === 'link' || p?.via === 'linkcode';
 
 // Which window.orb the page gets: the desktop app's (Tauri's bridge, already there), the Android app (Tauri's Android
 // build: app-bridge.js) or the browser's.

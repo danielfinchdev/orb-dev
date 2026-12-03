@@ -13,9 +13,7 @@ const MAX_PROJECTS = 100;
 const KEEP_MS = 5_000;
 const MAX_KEPT = 200;
 const kept = new Map();
-let clock = () => Date.now();
-// Tests move the clock instead of waiting; null puts the real one back.
-export const setStatusClock = (fn) => { clock = typeof fn === 'function' ? fn : () => Date.now(); };
+const clock = () => Date.now();
 export const forgetStatuses = () => kept.clear();
 
 // `## main...origin/main [ahead 1]`, `## main`, `## HEAD (no branch)`, `## No commits yet on main`, `## Initial commit on main`.

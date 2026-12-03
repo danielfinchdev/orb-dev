@@ -11,8 +11,6 @@ import { oneLine } from '../../shared/text.mjs';
 import { cooldownUntil } from '../../domain/usage/budget.mjs';
 import { accounts, accountLabel } from '../../domain/usage/accounts.mjs';
 
-export const NOTICE_KINDS = ['done', 'held', 'update', 'limit'];
-
 const say = (key, vars) => tr(`msg.notice.${key}`, vars);
 
 // A text written by an agent or a rule goes out as one short line with no secret and no absolute path.
