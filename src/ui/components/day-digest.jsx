@@ -9,16 +9,26 @@ import { useT } from '@/lib/i18n.js';
 import { digestLines } from '@/lib/day-digest.js';
 import { cn } from '@/lib/utils.js';
 
+// The last digest that was due: a card that mounts again (tab switch, startup prefetch) starts from it, so it is
+// there on the first paint instead of being inserted above the list when the answer arrives.
+let known = null;
+const ask = () => call('inbox.digest', {}).then((r) => (r?.due && !r.empty ? r : null)).catch(() => null);
+// Started with the startup data (main.jsx); the wait is capped so a slow digest never holds the first paint.
+export function prefetchDigest(waitMs = 250) {
+  const asked = ask().then((r) => { if (r) known = r; });
+  return Promise.race([asked, new Promise((resolve) => setTimeout(resolve, waitMs))]);
+}
+
 export function DayDigestCard({ phone = false }) {
   const t = useT();
-  const [d, setD] = useState(null);
+  const [d, setD] = useState(known);
   useEffect(() => {
     let live = true;
-    call('inbox.digest', {}).then((r) => { if (live && r?.due && !r.empty) setD(r); }).catch(quiet);
+    ask().then((r) => { if (r) known = r; if (live && r) setD(r); }).catch(quiet);
     return () => { live = false; };
   }, []);
   if (!d) return null;
-  const close = () => { setD(null); call('inbox.digestSeen', {}).catch(quiet); };
+  const close = () => { known = null; setD(null); call('inbox.digestSeen', {}).catch(quiet); };
   const lines = digestLines(d, t);
   return (
     <section className={cn('bg-card relative border', phone ? 'mx-2 mt-2 rounded-xl px-3 py-2.5' : 'mx-0.5 mt-1 mb-1.5 flex gap-2 rounded-card px-2.5 py-2 text-caption')} aria-label={t('orbchats.digestTitle')} data-testid="day-digest">

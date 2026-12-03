@@ -88,6 +88,8 @@ html[data-capturing] :is([data-slot="dialog-overlay"], [data-testid="settings-di
 .lazy-lines { --spacing: calc(0.25rem * var(--app-density)); }
 .lazy-lines > :nth-last-child(n+13) { content-visibility: auto; contain-intrinsic-size: auto 120px; overflow-clip-margin: 16px; }
 .lazy-row { content-visibility: auto; contain-intrinsic-size: auto 56px; overflow-clip-margin: 8px; }
+/* A phone row is the 46 px avatar row (66 px), so the groups do not resize as rows are drawn the first time. */
+@media (max-width: 767px) { .lazy-row { contain-intrinsic-size: auto 66px; } }
 /* A screen whose file is still on its way (main.jsx › Loading): the spinner only after a moment, never a flash. */
 .screen-loading { animation: screen-loading-in var(--dur-base) ease .4s both; }
 @keyframes screen-loading-in { from { opacity: 0; } to { opacity: 1; } }

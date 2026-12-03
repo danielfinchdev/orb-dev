@@ -28,3 +28,28 @@ test('render: the context meter never wraps its percentage', () => {
 test('render: the project branch chip truncates with its full name as title', () => {
   assert.match(projectPage, /<code className=\{cn\(code, 'max-w-full truncate'\)\} title=\{info\.branch\}>\{info\.branch\}<\/code>/);
 });
+
+const css = read('src/ui/app.css');
+const tabs = read('src/ui/components/mobile-tabs.jsx');
+const digest = read('src/ui/components/day-digest.jsx');
+const main = read('src/ui/main.jsx');
+
+test('shift: phone rows reserve their real height before they are drawn', () => {
+  assert.match(css, /@media \(max-width: 767px\) \{ \.lazy-row \{ contain-intrinsic-size: auto 66px; \} \}/);
+});
+
+test('shift: the context meter keeps a stable width for 1 to 3 digits', () => {
+  assert.match(meter, /<span className="min-w-\[4\.5ch\] text-right">\{pct\} %<\/span>/);
+});
+
+test('shift: the tab badge has its pill width from the first paint', () => {
+  assert.match(tabs, /min-w-5 rounded-full px-1 text-center/);
+});
+
+test('shift: the day digest is requested with the startup data and seeds the card', () => {
+  assert.match(main, /await Promise\.all\(\[refresh\(\), prefetchDigest\(\)\]\)/);
+  assert.match(digest, /useState\(known\)/);
+  assert.match(digest, /Promise\.race\(\[asked, new Promise/);
+  assert.match(digest, /const close = \(\) => \{ known = null;/);
+  assert.match(digest, /ask\(\)\.then\(\(r\) => \{ if \(r\) known = r; if \(live && r\) setD\(r\);/);
+});

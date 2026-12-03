@@ -13,6 +13,7 @@ import { Menu, Smartphone, ScanLine, Link2, RotateCw, RefreshCw, FolderOpen, Fol
 import { Button } from '@/components/ui/button.jsx';
 import { BusyLabel, Field, Input, Textarea, Spinner } from '@/components/ui/basic.jsx';
 import { MobileTabs, MoreView } from '@/components/mobile-tabs.jsx';
+import { prefetchDigest } from '@/components/day-digest.jsx';
 import { TooltipProvider, Checkbox } from '@/components/ui/overlay.jsx';
 import { DialogHost, confirm, form } from '@/components/dialogs.jsx';
 import { askNewSecret } from '@/components/new-secret.jsx';
@@ -318,7 +319,8 @@ function AppRoot() {
             else if (start.phase === 'setup') setResume(start.data);
             return alive && setPhase(start.phase);
           }
-          await refresh();
+          // the day's digest travels with the startup data, so its card is in the first paint of the chat list
+          await Promise.all([refresh(), prefetchDigest()]);
           // the saved route only if it still exists (lib/phone-nav.js › restoreRoute): the phone opens on its chat
           // list unless it was left in a chat that is still there or on one of its tabs; a broken one is forgotten.
           let saved = null; try { saved = JSON.parse(localStorage.getItem('orb.route') || 'null'); } catch { /* broken: home */ }
