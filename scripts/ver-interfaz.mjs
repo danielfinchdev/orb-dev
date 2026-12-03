@@ -30,6 +30,17 @@ const shot = async (name) => { await wait(400); await page.screenshot({ path: pa
 const call = (method, params = {}) => page.evaluate(([m, p]) => window.orb.call(m, p), [method, params]);
 try {
   await throughStart(page);
+  // the one notice that Automatic is on (3 s after the start): held in a phone-wide window, shown once there is room
+  const full = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  await page.setViewportSize({ width: 400, height: 820 });
+  await wait(6000);
+  const held = !(await page.locator('[data-sonner-toast]').count());
+  console.log(`el aviso de Automático en la ventana de móvil: ${held ? 'espera' : 'SALE ENCIMA'}`);
+  await shot('aviso-retenido-movil');
+  await page.setViewportSize(full);
+  const shown = await until(() => page.locator('[data-sonner-toast]').count(), 'el aviso con sitio', 10000).then(() => true, () => false);
+  console.log(`el aviso de Automático con sitio: ${shown ? 'sale' : 'NO SALE'}`);
+  await shot('aviso-con-sitio');
   // a direct chat without a project: it starts in the mode of new chats and has the whole menu
   const chat = await call('sessions.create', { agent: 'claude', title: 'Justificante' });
   console.log(`chat sin proyecto: permiso ${chat.permission}, carpeta ${chat.cwd}`);
@@ -115,16 +126,6 @@ try {
     const button = page.locator('[data-testid=session-permission-more]:visible');
     if (await button.count()) { await button.first().click(); await shot(`ventana-${name}-modo`); await page.keyboard.press('Escape'); }
   }
-  // the one notice that Automatic is on, shown again: held in the phone-wide window, shown once there is room
-  await call('config.save', { patch: { ui: { autoNoticed: false } } });
-  await wait(6000);
-  const held = !(await page.locator('[data-sonner-toast]').count());
-  console.log(`el aviso de Automático en la ventana de móvil: ${held ? 'espera' : 'SALE ENCIMA'}`);
-  await shot('aviso-retenido-movil');
-  await page.setViewportSize({ width: 1200, height: 820 });
-  const shown = await until(() => page.locator('[data-sonner-toast]').count(), 'el aviso con sitio', 10000).then(() => true, () => false);
-  console.log(`el aviso de Automático con sitio: ${shown ? 'sale' : 'NO SALE'}`);
-  await shot('aviso-con-sitio');
   fs.rmSync(page1, { force: true });
   await wait(Number(arg('keep', 0)) * 1000);
 } finally { await quit(run); }
