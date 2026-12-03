@@ -68,7 +68,7 @@ test('permission level: only «Lo seguro» and «Preguntar todo», never drawn o
   assert.match(view, /\{bridge\.mobile \? null : \(\s*<div[^>]*data-testid="schedule-permissions"/);
   assert.match(view, /data-testid="schedule-permission"/);
   assert.match(view, /\{ value: 'auto', label: tr\('schedules\.perm\.auto', \{ level \}\) \}, \{ value: 'preguntar'/);
-  assert.match(view, /session\.askMode' : 'session\.autoMode'/, 'the label names the real level of Ajustes');
+  assert.match(view, /PERMISSION\[app\?\.config\?\.permissions\?\.mode === 'preguntar' \? 'editar' : 'auto'\]/, 'the label names the real level of Ajustes');
   assert.match(es, /'schedules\.perm\.auto': 'Como en Ajustes \(\{level\}\)'/);
   assert.match(en, /'schedules\.perm\.auto': 'As in Settings \(\{level\}\)'/);
   assert.match(view, /app\?\.approvalWaitMinutes/, 'the wait comes from the engine (rail paused = no limit)');

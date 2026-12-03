@@ -91,8 +91,9 @@ test('handoff: the permission is kept, never raised; «total» is not given to a
   const out = sessions.handoff(total.id, { agent: 'codex' });
   assert.notEqual(out.permission, 'total');
   assert.ok(['leer', 'probar', 'editar', 'preguntar', 'auto'].includes(out.permission));
+  // a chat without a project that never had another level falls to the mode new chats start in, never to read-only
   const free = sessions.create({ agent: 'claude', cwd: project.path, title: 'sin proyecto', permission: 'total' });
-  assert.equal(sessions.handoff(free.id, { agent: 'codex' }).permission, 'leer');
+  assert.equal(sessions.handoff(free.id, { agent: 'codex' }).permission, 'auto');
 });
 
 test('handoff: refused while a turn runs or a permission waits; same agent and tasks are refused', async () => {
