@@ -191,6 +191,10 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     put: (p) => board.settingJson(`htmlpage:${p.id}`, { id: p.id, session: p.session, title: p.title, html: p.html, choices: p.choices, createdAt: p.createdAt }),
     drop: (id) => board.settingJson(`htmlpage:${id}`, null)
   } });
+  // A lock wipes the pages from memory; they come back when Orb opens again: when the secrets open (a lock without a
+  // master password) or when the lock screen goes away, whether or not the secrets were closed under it.
+  let screenWasUp = false;
+  const restorePages = () => { htmlPages.restore().catch((error) => log(`html: ${error.message}`)); };
   // the session as this turn runs it: a «/plan» turn is read-only for Orb's own tools too (the chat keeps its permission).
   const asRunning = (id) => {
     const s = sessions.get(id);
@@ -492,7 +496,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     ...uninstall.methods,
     // Orb locked (or a new password): the grants go, and so does whatever waits for a secret or runs with one.
     // under the lock screen the user's terminals take nothing and show nothing (user-terminal.mjs).
-    ...masterMethods({ ...shared, onUnlocked: () => { htmlPages.restore().catch((error) => log(`html: ${error.message}`)); onUnlocked(); }, onLock: (why) => { secrets.wipe(); prTools.wipe(); copyProposals.wipe(); htmlPages.wipe(); try { onLocked(); } catch (error) { log(`bloqueo: ${error.message}`); } return grants.revokeAll(why); }, onScreen: (v) => terminals.setLocked(v) }),
+    ...masterMethods({ ...shared, onUnlocked: () => { restorePages(); onUnlocked(); }, onLock: (why) => { secrets.wipe(); prTools.wipe(); copyProposals.wipe(); htmlPages.wipe(); try { onLocked(); } catch (error) { log(`bloqueo: ${error.message}`); } return grants.revokeAll(why); }, onScreen: (v) => { terminals.setLocked(v); if (v) screenWasUp = true; else if (screenWasUp) { screenWasUp = false; restorePages(); } } }),
     // the private card of a secret an agent asked for (this PC only; saving or using a saved one asks for
     // the master password: permissions.mjs › needsUnlock).
     'secrets.pending': () => secrets.pending(),

@@ -68,6 +68,7 @@ export function createHtmlPages({ sessions, emit = () => {}, log = () => {}, now
   const pages = new Map(); // id -> { id, session, title, html, internet, createdAt }
   const shows = new Map(); // session -> timestamps of recent show() calls (rate limit)
   let server = null; let port = 0; let starting = null;
+  let restoring = null; // the restore() under way, shared
   let generation = 0; // wipe() bumps it so a show() that was awaiting the server does not outlive the lock
 
   // The window loads a page through the app's own scheme (ORB_PAGES_ORIGIN, e.g. http://orbpage.localhost): the Rust side
@@ -179,26 +180,33 @@ export function createHtmlPages({ sessions, emit = () => {}, log = () => {}, now
     close(ref) { const p = find(ref); gone(p, 'usuario'); if (!pages.size) stopServer(); return true; },
     dropSession,
     // Orb locked or shutting down: nothing stays in memory and nothing is served.
-    wipe() { generation++; shows.clear(); for (const p of [...pages.values()]) gone(p, 'bloqueo', true); stopServer(); },
+    wipe() { generation++; restoring = null; shows.clear(); for (const p of [...pages.values()]) gone(p, 'bloqueo', true); stopServer(); },
     // Orb opened (a start, or after a lock): the pages the chats had come back, each with its internet switch off. One whose
-    // chat is gone, or that cannot be read, is dropped. → how many came back
-    async restore() {
-      if (!store) return 0;
-      const stored = store.all().filter((p) => !pages.has(p?.id));
-      const good = stored.filter((p) => ID_RE.test(String(p?.id)) && typeof p.html === 'string' && sessions.get(String(p.session)));
-      for (const p of stored) if (!good.includes(p) && p?.id) store.drop(p.id);
-      if (!good.length) return 0;
-      const gen = generation;
-      await ensureServer();
-      if (gen !== generation) { if (!pages.size) stopServer(); return 0; }
-      for (const s of good.sort((a, b) => Number(a.createdAt) - Number(b.createdAt))) {
-        let choices = []; try { choices = cleanChoices(s.choices); } catch { /* none */ }
-        const p = { id: s.id, session: String(s.session), title: cleanTitle(s.title) || tr('htmlpage.untitled'), html: s.html, choices, internet: false, createdAt: Number(s.createdAt) || Date.now() };
-        pages.set(p.id, p); emit('html:page', view(p));
-      }
-      log(`html: ${good.length} página(s) recuperada(s)`);
-      return good.length;
+    // chat is gone, or that cannot be read, is dropped. Several callers (the secrets opening, the lock screen going away)
+    // share one run, so a page never comes back twice. → how many came back
+    restore() {
+      if (restoring) return restoring;
+      const run = restoreNow().finally(() => { if (restoring === run) restoring = null; });
+      restoring = run;
+      return run;
     },
     address: () => (server ? server.address() : null)
   };
+  async function restoreNow() {
+    if (!store) return 0;
+    const stored = store.all().filter((p) => !pages.has(p?.id));
+    const good = stored.filter((p) => ID_RE.test(String(p?.id)) && typeof p.html === 'string' && sessions.get(String(p.session)));
+    for (const p of stored) if (!good.includes(p) && p?.id) store.drop(p.id);
+    if (!good.length) return 0;
+    const gen = generation;
+    await ensureServer();
+    if (gen !== generation) { if (!pages.size) stopServer(); return 0; }
+    for (const s of good.sort((a, b) => Number(a.createdAt) - Number(b.createdAt))) {
+      let choices = []; try { choices = cleanChoices(s.choices); } catch { /* none */ }
+      const p = { id: s.id, session: String(s.session), title: cleanTitle(s.title) || tr('htmlpage.untitled'), html: s.html, choices, internet: false, createdAt: Number(s.createdAt) || Date.now() };
+      pages.set(p.id, p); emit('html:page', view(p));
+    }
+    log(`html: ${good.length} página(s) recuperada(s)`);
+    return good.length;
+  }
 }

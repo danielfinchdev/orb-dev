@@ -397,3 +397,33 @@ test('a page lasts as long as its chat: it comes back after a lock or a new star
   const plain = make();
   try { await plain.pages.show({ id: 's1' }, { title: 'a', html: HTML }); plain.pages.wipe(); assert.equal(await plain.pages.restore(), 0); } finally { plain.pages.wipe(); }
 });
+
+test('3.8.18 two callers restoring at once bring a page back once; a lock during a restore does not stop the next one', async () => {
+  const kept = new Map();
+  const store = { all: () => [...kept.values()].map((p) => JSON.parse(p)), put: (p) => kept.set(p.id, JSON.stringify(p)), drop: (id) => kept.delete(id) };
+  const events = [];
+  const pages = createHtmlPages({ sessions, emit: (e, p) => events.push([e, p]), log: () => {}, now: () => clock, store });
+  try {
+    clock += 61_000;
+    await pages.show({ id: 's1' }, { title: 'uno', html: HTML });
+    pages.wipe(); events.length = 0;
+    const [x, y] = await Promise.all([pages.restore(), pages.restore()]);
+    assert.deepEqual([x, y], [1, 1], 'one run, shared');
+    assert.equal(pages.list().length, 1);
+    assert.equal(events.filter(([e]) => e === 'html:page').length, 1, 'the window is told once');
+    // locked again while a restore is under way: that one gives up, the restore after the unlock runs anew
+    pages.wipe();
+    const stale = pages.restore(); pages.wipe();
+    const fresh = pages.restore();
+    assert.notEqual(fresh, stale);
+    assert.equal(await stale, 0); assert.equal(await fresh, 1);
+    assert.equal(pages.list().length, 1);
+  } finally { pages.wipe(); }
+});
+
+test('3.8.18 the pages come back when the lock screen goes away, also when the secrets stayed open under it', () => {
+  const src = read('src/engine/api/index.mjs');
+  assert.match(src, /onUnlocked: \(\) => \{ restorePages\(\);/);
+  assert.match(src, /onScreen: \(v\) => \{ terminals\.setLocked\(v\); if \(v\) screenWasUp = true; else if \(screenWasUp\) \{ screenWasUp = false; restorePages\(\); \} \}/);
+  assert.match(read('src/engine/api/master.mjs'), /const screenOff = \(\) => \{ if \(screen\) \{[^\n]*screenTold\(false\)/);
+});
