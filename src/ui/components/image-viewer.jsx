@@ -93,14 +93,18 @@ function ImageEditor({ src, body, sessionId, project, onClose }) {
   // the picture's resting centre: the middle of the room left by the bar and the floating box
   const shift = (pad.top - pad.bottom) / 2;
 
+  // the stage exists only once the dialog's content has mounted in its portal (after this component's first effects), so
+  // what needs it waits for its node
+  const [stageEl, setStageEl] = useState(null);
+  const stageNode = (el) => { stageRef.current = el; setStageEl(el); };
   useEffect(() => {
-    const el = stageRef.current;
-    const measure = () => setStage({ w: el.clientWidth, h: el.clientHeight });
+    if (!stageEl) return undefined;
+    const measure = () => setStage({ w: stageEl.clientWidth, h: stageEl.clientHeight });
     measure();
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
-    ro?.observe(el);
+    ro?.observe(stageEl);
     return () => ro?.disconnect();
-  }, []);
+  }, [stageEl]);
 
   // zooming around a screen point keeps the spot under it where it was; without a point it zooms around the centre
   const zoomTo = (next, at = { x: 0, y: 0 }) => setView((v) => {
@@ -114,10 +118,11 @@ function ImageEditor({ src, body, sessionId, project, onClose }) {
   const wheelRef = useRef(null);
   wheelRef.current = (e) => { e.preventDefault(); zoomTo((z) => zoomByWheel(z, e.deltaY), fromCentre(e)); };
   useEffect(() => {
-    const el = stageRef.current; const on = (e) => wheelRef.current(e);
-    el.addEventListener('wheel', on, { passive: false });
-    return () => el.removeEventListener('wheel', on);
-  }, []);
+    if (!stageEl) return undefined;
+    const on = (e) => wheelRef.current(e);
+    stageEl.addEventListener('wheel', on, { passive: false });
+    return () => stageEl.removeEventListener('wheel', on);
+  }, [stageEl]);
 
   const at = (e) => toNatural(e, boxRef.current.getBoundingClientRect(), nat);
   const startDrag = (e) => {
@@ -218,7 +223,7 @@ function ImageEditor({ src, body, sessionId, project, onClose }) {
             {canCopyImage() ? <button type="button" className="iw-btn ic" onClick={copy} aria-label={t('img.copy')} title={t('img.copy')} data-testid="image-copy"><Copy /></button> : null}
             <DialogPrimitive.Close className="iw-btn ic" aria-label={t('img.close')} title={t('img.close')} data-testid="image-close"><X /></DialogPrimitive.Close>
           </div>
-          <div ref={stageRef} className="iw-stage" data-mode={mode} data-panning={panning} tabIndex={0} aria-label={t('img.stage')} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onKeyDown={stageKeys} data-testid="image-canvas">
+          <div ref={stageNode} className="iw-stage" data-mode={mode} data-panning={panning} tabIndex={0} aria-label={t('img.stage')} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onKeyDown={stageKeys} data-testid="image-canvas">
             {hint ? <div className="iw-hint">{hint}</div> : null}
             <div ref={boxRef} className="iw-box" style={{ width: fit.w, height: fit.h, top: `calc(50% + ${shift}px)`, '--z': view.z, transform: `translate(calc(-50% + ${pan.x}px), calc(-50% + ${pan.y}px)) scale(${view.z})` }}>
               <img ref={imgRef} src={src} alt={body.prompt ?? ''} draggable={false} onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} className={cn(body.transparent && 'img-checker')} />

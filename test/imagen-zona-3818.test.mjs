@@ -121,3 +121,14 @@ test('«Ajustar» never enlarges a small picture and shrinks a big one to the st
   assert.deepEqual(fitSize({ w: 2000, h: 1000 }, { w: 800, h: 600 }), { w: 800, h: 400 });
   assert.deepEqual(fitSize({ w: 0, h: 0 }, { w: 800, h: 600 }), { w: 0, h: 0 });
 });
+
+// The window's content mounts in a portal after the editor's first effects: measuring the stage or listening to its wheel
+// before its node exists broke the whole screen («Algo falló en esta pantalla») the first time a picture was opened.
+test('the image window waits for its stage node before measuring it or listening to its wheel', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../src/ui/components/image-viewer.jsx', import.meta.url), 'utf8');
+  assert.match(src, /<div ref=\{stageNode\} className="iw-stage"/);
+  assert.equal((src.match(/if \(!stageEl\) return undefined;/g) ?? []).length, 2);
+  assert.equal((src.match(/\}, \[stageEl\]\);/g) ?? []).length, 2);
+  assert.doesNotMatch(src, /const el = stageRef\.current;/);
+});
