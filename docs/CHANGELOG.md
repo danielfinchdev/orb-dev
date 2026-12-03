@@ -30,6 +30,10 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 - The little browser window hides by itself once the turn is over, unless you opened it after the end.
 - OpenCode is started told to ask Orb before each tool, whatever a project's `opencode.json` says, so "read-only" and the asking modes hold with it.
 - A verification task can read the tasks it verifies and the ones it depends on.
+- The dot of a project without a picture is painted like a brush stroke of a few colours, with a faint texture, and is a little bigger.
+- The app icon shows the short "o•" mark up to 64 px, so the taskbar of a scaled screen no longer shows the whole word too small to read.
+- Motion is shorter and smoother: dialogs and the chat panel leave faster than they arrive, tooltips appear without a bounce and follow one another without a delay, and the "minimal motion" setting is honoured by the games and by smooth scrolls too.
+- A button keeps its width while it works: its label stays in place under the spinner.
 
 ### Fixed
 
@@ -41,6 +45,9 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 - A card asked by one of Orb's fixed limits (publishing) no longer offers "Allow always here", on the PC, the phone and the Android app: it asks every time, so "always" only ever meant this once.
 - A folder closed to an agent whose name has brackets is denied by a pattern that matches it, and when Codex's list of closed folders would not fit Windows' command line it goes straight to Orb's guard instead of failing to start first.
 - In a narrow window the title of a chat keeps its project in sight instead of cutting it to nothing.
+- Very long names of projects, chats, tasks, schedules and branches no longer run out of their box or push the buttons away: they are cut with "…" or wrap.
+- The phone's browser: no highlight stays stuck after a tap, screens follow the keyboard and the edges of the phone, the small buttons of the top bar are easier to hit, the system bar takes the colour of the theme, and the "+" button no longer covers the offer to turn notices on.
+- The screen no longer jumps while Orb loads on a phone, when switching to Chats or when opening the new chat menu.
 
 ## What's new in 3.8.17
 
