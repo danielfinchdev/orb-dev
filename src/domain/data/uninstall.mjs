@@ -75,7 +75,6 @@ export function coreBox(name) {
 }
 // The tables of orb.db by box: a table not named here is a chats table (an older database's leftovers go with them).
 const LINK_TABLES = ['devices', 'mobile_notes'];
-const KEEP_TABLES = ['projects', 'settings', ...LINK_TABLES];
 // The rows of `settings` (a mixed bag of per-chat state, project lists and flags) that stay: the migration flags always, the
 // lists of finished and ignored projects with the projects, everything but the link's and the backups' with the chats.
 const FLAG_KEYS = new Set(['conversations_migrated', 'notices_migrated']);

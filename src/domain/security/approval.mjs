@@ -88,7 +88,6 @@ const squeeze = (text, apostrophes = true) => {
 const OPENER = /^(?:no|sin|ni|nor|without)$/i;
 const ITEM = /^(?:push(?:es)?|commits?|tags?|etiquetas?|releases?|merges?|prs?|ramas?|branch(?:es)?|deploys?|despliegues?|adb|publicaci(?:ón|on|ones))$/i;
 const ARTICLE = /^(?:el|la|los|las|un|una|unos|unas|the|a|an|any|todo|todos|todas|all)$/i;
-const JOINER = /^(?:y|e|o|u|and|or|ni|nor)$/i;
 // Further items after the first need a joiner that cannot hide an order: «ni/nor/o/or» always; a comma only after «no»/«nada de»
 // (not «sin»/«without», whose comma-separated items are usually a list of orders: «sin ramas, commit, push»); «y/and» only
 // when the item has its own opener («sin push y sin adb»).
