@@ -234,14 +234,19 @@ html.has-win-controls:has(.tabs-strip) .bar { --bar-pr: 10px; }
 .bar-left { justify-self: start; display: flex; align-items: center; gap: 4px; min-width: 0; }
 .bar-center { display: flex; flex-direction: column; align-items: center; min-width: 0; max-width: 100%; }
 .bar-center .name { margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: var(--r-ctl); font-family: var(--font-title); font-weight: 600; font-size: 15px; line-height: 1.3; letter-spacing: normal; }
-button.name:hover { background: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  button.name:hover { background: var(--accent); }
+}
 .bar .sub { max-width: 100%; overflow: hidden; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 12px; color: var(--muted-foreground); }
 /* The room the window's buttons take on the right is not the title's: shifting it by half the difference of the paddings keeps the title in the middle of the panel, not of what is left of it. */
 @container bar (min-width: 700px) { .bar-center { transform: translateX(calc((var(--bar-pr) - var(--bar-pl)) / 2)); } }
 .bar-right { justify-self: end; display: flex; align-items: center; gap: 4px; }
 /* the clock: time in the theme's title type and the date under it; a button, the calendar opens on click. */
 .bar-clock { display: flex; flex-direction: column; align-items: flex-start; margin-left: -6px; padding: 3px 6px; border-radius: var(--r-ctl); line-height: 1.15; text-align: left; cursor: pointer; transition: background-color 0.15s; }
-.bar-clock:hover, .bar-clock[aria-expanded="true"] { background: var(--accent); }
+.bar-clock[aria-expanded="true"] { background: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .bar-clock:hover { background: var(--accent); }
+}
 .bar-clock:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .bar-clock-time { font-family: var(--font-title); font-weight: 600; font-size: 18px; letter-spacing: 0.01em; font-variant-numeric: tabular-nums; color: var(--foreground); }
 .bar-clock-date { font-family: var(--font-sans); font-size: 12px; font-weight: 400; color: var(--muted-foreground); white-space: nowrap; }
@@ -260,7 +265,9 @@ html .bar-clock, html .bar-clock * { -webkit-text-stroke: 0 !important; text-tra
 .bar-title { display: flex; flex-direction: column; align-items: center; min-width: 0; max-width: 100%; text-align: center; }
 .bar-title-main { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border: 0; background: none; color: var(--foreground); font-family: var(--font-title); font-size: 15px; font-weight: 600; line-height: 1.3; }
 button.bar-title-main { cursor: pointer; border-radius: var(--r-ctl); }
-button.bar-title-main:hover { background: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  button.bar-title-main:hover { background: var(--accent); }
+}
 button.bar-title-main:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .bar-title-sub { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; color: var(--muted-foreground); font-size: 12px; }
 .bar-title-agent { display: inline-flex; align-items: center; gap: 4px; flex: none; }
@@ -285,7 +292,10 @@ html.glass .orb-avatar-badge { background: var(--glass-solid); box-shadow: 0 0 0
 html[data-skin="retro"] .side-search-box, html[data-skin="retro"] .side-search button { border-radius: 0; border-width: 2px; border-style: dashed; }
 /* the foot of the sidebar: only icons (the mock-up's .fi), each with its bubble; the version sits at the right end. */
 .side-foot-icon { position: relative; display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: var(--r-ctl); color: var(--muted-foreground); cursor: pointer; transition: background-color 0.15s, color 0.15s; }
-.side-foot-icon:hover, .side-foot-icon:focus-visible, .side-foot-icon[aria-current="page"] { color: var(--foreground); background: var(--accent); }
+.side-foot-icon:focus-visible, .side-foot-icon[aria-current="page"] { color: var(--foreground); background: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .side-foot-icon:hover { color: var(--foreground); background: var(--accent); }
+}
 .side-foot-icon:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .side-foot-icon.is-active { color: var(--primary-text); }
 .side-foot-version { padding: 0 4px 0 6px; color: var(--muted-foreground); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -296,7 +306,9 @@ html[data-skin="retro"] .side-foot-version { font-family: var(--font-sans); font
 .notice-center { width: min(22rem, calc(100vw - 24px)); padding: 10px 10px 8px; }
 .notice-row { display: flex; gap: 10px; width: 100%; padding: 7px 8px; border-radius: 10px; text-align: left; color: var(--tip-title); }
 button.notice-row { cursor: pointer; transition: background-color 0.15s; }
-button.notice-row:hover { background: color-mix(in oklch, var(--primary) 9%, transparent); }
+@media (hover: hover) and (pointer: fine) {
+  button.notice-row:hover { background: color-mix(in oklch, var(--primary) 9%, transparent); }
+}
 button.notice-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .notice-time { font-variant-numeric: tabular-nums; }
 html[data-skin="retro"] .notice-row { border-radius: 0; }
@@ -326,7 +338,9 @@ html[data-skin="retro"] .notice-dot { border-radius: 0; }
 .wb-pc .excalidraw .layer-ui__wrapper__footer-left { --lg-button-size: var(--ctl-sm); --lg-icon-size: 16px; left: 14px; bottom: 14px; }
 .wb-pc .excalidraw .zoom-actions, .wb-pc .excalidraw .undo-redo-buttons { padding: 4px; gap: 2px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--background); box-shadow: none; }
 .wb-pc .excalidraw .zoom-actions button, .wb-pc .excalidraw .undo-redo-buttons button { height: var(--ctl-sm); min-width: var(--ctl-sm); border-radius: var(--r-ctl) !important; border: 0 !important; background: transparent !important; color: var(--foreground); box-shadow: none; }
-.wb-pc .excalidraw .zoom-actions button:hover:not(:disabled), .wb-pc .excalidraw .undo-redo-buttons button:hover:not(:disabled) { background: var(--accent) !important; }
+@media (hover: hover) and (pointer: fine) {
+  .wb-pc .excalidraw .zoom-actions button:hover:not(:disabled), .wb-pc .excalidraw .undo-redo-buttons button:hover:not(:disabled) { background: var(--accent) !important; }
+}
 .wb-pc .excalidraw .zoom-actions button:disabled, .wb-pc .excalidraw .undo-redo-buttons button:disabled { opacity: 0.45; }
 .wb-pc .excalidraw .reset-zoom-button { font-size: 12px; color: var(--muted-foreground); width: 72px !important; }
 /* One pill, as the mock-up draws it: the section that holds both islands carries the frame and the islands lose theirs; a 1 px
@@ -358,7 +372,10 @@ html[data-skin="retro"] .notice-dot { border-radius: 0; }
 /* the sidebar's edge, dragged to make it wider or narrower. */
 .sidebar-resize { position: absolute; top: 0; right: -3px; bottom: 0; width: 6px; cursor: col-resize; z-index: 5; -webkit-app-region: no-drag; app-region: no-drag; }
 .sidebar-resize::after { content: ""; position: absolute; inset: 0 2px; border-radius: 2px; background: var(--primary); opacity: 0; transition: opacity 0.15s; }
-.sidebar-resize:hover::after, .sidebar-resize[data-dragging]::after { opacity: 0.45; }
+.sidebar-resize[data-dragging]::after { opacity: 0.45; }
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-resize:hover::after { opacity: 0.45; }
+}
 /* The preview card of the transcript's rail (trail.jsx) is a frosted pane like the menus on the glass skin. */
 html[data-skin="cristal"] [data-slot="trail-card"] { background-color: var(--g-fill-strong); background-image: linear-gradient(170deg, oklch(1 0 0 / 0.86), oklch(1 0 0 / 0.68)); backdrop-filter: blur(28px) saturate(1.8); border-color: var(--g-line); }
 html[data-skin="retro"] [data-slot="trail-card"] { box-shadow: none; border-color: var(--input); }
@@ -373,7 +390,10 @@ html[data-skin="retro"] [data-slot="trail-card"] { box-shadow: none; border-colo
 @media (prefers-reduced-motion: reduce) { .chat-panel[data-state] { animation: none; } }
 .chat-panel-resize { position: absolute; top: 0; bottom: 0; left: -3px; width: 6px; cursor: col-resize; z-index: 5; outline: none; -webkit-app-region: no-drag; app-region: no-drag; }
 .chat-panel-resize::after { content: ""; position: absolute; inset: 0 2px; border-radius: 2px; background: var(--primary); opacity: 0; transition: opacity 0.15s; }
-.chat-panel-resize:hover::after, .chat-panel-resize:focus-visible::after, .chat-panel-resize[data-dragging]::after { opacity: 0.45; }
+.chat-panel-resize:focus-visible::after, .chat-panel-resize[data-dragging]::after { opacity: 0.45; }
+@media (hover: hover) and (pointer: fine) {
+  .chat-panel-resize:hover::after { opacity: 0.45; }
+}
 html.has-win-controls .chat-panel-tabs { padding-right: 118px; }
 html.has-win-controls:has(.tabs-strip) .chat-panel-tabs { padding-right: 10px; }
 html.has-win-controls:has(.chat-panel) .bar { --bar-pr: 10px; }
@@ -394,10 +414,14 @@ html.has-win-controls { --wco-inset: 7.5rem; }
 html:has([data-testid="master-locked"]) .win-controls { z-index: 45; }
 .win-control { display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: var(--r-ctl); color: var(--muted-foreground); cursor: pointer; transition: background-color 0.15s, color 0.15s, transform 0.1s; }
 .win-control svg { width: 16px; height: 16px; stroke-width: 1.75; }
-.win-control:hover { background-color: var(--accent); color: var(--foreground); }
+@media (hover: hover) and (pointer: fine) {
+  .win-control:hover { background-color: var(--accent); color: var(--foreground); }
+}
 .win-control:active { transform: scale(0.94); }
 .win-control:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.win-control.win-close:hover { background-color: var(--destructive); color: oklch(0.99 0 0); }
+@media (hover: hover) and (pointer: fine) {
+  .win-control.win-close:hover { background-color: var(--destructive); color: oklch(0.99 0 0); }
+}
 @media (prefers-reduced-motion: reduce) { .win-control { transition: none; } }
 html[data-motion="minima"] .win-control { transition: none; }
 .app-titlebar { -webkit-app-region: drag; app-region: drag; }
@@ -412,7 +436,7 @@ html[data-motion="minima"] .win-control { transition: none; }
    transform, and no region of its own: the head keeps taking the button's. */
 .side-brand .orb { transform-origin: 50% 90%; }
 @keyframes brand-hop { 0% { transform: translateY(0); } 35% { transform: translateY(-5px) rotate(4deg); } 70% { transform: translateY(0) rotate(-2deg); } 100% { transform: none; } }
-@media (prefers-reduced-motion: no-preference) { html:not([data-motion="minima"]) .side-brand:hover .orb { animation: brand-hop 0.6s ease-out; } }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) { html:not([data-motion="minima"]) .side-brand:hover .orb { animation: brand-hop 0.6s ease-out; } }
 .wco-pad { padding-inline-end: calc(var(--wco-inset) + 0.75rem) !important; }
 
 /* open chats (components/chat-tabs.jsx): one 56 px strip over the chat and its panel, so both headers keep their line.
@@ -421,7 +445,9 @@ html[data-motion="minima"] .win-control { transition: none; }
 html:not(.has-win-controls) .tabs-strip { padding-right: 10px; }
 .tabs-list { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .otab { height: var(--ctl); flex: 0 1 auto; min-width: 0; max-width: 220px; display: flex; align-items: center; border-radius: var(--r-ctl); color: var(--muted-foreground); font-size: 13px; transition: background-color 0.15s, color 0.15s; }
-.otab:hover { color: var(--foreground); background: color-mix(in oklab, var(--accent) 60%, transparent); }
+@media (hover: hover) and (pointer: fine) {
+  .otab:hover { color: var(--foreground); background: color-mix(in oklab, var(--accent) 60%, transparent); }
+}
 .otab[data-shown="true"] { color: var(--foreground); }
 .otab[data-on="true"] { background: var(--accent); color: var(--foreground); }
 .otab-main { min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 0 0 10px; border-radius: var(--r-ctl); cursor: pointer; }
@@ -429,8 +455,13 @@ html:not(.has-win-controls) .tabs-strip { padding-right: 10px; }
 .otab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .otab-spin { color: var(--muted-foreground); }
 .otab-x { margin-right: 4px; opacity: 0; }
-.otab:hover .otab-x, .otab:focus-within .otab-x, .otab[data-on="true"] .otab-x { opacity: 1; }
-.otab-x:hover { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
+.otab:focus-within .otab-x, .otab[data-on="true"] .otab-x { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .otab:hover .otab-x { opacity: 1; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .otab-x:hover { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
+}
 
 /* ---------- the guided tour (components/tour.jsx) ----------
    A ring around the control of each step, the rest of the window dimmed by the ring's own shadow (which takes no clicks:
@@ -473,16 +504,25 @@ html.dark[data-skin="orb"] aside.bg-sidebar { border-right-color: color-mix(in o
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 @layer base {
-  html { -webkit-tap-highlight-color: transparent; }
+  html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   html, body { overscroll-behavior: none; }
   :is(button, [role="button"], [role="tab"], a) { touch-action: manipulation; }
-  :is(button, [role="tab"]) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  :is(button, [role="button"], [role="tab"]) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   /* tw-animate-css enters and leaves with plain «ease»: a stronger ease-out unless a component asks for another. */
   .animate-in, .animate-out { --tw-ease: var(--ease-out); }
 }
 /* On a phone, a field under 16 px makes the page zoom in when it gets the focus (and it stays zoomed). */
 @media (pointer: coarse) {
   :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select) { font-size: max(16px, 1em); }
+  /* Raw buttons have no pressed state of their own; with the tap highlight off a tap would give no feedback at all. */
+  :is(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):not(:disabled, [aria-disabled="true"], [data-slot="button"], .press, .mobile-tab):active { opacity: 0.7; transition: opacity 60ms linear; }
+  /* Scrolling to the end of a dialog, drawer or menu must not drag the page behind it. Small nested scrollers keep chaining. */
+  :is([data-slot="dialog-content"], [data-slot="dialog-body"], [data-slot="drawer-content"], [data-slot="select-content"], [data-slot="menu-content"]) { overscroll-behavior-y: contain; }
+  /* The conversation takes the whole screen (no tab bar), so the composer clears the home indicator itself (14px = pb-3.5). */
+  .mobile-shell .composer-dock { padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+  /* The 32px icon buttons of the phone top bar get a 44px hit area without changing how they look. */
+  .mobile-shell .topbar [data-slot="button"][class*="size-(--ctl)"]:not(.absolute, .fixed, .sticky, .relative) { position: relative; }
+  .mobile-shell .topbar [data-slot="button"][class*="size-(--ctl)"]::after { content: ""; position: absolute; inset: -6px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-motion="minima"]) :is([data-slot="button"], .press):not(:disabled):active { transform: scale(0.97); }
@@ -602,7 +642,10 @@ input::-ms-reveal, input::-ms-clear { display: none; }
    The fill is a tint of --primary-text so it follows each palette in light and dark; the hover/keyboard highlight stays the neutral --accent fill,
    so «chosen» (tinted) and «highlighted» (grey) differ, and chosen+highlighted gets a stronger tint and a thin accent edge. Doubled class beats focus:bg-accent. */
 .pick.pick:is([data-state="checked"], [data-picked="true"]) { background-color: color-mix(in oklab, var(--primary-text) 14%, transparent); }
-.pick.pick:is([data-state="checked"], [data-picked="true"]):is([data-highlighted], :hover, :focus-visible) { background-color: color-mix(in oklab, var(--primary-text) 24%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary-text) 40%, transparent); }
+.pick.pick:is([data-state="checked"], [data-picked="true"]):is([data-highlighted], :focus-visible) { background-color: color-mix(in oklab, var(--primary-text) 24%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary-text) 40%, transparent); }
+@media (hover: hover) and (pointer: fine) {
+  .pick.pick:is([data-state="checked"], [data-picked="true"]):hover { background-color: color-mix(in oklab, var(--primary-text) 24%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary-text) 40%, transparent); }
+}
 
 /* The mark of an account (AccountTag): a tint of one of six hues, in light and dark, readable on any surface. */
 .acct-tag { --h: 40; display: inline-flex; flex: none; align-items: center; justify-content: center; border-radius: 0.375rem; padding: 0 0.3rem; min-width: 1.5rem; height: 1.125rem; font-size: 0.6875rem; line-height: 1; font-weight: 600; letter-spacing: 0.02em; background: oklch(0.94 0.045 var(--h)); color: oklch(0.42 0.13 var(--h)); }

@@ -198,7 +198,7 @@ function ImagePreview({ file, name }) {
   useEffect(() => { let alive = true; setSrc(null); call('images.read', { path: file }).then((r) => alive && setSrc(r.dataUrl)).catch(() => alive && setSrc(false)); return () => { alive = false; }; }, [file]);
   if (src === false) return <Notice icon={ImageIcon} title={t('expert.cannotShow')}>{t('img.unavailable')}</Notice>;
   if (!src) return <div className="p-4"><Spinner /></div>;
-  return <div className="grid min-h-full place-items-center p-4" data-testid="expert-image"><img src={src} alt={name} className="img-checker rounded-ctl max-h-[calc(100vh-10rem)] max-w-full border object-contain" /></div>;
+  return <div className="grid min-h-full place-items-center p-4" data-testid="expert-image"><img src={src} alt={name} className="img-checker rounded-ctl max-h-[calc(100dvh-10rem)] max-w-full border object-contain" /></div>;
 }
 function Viewer({ project, root, tab, version, onInfo }) {
   if (tab.kind !== 'diff' && root && IMAGE.test(tab.path)) return <ImagePreview file={`${root.replace(/[\\/]+$/, '')}/${tab.path}`} name={tab.path.split('/').pop()} />;

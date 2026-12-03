@@ -20,7 +20,8 @@ test('38: the radio menu item and the select item share the pick class and draw 
 
 test('38: the chosen fill is an accent tint, stronger and edged when highlighted', () => {
   assert.match(css, /\.pick\.pick:is\(\[data-state="checked"\], \[data-picked="true"\]\) \{ background-color: color-mix\(in oklab, var\(--primary-text\) 14%/);
-  assert.match(css, /\[data-highlighted\], :hover, :focus-visible\) \{ background-color: color-mix\(in oklab, var\(--primary-text\) 24%/);
+  assert.match(css, /\[data-highlighted\], :focus-visible\) \{ background-color: color-mix\(in oklab, var\(--primary-text\) 24%/);
+  assert.match(css, /@media \(hover: hover\) and \(pointer: fine\) \{\s*\.pick\.pick:is\(\[data-state="checked"\], \[data-picked="true"\]\):hover \{ background-color: color-mix\(in oklab, var\(--primary-text\) 24%/, 'a tap must not leave the stronger fill stuck');
 });
 
 test('38: the Android pick-one lists have no empty or filled circles', () => {

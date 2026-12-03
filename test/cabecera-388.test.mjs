@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (f) => fs.readFileSync(root + f, 'utf8');
 const css = read('src/ui/app.css');
-const rule = (selector) => { const m = css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`)); assert.ok(m, `app.css has the rule ${selector}`); return m[1]; };
+const rule = (selector) => { const m = css.match(new RegExp(`(?:^|\\n)[ ]*${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`)); assert.ok(m, `app.css has the rule ${selector}`); return m[1]; };
 
 test('every view shares one 56 px header: clock, title with its line, actions', () => {
   const page = read('src/ui/components/page.jsx');

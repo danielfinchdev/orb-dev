@@ -195,7 +195,7 @@ function ScheduleDialog({ schedule = null, preset = {}, onDone }) {
   const timeField = <Field label={tr('schedules.time')}><Input type="time" className="[&::-webkit-calendar-picker-indicator]:hidden" value={v.at_time} onChange={(e) => set({ at_time: e.target.value })} data-testid="schedule-time" /></Field>;
   return (
     <Dialog open onOpenChange={(o) => { if (!o) requestClose(); }}>
-      <DialogContent className="max-h-[calc(100vh-50px)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-2xl" data-testid="schedule-dialog">
+      <DialogContent className="max-h-[calc(100dvh-50px)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-2xl" data-testid="schedule-dialog">
         <form onSubmit={submit} className="flex max-h-[inherit] min-h-0 flex-col">
           <DialogHeader className="flex-none">
             <div className="flex items-center gap-2"><DialogTitle>{tr(editing ? 'schedules.edit.title' : 'schedules.new.title')}</DialogTitle>{dirty ? <Badge variant="warning" data-testid="schedule-unsaved">{tr('schedules.unsaved')}</Badge> : null}</div>

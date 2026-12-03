@@ -19,7 +19,9 @@ html.has-win-controls .iw-bar { height: 56px; padding-right: var(--wco-inset, 0p
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: var(--ctl, 32px); padding: 0 8px; border-radius: var(--r-ctl, 8px);
   color: var(--iw-fg); font-size: 12px; white-space: nowrap; cursor: pointer; border: 0; background: transparent;
 }
-.iw-btn:hover:not(:disabled) { background: var(--iw-hover); }
+@media (hover: hover) and (pointer: fine) {
+  .iw-btn:hover:not(:disabled) { background: var(--iw-hover); }
+}
 .iw-btn:disabled { opacity: 0.4; cursor: default; }
 .iw-btn:focus-visible, .iw-stage:focus-visible, .iw-zone:focus-visible, .iw-input:focus-visible { outline: 2px solid var(--iw-ring); outline-offset: 2px; }
 .iw-btn.ic { width: var(--ctl, 32px); padding: 0; }
@@ -82,7 +84,9 @@ html.has-win-controls .iw-bar { height: 56px; padding-right: var(--wco-inset, 0p
 }
 .iw-pill:disabled { opacity: 0.4; cursor: default; }
 .iw-pill.sec { background: oklch(0.3 0 0); color: var(--iw-fg); font-weight: 500; }
-.iw-pill.sec:hover:not(:disabled) { background: oklch(0.35 0 0); }
+@media (hover: hover) and (pointer: fine) {
+  .iw-pill.sec:hover:not(:disabled) { background: oklch(0.35 0 0); }
+}
 .iw-pill:focus-visible { outline: 2px solid var(--iw-ring); outline-offset: 2px; }
 .iw-row2 { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding-right: 4px; }
 .iw-status { font-size: 12px; display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; color: var(--iw-mut); }

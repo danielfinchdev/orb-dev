@@ -51,7 +51,7 @@ export function MobileMenu() {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
       <DialogPrimitive.Trigger asChild>
-        <button type="button" className="press hover:bg-accent relative -ml-2 grid size-10 shrink-0 cursor-pointer place-items-center rounded-xl" aria-label={t('app.menu')} data-testid="nav-menu"><Menu className="size-5" /></button>
+        <button type="button" className="press hover:bg-accent relative -ml-2 grid size-11 shrink-0 cursor-pointer place-items-center rounded-xl" aria-label={t('app.menu')} data-testid="nav-menu"><Menu className="size-5" /></button>
       </DialogPrimitive.Trigger>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay data-slot="dialog-overlay" className="data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/40" />
@@ -60,7 +60,7 @@ export function MobileMenu() {
           <div className="flex items-center gap-2.5 px-1">
             <Robot size={28} mood="idle" />
             <DialogPrimitive.Title className="min-w-0 flex-1 truncate text-title font-medium">{name}</DialogPrimitive.Title>
-            <DialogPrimitive.Close className="press hover:bg-accent -mr-2 grid size-10 cursor-pointer place-items-center rounded-xl" aria-label={t('comp.close')}><X className="size-5" /></DialogPrimitive.Close>
+            <DialogPrimitive.Close className="press hover:bg-accent -mr-2 grid size-11 cursor-pointer place-items-center rounded-xl" aria-label={t('comp.close')}><X className="size-5" /></DialogPrimitive.Close>
           </div>
           <MoreContent />
         </DialogPrimitive.Content>

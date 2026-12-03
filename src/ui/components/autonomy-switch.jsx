@@ -166,7 +166,7 @@ export function AutonomySwitch({ value, onChange, more = [], extra = [], main = 
       </> : (
         <Popover open={open} onOpenChange={toggle}>
           <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-          <PopoverContent align="start" side="top" className="max-h-[min(36rem,calc(100vh-6rem))] w-[360px] overflow-y-auto p-1">{body}</PopoverContent>
+          <PopoverContent align="start" side="top" className="max-h-[min(36rem,calc(100dvh-6rem))] w-[360px] overflow-y-auto p-1">{body}</PopoverContent>
         </Popover>
       )}
     </div>

@@ -118,7 +118,7 @@ test('27: the support agents panel folds to one line, remembers the choice, clos
 test('29: the HTML page folds, is smaller, shares half the height with the support agents, and its choices wait for the turn', async () => {
   const jsx = ui('components', 'html-page.jsx');
   assert.match(jsx, /data-testid="html-fold"/);
-  assert.match(jsx, /h-\[30vh\] max-h-96 min-h-32/);
+  assert.match(jsx, /h-\[30dvh\] max-h-96 min-h-32/);
   assert.doesNotMatch(jsx, /h-\[320px\]/);
   assert.match(jsx, /folded && 'hidden'/, 'folded by CSS: the frame is not unmounted');
   // The list keeps to half of the height only where nothing around it does. Under a chat it sits inside aux-panels, already

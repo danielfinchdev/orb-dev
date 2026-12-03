@@ -29,7 +29,7 @@ export function NewChatPicker({ onChoose }) {
       <DialogHeader className="flex-none"><DialogTitle>{t('nav.newChat')}</DialogTitle><DialogDescription>{t('newchat.pickHint')}</DialogDescription></DialogHeader>
       <DialogBody className="grid gap-2 p-3.5">
         <SearchInput autoFocus value={query} onChange={(v) => { setQuery(v); setActive(0); }} placeholder={t('newchat.search')} className="w-full" data-testid="new-chat-search" />
-        <div role="listbox" aria-label={t('nav.newChat')} className="grid max-h-[50vh] gap-0.5 overflow-y-auto" data-testid="new-chat-list">
+        <div role="listbox" aria-label={t('nav.newChat')} className="grid max-h-[50dvh] gap-0.5 overflow-y-auto" data-testid="new-chat-list">
           {entries.map((e, i) => (
             <button key={e.project ?? '\0none'} type="button" role="option" aria-selected={i === active} onClick={() => pick(i)} onMouseMove={() => setActive(i)} tabIndex={-1}
               className={cn('flex h-(--ctl) w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-ctl px-2.5 text-left text-control', i === active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60')}

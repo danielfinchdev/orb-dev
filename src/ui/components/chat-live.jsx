@@ -97,13 +97,13 @@ export function QuestionCard({ m }) {
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           {q.header ? <div className="text-primary-text mb-0.5 text-micro font-semibold tracking-wide uppercase">{q.header}</div> : null}
-          <div className="text-body compact:text-body max-h-[35vh] overflow-y-auto leading-snug font-semibold break-words whitespace-pre-wrap" data-testid="question-text" tabIndex={0}>{q.question}</div>
+          <div className="text-body compact:text-body max-h-[35dvh] overflow-y-auto leading-snug font-semibold break-words whitespace-pre-wrap" data-testid="question-text" tabIndex={0}>{q.question}</div>
         </div>
         <Button size="icon-xs" variant="ghost" onClick={() => setFolded(!folded)} aria-label={folded ? t('chat.q.unfold') : t('chat.q.fold')} aria-expanded={!folded}><ChevronDown className={cn('transition-transform', folded && '-rotate-90')} /></Button>
         <Button size="icon-xs" variant="ghost" onClick={() => send(true)} aria-label={t('chat.q.skip')} disabled={busy}><X /></Button>
       </div>
       {folded ? null : (<>
-        <div className="mt-3 grid max-h-[45vh] gap-1.5 overflow-y-auto" role={q.multi ? 'group' : 'radiogroup'} aria-label={q.question}>
+        <div className="mt-3 grid max-h-[45dvh] gap-1.5 overflow-y-auto" role={q.multi ? 'group' : 'radiogroup'} aria-label={q.question}>
           {q.options.map((o, i) => {
             const on = picked.includes(o.label);
             return (

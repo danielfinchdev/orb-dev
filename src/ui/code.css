@@ -39,7 +39,9 @@ html[data-code-theme="oscuro"] {
 .code-surface { background: var(--code-bg); color: var(--code-fg); font-family: var(--font-mono); }
 .code-surface ::selection { background: color-mix(in oklab, var(--code-title) 30%, transparent); }
 .code-gutter { color: color-mix(in oklab, var(--code-gutter) 75%, transparent); }
-.code-line:hover { background: color-mix(in oklab, var(--code-fg) 6%, transparent); }
+@media (hover: hover) and (pointer: fine) {
+  .code-line:hover { background: color-mix(in oklab, var(--code-fg) 6%, transparent); }
+}
 .code-add { background: color-mix(in oklab, var(--code-add) 15%, transparent); }
 .code-del { background: color-mix(in oklab, var(--code-del) 14%, transparent); }
 .code-add > .code-sign { color: var(--code-add); }

@@ -79,10 +79,10 @@ function Palette({ onClose }) {
       <DialogDescription className="sr-only">{t('palette.hint')}</DialogDescription>
       <label className="flex h-12 items-center gap-2.5 border-b px-4">
         <Search className="text-muted-foreground size-4 shrink-0" />
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('palette.placeholder')} aria-label={t('palette.placeholder')} className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-body compact:text-control outline-none" data-testid="palette-input" />
+        <input autoFocus enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('palette.placeholder')} aria-label={t('palette.placeholder')} className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-body compact:text-control outline-none" data-testid="palette-input" />
         <Kbd>Esc</Kbd>
       </label>
-      <div ref={list} className="max-h-[min(60vh,420px)] overflow-y-auto p-1.5" role="listbox" aria-label={t('palette.title')}>
+      <div ref={list} className="max-h-[min(60dvh,420px)] overflow-y-auto p-1.5" role="listbox" aria-label={t('palette.title')}>
         {groups.map((g) => (
           <div key={g.id}>
             <div className="text-muted-foreground px-2.5 pt-2 pb-1 text-micro font-medium tracking-wide uppercase">{t(TITLE[g.id])}</div>

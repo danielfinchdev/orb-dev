@@ -276,6 +276,25 @@ export function applyTheme(next = theme) {
   const dark = darkOnlySkin(currentSkin) || (!lightOnlySkin(currentSkin) && (theme === 'oscuro' || (theme === 'sistema' && media.matches)));
   document.documentElement.classList.toggle('dark', dark);
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+  if (bridge.mobile) syncThemeColor(dark);
+}
+// The phone's status bar follows the page, not the OS scheme: the served page carries a media pair for the first
+// paint, and here the theme chosen in the app replaces it with one tag holding the real background colour.
+function syncThemeColor(dark) {
+  let color = dark ? '#0e0e0e' : '#fcfcfc';
+  try {
+    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    // An unparsable colour leaves the sentinel in place: then the scheme's default stays.
+    c.fillStyle = '#010203';
+    c.fillStyle = getComputedStyle(document.body).backgroundColor;
+    c.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = c.getImageData(0, 0, 1, 1).data;
+    if (a === 255 && c.fillStyle !== '#010203') color = `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+  } catch { /* keep the default colour of the scheme */ }
+  document.querySelectorAll('meta[name="theme-color"][media]').forEach((m) => m.remove());
+  let meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) { meta = document.createElement('meta'); meta.name = 'theme-color'; document.head.append(meta); }
+  meta.content = color;
 }
 media.addEventListener('change', () => applyTheme());
 // The theme worn here: any on the PC, only the default or Orb on the phone.

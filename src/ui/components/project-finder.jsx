@@ -61,11 +61,11 @@ export function ProjectFinder({ mode, onClose }) {
       <DialogDescription className="sr-only">{t('finder.hint')}</DialogDescription>
       <label className="flex h-12 items-center gap-2.5 border-b px-4">
         <Icon className="text-muted-foreground size-4 shrink-0" />
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} disabled={!project} placeholder={project ? t(files ? 'finder.filesPlaceholder' : 'finder.textPlaceholder', { project }) : t('finder.noProject')} aria-label={title}
+        <input autoFocus enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} disabled={!project} placeholder={project ? t(files ? 'finder.filesPlaceholder' : 'finder.textPlaceholder', { project }) : t('finder.noProject')} aria-label={title}
           className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-body compact:text-control outline-none" data-testid="finder-input" />
         <Kbd>Esc</Kbd>
       </label>
-      <div ref={list} className="max-h-[min(60vh,420px)] overflow-y-auto p-1.5" role="listbox" aria-label={title} aria-busy={state.busy}>
+      <div ref={list} className="max-h-[min(60dvh,420px)] overflow-y-auto p-1.5" role="listbox" aria-label={title} aria-busy={state.busy}>
         {state.rows.map((row, i) => {
           const [dir, name] = split(row.file);
           return (

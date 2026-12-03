@@ -49,7 +49,7 @@ export function BrainSearch({ inputRef, query, onQuery }) {
       <label className="bg-background focus-within:border-ring flex items-center gap-1.5 rounded-ctl border px-2">
         <Search className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
         <input ref={inputRef} type="text" value={query} onChange={(e) => onQuery(e.target.value)} onKeyDown={keys} placeholder={t('brain.search')} aria-label={t('brain.search')}
-          autoComplete="off" autoCorrect="off" spellCheck={false} className="h-8 min-w-0 flex-1 bg-transparent text-control outline-none" data-testid="brain-search" />
+          enterKeyHint="search" autoComplete="off" autoCorrect="off" spellCheck={false} className="h-8 min-w-0 flex-1 bg-transparent text-control outline-none" data-testid="brain-search" />
       </label>
     </div>
   );

@@ -79,7 +79,7 @@ export function UsageChart({ days, lines, hidden, onToggle, fmt, fmtAxis, dayLab
   return (
     <div className="flex flex-col gap-1.5" data-testid="usage-chart">
       <div className="relative pl-11">
-        <div ref={wrap} className="relative touch-none select-none" style={{ height: HEIGHT }} role="group" aria-label={ariaLabel} data-testid="usage-plot"
+        <div ref={wrap} className="relative touch-pan-y select-none" style={{ height: HEIGHT }} role="group" aria-label={ariaLabel} data-testid="usage-plot"
           onPointerDown={onDown} onPointerMove={onMove} onPointerLeave={() => { if (!dragRef.current) setHover(null); }}>
           {[0, 0.5, 1].map((f) => (
             <div key={f} className={cn('absolute right-0 left-0 border-t', f === 0 ? 'border-input' : 'border-border/60')} style={{ bottom: `${f * 100}%` }}>

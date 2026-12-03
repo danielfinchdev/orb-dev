@@ -82,7 +82,7 @@ export function SearchInput({ value, onChange, placeholder, shortPlaceholder, la
   return (
     <div data-slot="search" className={cn('field bg-card text-muted-foreground border-border focus-within:border-input flex h-(--ctl) w-64 max-w-full items-center gap-2 rounded-ctl border pr-1 pl-2.5 transition-[border-color]', className)}>
       <Search className="pointer-events-none size-4 shrink-0" />
-      <input ref={ref} className={cn('text-foreground placeholder:text-faint-foreground min-w-0 flex-1 border-0 bg-transparent text-control text-ellipsis outline-none placeholder:text-ellipsis', inputClassName)} value={value} onChange={(e) => onChange(e.target.value)} placeholder={narrow ? shortPlaceholder : placeholder} aria-label={label ?? placeholder} {...props} />
+      <input ref={ref} enterKeyHint="search" className={cn('text-foreground placeholder:text-faint-foreground min-w-0 flex-1 border-0 bg-transparent text-control text-ellipsis outline-none placeholder:text-ellipsis', inputClassName)} value={value} onChange={(e) => onChange(e.target.value)} placeholder={narrow ? shortPlaceholder : placeholder} aria-label={label ?? placeholder} {...props} />
     </div>
   );
 }

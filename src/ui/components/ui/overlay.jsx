@@ -28,7 +28,7 @@ export function DialogContent({ className, children, showClose = true, instant =
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay data-slot="dialog-overlay" className={cn(!instant && ANIM_FADE, "scrim fixed inset-0 z-50 bg-black/32")} />
-      <DialogPrimitive.Content data-slot="dialog-content" data-size={size} className={cn('dialog bg-background text-foreground', !instant && ANIM_ZOOM, 'fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-3 overflow-y-auto rounded-card border border-border p-[18px] duration-200', size === 'sm' ? 'sm:max-w-[440px]' : 'sm:max-w-lg', 'max-h-[90vh]', className)} {...props}>
+      <DialogPrimitive.Content data-slot="dialog-content" data-size={size} className={cn('dialog bg-background text-foreground', !instant && ANIM_ZOOM, 'fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-3 overflow-y-auto rounded-card border border-border p-[18px] duration-200', size === 'sm' ? 'sm:max-w-[440px]' : 'sm:max-w-lg', 'max-h-[90dvh]', className)} {...props}>
         {children}
         {showClose ? <DialogPrimitive.Close data-slot="dialog-close" className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-ring absolute top-4 right-4 grid size-(--ctl-sm) cursor-pointer place-items-center rounded-ctl transition-colors outline-none focus-visible:outline-2"><XIcon className="size-3.5" /><span className="sr-only">{t('comp.close')}</span></DialogPrimitive.Close> : null}
       </DialogPrimitive.Content>

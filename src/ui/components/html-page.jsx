@@ -66,7 +66,7 @@ function HtmlPage({ p, paused, sessionId, withChoices }) {
       <div className={cn('grid gap-2.5', folded && 'hidden')} data-testid="html-body">
       {paused
         ? <div className="text-muted-foreground bg-muted/40 rounded-md border px-3 py-6 text-center text-xs" data-testid="html-paused">{t('htmlpage.pausedNote')}</div>
-        : <PageFrame p={p} className="h-[30vh] max-h-96 min-h-32" testid="html-frame" />}
+        : <PageFrame p={p} className="h-[30dvh] max-h-96 min-h-32" testid="html-frame" />}
       {paused || !withChoices ? null : <Choices pageId={p.id} sessionId={sessionId} choices={p.choices} />}
       <div className="flex items-center justify-between gap-3">
         <label className="flex items-center gap-2 text-xs font-medium" title={t('htmlpage.internetHint')}>
@@ -79,7 +79,7 @@ function HtmlPage({ p, paused, sessionId, withChoices }) {
       {internet ? <p className="text-warning-ink flex items-start gap-1.5 text-xs font-medium" role="status" data-testid="html-internet-warn"><ShieldAlert className="mt-px size-3.5 shrink-0" />{t('htmlpage.internetOn')}</p> : null}
       {/* the enlarged view mounts a second frame only while open and only if this page is the live one */}
       <Dialog open={big && !paused} onOpenChange={setBig}>
-        <DialogContent className="h-[85vh] max-w-[min(1100px,92vw)] grid-rows-[auto_1fr]" data-testid="html-big">
+        <DialogContent className="h-[85dvh] max-w-[min(1100px,92vw)] grid-rows-[auto_1fr]" data-testid="html-big">
           <DialogHeader><DialogTitle className="truncate"><bdi>{p.title}</bdi></DialogTitle><DialogDescription>{t('htmlpage.expandedTitle')}</DialogDescription></DialogHeader>
           <PageFrame p={p} className="h-full min-h-0" testid="html-frame-big" />
         </DialogContent>
