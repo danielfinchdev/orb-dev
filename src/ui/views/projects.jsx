@@ -106,7 +106,7 @@ function ProjectDetail({ p, onRenamed }) {
         <div className="text-muted-foreground flex items-center gap-1.5 text-xs"><GitBranch className="size-3.5" />{t('projects.git')}</div>
         {!info ? <Spinner /> : !info.git ? <p className="text-muted-foreground text-sm">{info.error ?? t('projects.noGit')}</p> : (<>
           <dl className="grid grid-cols-[140px_1fr] gap-x-4 gap-y-1.5 text-control">
-            <dt className="text-muted-foreground">{t('projects.branch')}</dt><dd className="font-mono text-xs">{info.branch}</dd>
+            <dt className="text-muted-foreground">{t('projects.branch')}</dt><dd className="min-w-0 font-mono text-xs break-all">{info.branch}</dd>
             <dt className="text-muted-foreground">{t('projects.changes')}</dt><dd>{info.changes ? t('projects.filesN', { n: info.changes }) : t('projects.none')}</dd>
             <dt className="text-muted-foreground">{t('projects.remote')}</dt><dd className="break-all">{info.remote ?? t('projects.unpublished')}</dd>
             {info.ahead != null ? <><dt className="text-muted-foreground">{t('projects.ahead')}</dt><dd>{t('projects.commitsN', { n: info.ahead })}</dd></> : null}
@@ -116,7 +116,7 @@ function ProjectDetail({ p, onRenamed }) {
             {info.remote ? <Button size="sm" variant="outline" onClick={() => pushFlow(p, info, t, load)}><Upload />{t('projects.pushBtn')}</Button>
               : <Button size="sm" variant="outline" onClick={publish}><GithubIcon />{t('projects.publish.title')}</Button>}
           </div>
-          {info.branches?.length > 1 ? <div className="flex flex-wrap gap-1.5">{info.branches.map((b) => <Badge key={b} variant="secondary" className="font-mono font-normal">{b}</Badge>)}</div> : null}
+          {info.branches?.length > 1 ? <div className="flex flex-wrap gap-1.5">{info.branches.map((b) => <Badge key={b} variant="secondary" className="max-w-full min-w-0 font-mono font-normal" title={b}><span className="truncate">{b}</span></Badge>)}</div> : null}
           {info.prs?.length ? <div className="grid gap-1.5"><div className="text-muted-foreground text-xs">{t('projects.prs')}</div>{info.prs.map((pr) => <a key={pr.number} className="flex cursor-pointer items-center gap-2 text-sm hover:underline" onClick={() => bridge.openExternal(pr.url)}><GitPullRequest className="text-success size-4" />#{pr.number} {pr.title}<span className="text-muted-foreground text-xs">{pr.headRefName}</span></a>)}</div> : null}
         </>)}
       </CardContent>

@@ -29,6 +29,13 @@ test('render: the project branch chip truncates with its full name as title', ()
   assert.match(projectPage, /<code className=\{cn\(code, 'max-w-full truncate'\)\} title=\{info\.branch\}>\{info\.branch\}<\/code>/);
 });
 
+test('render: the card layout of a project keeps a long branch name inside the card', () => {
+  const projects = read('src/ui/views/projects.jsx');
+  assert.match(projects, /<dd className="min-w-0 font-mono text-xs break-all">\{info\.branch\}<\/dd>/);
+  // the badge is inline-flex, so the ellipsis has to live on an inner span
+  assert.match(projects, /className="max-w-full min-w-0 font-mono font-normal" title=\{b\}><span className="truncate">\{b\}<\/span><\/Badge>/);
+});
+
 const css = read('src/ui/app.css');
 const tabs = read('src/ui/components/mobile-tabs.jsx');
 const digest = read('src/ui/components/day-digest.jsx');
