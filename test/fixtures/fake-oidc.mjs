@@ -31,6 +31,10 @@ export async function startFakeOidc({ clientId = 'orb-desktop', mode = null } = 
     // Device flow knobs: the first N polls answer slow_down; approval happens by approveDevice() or after N pending polls.
     deviceSlowDowns: 0, deviceApproveAfterPolls: null, deviceInterval: 5, deviceExpiresIn: 900,
     devicePollTimes: [],
+    // Overrides for the device page URLs (a hostile provider), and the `sub` claim (a string or a number).
+    deviceVerificationUri: null, deviceVerificationUriComplete: null, sub: 'user-1',
+    // Awaited at the start ('before') and just before the answer ('after') of every /token request; lets a test hold one open.
+    onToken: null,
     approveDevice(userCode) { for (const d of devices.values()) if (d.userCode === userCode) d.state = 'approved'; },
     denyDevice(userCode) { for (const d of devices.values()) if (d.userCode === userCode) d.state = 'denied'; },
     expireDevice(userCode) { for (const d of devices.values()) if (d.userCode === userCode) d.state = 'expired'; },
@@ -50,7 +54,7 @@ export async function startFakeOidc({ clientId = 'orb-desktop', mode = null } = 
     const now = Math.floor(Date.now() / 1000);
     const claims = {
       iss: fake.mode === 'wrongIssuer' ? `${issuer}/other` : issuer,
-      sub: 'user-1', email: 'user@example.test', name: 'Test User',
+      sub: fake.sub, email: 'user@example.test', name: 'Test User',
       aud: fake.mode === 'wrongAudience' ? 'another-client' : clientId,
       iat: now, exp: fake.mode === 'expired' ? now - 3600 : now + 600
     };
@@ -126,46 +130,49 @@ export async function startFakeOidc({ clientId = 'orb-desktop', mode = null } = 
       fake.seen.deviceCodes.push(deviceCode);
       fake.seen.userCodes.push(userCode);
       return json(res, 200, {
-        device_code: deviceCode, user_code: userCode, verification_uri: `${issuer}/activate`,
-        verification_uri_complete: `${issuer}/activate?user_code=${userCode}`, expires_in: fake.deviceExpiresIn, interval: fake.deviceInterval
+        device_code: deviceCode, user_code: userCode, verification_uri: fake.deviceVerificationUri ?? `${issuer}/activate`,
+        verification_uri_complete: fake.deviceVerificationUriComplete ?? `${issuer}/activate?user_code=${userCode}`, expires_in: fake.deviceExpiresIn, interval: fake.deviceInterval
       });
     }
     if (p === '/token' && req.method === 'POST') {
       counters.token++;
       const f = await readForm(req);
-      if (f.get('client_id') !== clientId) return json(res, 400, { error: 'invalid_client' });
+      const grant = f.get('grant_type');
+      await fake.onToken?.('before', grant);
+      const reply = async (status, body) => { await fake.onToken?.('after', grant); return json(res, status, body); };
+      if (f.get('client_id') !== clientId) return reply(400, { error: 'invalid_client' });
       if (f.get('grant_type') === 'authorization_code') {
         fake.seen.codes.push(f.get('code'));
         fake.seen.verifiers.push(f.get('code_verifier'));
         const entry = codes.get(f.get('code'));
-        if (!entry || entry.used || entry.redirectUri !== f.get('redirect_uri')) return json(res, 400, { error: 'invalid_grant' });
+        if (!entry || entry.used || entry.redirectUri !== f.get('redirect_uri')) return reply(400, { error: 'invalid_grant' });
         entry.used = true;
         const challenge = createHash('sha256').update(f.get('code_verifier') || '').digest('base64url');
-        if (challenge !== entry.challenge) return json(res, 400, { error: 'invalid_grant' });
-        return json(res, 200, issueTokens(entry.nonce));
+        if (challenge !== entry.challenge) return reply(400, { error: 'invalid_grant' });
+        return reply(200, issueTokens(entry.nonce));
       }
       if (f.get('grant_type') === 'urn:ietf:params:oauth:grant-type:device_code') {
         counters.devicePoll++;
         fake.devicePollTimes.push(Date.now());
         const d = devices.get(f.get('device_code'));
-        if (!d) return json(res, 400, { error: 'invalid_grant' });
+        if (!d) return reply(400, { error: 'invalid_grant' });
         d.polls++;
-        if (d.polls <= fake.deviceSlowDowns) return json(res, 400, { error: 'slow_down' });
+        if (d.polls <= fake.deviceSlowDowns) return reply(400, { error: 'slow_down' });
         if (fake.deviceApproveAfterPolls != null && d.polls > fake.deviceApproveAfterPolls && d.state === 'pending') d.state = 'approved';
-        if (d.state === 'pending') return json(res, 400, { error: 'authorization_pending' });
-        if (d.state === 'denied') return json(res, 400, { error: 'access_denied' });
-        if (d.state === 'expired') return json(res, 400, { error: 'expired_token' });
+        if (d.state === 'pending') return reply(400, { error: 'authorization_pending' });
+        if (d.state === 'denied') return reply(400, { error: 'access_denied' });
+        if (d.state === 'expired') return reply(400, { error: 'expired_token' });
         devices.delete(f.get('device_code'));
-        return json(res, 200, issueTokens(undefined));
+        return reply(200, issueTokens(undefined));
       }
       if (f.get('grant_type') === 'refresh_token') {
         counters.refresh++;
         const old = f.get('refresh_token');
-        if (!refreshTokens.has(old)) return json(res, 400, { error: 'invalid_grant' });
+        if (!refreshTokens.has(old)) return reply(400, { error: 'invalid_grant' });
         refreshTokens.delete(old);
-        return json(res, 200, issueTokens(undefined));
+        return reply(200, issueTokens(undefined));
       }
-      return json(res, 400, { error: 'unsupported_grant_type' });
+      return reply(400, { error: 'unsupported_grant_type' });
     }
     if (p === '/revoke' && req.method === 'POST') {
       counters.revoke++;

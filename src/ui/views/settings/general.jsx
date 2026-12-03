@@ -622,7 +622,9 @@ export function OrbAccountCard() {
   }, []);
   if (!s?.configured) return null;
   const run = async (method) => { setBusy(true); try { const r = await call(method); if (r?.state) setS(r); else if (r?.error) setS((p) => ({ ...p, error: r.error })); } catch (error) { quiet(error); } finally { setBusy(false); } };
-  const error = s.error ? t(`settings.account.err.${s.error}`) : null;
+  // t() returns the key itself when a text is missing, so an unlisted code falls back to the generic message.
+  const errorKey = s.error ? `settings.account.err.${s.error}` : null;
+  const error = errorKey ? (t(errorKey) === errorKey ? t('settings.account.err.unknown') : t(errorKey)) : null;
   const signIn = <Button size="sm" disabled={busy} onClick={() => run('account.login')} data-testid="account-login">{t('settings.account.in')}</Button>;
   return (
     <Block title={t('settings.account.title')} note={t('settings.account.note')}>

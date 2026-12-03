@@ -434,5 +434,11 @@ export default {
   'settings.account.err.expired_token': 'El código ha caducado. Inténtalo de nuevo.',
   'settings.account.err.device_flow_unavailable': 'Este servidor de cuenta no permite entrar sin navegador local.',
   'settings.account.err.bad_signature': 'No se pudo verificar la respuesta del servidor de la cuenta.',
+  'settings.account.err.bad_discovery': 'El servidor de la cuenta devolvió una configuración no válida.',
+  'settings.account.err.provider_error': 'El servidor de la cuenta devolvió una respuesta inesperada.',
+  'settings.account.err.invalid_grant': 'El servidor de la cuenta rechazó la petición. Vuelve a entrar.',
+  'settings.account.err.loopback_unavailable': 'No se pudo abrir un puerto local para terminar el acceso.',
+  'settings.account.err.issuer_mismatch': 'La respuesta vino de un servidor de cuenta distinto del esperado.',
+  'settings.account.err.signed_in': 'Ya has entrado en tu cuenta.',
   'settings.account.err.unknown': 'No se pudo entrar. Inténtalo de nuevo.'
 };

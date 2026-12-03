@@ -9,9 +9,10 @@ import {
 import { startLoopback } from './loopback.mjs';
 import { DEFAULT_LOOPBACK_PORTS } from './config.mjs';
 
-const K = { refresh: 'account.refresh', idToken: 'account.idToken', profile: 'account.profile' };
+const K = { refresh: 'account.refresh', idToken: 'account.idToken', profile: 'account.profile', binding: 'account.binding' };
 const PREFIX = 'account.';
 const LOGOUT_TIMEOUT_MS = 3000;
+const META_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export const subHashOf = (sub) => (sub ? crypto.createHash('sha256').update(String(sub)).digest('hex').slice(0, 16) : null);
 const codeOf = (e) => (e instanceof OidcError ? e.code : 'unknown');
@@ -22,7 +23,10 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
   let lastError = null;
   let offline = false;
   let refreshing = null;
-  let metaCache = null; // { issuer, meta }
+  let metaCache = null; // { issuer, meta, at }
+  // Bumped whenever the session changes under a request in flight (sign-in start, sign-out, cancel, lock): a late answer
+  // from an older generation must not write, wipe or change anything.
+  let generation = 0;
 
   const vault = () => { try { const m = master?.(); return m && m.unlocked() ? m : null; } catch { return null; } };
   const settings = () => {
@@ -31,6 +35,17 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
   };
   const configured = () => { const c = settings(); return Boolean(c.issuer && c.clientId); };
   const profileOf = (m) => { try { return JSON.parse(m.get(K.profile) || 'null'); } catch { return null; } };
+  const bindingOf = (m) => {
+    try {
+      const b = JSON.parse(m.get(K.binding) || 'null');
+      return b && typeof b.issuer === 'string' && typeof b.clientId === 'string' ? b : null;
+    } catch { return null; }
+  };
+  // The stored session belongs to the provider it was created with; a changed configuration never reuses its tokens.
+  const boundTo = (m) => {
+    const b = bindingOf(m); const c = settings();
+    return b && b.issuer === c.issuer && b.clientId === c.clientId ? b : null;
+  };
 
   function status() {
     if (!configured()) return { configured: false, state: 'off', name: null, email: null, subHash: null, offline: false, error: null };
@@ -40,19 +55,20 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
     if (flow) return { ...base, state: 'signing-in', ...(flow.device ? { device: { userCode: flow.device.userCode, verificationUri: flow.device.verificationUri } } : {}) };
     let profile = null; let hasRefresh = false;
     try { profile = profileOf(m); hasRefresh = Boolean(m.get(K.refresh)); } catch { /* unreadable: signed out */ }
-    if (!profile) return { ...base, state: expired ? 'expired' : 'signed-out', offline: false };
+    if (!profile || !boundTo(m)) return { ...base, state: expired ? 'expired' : 'signed-out', offline: false };
     return { ...base, state: hasRefresh ? 'signed-in' : 'expired', name: profile.name ?? null, email: profile.email ?? null, subHash: subHashOf(profile.sub) };
   }
   const publish = () => { const s = status(); try { emit('account', s); } catch { /* a listener failing is not ours */ } return s; };
 
   async function metaFor(issuer, timeoutMs) {
-    if (metaCache?.issuer === issuer && !timeoutMs) return metaCache.meta;
+    if (metaCache?.issuer === issuer && !timeoutMs && now() - metaCache.at < META_MAX_AGE_MS) return metaCache.meta;
     const meta = await discover(issuer, { fetch, timeoutMs });
-    metaCache = { issuer, meta };
+    metaCache = { issuer, meta, at: now() };
     return meta;
   }
 
   const wipe = (m) => { for (const id of m.ids(PREFIX)) m.set(id, null); };
+  const bump = () => { generation += 1; refreshing = null; };
 
   // Browser sign-in through the loopback redirect (code flow with PKCE, nonce checked).
   async function viaLoopback(f, ctx, loopback) {
@@ -101,10 +117,11 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
     if (typeof tokens.refresh_token !== 'string') throw new OidcError('no_refresh_token', 'No refresh token');
     const getKey = createJwksGetter(meta, { fetch, now });
     const claims = await abortable(validateIdToken(tokens.id_token, { issuer: meta.issuer, clientId, nonce, getKey, now: now(), skipNonce }));
-    if (f.cancelled) throw new OidcError('cancelled');
+    if (f.cancelled || f.gen !== generation) throw new OidcError('cancelled');
     const m = vault();
     if (!m) throw new OidcError('locked', 'The vault is locked');
     // Written only now that everything checked out: a failed sign-in leaves nothing behind.
+    m.set(K.binding, JSON.stringify({ issuer, clientId }));
     m.set(K.profile, JSON.stringify({ sub: String(claims.sub ?? ''), name: claims.name ?? null, email: claims.email ?? null }));
     m.set(K.idToken, tokens.id_token);
     m.set(K.refresh, tokens.refresh_token);
@@ -115,10 +132,15 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
   async function login() {
     if (!configured()) return { started: false, error: 'not_configured' };
     if (flow) return { started: false, error: 'busy' };
-    if (!vault()) return { started: false, error: 'locked' };
+    const m0 = vault();
+    if (!m0) return { started: false, error: 'locked' };
+    if (status().state === 'signed-in') return { started: false, error: 'signed_in' };
+    // Leftovers of a session bound to another provider are dropped without contacting anyone.
+    try { if (m0.ids(PREFIX).length) wipe(m0); } catch { log('cuenta: no se pudo borrar'); }
+    bump();
     lastError = null; offline = false; expired = false;
     let abort;
-    const f = { loopback: null, device: null, cancelled: false, controller: new AbortController() };
+    const f = { loopback: null, device: null, cancelled: false, gen: generation, controller: new AbortController() };
     f.aborted = new Promise((_, rej) => { abort = rej; });
     f.aborted.catch(() => {});
     f.abort = () => { f.cancelled = true; f.controller.abort(); abort(new OidcError('cancelled')); try { f.loopback?.close(); } catch { /* closed */ } };
@@ -137,24 +159,30 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
   }
 
   function cancel() {
+    bump();
     if (flow) { flow.abort(); flow = null; }
     lastError = null;
     return publish();
   }
 
   async function doRefresh() {
-    const { issuer, clientId } = settings();
     const m = vault();
     const old = m && m.get(K.refresh);
-    if (!old) return;
+    const bound = m && old ? boundTo(m) : null;
+    if (!old || !bound) return; // no session, or one that belongs to another provider: nobody is contacted
+    const { issuer, clientId } = bound;
+    const gen = generation;
+    const stale = () => gen !== generation;
     try {
       const meta = await metaFor(issuer);
       const tokens = await refresh(meta, { clientId, refreshToken: old, fetch });
+      if (stale()) return;
       let claims = null;
       if (typeof tokens.id_token === 'string') {
         claims = await validateIdToken(tokens.id_token, { issuer: meta.issuer, clientId, getKey: createJwksGetter(meta, { fetch, now }), now: now(), skipNonce: true });
-        if (claims.sub !== profileOf(m)?.sub) throw new OidcError('invalid_grant', 'Different account');
+        if (String(claims.sub) !== profileOf(m)?.sub) throw new OidcError('invalid_grant', 'Different account');
       }
+      if (stale()) return;
       const cur = vault();
       if (!cur) return;
       cur.set(K.refresh, typeof tokens.refresh_token === 'string' ? tokens.refresh_token : old);
@@ -165,6 +193,7 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
       }
       offline = false; lastError = null;
     } catch (e) {
+      if (stale()) return;
       const code = codeOf(e);
       if (code === 'offline' || code === 'timeout') { offline = true; return; }
       if (code === 'invalid_grant') {
@@ -178,18 +207,21 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
 
   async function refreshNow() {
     if (!configured() || !vault() || flow) return status();
-    refreshing ??= doRefresh().catch(() => {}).finally(() => { refreshing = null; });
+    if (!refreshing) { const p = doRefresh().catch(() => {}).finally(() => { if (refreshing === p) refreshing = null; }); refreshing = p; }
     await refreshing;
     return publish();
   }
 
   async function logout() {
+    bump();
     if (flow) { flow.abort(); flow = null; }
-    const { issuer, clientId } = settings();
     const m = vault();
-    let token = null; let idToken = null;
+    let token = null; let idToken = null; let issuer = ''; let clientId = '';
     if (m) {
-      try { token = m.get(K.refresh); idToken = m.get(K.idToken); } catch { /* nothing to revoke */ }
+      // Only a session bound to the current provider is revoked, and always with the values it was created with.
+      const bound = boundTo(m);
+      if (bound) ({ issuer, clientId } = bound);
+      try { if (bound) { token = m.get(K.refresh); idToken = m.get(K.idToken); } } catch { /* nothing to revoke */ }
       try { wipe(m); } catch (e) { log('cuenta: no se pudo borrar'); }
     }
     lastError = null; offline = false; expired = false;

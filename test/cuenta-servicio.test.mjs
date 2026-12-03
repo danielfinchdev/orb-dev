@@ -19,7 +19,7 @@ import { Scheduler } from '../src/engine/scheduler/index.mjs';
 
 const PASS = 'una frase larga de prueba';
 
-async function setup(t, { mode = null, configured = true, busyPorts = 0, tick = 0 } = {}) {
+async function setup(t, { mode = null, configured = true, busyPorts = 0, tick = 0, wrapFetch = null } = {}) {
   const fake = await startFakeOidc({ mode });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-cuenta-'));
   const master = new Master(dir, { secret: crypto.randomBytes(32) });
@@ -43,12 +43,15 @@ async function setup(t, { mode = null, configured = true, busyPorts = 0, tick = 
     if (location) await fetch(location);
   };
   const cfg = { issuer: fake.issuer, clientId: fake.clientId, ports };
+  // A virtual clock on top of the real one (tokens are minted with the real time).
+  const clock = { offset: 0 };
   const account = createAccount({
-    master: () => master, config: () => (configured ? cfg : {}), openUrl,
+    master: () => master, config: () => (configured ? cfg : {}), openUrl, now: () => Date.now() + clock.offset,
+    ...(wrapFetch ? { fetch: wrapFetch } : {}),
     emit: (event, payload) => events.push({ event, payload }), log: (line) => logs.push(String(line)), loopbackTimeoutMs: 5000, sleep
   });
   t.after(async () => { account.cancel(); await fake.close().catch(() => {}); master.close(); await release?.(); fs.rmSync(dir, { recursive: true, force: true }); });
-  return { fake, master, account, logs, events, opened, cfg, ports, sleeps, sleep };
+  return { fake, master, account, logs, events, opened, cfg, ports, sleeps, sleep, clock, openUrl };
 }
 const waitFor = async (fn, ms = 3000) => {
   const end = Date.now() + ms;
@@ -69,7 +72,7 @@ test('cuenta: entrar guarda perfil y refresco en la bóveda y el estado es signe
   assert.equal(st.email, 'user@example.test');
   assert.match(st.subHash, /^[0-9a-f]{16}$/);
   assert.ok(!JSON.stringify(st).includes('user-1'), 'the sub is only shown hashed');
-  assert.deepEqual(keys(s).sort(), ['account.idToken', 'account.profile', 'account.refresh']);
+  assert.deepEqual(keys(s).sort(), ['account.binding', 'account.idToken', 'account.profile', 'account.refresh']);
   assert.equal(JSON.parse(s.master.get('account.profile')).sub, 'user-1');
   assert.ok(s.fake.refreshTokens.includes(s.master.get('account.refresh')));
   assert.equal(s.events.at(-1).event, 'account');
@@ -318,7 +321,7 @@ test('cuenta: con todos los puertos ocupados entra por el flujo de dispositivo',
   assert.equal(st.state, 'signed-in');
   assert.equal(st.device, undefined);
   assert.equal(st.name, 'Test User');
-  assert.deepEqual(keys(s).sort(), ['account.idToken', 'account.profile', 'account.refresh']);
+  assert.deepEqual(keys(s).sort(), ['account.binding', 'account.idToken', 'account.profile', 'account.refresh']);
   assert.ok(s.opened.includes(`${s.fake.issuer}/activate?user_code=${device.userCode}`), 'the browser opens the complete URL');
   assert.equal(s.fake.counters.authorize, 0);
   assert.deepEqual(s.sleeps, [5000, 5000]);
@@ -398,3 +401,170 @@ test('cuenta: un kid desconocido da un error suave, sin excepción, y no guarda 
   assert.equal(s.account.status().error, 'bad_signature');
   assert.deepEqual(keys(s), []);
 });
+
+const gate = () => { let open; const promise = new Promise((r) => { open = r; }); return { promise, open }; };
+const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+// Holds the first refresh request at `phase` until released; returns when it has arrived.
+const holdRefresh = (fake, phase) => {
+  const g = gate(); const arrived = gate(); let once = true;
+  fake.onToken = async (at, grant) => { if (once && at === phase && grant === 'refresh_token') { once = false; arrived.open(); await g.promise; } };
+  return { release: () => g.open(), arrived: arrived.promise };
+};
+
+test('cuenta: salir con un refresco pendiente no resucita la sesión al llegar la respuesta', async (t) => {
+  const s = await setup(t);
+  await signIn(s);
+  const hold = holdRefresh(s.fake, 'after');
+  const pending = s.account.refreshNow();
+  await hold.arrived;
+  await s.account.logout();
+  hold.release();
+  await pending;
+  assert.deepEqual(keys(s), []);
+  assert.equal(s.account.status().state, 'signed-out');
+});
+
+for (const [name, phase] of [['con éxito', 'after'], ['con invalid_grant', 'before']]) {
+  test(`cuenta: un refresco viejo ${name} no toca la sesión nueva tras salir y entrar`, async (t) => {
+    const s = await setup(t);
+    await signIn(s);
+    const hold = holdRefresh(s.fake, phase);
+    const pending = s.account.refreshNow();
+    await hold.arrived;
+    await s.account.logout();
+    await signIn(s);
+    const fresh = s.master.get('account.refresh');
+    assert.ok(fresh);
+    hold.release();
+    await pending;
+    assert.equal(s.master.get('account.refresh'), fresh);
+    assert.deepEqual(keys(s).sort(), ['account.binding', 'account.idToken', 'account.profile', 'account.refresh']);
+    assert.equal(s.account.status().state, 'signed-in');
+    assert.equal(s.account.status().error, null);
+  });
+}
+
+test('cuenta: bloquear tras la respuesta de tokens y antes de escribir no deja nada en la bóveda', async (t) => {
+  const hold = gate(); const arrived = gate();
+  const wrapFetch = async (url, init) => { if (String(url).endsWith('/jwks')) { arrived.open(); await hold.promise; } return fetch(url, init); };
+  const s = await setup(t, { wrapFetch });
+  await s.account.login();
+  await arrived.promise;
+  s.master.lock();
+  s.account.cancel(); // what the lock handler does
+  await s.master.verify(PASS).catch(() => {});
+  hold.open();
+  await s.account.idle();
+  assert.deepEqual(keys(s), []);
+  assert.equal(s.account.status().state, 'signed-out');
+});
+
+test('cuenta: cancelar durante exchangeCode o validateIdToken no escribe nada', async (t) => {
+  const holdToken = gate(); const arrivedToken = gate();
+  const s1 = await setup(t);
+  s1.fake.onToken = async (at, grant) => { if (at === 'after' && grant === 'authorization_code') { arrivedToken.open(); await holdToken.promise; } };
+  await s1.account.login();
+  await arrivedToken.promise;
+  s1.account.cancel();
+  holdToken.open();
+  await s1.account.idle();
+  assert.deepEqual(keys(s1), []);
+  assert.equal(s1.account.status().state, 'signed-out');
+
+  const hold = gate(); const arrived = gate();
+  const s2 = await setup(t, { wrapFetch: async (url, init) => { if (String(url).endsWith('/jwks')) { arrived.open(); await hold.promise; } return fetch(url, init); } });
+  await s2.account.login();
+  await arrived.promise;
+  s2.account.cancel();
+  hold.open();
+  await s2.account.idle();
+  await tick();
+  assert.deepEqual(keys(s2), []);
+});
+
+test('cuenta: con otra configuración la sesión guardada no se envía a ningún proveedor', async (t) => {
+  const a = await setup(t);
+  await signIn(a);
+  assert.deepEqual(JSON.parse(a.master.get('account.binding')), { issuer: a.fake.issuer, clientId: a.fake.clientId });
+  const b = await startFakeOidc({});
+  t.after(() => b.close().catch(() => {}));
+  const cfg = { issuer: b.issuer, clientId: b.clientId, ports: a.ports };
+  const opened = [];
+  const other = createAccount({ master: () => a.master, config: () => cfg, openUrl: async (u) => { opened.push(u); }, loopbackTimeoutMs: 1000 });
+  t.after(() => other.cancel());
+  const before = { ...a.fake.counters };
+  assert.equal(other.status().state, 'signed-out');
+  assert.equal((await other.refreshNow()).state, 'signed-out');
+  assert.deepEqual(a.fake.counters, before);
+  assert.deepEqual(b.counters, { device: 0, devicePoll: 0, discovery: 0, jwks: 0, authorize: 0, token: 0, refresh: 0, revoke: 0, endSession: 0 });
+  assert.equal((await other.logout()).state, 'signed-out');
+  assert.deepEqual(keys(a), [], 'the local entries are wiped');
+  assert.deepEqual(a.fake.counters, before, 'nothing was revoked at the old provider');
+  assert.equal(b.counters.revoke + b.counters.discovery + b.counters.token, 0);
+  assert.deepEqual(opened, []);
+});
+
+test('cuenta: entrar con una sesión de otro proveedor la borra sin contactarlo', async (t) => {
+  const a = await setup(t);
+  await signIn(a);
+  const b = await startFakeOidc({});
+  t.after(() => b.close().catch(() => {}));
+  const before = { ...a.fake.counters };
+  const other = createAccount({ master: () => a.master, config: () => ({ issuer: b.issuer, clientId: b.clientId, ports: a.ports }), openUrl: a.openUrl, loopbackTimeoutMs: 1000 });
+  t.after(() => other.cancel());
+  assert.deepEqual(await other.login(), { started: true });
+  assert.deepEqual(a.master.ids('account.'), [], 'the stale session is gone before the new flow ends');
+  other.cancel();
+  assert.deepEqual(a.fake.counters, before);
+});
+
+test('cuenta: entrar con la sesión ya iniciada devuelve signed_in', async (t) => {
+  const s = await setup(t);
+  await signIn(s);
+  const before = s.master.get('account.refresh');
+  assert.deepEqual(await s.account.login(), { started: false, error: 'signed_in' });
+  assert.equal(s.master.get('account.refresh'), before);
+  assert.equal(s.account.status().state, 'signed-in');
+});
+
+test('cuenta: el descubrimiento en caché caduca a las 24 horas', async (t) => {
+  const s = await setup(t);
+  await signIn(s);
+  assert.equal(s.fake.counters.discovery, 1);
+  s.clock.offset = 60 * 60 * 1000;
+  await s.account.refreshNow();
+  assert.equal(s.fake.counters.discovery, 1, 'still cached after one hour');
+  s.clock.offset = 25 * 60 * 60 * 1000;
+  await s.account.refreshNow();
+  assert.equal(s.fake.counters.discovery, 2, 'fetched again after a day');
+});
+
+test('cuenta: un sub numérico se compara como texto al refrescar', async (t) => {
+  const s = await setup(t);
+  s.fake.sub = 12345;
+  await signIn(s);
+  assert.equal(JSON.parse(s.master.get('account.profile')).sub, '12345');
+  const st = await s.account.refreshNow();
+  assert.equal(st.state, 'signed-in');
+  assert.equal(s.fake.counters.refresh, 1);
+});
+
+for (const [name, uri, complete] of [
+  ['javascript:', 'javascript:alert(1)', ''],
+  ['file:', 'file:///C:/Windows/System32/calc.exe', ''],
+  ['http en un servidor que no es local', 'http://evil.example/activate', ''],
+  ['una URL completa con otro esquema', null, 'javascript:alert(1)']
+]) {
+  test(`cuenta: el flujo de dispositivo rechaza ${name} antes de abrir nada`, async (t) => {
+    const s = await setup(t, { busyPorts: 3 });
+    s.fake.deviceVerificationUri = uri;
+    s.fake.deviceVerificationUriComplete = complete;
+    await s.account.login();
+    await s.account.idle();
+    assert.deepEqual(s.opened, []);
+    assert.equal(s.account.status().state, 'signed-out');
+    assert.equal(s.account.status().error, 'bad_discovery');
+    assert.deepEqual(keys(s), []);
+    assert.equal(s.fake.counters.devicePoll, 0);
+  });
+}

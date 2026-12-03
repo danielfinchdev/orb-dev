@@ -434,5 +434,11 @@ export default {
   'settings.account.err.expired_token': 'The code expired. Try again.',
   'settings.account.err.device_flow_unavailable': 'This account server does not offer sign-in without a local browser.',
   'settings.account.err.bad_signature': 'The account server response could not be verified.',
+  'settings.account.err.bad_discovery': 'The account server returned an invalid configuration.',
+  'settings.account.err.provider_error': 'The account server returned an unexpected response.',
+  'settings.account.err.invalid_grant': 'The account server refused the request. Sign in again.',
+  'settings.account.err.loopback_unavailable': 'Could not open a local port to finish sign-in.',
+  'settings.account.err.issuer_mismatch': 'The response came from a different account server than expected.',
+  'settings.account.err.signed_in': 'You are already signed in.',
   'settings.account.err.unknown': 'Could not sign in. Try again.'
 };
