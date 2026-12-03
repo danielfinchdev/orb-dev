@@ -173,19 +173,27 @@ export function AutonomySwitch({ value, onChange, more = [], extra = [], main = 
   );
 }
 
+// room for the Automatic notice: a window wider than a phone and nothing open on top (dialogs, popovers, menus, lists)
+export const noticeRoom = () => window.innerWidth > 640 && !document.querySelector('[role=dialog], [role=alertdialog], [role=menu], [role=listbox]');
+
 // the one notice that «Auto» is on (also for an install that had chats, which moved to «Auto»), once per workspace
 // (orb.json › ui.autoNoticed), with «Que pregunte» (Accept edits) one click away. Not on the phone, nor before the first-run tour ends.
 export function AutoNotice() {
   const ready = useStore((s) => Boolean(s.app?.config) && s.app.config.ui?.autoNoticed !== true && s.app.config.ui?.tourDone === true);
   useEffect(() => {
     if (bridge.mobile || !ready) return undefined;
-    const id = setTimeout(async () => {
+    let id;
+    // held while it would cover something: a dialog, menu or picture window is open, or the window is too narrow to
+    // leave the message box free; it waits for room instead of hiding what the person is looking at
+    const wait = (ms) => { id = setTimeout(() => (noticeRoom() ? show() : wait(2000)), ms); };
+    const show = async () => {
       const config = await call('config.save', { patch: { ui: { autoNoticed: true } } }).catch(() => null);
       if (!config) return;
       setState({ app: { ...getState().app, config } });
       if (globalMode(config) !== 'auto') return; // it speaks of Automatic only
       notify({ title: t('auto.noticeTitle'), body: t('msg.auto.notice'), tone: 'info', action: { label: t('auto.noticeAsk'), onClick: () => act(call('permissions.setMode', { chatMode: 'editar' }), t('mode.changed', { name: PERMISSION.editar })).then(() => refresh()) } }, { ms: 20_000 });
-    }, 3000);
+    };
+    wait(3000);
     return () => clearTimeout(id);
   }, [ready]);
   return null;
