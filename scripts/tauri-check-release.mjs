@@ -22,7 +22,10 @@ if (process.argv.includes('--build-e2e')) {
   fs.mkdirSync(env.CARGO_TARGET_DIR, { recursive: true });
   // And it trusts only the TEST key (test/fixtures/actualizador-prueba.key), never Orb's: what the tests sign is never
   // valid for a real Orb.
-  fs.writeFileSync(conf, JSON.stringify({ plugins: { updater: { dangerousInsecureTransportProtocol: true, pubkey: TEST_PUBKEY() } } }));
+  // Its icon carries a green «beta» tag (build/icon-beta.ico, scripts/icono.mjs), so a test window is told apart from
+  // the installed Orb in the taskbar. The list replaces the one of tauri.conf.json: only the .ico differs.
+  const icon = ['../build/icons/32x32.png', '../build/icons/128x128.png', '../build/icons/256x256.png', '../build/icon.png', '../build/icon-beta.ico'];
+  fs.writeFileSync(conf, JSON.stringify({ bundle: { icon }, plugins: { updater: { dangerousInsecureTransportProtocol: true, pubkey: TEST_PUBKEY() } } }));
   const r = spawnSync('npx', ['tauri', 'build', '--features', 'e2e', '--no-bundle', '--config', `"${conf}"`], { cwd: ROOT, env, stdio: 'inherit', shell: true });
   process.exit(r.status ?? 1);
 }
