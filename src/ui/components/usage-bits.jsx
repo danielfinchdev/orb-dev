@@ -9,7 +9,7 @@ export const toneOf = (pct) => (pct >= 85 ? 'text-destructive' : pct >= 60 ? 'te
 export function UsageBar({ pct, pace = null }) {
   return (
     <span className="bg-muted relative block h-1.5 overflow-hidden rounded-full">
-      <span className={cn('block h-full rounded-full bg-current', toneOf(pct))} style={{ width: `${Math.min(100, Math.max(pct, 1))}%` }} />
+      <span className={cn('block h-full rounded-full bg-current transition-[width] duration-300 ease-out', toneOf(pct))} style={{ width: `${Math.min(100, Math.max(pct, 1))}%` }} />
       {pace != null ? <span className="bg-foreground/60 absolute top-0 h-full w-0.5" style={{ left: `calc(${Math.min(100, Math.max(pace, 0))}% - 1px)` }} data-testid="usage-pace" /> : null}
     </span>
   );

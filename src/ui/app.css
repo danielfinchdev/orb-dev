@@ -293,7 +293,7 @@ html.glass .orb-avatar-badge { background: var(--glass-solid); box-shadow: 0 0 0
 .side-search-box:focus-within { border-color: color-mix(in oklch, var(--ring) 70%, var(--border)); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 18%, transparent); }
 html[data-skin="retro"] .side-search-box, html[data-skin="retro"] .side-search button { border-radius: 0; border-width: 2px; border-style: dashed; }
 /* the foot of the sidebar: only icons (the mock-up's .fi), each with its bubble; the version sits at the right end. */
-.side-foot-icon { position: relative; display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: var(--r-ctl); color: var(--muted-foreground); cursor: pointer; transition: background-color 0.15s, color 0.15s; }
+.side-foot-icon { position: relative; display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: var(--r-ctl); color: var(--muted-foreground); cursor: pointer; transition: background-color 0.15s, color 0.15s, transform 100ms var(--ease-out); }
 .side-foot-icon:focus-visible, .side-foot-icon[aria-current="page"] { color: var(--foreground); background: var(--accent); }
 @media (hover: hover) and (pointer: fine) {
   .side-foot-icon:hover { color: var(--foreground); background: var(--accent); }
@@ -529,6 +529,10 @@ html.dark[data-skin="orb"] aside.bg-sidebar { border-right-color: color-mix(in o
 }
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-motion="minima"]) :is([data-slot="button"], .press):not(:disabled):active { transform: scale(0.97); }
+  /* Small controls press like a Button; wide rows (nav, lists) deliberately do not scale. */
+  html:not([data-motion="minima"]) :is([data-slot="tabs-trigger"], [data-slot="segmented"] > button, [data-slot="select-trigger"], .side-foot-icon):not(:disabled):active { transform: scale(0.96); }
+  /* Unlayered, so it beats the layered transition utilities: the colour properties are repeated to keep their hover fade. */
+  .press { transition-property: transform, color, background-color, border-color, opacity, box-shadow; transition-duration: 160ms; transition-timing-function: var(--ease-out); }
   .mobile-tab-icon { transition: background-color 150ms ease, color 150ms ease, transform var(--dur-fast) var(--ease-out); }
   html:not([data-motion="minima"]) .mobile-tab:active .mobile-tab-icon { transform: scale(0.94); }
 }

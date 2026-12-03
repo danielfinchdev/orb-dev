@@ -103,6 +103,11 @@
   --shadow: 0 6px 24px -10px rgb(0 0 0 / 0.45);
 }
 
+/* A spinner reads as faster (and the wait as shorter) at 700 ms; plain @theme so the keyframes are still emitted. */
+@theme {
+  --animate-spin: spin 700ms linear infinite;
+}
+
 @theme inline {
   --font-sans: "Outfit Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", "Cascadia Code", Consolas, monospace;

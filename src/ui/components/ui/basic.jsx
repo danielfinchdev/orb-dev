@@ -69,12 +69,22 @@ export function PathText({ path, className, tail = 20 }) {
 export function Separator({ className, vertical = false }) { return <div role="separator" data-slot="separator" className={cn('bg-border shrink-0', vertical ? 'h-full w-px' : 'h-px w-full', className)} />; }
 export function Kbd({ className, ...props }) { return <kbd className={cn('bg-secondary text-muted-foreground pointer-events-none inline-flex h-5 items-center rounded-ctl border border-border px-1.5 font-mono text-micro', className)} {...props} />; }
 export function Spinner({ className }) { return <span className={cn('inline-block size-4 animate-spin rounded-full border-2 border-border border-t-muted-foreground', className)} />; }
+// Label of a button that can be busy: the label keeps its width (and stays the button's name) while the spinner sits on top,
+// so the button does not grow and push its neighbour. `spinner` lets a caller keep its own indicator.
+export function BusyLabel({ busy, spinner, children }) {
+  return (
+    <span className="relative inline-flex items-center justify-center">
+      <span className={busy ? 'invisible' : undefined}>{children}</span>
+      {busy ? <span aria-hidden="true" className="absolute inset-0 grid place-items-center">{spinner ?? <Spinner />}</span> : null}
+    </span>
+  );
+}
 export function Empty({ icon: Icon, title, children, className }) {
   return (
     <div data-slot="empty" className={cn('text-muted-foreground flex flex-col items-center justify-center gap-1.5 px-6 py-12 text-center', className)}>
       {Icon ? <Icon className="text-faint-foreground size-6" /> : null}
-      {title ? <div className="text-foreground font-(family-name:--title) text-card-title font-semibold">{title}</div> : null}
-      {children ? <div className="text-muted-foreground max-w-sm text-control">{children}</div> : null}
+      {title ? <div className="text-foreground font-(family-name:--title) text-card-title font-semibold text-balance">{title}</div> : null}
+      {children ? <div className="text-muted-foreground max-w-sm text-control text-pretty">{children}</div> : null}
     </div>
   );
 }

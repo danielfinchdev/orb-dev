@@ -5,7 +5,7 @@
 import { useRef, useState } from 'react';
 import { FolderOpen, FolderX } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
-import { Input, Spinner } from '@/components/ui/basic.jsx';
+import { BusyLabel, Input, Spinner } from '@/components/ui/basic.jsx';
 import { StartNotice, StartDetails, startText } from '@/components/start-card.jsx';
 import { confirm } from '@/components/dialogs.jsx';
 import { bridge, act } from '@/lib/store.js';
@@ -48,7 +48,7 @@ export function CoreMissing({ state }) {
       {!offerFresh && v.fresh === 'noCode' ? <Button variant="ghost" disabled={busy} onClick={() => setNoCode(true)} data-testid="core-no-code">{t('data.core.noCode')}</Button> : null}
       {bridge.pickFiles ? <Button variant="outline" disabled={busy} onClick={pick} data-testid="core-pick">{t('data.core.pick')}</Button> : null}
       {offerFresh ? <Button variant={v.restore ? 'outline' : 'default'} disabled={busy} onClick={fresh} data-testid="core-fresh">{t('data.core.fresh')}</Button> : null}
-      {v.restore ? <Button disabled={busy} onClick={restore} data-testid="core-restore">{busy ? <Spinner className="border-primary-foreground/40 border-t-primary-foreground" /> : null}{t('data.core.restore')}</Button> : null}
+      {v.restore ? <Button disabled={busy} onClick={restore} data-testid="core-restore"><BusyLabel busy={busy} spinner={<Spinner className="border-primary-foreground/40 border-t-primary-foreground" />}>{t('data.core.restore')}</BusyLabel></Button> : null}
     </>
   );
   const folderLink = v.folder && bridge.openPath ? (

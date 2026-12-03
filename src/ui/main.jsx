@@ -11,7 +11,7 @@ import { createRoot } from 'react-dom/client';
 import { notify, notifyError, notifyOk, holdNotices, Toaster } from '@/lib/notify.js';
 import { Menu, Smartphone, ScanLine, Link2, RotateCw, RefreshCw, FolderOpen, Folder, Database, TriangleAlert, Download, KeyRound, ArrowLeft, WifiOff, Search, ClipboardCheck, FolderGit2, CalendarSync, Presentation } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
-import { Field, Input, Textarea, Spinner } from '@/components/ui/basic.jsx';
+import { BusyLabel, Field, Input, Textarea, Spinner } from '@/components/ui/basic.jsx';
 import { MobileTabs, MoreView } from '@/components/mobile-tabs.jsx';
 import { TooltipProvider, Checkbox } from '@/components/ui/overlay.jsx';
 import { DialogHost, confirm, form } from '@/components/dialogs.jsx';
@@ -642,7 +642,7 @@ function MigrationFailed({ state, preview = null }) {
       {/* while the download runs the same button stays in place, off, so the card does not jump (it starts nothing new) */}
       {u?.percent != null ? <Button variant="outline" disabled data-testid="migration-update"><Download />{t(u.portable ? 'update.download' : 'update.update')} {u.version}</Button> : null}
       {u?.action === 'restart' ? <Button variant="outline" onClick={updateActions.restart} data-testid="migration-update"><RotateCw />{t('update.restart')}</Button> : null}
-      <Button disabled={busy} onClick={retry} data-testid="migration-retry">{busy ? <Spinner className="border-primary-foreground/40 border-t-primary-foreground" /> : null}{t('data.migration38.retry')}</Button>
+      <Button disabled={busy} onClick={retry} data-testid="migration-retry"><BusyLabel busy={busy} spinner={<Spinner className="border-primary-foreground/40 border-t-primary-foreground" />}>{t('data.migration38.retry')}</BusyLabel></Button>
     </>
   );
   return (
@@ -858,7 +858,7 @@ const idle = () => document.documentElement.classList.toggle('window-idle', docu
 window.addEventListener('blur', idle); window.addEventListener('focus', idle); document.addEventListener('visibilitychange', idle);
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <TooltipProvider>
+    <TooltipProvider delayDuration={300} skipDelayDuration={600} disableHoverableContent>
       <ErrorBoundary onHome={() => { resetRoute(); location.reload(); }}><Root /></ErrorBoundary>
       <DialogHost />
       <ImagePreviewHost />

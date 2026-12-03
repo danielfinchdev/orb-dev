@@ -1,6 +1,7 @@
 // Imperative dialogs: confirm(...) and form(...) return promises, rendered by <DialogHost/> once in the app.
 import { useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
+import { BusyLabel } from '@/components/ui/basic.jsx';
 import { Dialog, DialogContent, DialogHeader, DialogBody, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/overlay.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { FieldError } from '@/components/ui/primitives.jsx';
@@ -61,7 +62,7 @@ function FormDialog({ d }) {
     <form onSubmit={submit} className="flex max-h-[inherit] min-h-0 flex-col">
       <DialogHeader className="flex-none"><DialogTitle>{d.title}</DialogTitle>{d.description ? <DialogDescription>{d.description}</DialogDescription> : null}</DialogHeader>
       <DialogBody className="grid gap-4 p-[18px]">{d.body(values, set)}<FieldError>{error}</FieldError></DialogBody>
-      <DialogFooter className="flex-none"><Button type="button" variant="outline" disabled={busy && d.lockBusy} onClick={() => close(d.id, null)}>{d.cancel ?? t('comp.dialogs.cancel')}</Button><Button type="submit" variant={d.okDanger ? 'destructive' : undefined} disabled={busy || Boolean(d.okDisabled?.(values))} aria-busy={busy}>{busy ? <LoaderCircle className="animate-spin" /> : null}{d.ok}</Button></DialogFooter>
+      <DialogFooter className="flex-none"><Button type="button" variant="outline" disabled={busy && d.lockBusy} onClick={() => close(d.id, null)}>{d.cancel ?? t('comp.dialogs.cancel')}</Button><Button type="submit" variant={d.okDanger ? 'destructive' : undefined} disabled={busy || Boolean(d.okDisabled?.(values))} aria-busy={busy}><BusyLabel busy={busy} spinner={<LoaderCircle className="animate-spin" />}>{d.ok}</BusyLabel></Button></DialogFooter>
     </form>
   );
 }

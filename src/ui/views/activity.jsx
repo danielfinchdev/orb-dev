@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Bug, Orbit, Bot, User, Monitor, Activity, ClipboardCopy, FilterX, SquareCheck, ArrowRight, ListFilter, Layers, X, CircleHelp } from 'lucide-react';
 import { notifyOk } from '@/lib/notify.js';
 import { Button } from '@/components/ui/button.jsx';
-import { Badge, Empty, Spinner } from '@/components/ui/basic.jsx';
+import { Badge, BusyLabel, Empty } from '@/components/ui/basic.jsx';
 import { BubbleTip, DropdownMenuItem, Select, Switch } from '@/components/ui/overlay.jsx';
 import { IconButton, ListCard, SearchInput } from '@/components/ui/primitives.jsx';
 import { ProjectIcon } from '@/components/project-icon.jsx';
@@ -178,7 +178,7 @@ export function ActivityView({ tabs }) {
           <span className="text-muted-foreground m-0 text-caption">{t('logbooks.local')}</span>
           <BubbleTip title={t('logbooks.localHint')}><IconButton small label={t('logbooks.localHelp')} data-testid="activity-local-help"><CircleHelp /></IconButton></BubbleTip>
           <span className="flex-1" />
-          {page.next ? <Button variant="outline" onClick={more} disabled={loading} data-testid="activity-more">{loading ? <Spinner /> : null}{t('logbooks.loadMore')}</Button> : null}
+          {page.next ? <Button variant="outline" onClick={more} disabled={loading} data-testid="activity-more"><BusyLabel busy={loading}>{t('logbooks.loadMore')}</BusyLabel></Button> : null}
         </div>
       ) : null}
       {paged && canReport ? <ReportDialog open={report} onOpenChange={setReport} moment={moment?.at ? moment : null} summary={moment ? summary(moment) : ''} /> : null}
