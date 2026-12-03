@@ -74,7 +74,7 @@ html.has-win-controls .iw-bar { height: 56px; padding-right: var(--wco-inset, 0p
   background: oklch(0.22 0.005 260); border: 1px solid oklch(0.32 0 0); border-radius: 18px; box-shadow: 0 14px 40px -10px rgb(0 0 0 / 0.7); padding: 8px 8px 8px 14px;
 }
 .iw-row { display: flex; gap: 8px; align-items: center; }
-.iw-input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--iw-fg); font: inherit; font-size: 14.5px; height: 32px; border-radius: 6px; }
+.iw-input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--iw-fg); font: inherit; font-size: 14.5px; height: 32px; padding: 0 8px; border-radius: 6px; }
 .iw-input::placeholder { color: var(--iw-mut); }
 .iw-pill {
   display: inline-flex; align-items: center; gap: 6px; flex: none; height: var(--ctl, 32px); padding: 0 12px; border-radius: 999px; border: 0; cursor: pointer;
