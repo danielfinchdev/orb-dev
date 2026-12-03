@@ -41,19 +41,46 @@ export function shellFamily(shell, win = IS_WIN) {
 
 // The hook is told the command but not the shell the model picked for it; Codex has already written the whole call to
 // the thread's rollout file by then. Not found: the platform's default shell.
-export function shellOfCall(file, callId) {
-  let fd = null;
+export const shellOfCall = (file, callId) => argsOfCall(file, callId)?.shell ?? null;
+// The last lines of a rollout, newest first, each as its payload (a cut or foreign line is skipped).
+function* rolloutPayloads(file, has) {
+  let fd = null; let text = '';
   try {
     fd = fs.openSync(file, 'r');
     const { size } = fs.fstatSync(fd);
     const buffer = Buffer.alloc(Math.min(size, 4 * 1024 * 1024));
     fs.readSync(fd, buffer, 0, buffer.length, size - buffer.length);
-    const wanted = JSON.stringify(String(callId));
-    for (const line of buffer.toString('utf8').split('\n').reverse()) {
-      if (!line.includes(wanted)) continue;
-      try { const p = JSON.parse(line).payload; if (p?.call_id === callId && typeof p.arguments === 'string') return JSON.parse(p.arguments).shell ?? null; } catch { /* a cut or foreign line */ }
-    }
+    text = buffer.toString('utf8');
   } catch { /* no rollout */ } finally { if (fd != null) fs.closeSync(fd); }
+  for (const line of text.split('\n').reverse()) {
+    if (!has(line)) continue;
+    try { const p = JSON.parse(line).payload; if (p && typeof p === 'object') yield p; } catch { /* a cut or foreign line */ }
+  }
+}
+// The arguments the model gave a tool call, or null when the rollout does not have them.
+function argsOfCall(file, callId) {
+  const wanted = JSON.stringify(String(callId));
+  for (const p of rolloutPayloads(file, (line) => line.includes(wanted))) {
+    if (p.call_id !== callId || typeof p.arguments !== 'string') continue;
+    try { const args = JSON.parse(p.arguments); if (args && typeof args === 'object') return args; } catch { /* not JSON */ }
+  }
+  return null;
+}
+// Whether the model asked for a command to run outside the sandbox: true, false, or null when the rollout does not say.
+// The hook is told the command alone. A call has its arguments in the rollout; a model that writes its calls as a
+// script («code mode») leaves only that script, so the newest one that names the command is read for the request.
+export function askedToLeave(file, callId, command, turnId) {
+  const args = argsOfCall(file, callId);
+  if (args) return args.sandbox_permissions === 'require_escalated';
+  const text = String(command ?? ''); const quoted = JSON.stringify(text).slice(1, -1);
+  if (!text) return null;
+  for (const p of rolloutPayloads(file, (line) => line.includes('custom_tool_call'))) {
+    if (p.type !== 'custom_tool_call' || typeof p.input !== 'string' || !(p.input.includes(text) || p.input.includes(quoted))) continue;
+    // a script of an earlier turn says nothing about this call
+    const turn = p.internal_chat_message_metadata_passthrough?.turn_id;
+    if (turnId && turn && turn !== turnId) return null;
+    return /\brequire_escalated\b/.test(p.input);
+  }
   return null;
 }
 

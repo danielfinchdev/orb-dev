@@ -189,6 +189,8 @@ const publishes = (c, barrier) => {
   const plain = c.replace(/"[^"]*"|'[^']*'/g, (q, at) => (/\b(?:sh|bash|zsh|dash|cmd|powershell|pwsh|wsl|eval)(?:\.exe)?(?:\s+[-/]\S+)*\s+$/i.test(c.slice(Math.max(0, at - 60), at)) ? q : q.replace(/[;|&\n(`{]/g, '_')));
   return GITHUB.test(plain) ? 'github' : PUBLISH.test(plain) ? 'publish' : !barrier && PUSH.test(plain) ? 'push' : null;
 };
+// Whether a command publishes, as limits() reads it (barrier: git's push barrier is in the agent's environment).
+export const publishing = (command, barrier = false) => typeof command === 'string' && command.length <= MAX_TEXT && Boolean(publishes(command, barrier));
 // A search whose root holds core (its parent, or core itself) reads core too.
 const holdsCore = (p, roots) => { const full = norm(realOf(p)); return roots.some((r) => r === full || r.startsWith(`${full}\\`)); };
 const patternRoot = (pat) => { const keep = []; for (const s of pat.split(/([\\/]+)/)) { if (/[*?[{]/.test(s)) break; keep.push(s); } return keep.join('').replace(/[\\/]+$/, ''); };

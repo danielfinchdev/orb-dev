@@ -48,7 +48,7 @@ test('claudeMode never goes up', () => {
 test('codexMode', () => {
   assert.deepEqual(codexMode('auto'), { approvalPolicy: 'on-request', sandbox: 'workspace-write', approvalsReviewer: 'auto_review' });
   assert.deepEqual(codexMode('editar'), { approvalPolicy: 'on-request', sandbox: 'workspace-write', approvalsReviewer: 'user' });
-  assert.deepEqual(codexMode('preguntar'), { approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user' });
+  assert.deepEqual(codexMode('preguntar'), { approvalPolicy: 'untrusted', sandbox: 'workspace-write', approvalsReviewer: 'user' });
   assert.deepEqual(codexMode('plan'), { approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user', denyEscalation: true });
   assert.deepEqual(codexMode('total'), { approvalPolicy: 'never', sandbox: 'danger-full-access', approvalsReviewer: 'user' });
   assert.equal(codexMode('leer'), null);

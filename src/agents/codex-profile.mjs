@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const PROFILE_OF = Object.freeze({ auto: 'orb_auto', editar: 'orb_edit', preguntar: 'orb_read', plan: 'orb_read', leer: 'orb_read' });
+export const PROFILE_OF = Object.freeze({ auto: 'orb_auto', editar: 'orb_edit', preguntar: 'orb_edit', plan: 'orb_read', leer: 'orb_read' });
 
 // A TOML basic string. Paths are written with forward slashes, so what is left to escape is the quote, the backslash and
 // control characters; any other character (spaces, parentheses, accents) goes through as it is.

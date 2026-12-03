@@ -32,11 +32,14 @@ export function claudeMode(permission, { autoSupported } = {}) {
 }
 
 // denyEscalation: «Planificar» in Codex is read-only and any request to leave the sandbox is refused, never asked.
+// «Manual» is the policy with which Codex itself asks before every command and every change («untrusted»); under
+// «on-request» the question is the model's to ask, and a model that never asks does nothing and shows no card. What the
+// owner allows then runs in the workspace sandbox: a read-only one would refuse it after the yes.
 export function codexMode(permission) {
   switch (permission) {
     case 'auto': return { approvalPolicy: 'on-request', sandbox: 'workspace-write', approvalsReviewer: 'auto_review' };
     case 'editar': return { approvalPolicy: 'on-request', sandbox: 'workspace-write', approvalsReviewer: 'user' };
-    case 'preguntar': return { approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user' };
+    case 'preguntar': return { approvalPolicy: 'untrusted', sandbox: 'workspace-write', approvalsReviewer: 'user' };
     case 'plan': return { approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user', denyEscalation: true };
     case 'total': return { approvalPolicy: 'never', sandbox: 'danger-full-access', approvalsReviewer: 'user' };
     default: return null;

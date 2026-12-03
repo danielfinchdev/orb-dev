@@ -11,13 +11,14 @@ import { clip } from './common.mjs';
 import { Turn, Approvals, JsonRpcPeer, spawnAgent, killTree, hidingEnvValues, onProcessEnd } from './live.mjs';
 import { decide } from '../domain/security/guard.mjs';
 import { asOldGuard, usesNative, codexMode, lowerThan } from '../domain/security/native-modes.mjs';
-import { limits } from '../domain/security/limits.mjs';
+import { limits, publishing } from '../domain/security/limits.mjs';
 import { isOrbData } from '../domain/security/guard.mjs';
+import { searchExempt } from '../domain/security/guard/exemptions.mjs';
 import { closedFolders } from '../domain/security/claude-rules.mjs';
 import { gitPushBarrier, gitFolders } from '../domain/security/git-barrier.mjs';
 import { translate } from '../shared/i18n.mjs';
 import { identityFromCodex } from './identity.mjs';
-import { createGate, hookOutput, nativeHookOutput, unmark } from './codex-gate.mjs';
+import { askedToLeave, createGate, hookOutput, nativeHookOutput, unmark } from './codex-gate.mjs';
 import { PROFILE_OF, profileArgs, profilePath, envArgs, narrowsEnvironment, fitsCommandLine } from './codex-profile.mjs';
 import { tr } from '../platform/context.mjs';
 
@@ -131,6 +132,8 @@ function sandboxNote(permission, res, brief = '', { fallback = false } = {}) {
   }
   return 'Orb note: the sandbox shown to you says read-only, but writing in the working folder is allowed; Orb checks every action and asks when needed. Go ahead normally with apply_patch and commands, do not run write probes, and do not stop as blocked for that reason.';
 }
+// What the hook answers a publishing command that did not ask to leave the sandbox (read by the model, in its tool's words).
+const LEAVE_TO_PUBLISH = 'Orb: publishing cannot work inside the sandbox, so this command was not run. Run the very same command again with `sandbox_permissions` set to `require_escalated` and a short `justification`: the owner is then asked to approve it.';
 // The words of a POSIX shlex rendering, or null for anything such a rendering never writes (so nothing is guessed).
 function shlexWords(text) {
   const out = []; let word = null;
@@ -292,6 +295,7 @@ export function createLive(o) {
   const answeredInHook = new Set(); // tool calls the owner approved in the hook: their request to leave the sandbox is not asked again
   let child = null; let peer = null; let threadId = null; let turn = null; let turnId = null; let turnStart = null; let started = null; let closed = false; let closing = false; let compacting = null; let pendingNote = null;
   const live = { sessionId: o.resumeId ?? null, caps, pid: null, get busy() { return Boolean(turn && !turn.done); } };
+  const sentBack = new Set(); // publishing commands of this turn already told how to ask to leave the sandbox
   const gate = createGate({ log, decide: (event) => (settings().kind === 'guard' ? hookOutput(event, { check: mayView, cwd: o.cwd }) : nativeHookOutput(event, { judge: nativeJudge })) });
   // Commands the guard denies that Codex announced and still has to ask about (itemId → { why, asked, timer }).
   const held = new Map();
@@ -321,7 +325,9 @@ export function createLive(o) {
     if (verdict?.decision === 'deny') return no(refusal(verdict.reason));
     if (tool !== 'Bash' && paths.some((x) => isOrbData(x, o.internalDir, o.cwd, { read: false }))) return no(refusal(translate(o.lang ?? 'es', 'msg.guard.internal')));
     if (settings().total || answeredInHook.delete(item) || (tool === 'Bash' && !verdict && forSession.has(command))) return 'allow';
-    const d = await approvals.ask({ id: itemId, tool, title, raw: judged, reason: verdict?.reason ?? tr('sys.agents.codexAsks', { name: label }), input: clip(title, 400), once: verdict?.decision === 'ask' });
+    // «Manual» has Codex ask before every command; one that is only read-only searches changes nothing and goes on
+    if (permission === 'preguntar' && tool === 'Bash' && !verdict && searchExempt(judged)) return 'allow';
+    const d = await approvals.ask({ id: itemId, tool, title, raw: judged, reason: verdict?.reason ?? tr(permission === 'preguntar' ? 'sys.agents.claudeAsks' : 'sys.agents.codexAsks', { name: label }), input: clip(title, 400), once: verdict?.decision === 'ask' });
     return d === 'deny' ? no(tr('sys.agents.declinedByUser')) : d;
   };
   // The hook of a native mode (codex-gate.mjs): Orb's limits for every tool, a question for what publishes. → null, or why
@@ -338,6 +344,14 @@ export function createLive(o) {
     if (verdict?.decision === 'deny') return no(refusal(verdict.reason));
     // Codex's own file tools read and write in its own process, past the profile: the closed folders are closed to them here
     if (call.tool !== 'Bash' && call.paths.some((x) => isOrbData(x, o.internalDir, cwd, { read: call.tool === 'Read' }))) return no(refusal(translate(o.lang ?? 'es', 'msg.guard.internal')));
+    // Publishing cannot work inside the sandbox (no network, and the owner's credentials are closed to it), and Codex
+    // leaves it only when the model asks to. A model that did not ask would see the command fail and give up, with no
+    // question for the owner: the command is sent back with the way to ask, once a turn and before any card (said to
+    // the model alone, since nothing ran). When the rollout does not say whether it asked, it is sent back all the same.
+    if (call.tool === 'Bash' && !settings().total && !settings().denyEscalation && publishing(call.command, barrierOn) && !sentBack.has(call.command)) {
+      const asked = askedToLeave(event?.transcript_path, event?.tool_use_id, call.command, event?.turn_id);
+      if (!asked) { sentBack.add(call.command); log(`codex: publishing command sent back to ask to leave the sandbox (${asked === null ? 'call not found' : 'not asked'})`); return LEAVE_TO_PUBLISH; }
+    }
     if (verdict?.decision !== 'ask') return null;
     if (settings().denyEscalation) return no(refusal(tr('sys.agents.planReadOnly')));
     const d = await approvals.ask({ id, tool: call.tool, title, raw: call.command, reason: verdict.reason, input: title, once: true });
@@ -527,7 +541,7 @@ export function createLive(o) {
       if (/usageLimitExceeded|rateLimitExceeded/.test(errInfo) && turn) turn.limit = turn.limit ?? { resetAt: null };
       // the turn ended and a denied command was never asked about: told as a stop, so it does not pass as finished.
       const unasked = [...held.values()].find((h) => !h.asked);
-      releaseAll(); declined.clear(); answeredInHook.clear();
+      releaseAll(); declined.clear(); answeredInHook.clear(); sentBack.clear();
       if (unasked) tellStopped(unasked.why);
       if (turn?.usage) onEvent({ type: 'item', role: 'system', kind: 'usage', body: turn.usage });
       turn?.finish({ isError, stopReason: t.status, final: isError ? (t.error?.message ?? turn.text) : turn.text });

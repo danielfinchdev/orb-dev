@@ -64,7 +64,7 @@ test('profile arguments: the three profiles, the deny list and the Windows sandb
 });
 
 test('the modes: what the thread and each turn are told', () => {
-  const expect = { auto: ['on-request', 'auto_review', 'orb_auto'], editar: ['on-request', 'user', 'orb_edit'], preguntar: ['on-request', 'user', 'orb_read'], plan: ['on-request', 'user', 'orb_read'] };
+  const expect = { auto: ['on-request', 'auto_review', 'orb_auto'], editar: ['on-request', 'user', 'orb_edit'], preguntar: ['untrusted', 'user', 'orb_edit'], plan: ['on-request', 'user', 'orb_read'] };
   for (const [mode, [approvalPolicy, approvalsReviewer, permissions]] of Object.entries(expect)) {
     const m = modeSettings(mode);
     assert.deepEqual(m.thread, { approvalPolicy, approvalsReviewer, permissions }, mode);
@@ -82,6 +82,7 @@ test('the modes: what the thread and each turn are told', () => {
     assert.deepEqual(m.thread, { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'workspace-write' }); assert.equal(m.fallback, true);
     assert.deepEqual(m.turn.sandboxPolicy, { type: 'workspaceWrite' });
   }
+  assert.deepEqual(modeSettings('preguntar', { ready: false }).thread, { approvalPolicy: 'untrusted', approvalsReviewer: 'user', sandbox: 'workspace-write' }, '«Manual» goes on asking before everything');
   assert.equal(modeSettings('plan', { ready: false }).thread.sandbox, 'read-only');
   // «Solo lectura»: a sandbox that is really read-only runs commands and declines escalations; otherwise the old guard
   assert.deepEqual(modeSettings('leer').thread, { approvalPolicy: 'on-request', approvalsReviewer: 'user', permissions: 'orb_read' });
@@ -105,7 +106,7 @@ test('start: arguments, thread parameters per mode, per-turn parameters and a re
     assert.equal(turn.permissions, modeSettings(mode).turn.permissions); assert.equal(turn.approvalsReviewer, modeSettings(mode).turn.approvalsReviewer);
     h.live.close();
   }
-  const h = open({ permission: 'preguntar', resumeId: 'hilo-viejo' });
+  const h = open({ permission: 'plan', resumeId: 'hilo-viejo' });
   await h.live.send({ text: 'hola' });
   assert.equal(h.method('thread/resume')[0].params.permissions, 'orb_read');
   h.live.close();
@@ -288,6 +289,8 @@ function hookAsk(h, event) {
   });
 }
 const verdict = (out) => out?.hookSpecificOutput?.permissionDecision ?? null;
+// A publishing command as it comes the second time, once the hook has sent it back to ask to leave the sandbox.
+const asked = async (h, event) => { await hookAsk(h, { ...event, tool_use_id: `${event.tool_use_id}-first` }); return hookAsk(h, event); };
 
 test('what the hook refuses is told to the conversation; a connector\'s tool and an indented patch reach the limits too', async () => {
   const secret = path.join(core, 'secretos', 'k');
@@ -312,7 +315,7 @@ test('one card for one command: approved in the hook or answered «always», the
   const h = open({ permission: 'editar', env: { FAKE_CMD: 'npm publish' } });
   const a = answering(h, 'allow');
   await h.live.send({ text: 'hola' });
-  assert.equal(verdict(await hookAsk(h, { tool_name: 'Bash', tool_input: { command: 'npm publish' }, tool_use_id: 'c9', cwd: tmp })), 'allow');
+  assert.equal(verdict(await asked(h, { tool_name: 'Bash', tool_input: { command: 'npm publish' }, tool_use_id: 'c9', cwd: tmp })), 'allow');
   assert.match((await h.live.send({ text: 'NEGADA' })).final, /negada: accept/);
   assert.equal(a.cards.length, 1, 'the owner already said yes to this very command');
   // without the hook's answer it asks, as any publishing does
@@ -325,6 +328,72 @@ test('one card for one command: approved in the hook or answered «always», the
   assert.match((await s.live.send({ text: 'SIEMPRE' })).final, /siempre: accept$/); assert.equal(b.cards.length, 1);
   assert.match((await s.live.send({ text: 'PERMISO' })).final, /decisión: accept/); assert.equal(b.cards.length, 2, 'git push is another command');
   b.stop(); s.live.close();
+});
+
+test('«Manual»: Codex asks before every command, and only a read-only search goes on without a card', async () => {
+  const run = async (command) => {
+    const h = open({ permission: 'preguntar', env: { FAKE_CMD: command } });
+    const a = answering(h, 'allow');
+    const final = (await h.live.send({ text: 'SIEMPRE' })).final;
+    a.stop(); h.live.close();
+    return { cards: a.cards, final };
+  };
+  const made = await run('New-Item a.txt');
+  assert.equal(made.cards.length, 1); assert.match(made.final, /siempre: accept$/);
+  assert.match(made.cards[0].request.reason, /pide permiso para esto/, 'said plainly: in «Manual» it is not a way out of a sandbox');
+  const search = await run('rg -n hola src');
+  assert.equal(search.cards.length, 0, 'a search changes nothing'); assert.match(search.final, /siempre: accept$/);
+  assert.equal((await run('rg -n hola src; New-Item a.txt')).cards.length, 1, 'a search with something else is not a search');
+});
+
+test('a publishing command that did not ask to leave the sandbox is sent back with the way to ask, once and before any card', async () => {
+  // the rollout of the thread, where Codex has already written the call the hook is asked about
+  const rollout = path.join(tmp, `rollout-${++seq}.jsonl`);
+  const wrote = (id, args) => fs.appendFileSync(rollout, `${JSON.stringify({ payload: { call_id: id, arguments: JSON.stringify(args) } })}\n`);
+  const call = (h, id, command, args = { command }) => { wrote(id, args); return hookAsk(h, { tool_name: 'Bash', tool_input: { command }, tool_use_id: id, cwd: tmp, transcript_path: rollout }); };
+  const sentBack = (out) => verdict(out) === 'deny' && /require_escalated/.test(out.hookSpecificOutput.permissionDecisionReason);
+  // the owner asked to publish: no barrier, no card of the hook
+  const h = open({ permission: 'editar', userAsked: () => ['publish'] });
+  const a = answering(h, 'allow');
+  await h.live.send({ text: 'hola' });
+  const before = h.events.length;
+  assert.ok(sentBack(await call(h, 'p1', 'git push origin main')));
+  assert.equal(h.events.length, before, 'nothing ran and nothing was refused: the conversation is not told');
+  assert.equal(verdict(await call(h, 'p2', 'git push origin main', { command: 'git push origin main', sandbox_permissions: 'require_escalated' })), 'allow', 'asked as told: it goes on, and Codex asks for the approval');
+  assert.equal(verdict(await call(h, 'p3', 'git push origin main')), 'allow', 'a model that does not follow is not sent back for ever');
+  assert.equal(verdict(await call(h, 'p4', 'npm test')), 'allow', 'what does not publish is not touched');
+  assert.ok(sentBack(await hookAsk(h, { tool_name: 'Bash', tool_input: { command: 'git push origin dev' }, tool_use_id: 'p5', cwd: tmp })), 'a call the rollout does not have is sent back too: better once too often than a push that cannot work');
+  // a model that writes its calls as a script: the newest script of the turn that names the command says whether it asked
+  const script = (turn, text) => fs.appendFileSync(rollout, `${JSON.stringify({ payload: { type: 'custom_tool_call', name: 'exec', call_id: 'outer', input: text, internal_chat_message_metadata_passthrough: { turn_id: turn } } })}\n`);
+  const coded = (id, command, turn_id = 't2') => hookAsk(h, { tool_name: 'exec_command', tool_input: { cmd: command }, tool_use_id: id, turn_id, cwd: tmp, transcript_path: rollout });
+  script('t2', 'const r = await tools.exec_command({cmd:"gh pr create --fill"}); text(r.output);');
+  assert.ok(sentBack(await coded('s1', 'gh pr create --fill')));
+  script('t2', 'const r = await tools.exec_command({cmd:"gh release create \\"v1\\"",sandbox_permissions:"require_escalated",justification:"publish"}); text(r.output);');
+  assert.equal(verdict(await coded('s2', 'gh release create "v1"')), 'allow', 'asked in the script, with the command quoted as a script quotes it');
+  assert.ok(sentBack(await coded('s3', 'gh release create "v1"', 't3')), 'what another turn\'s script asked says nothing of this call');
+  assert.equal(a.cards.length, 0);
+  // a new turn starts afresh
+  await h.live.send({ text: 'otra' });
+  assert.ok(sentBack(await call(h, 'p6', 'git push origin main')));
+  a.stop(); h.live.close();
+  // the owner did not ask: sent back first, and the hook's card comes with the command that can really publish
+  const e = open({ permission: 'editar' });
+  const b = answering(e, 'allow');
+  await e.live.send({ text: 'hola' });
+  assert.ok(sentBack(await call(e, 'e1', 'npm publish'))); assert.equal(b.cards.length, 0);
+  assert.equal(verdict(await call(e, 'e2', 'npm publish', { command: 'npm publish', sandbox_permissions: 'require_escalated' })), 'allow'); assert.equal(b.cards.length, 1);
+  assert.equal(verdict(await call(e, 'e3', 'git push origin main')), 'allow', 'with the barrier git refuses the push by itself: nothing to leave the sandbox for');
+  b.stop(); e.live.close();
+  // «Planificar» never leaves its sandbox, and the full access mode has none
+  const p = open({ permission: 'plan' });
+  await p.live.send({ text: 'hola' });
+  const refused = await call(p, 'x1', 'npm publish');
+  assert.equal(verdict(refused), 'deny'); assert.ok(!sentBack(refused));
+  p.live.close();
+  const t = open({ permission: 'total' });
+  await t.live.send({ text: 'hola' });
+  assert.equal(verdict(await call(t, 'x2', 'git push origin main')), 'allow');
+  t.live.close();
 });
 
 test('in a native mode the old guard\'s last line of defence does not stop honest work', async () => {
@@ -358,7 +427,7 @@ test('the hook judges every tool with the limits, in every mode; a publish asks,
   const h = open({ permission: 'editar' });
   const a = answering(h, 'deny');
   await h.live.send({ text: 'hola' });
-  assert.equal(verdict(await hookAsk(h, { tool_name: 'Bash', tool_input: { command: 'npm publish' }, tool_use_id: 'p1', cwd: tmp })), 'deny');
+  assert.equal(verdict(await asked(h, { tool_name: 'Bash', tool_input: { command: 'npm publish' }, tool_use_id: 'p1', cwd: tmp })), 'deny');
   assert.equal(a.cards.length, 1);
   assert.equal(a.cards[0].request.once, true, 'a fixed limit asks every time: the card offers no «always»');
   a.stop(); h.live.close();
@@ -366,7 +435,7 @@ test('the hook judges every tool with the limits, in every mode; a publish asks,
   const again = open({ permission: 'editar' });
   const b = answering(again, 'always');
   await again.live.send({ text: 'hola' });
-  for (const id of ['q1', 'q2']) await hookAsk(again, { tool_name: 'Bash', tool_input: { command: 'npm publish' }, tool_use_id: id, cwd: tmp });
+  for (const id of ['q1', 'q2']) await (id === 'q1' ? asked : hookAsk)(again, { tool_name: 'Bash', tool_input: { command: 'npm publish' }, tool_use_id: id, cwd: tmp });
   assert.equal(b.cards.length, 2);
   assert.deepEqual(again.events.filter((e) => e.type === 'approval_done').map((e) => e.decision), ['allow', 'allow']);
   b.stop(); again.live.close();
@@ -382,7 +451,7 @@ test('a push asks when the barrier could not be put in the environment, and the 
   const a = answering(h, 'deny');
   await h.live.send({ text: 'hola' });
   assert.ok(h.statuses().some((b) => /freno de «git push»/.test(b)), 'the notice');
-  assert.equal(verdict(await hookAsk(h, { tool_name: 'Bash', tool_input: { command: 'git push origin main' }, tool_use_id: 'g1', cwd: tmp })), 'deny');
+  assert.equal(verdict(await asked(h, { tool_name: 'Bash', tool_input: { command: 'git push origin main' }, tool_use_id: 'g1', cwd: tmp })), 'deny');
   assert.equal(a.cards.length, 1, 'the push was a question');
   a.stop(); h.live.close();
 });

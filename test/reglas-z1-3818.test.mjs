@@ -87,7 +87,9 @@ test('Z1 the modes are one total order and every agent mode follows it, never ab
     assert.equal(c.sandbox === 'danger-full-access', MODES[i] === 'total', 'only total leaves the sandbox');
     assert.equal(Boolean(c.denyEscalation), MODES[i] === 'plan', 'only plan refuses every escalation');
     if (i) assert.ok(sandboxRank.indexOf(codexMode(MODES[i - 1]).sandbox) <= sandboxRank.indexOf(c.sandbox), `Codex sandbox never narrows going up (${MODES[i]})`);
-    assert.equal(c.sandbox === 'read-only', ['plan', 'preguntar'].includes(MODES[i]), 'plan and Manual write nothing by themselves');
+    assert.equal(c.sandbox === 'read-only', MODES[i] === 'plan', 'only plan cannot write at all');
+    assert.equal(c.approvalPolicy === 'untrusted', MODES[i] === 'preguntar', 'only Manual has Codex itself ask before every command and change');
+    assert.ok(c.sandbox === 'read-only' || c.approvalPolicy === 'untrusted' || lowerThan('preguntar', MODES[i]), 'plan and Manual write nothing by themselves');
   }
   for (const p of [...PERMISSIONS, 'x', undefined]) if (!MODES.includes(p)) { assert.equal(claudeMode(p), null); assert.equal(codexMode(p), null); }
 });
