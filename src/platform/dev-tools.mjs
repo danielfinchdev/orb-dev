@@ -120,10 +120,9 @@ export function toolVersion(id, where, { run = noRun, platform = process.platfor
   }
   return null;
 }
-// What `java --version` said, per executable, kept for PROBE_TTL_MS (a new install can be seen sooner with forgetProbes()).
+// What `java --version` said, per executable, kept for PROBE_TTL_MS.
 const PROBE_TTL_MS = 10 * 60_000;
 const probes = new Map();
-export const forgetProbes = () => probes.clear();
 const cachedRun = (file) => { const hit = probes.get(file); return hit && Date.now() - hit.at < PROBE_TTL_MS ? hit.out : null; };
 function probeAsync(file, args) {
   return new Promise((resolve) => {
