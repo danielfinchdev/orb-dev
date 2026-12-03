@@ -468,7 +468,7 @@ function OrbNewMenu() {
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="press bg-primary text-primary-foreground fixed right-4 bottom-[calc(84px+env(safe-area-inset-bottom,0px))] z-30 grid size-14 cursor-pointer place-items-center rounded-2xl shadow-lg" aria-label={t('chats.new')} data-testid="chats-new"><Plus className="size-6" /></button>
+        <button type="button" className="press bg-primary text-primary-foreground absolute right-4 bottom-4 z-30 grid size-14 cursor-pointer place-items-center rounded-2xl shadow-lg" aria-label={t('chats.new')} data-testid="chats-new"><Plus className="size-6" /></button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" side="top" className="w-[220px]">
         <DropdownMenuItem onSelect={startChatFlow} data-testid="new-conversation"><MessageSquarePlus />{t('nav.newChat')}</DropdownMenuItem>
@@ -767,7 +767,7 @@ export function OrbInbox({ page = false }) {
 
 
   return (
-    <div className={cn('flex min-h-0 flex-1 flex-col', page && 'bg-background')} data-testid="orb-inbox">
+    <div className={cn('relative flex min-h-0 flex-1 flex-col', page && 'bg-background')} data-testid="orb-inbox">
       <div className={cn('grid gap-2', phone ? 'px-4 pt-3 pb-2' : 'mt-0.5 mr-2.5 mb-2 ml-3')} data-testid="sidebar-search">{search}</div>
       {phone ? null : <Places />}
       {phone ? null : (

@@ -96,7 +96,7 @@ function GitCard({ p, info, reload, expert }) {
     <PjCard icon={GitBranch} title={t('projects.gitState')} data-testid="project-git-card"
       aside={info?.git ? (info.changes ? <Badge variant="warning">{plural(t, 'projects.badge.changes', info.changes)}</Badge> : <Badge variant="success">{t('projects.m.upToDate')}</Badge>) : null}>
       {!info ? <Spinner /> : !info.git ? <p className="text-muted-foreground text-control">{info.error ?? t('projects.noGit')}</p> : (<>
-        <div className="flex flex-wrap items-center gap-2 text-control"><span className="text-muted-foreground">{t('projects.branchLabel')}</span><code className={code}>{info.branch}</code>{info.ahead ? <span className="text-muted-foreground">{plural(t, 'projects.unpushed', info.ahead)}</span> : null}</div>
+        <div className="flex flex-wrap items-center gap-2 text-control"><span className="text-muted-foreground">{t('projects.branchLabel')}</span><code className={cn(code, 'max-w-full truncate')} title={info.branch}>{info.branch}</code>{info.ahead ? <span className="text-muted-foreground">{plural(t, 'projects.unpushed', info.ahead)}</span> : null}</div>
         {files.length ? (
           <FileList>
             {files.slice(0, 5).map((f) => <FileRow key={f.path} icon={FILE_ICON[f.status] ?? FilePen} path={f.path} nums={f.add != null ? <Nums add={f.add} del={f.del} /> : null} />)}

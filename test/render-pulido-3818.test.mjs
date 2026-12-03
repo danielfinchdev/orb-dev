@@ -1,0 +1,30 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const schedules = read('src/ui/views/schedules.jsx');
+const inbox = read('src/ui/views/orb/inbox.jsx');
+const meter = read('src/ui/components/conversation/context-meter.jsx');
+const projectPage = read('src/ui/views/project-page.jsx');
+
+test('render: a schedule title without spaces wraps and the controls keep their size', () => {
+  assert.match(schedules, /<span className="min-w-0 font-medium wrap-anywhere">\{s\.title\}<\/span>/);
+  assert.match(schedules, /<div className="flex shrink-0 items-center gap-2">\s*\n\s*\{!s\.approved/);
+});
+
+test('render: the phone new-chat button sits inside the list, above whatever is stacked under it', () => {
+  const fab = inbox.split('\n').find((l) => l.includes('data-testid="chats-new"') && l.includes('<button'));
+  assert.ok(fab);
+  assert.match(fab, /\babsolute right-4 bottom-4\b/);
+  assert.doesNotMatch(fab, /\bfixed\b|84px/);
+  assert.match(inbox, /cn\('relative flex min-h-0 flex-1 flex-col', page && 'bg-background'\)\} data-testid="orb-inbox"/);
+});
+
+test('render: the context meter never wraps its percentage', () => {
+  assert.match(meter, /tabular-nums whitespace-nowrap shrink-0/);
+});
+
+test('render: the project branch chip truncates with its full name as title', () => {
+  assert.match(projectPage, /<code className=\{cn\(code, 'max-w-full truncate'\)\} title=\{info\.branch\}>\{info\.branch\}<\/code>/);
+});
