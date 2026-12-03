@@ -82,7 +82,7 @@ test('the rows of the list: the agent mark (12 px), the working spinner and the 
   assert.match(row, /<OrbMenu item=\{item\} open=\{menu\} setOpen=\{setMenu\} className="absolute top-\[5px\] right-2" \/>/);
   assert.match(inbox, /<MoreButton small label=\{t\('chats\.menu'/, 'the ⋯ is the shared small icon button');
   assert.match(inbox, /group-hover\/row:opacity-100 group-focus-within\/row:opacity-100/, 'it shows on hover and on focus');
-  // The project's 10 px dot heads each group and the pinned rows carry theirs.
+  // The project's dot heads each group and the pinned rows carry theirs.
   assert.match(inbox, /<ProjectIcon name=\{name\} \/>/);
   assert.match(inbox, /showProject && item\.project \? <span[^>]*><ProjectIcon name=\{item\.project\} small \/>/);
   assert.equal((inbox.match(/<OrbAvatar /g) ?? []).length, 3, 'the phone keeps its avatar');
