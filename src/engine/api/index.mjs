@@ -40,6 +40,7 @@ import { authorize, PermissionError } from '../../domain/security/permissions.mj
 import { fld, fail, str, int, oneOf, lazy } from './common.mjs';
 import { linkMethods } from './link.mjs';
 import { accountMethods } from './accounts.mjs';
+import { createOrbAccount } from './account.mjs';
 import { historyMethods } from './history.mjs';
 import { dataApi } from './data.mjs';
 import { uninstallApi } from './uninstall.mjs';
@@ -171,6 +172,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
   // a coordinator in the middle of a turn in a conversation of the project (it could create a task right after).
   const coordinatorBusy = (name) => board.all('SELECT id FROM conversations WHERE project = ?', name).some((c) => orchestrator?.state(c.id)?.busy);
   // What the other parts of the API share.
+  const orbAccount = createOrbAccount({ board, emit, log });
   const shared = { board, sessions, orchestrator, scheduler, emit, log, version, remoteRef, project, conversationId };
   // the phone the agents test apps on, and what the master password gives a chat (grants.mjs).
   const android = createAndroid({ board, log });
@@ -484,6 +486,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     'control.pause': () => { board.setting('paused', '1'); board.changed('settings'); return true; },
     'control.resume': () => { board.setting('paused', '0'); board.changed('settings'); return true; },
     ...accountMethods(shared),
+    ...orbAccount.methods,
     ...linkMethods(shared),
     ...inboxMethods(shared),
     ...keysMethods(shared),
@@ -492,7 +495,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     ...uninstall.methods,
     // Orb locked (or a new password): the grants go, and so does whatever waits for a secret or runs with one.
     // under the lock screen the user's terminals take nothing and show nothing (user-terminal.mjs).
-    ...masterMethods({ ...shared, onUnlocked: () => { htmlPages.restore().catch((error) => log(`html: ${error.message}`)); onUnlocked(); }, onLock: (why) => { secrets.wipe(); prTools.wipe(); copyProposals.wipe(); htmlPages.wipe(); try { onLocked(); } catch (error) { log(`bloqueo: ${error.message}`); } return grants.revokeAll(why); }, onScreen: (v) => terminals.setLocked(v) }),
+    ...masterMethods({ ...shared, onUnlocked: () => { htmlPages.restore().catch((error) => log(`html: ${error.message}`)); onUnlocked(); }, onLock: (why) => { orbAccount.account.cancel(); secrets.wipe(); prTools.wipe(); copyProposals.wipe(); htmlPages.wipe(); try { onLocked(); } catch (error) { log(`bloqueo: ${error.message}`); } return grants.revokeAll(why); }, onScreen: (v) => terminals.setLocked(v) }),
     // the private card of a secret an agent asked for (this PC only; saving or using a saved one asks for
     // the master password: permissions.mjs › needsUnlock).
     'secrets.pending': () => secrets.pending(),

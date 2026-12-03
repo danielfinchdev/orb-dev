@@ -224,7 +224,7 @@ async function verifySignature(alg, jwk, signed, sig) {
 }
 
 // `now` is epoch milliseconds (Date.now()), `jwks` a { keys } set or `getKey(kid, forceRefresh)` an async lookup.
-export async function validateIdToken(idToken, { issuer, clientId, nonce, jwks, getKey, now = Date.now(), skewSec = 120 }) {
+export async function validateIdToken(idToken, { issuer, clientId, nonce, jwks, getKey, now = Date.now(), skewSec = 120, skipNonce = false }) {
   const { header, claims, signed, sig } = parseJwt(idToken);
   if (header.alg !== 'RS256' && header.alg !== 'ES256') throw new OidcError('bad_signature', 'Unsupported signing algorithm');
   const lookup = getKey || (async (kid) => (jwks?.keys || []).find((k) => k.kid === kid) || null);
@@ -241,7 +241,8 @@ export async function validateIdToken(idToken, { issuer, clientId, nonce, jwks, 
   const nowSec = Math.floor(now / 1000);
   if (typeof claims.exp !== 'number' || claims.exp <= nowSec - skewSec) throw new OidcError('token_expired', 'ID token has expired');
   if (typeof claims.iat === 'number' && claims.iat > nowSec + skewSec) throw new OidcError('token_expired', 'ID token was issued in the future');
-  if (!constantTimeEqual(typeof claims.nonce === 'string' ? claims.nonce : '', nonce || '') || !nonce) {
+  // A refresh response carries no nonce; only that path may skip the check, a sign-in never does.
+  if (!skipNonce && (!nonce || !constantTimeEqual(typeof claims.nonce === 'string' ? claims.nonce : '', nonce))) {
     throw new OidcError('nonce_mismatch', 'ID token does not belong to this sign-in');
   }
   return claims;

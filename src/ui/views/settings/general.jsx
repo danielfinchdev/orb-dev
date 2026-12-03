@@ -609,3 +609,30 @@ export function ProjectScriptsCard() {
     </Block>
   );
 }
+
+// The optional Orb account: nothing is drawn until a provider is configured, so a first run looks as it always did.
+export function OrbAccountCard() {
+  const t = useT();
+  const [s, setS] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (bridge.mobile) return undefined;
+    call('account.status').then(setS).catch(quiet);
+    return bridge.on('*', (event, payload) => { if (event === 'account' && payload) setS(payload); });
+  }, []);
+  if (!s?.configured) return null;
+  const run = async (method) => { setBusy(true); try { const r = await call(method); if (r?.state) setS(r); else if (r?.error) setS((p) => ({ ...p, error: r.error })); } catch (error) { quiet(error); } finally { setBusy(false); } };
+  const error = s.error ? t(`settings.account.err.${s.error}`) : null;
+  const signIn = <Button size="sm" disabled={busy} onClick={() => run('account.login')} data-testid="account-login">{t('settings.account.in')}</Button>;
+  return (
+    <Block title={t('settings.account.title')} note={t('settings.account.note')}>
+      <Panel>
+        {s.state === 'signing-in' ? <Setting label={t('settings.account.waiting')}><Button size="sm" variant="outline" onClick={() => run('account.cancel')} data-testid="account-cancel">{t('settings.account.cancel')}</Button></Setting>
+          : s.state === 'signed-in' ? <Setting label={s.name || s.email} hint={s.offline ? t('settings.account.offline') : s.name ? s.email : null}><Button size="sm" variant="outline" disabled={busy} onClick={() => run('account.logout')} data-testid="account-logout">{t('settings.account.signOut')}</Button></Setting>
+            : s.state === 'expired' ? <Setting label={t('settings.account.off')} hint={t('settings.account.offHint')}>{signIn}</Setting>
+              : s.state === 'locked' ? <Setting label={t('settings.account.out')} hint={t('settings.account.locked')} />
+                : <Setting label={t('settings.account.out')} hint={error ?? t('settings.account.outHint')}>{signIn}</Setting>}
+      </Panel>
+    </Block>
+  );
+}

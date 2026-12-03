@@ -24,6 +24,9 @@ export async function startFakeOidc({ clientId = 'orb-desktop', mode = null } = 
     // The first N JWKS responses are empty, which simulates a key published after the client cached the set.
     jwksEmptyResponses: 0,
     lastAuthorize: null,
+    // Every secret the provider handed out or received, so tests can check none of them leaks into logs or events.
+    issued: [],
+    seen: { codes: [], verifiers: [] },
     revokeRefreshToken(token) { refreshTokens.delete(token); revoked.add(token); },
     get refreshTokens() { return [...refreshTokens.keys()]; }
   };
@@ -54,7 +57,9 @@ export async function startFakeOidc({ clientId = 'orb-desktop', mode = null } = 
   function issueTokens(nonce) {
     const refresh_token = `rt-${rand()}`;
     refreshTokens.set(refresh_token, { nonce });
-    return { access_token: `at-${rand()}`, token_type: 'Bearer', expires_in: 600, refresh_token, id_token: idToken(nonce) };
+    const out = { access_token: `at-${rand()}`, token_type: 'Bearer', expires_in: 600, refresh_token, id_token: idToken(nonce) };
+    fake.issued.push(out);
+    return out;
   }
 
   const json = (res, status, body) => {
@@ -108,6 +113,8 @@ export async function startFakeOidc({ clientId = 'orb-desktop', mode = null } = 
       const f = await readForm(req);
       if (f.get('client_id') !== clientId) return json(res, 400, { error: 'invalid_client' });
       if (f.get('grant_type') === 'authorization_code') {
+        fake.seen.codes.push(f.get('code'));
+        fake.seen.verifiers.push(f.get('code_verifier'));
         const entry = codes.get(f.get('code'));
         if (!entry || entry.used || entry.redirectUri !== f.get('redirect_uri')) return json(res, 400, { error: 'invalid_grant' });
         entry.used = true;
