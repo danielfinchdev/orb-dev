@@ -627,7 +627,7 @@ export function OrbAccountCard() {
   return (
     <Block title={t('settings.account.title')} note={t('settings.account.note')}>
       <Panel>
-        {s.state === 'signing-in' ? <Setting label={t('settings.account.waiting')}><Button size="sm" variant="outline" onClick={() => run('account.cancel')} data-testid="account-cancel">{t('settings.account.cancel')}</Button></Setting>
+        {s.state === 'signing-in' ? <Setting label={s.device ? t('settings.account.device', { uri: s.device.verificationUri, code: s.device.userCode }) : t('settings.account.waiting')}><Button size="sm" variant="outline" onClick={() => run('account.cancel')} data-testid="account-cancel">{t('settings.account.cancel')}</Button></Setting>
           : s.state === 'signed-in' ? <Setting label={s.name || s.email} hint={s.offline ? t('settings.account.offline') : s.name ? s.email : null}><Button size="sm" variant="outline" disabled={busy} onClick={() => run('account.logout')} data-testid="account-logout">{t('settings.account.signOut')}</Button></Setting>
             : s.state === 'expired' ? <Setting label={t('settings.account.off')} hint={t('settings.account.offHint')}>{signIn}</Setting>
               : s.state === 'locked' ? <Setting label={t('settings.account.out')} hint={t('settings.account.locked')} />

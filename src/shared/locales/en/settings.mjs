@@ -430,5 +430,9 @@ export default {
   'settings.account.err.locked': 'Unlock Orb and try again.',
   'settings.account.err.not_configured': 'The Orb account is not available.',
   'settings.account.err.busy': 'A sign-in is already in progress.',
+  'settings.account.device': 'Open {uri} and enter code {code}',
+  'settings.account.err.expired_token': 'The code expired. Try again.',
+  'settings.account.err.device_flow_unavailable': 'This account server does not offer sign-in without a local browser.',
+  'settings.account.err.bad_signature': 'The account server response could not be verified.',
   'settings.account.err.unknown': 'Could not sign in. Try again.'
 };

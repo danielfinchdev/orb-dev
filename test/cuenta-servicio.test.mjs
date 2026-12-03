@@ -7,7 +7,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { Master } from '../src/domain/security/master.mjs';
 import { createAccount } from '../src/domain/account/account.mjs';
-import { startFakeOidc } from './fixtures/fake-oidc.mjs';
+import { OidcError } from '../src/domain/account/oidc.mjs';
+import { startFakeOidc, freePorts, occupyPorts } from './fixtures/fake-oidc.mjs';
 import { tempHome } from './helpers.mjs';
 import { Board } from '../src/domain/tasks/board.mjs';
 import { METHODS, principalOf, PermissionError } from '../src/domain/security/permissions.mjs';
@@ -18,13 +19,21 @@ import { Scheduler } from '../src/engine/scheduler/index.mjs';
 
 const PASS = 'una frase larga de prueba';
 
-async function setup(t, { mode = null, configured = true } = {}) {
+async function setup(t, { mode = null, configured = true, busyPorts = 0, tick = 0 } = {}) {
   const fake = await startFakeOidc({ mode });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-cuenta-'));
   const master = new Master(dir, { secret: crypto.randomBytes(32) });
   master.openWithMachine();
   await master.create(PASS);
-  const logs = []; const events = []; const opened = [];
+  const logs = []; const events = []; const opened = []; const sleeps = [];
+  const ports = await freePorts(3);
+  const release = busyPorts ? await occupyPorts(ports.slice(0, busyPorts)) : null;
+  // Polling waits are virtual: tests never sit through a real device interval.
+  const sleep = async (ms, signal) => {
+    sleeps.push(ms);
+    await new Promise((r) => setTimeout(r, tick));
+    if (signal?.aborted) throw new OidcError('cancelled');
+  };
   // The "browser": follows the authorize redirect and then the loopback one, like the system browser would.
   const openUrl = async (url) => {
     opened.push(url);
@@ -33,14 +42,18 @@ async function setup(t, { mode = null, configured = true } = {}) {
     const location = first.headers.get('location');
     if (location) await fetch(location);
   };
-  const cfg = { issuer: fake.issuer, clientId: fake.clientId };
+  const cfg = { issuer: fake.issuer, clientId: fake.clientId, ports };
   const account = createAccount({
     master: () => master, config: () => (configured ? cfg : {}), openUrl,
-    emit: (event, payload) => events.push({ event, payload }), log: (line) => logs.push(String(line)), loopbackTimeoutMs: 5000
+    emit: (event, payload) => events.push({ event, payload }), log: (line) => logs.push(String(line)), loopbackTimeoutMs: 5000, sleep
   });
-  t.after(async () => { account.cancel(); await fake.close().catch(() => {}); master.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  return { fake, master, account, logs, events, opened, cfg, secretsSeen: [] };
+  t.after(async () => { account.cancel(); await fake.close().catch(() => {}); master.close(); await release?.(); fs.rmSync(dir, { recursive: true, force: true }); });
+  return { fake, master, account, logs, events, opened, cfg, ports, sleeps, sleep };
 }
+const waitFor = async (fn, ms = 3000) => {
+  const end = Date.now() + ms;
+  for (;;) { const v = fn(); if (v) return v; if (Date.now() > end) assert.fail('timed out waiting'); await new Promise((r) => setTimeout(r, 5)); }
+};
 const signIn = async (s) => { const r = await s.account.login(); await s.account.idle(); return r; };
 const keys = (s) => s.master.ids('account.');
 
@@ -113,8 +126,40 @@ test('cuenta: un refresco revocado deja la sesión caducada y borra el token', a
   s.fake.revokeRefreshToken(s.master.get('account.refresh'));
   const st = await s.account.refreshNow();
   assert.equal(st.state, 'expired');
-  assert.ok(!s.master.get('account.refresh'));
-  assert.equal(s.account.status().name, 'Test User', 'the profile stays to say who has to sign in again');
+  assert.deepEqual(keys(s), [], 'every account.* entry is wiped, not only the refresh token');
+  assert.equal(s.account.status().state, 'expired');
+  assert.equal(s.account.status().name, null);
+});
+
+test('cuenta: invalid_grant por reutilización del token (rotación) borra todo y caduca la sesión', async (t) => {
+  const s = await setup(t);
+  await signIn(s);
+  const stale = s.master.get('account.refresh');
+  await s.account.refreshNow(); // rotates: `stale` is now a used token
+  s.master.set('account.refresh', stale); // an attacker/old copy replays it
+  const st = await s.account.refreshNow();
+  assert.equal(st.state, 'expired');
+  assert.deepEqual(keys(s), []);
+  // Signing in again recovers a normal session.
+  await signIn(s);
+  assert.equal(s.account.status().state, 'signed-in');
+});
+
+test('cuenta: expirada vuelve a signed-out al salir', async (t) => {
+  const s = await setup(t);
+  await signIn(s);
+  s.fake.revokeRefreshToken(s.master.get('account.refresh'));
+  await s.account.refreshNow();
+  assert.equal(s.account.status().state, 'expired');
+  assert.equal((await s.account.logout()).state, 'signed-out');
+});
+
+test('cuenta: el refresco sin nonce (skipNonce) valida y mantiene la sesión', async (t) => {
+  const s = await setup(t);
+  await signIn(s);
+  const st = await s.account.refreshNow();
+  assert.equal(st.state, 'signed-in');
+  assert.equal(st.error, null);
 });
 
 test('cuenta: sin conexión el refresco conserva los tokens y avisa', async (t) => {
@@ -201,6 +246,25 @@ test('cuenta: ni los registros ni los eventos contienen un secreto', async (t) =
     lines.push(...s.logs, JSON.stringify(s.events));
   }
   const offline = await setup(t); await offline.fake.close(); await signIn(offline); lines.push(...offline.logs, JSON.stringify(offline.events));
+  // Device flow: the device code and every token stay out of logs and events; the user code may be shown but never logged.
+  const userCodes = new Set();
+  for (const outcome of ['approve', 'deny', 'expire']) {
+    const d = await setup(t, { busyPorts: 3 });
+    d.fake.deviceApproveAfterPolls = outcome === 'approve' ? 1 : null;
+    await d.account.login();
+    await waitFor(() => d.account.status().device);
+    const { userCode } = d.account.status().device;
+    userCodes.add(userCode);
+    if (outcome === 'deny') d.fake.denyDevice(userCode);
+    if (outcome === 'expire') d.fake.expireDevice(userCode);
+    await d.account.idle();
+    collect(d);
+    for (const c of d.fake.seen.deviceCodes) secrets.add(c);
+    lines.push(...d.logs, JSON.stringify(d.events));
+    assert.ok(d.events.some((e) => JSON.stringify(e.payload).includes(userCode)), 'the user code is shown through the status');
+    assert.ok(!d.logs.join(' | ').includes(userCode), 'the user code is not logged');
+  }
+  assert.equal(userCodes.size, 3);
   assert.ok(secrets.size > 10 && lines.length > 3, 'something was collected');
   const all = lines.join('\n');
   for (const secret of secrets) { assert.ok(secret, 'a recorded secret'); assert.ok(!all.includes(secret), 'a secret leaked into a log or an event'); }
@@ -221,4 +285,116 @@ test('cuenta API: los métodos account.* existen, son solo del PC y account.stat
   assert.deepEqual(await api.call('account.login', {}, principalOf()), { started: false, error: 'not_configured' });
   const phone = principalOf({ device: { id: 'm1', kind: 'phone' } });
   for (const m of names) await assert.rejects(api.call(m, {}, phone), (e) => e instanceof PermissionError, m);
+});
+
+test('cuenta: con el primer puerto ocupado entra por el segundo', async (t) => {
+  const s = await setup(t, { busyPorts: 1 });
+  await signIn(s);
+  assert.equal(s.account.status().state, 'signed-in');
+  assert.equal(new URL(s.fake.lastAuthorize.redirect_uri).port, String(s.ports[1]));
+  assert.equal(s.fake.counters.device, 0, 'no device flow when a port is free');
+});
+
+test('cuenta: la lista de puertos sale de una sola configuración (ORB_ACCOUNT_PORTS)', async () => {
+  const { loopbackPorts, DEFAULT_LOOPBACK_PORTS, accountConfig } = await import('../src/domain/account/config.mjs');
+  assert.deepEqual([...DEFAULT_LOOPBACK_PORTS], [47811, 47812, 47813]);
+  assert.deepEqual(loopbackPorts({}), [47811, 47812, 47813]);
+  assert.deepEqual(loopbackPorts({ ORB_ACCOUNT_PORTS: '5001, 5002' }), [5001, 5002]);
+  assert.deepEqual(loopbackPorts({ ORB_ACCOUNT_PORTS: 'x,0,99999' }), [47811, 47812, 47813]);
+  assert.deepEqual(accountConfig(null, { ORB_ACCOUNT_PORTS: '6001' }).ports, [6001]);
+});
+
+test('cuenta: con todos los puertos ocupados entra por el flujo de dispositivo', async (t) => {
+  const s = await setup(t, { busyPorts: 3 });
+  s.fake.deviceApproveAfterPolls = 1;
+  assert.deepEqual(await s.account.login(), { started: true });
+  const device = await waitFor(() => s.account.status().device);
+  assert.equal(s.account.status().state, 'signing-in');
+  assert.equal(device.verificationUri, `${s.fake.issuer}/activate`);
+  assert.match(device.userCode, /^[A-Z0-9_-]{4}-[A-Z0-9_-]{4}$/);
+  assert.ok(!('deviceCode' in device) && !JSON.stringify(s.account.status()).includes(s.fake.seen.deviceCodes[0]));
+  await s.account.idle();
+  const st = s.account.status();
+  assert.equal(st.state, 'signed-in');
+  assert.equal(st.device, undefined);
+  assert.equal(st.name, 'Test User');
+  assert.deepEqual(keys(s).sort(), ['account.idToken', 'account.profile', 'account.refresh']);
+  assert.ok(s.opened.includes(`${s.fake.issuer}/activate?user_code=${device.userCode}`), 'the browser opens the complete URL');
+  assert.equal(s.fake.counters.authorize, 0);
+  assert.deepEqual(s.sleeps, [5000, 5000]);
+});
+
+test('cuenta: el flujo de dispositivo respeta slow_down', async (t) => {
+  const s = await setup(t, { busyPorts: 3 });
+  s.fake.deviceSlowDowns = 1; s.fake.deviceApproveAfterPolls = 1;
+  await s.account.login();
+  await s.account.idle();
+  assert.equal(s.account.status().state, 'signed-in');
+  assert.deepEqual(s.sleeps, [5000, 10000]);
+});
+
+test('cuenta: dispositivo denegado o caducado acaba sin sesión y sin nada en la bóveda', async (t) => {
+  for (const [outcome, code] of [['deny', 'access_denied'], ['expire', 'expired_token']]) {
+    const s = await setup(t, { busyPorts: 3 });
+    await s.account.login();
+    const { userCode } = await waitFor(() => s.account.status().device);
+    if (outcome === 'deny') s.fake.denyDevice(userCode); else s.fake.expireDevice(userCode);
+    await s.account.idle();
+    const st = s.account.status();
+    assert.equal(st.state, 'signed-out');
+    assert.equal(st.error, code);
+    assert.equal(st.device, undefined);
+    assert.deepEqual(keys(s), []);
+  }
+});
+
+test('cuenta: cancelar durante el sondeo del dispositivo lo detiene', async (t) => {
+  const s = await setup(t, { busyPorts: 3, tick: 5 });
+  await s.account.login();
+  await waitFor(() => s.account.status().device);
+  await waitFor(() => s.fake.counters.devicePoll >= 1);
+  assert.equal(s.account.cancel().state, 'signed-out');
+  await s.account.idle();
+  const polls = s.fake.counters.devicePoll;
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(s.fake.counters.devicePoll, polls, 'no polling after cancel');
+  assert.equal(s.account.status().error, null);
+  assert.equal(s.account.status().device, undefined);
+  assert.deepEqual(keys(s), []);
+});
+
+test('cuenta: sin endpoint de dispositivo y sin puertos libres falla con device_flow_unavailable', async (t) => {
+  const s = await setup(t, { busyPorts: 3 });
+  s.fake.noDeviceEndpoint = true;
+  await signIn(s);
+  assert.equal(s.account.status().error, 'device_flow_unavailable');
+  assert.equal(s.account.status().state, 'signed-out');
+});
+
+test('cuenta: el usuario puede abrir la página a mano si el navegador no se abre en el flujo de dispositivo', async (t) => {
+  const s = await setup(t, { busyPorts: 3 });
+  s.fake.deviceApproveAfterPolls = 0;
+  const a = createAccount({ master: () => s.master, config: () => s.cfg, openUrl: async () => { throw new Error('no browser'); }, sleep: s.sleep });
+  await a.login(); await a.idle();
+  assert.equal(a.status().state, 'signed-in');
+});
+
+test('cuenta: dos refrescos a la vez comparten una sola petición y el mismo resultado', async (t) => {
+  const s = await setup(t);
+  await signIn(s);
+  const [a, b] = await Promise.all([s.account.refreshNow(), s.account.refreshNow()]);
+  assert.equal(s.fake.counters.refresh, 1, 'one refresh grant only: rotation would revoke the family otherwise');
+  assert.deepEqual(a, b);
+  assert.equal(a.state, 'signed-in');
+  await s.account.refreshNow();
+  assert.equal(s.fake.counters.refresh, 2, 'a later refresh is a new request');
+});
+
+test('cuenta: un kid desconocido da un error suave, sin excepción, y no guarda nada', async (t) => {
+  const s = await setup(t);
+  s.fake.jwksEmptyResponses = 99;
+  await signIn(s);
+  assert.equal(s.account.status().state, 'signed-out');
+  assert.equal(s.account.status().error, 'bad_signature');
+  assert.deepEqual(keys(s), []);
 });

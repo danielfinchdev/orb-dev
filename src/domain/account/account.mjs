@@ -4,9 +4,10 @@
 import crypto from 'node:crypto';
 import {
   discover, createPkce, randomUrlSafe, buildAuthorizeUrl, parseCallback, exchangeCode, refresh, revoke, endSessionUrl,
-  validateIdToken, createJwksGetter, OidcError
+  validateIdToken, createJwksGetter, startDeviceAuthorization, pollDeviceToken, OidcError
 } from './oidc.mjs';
 import { startLoopback } from './loopback.mjs';
+import { DEFAULT_LOOPBACK_PORTS } from './config.mjs';
 
 const K = { refresh: 'account.refresh', idToken: 'account.idToken', profile: 'account.profile' };
 const PREFIX = 'account.';
@@ -15,15 +16,19 @@ const LOGOUT_TIMEOUT_MS = 3000;
 export const subHashOf = (sub) => (sub ? crypto.createHash('sha256').update(String(sub)).digest('hex').slice(0, 16) : null);
 const codeOf = (e) => (e instanceof OidcError ? e.code : 'unknown');
 
-export function createAccount({ master, config, openUrl, emit = () => {}, log = () => {}, fetch = globalThis.fetch, now = Date.now, loopbackTimeoutMs } = {}) {
-  let flow = null; // { loopback, abort(code), promise }
+export function createAccount({ master, config, openUrl, emit = () => {}, log = () => {}, fetch = globalThis.fetch, now = Date.now, loopbackTimeoutMs, sleep } = {}) {
+  let flow = null; // { loopback, device, controller, abort(), promise }
+  let expired = false; // the provider refused the refresh token: everything was wiped, the user has to sign in again
   let lastError = null;
   let offline = false;
   let refreshing = null;
   let metaCache = null; // { issuer, meta }
 
   const vault = () => { try { const m = master?.(); return m && m.unlocked() ? m : null; } catch { return null; } };
-  const settings = () => { const c = config() || {}; return { issuer: c.issuer || '', clientId: c.clientId || '' }; };
+  const settings = () => {
+    const c = config() || {};
+    return { issuer: c.issuer || '', clientId: c.clientId || '', ports: Array.isArray(c.ports) && c.ports.length ? c.ports : DEFAULT_LOOPBACK_PORTS };
+  };
   const configured = () => { const c = settings(); return Boolean(c.issuer && c.clientId); };
   const profileOf = (m) => { try { return JSON.parse(m.get(K.profile) || 'null'); } catch { return null; } };
 
@@ -32,10 +37,10 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
     const base = { configured: true, name: null, email: null, subHash: null, offline, error: lastError };
     const m = vault();
     if (!m) return { ...base, state: 'locked', offline: false };
-    if (flow) return { ...base, state: 'signing-in' };
+    if (flow) return { ...base, state: 'signing-in', ...(flow.device ? { device: { userCode: flow.device.userCode, verificationUri: flow.device.verificationUri } } : {}) };
     let profile = null; let hasRefresh = false;
     try { profile = profileOf(m); hasRefresh = Boolean(m.get(K.refresh)); } catch { /* unreadable: signed out */ }
-    if (!profile) return { ...base, state: 'signed-out', offline: false };
+    if (!profile) return { ...base, state: expired ? 'expired' : 'signed-out', offline: false };
     return { ...base, state: hasRefresh ? 'signed-in' : 'expired', name: profile.name ?? null, email: profile.email ?? null, subHash: subHashOf(profile.sub) };
   }
   const publish = () => { const s = status(); try { emit('account', s); } catch { /* a listener failing is not ours */ } return s; };
@@ -49,25 +54,53 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
 
   const wipe = (m) => { for (const id of m.ids(PREFIX)) m.set(id, null); };
 
-  async function run(f) {
-    const { issuer, clientId } = settings();
-    const meta = await metaFor(issuer);
-    const abortable = (p) => Promise.race([p, f.aborted]);
-    const pkce = await createPkce();
-    const state = randomUrlSafe(24);
-    const nonce = randomUrlSafe(24);
-    const loopback = await startLoopback({ timeoutMs: loopbackTimeoutMs });
+  // Browser sign-in through the loopback redirect (code flow with PKCE, nonce checked).
+  async function viaLoopback(f, ctx, loopback) {
+    const { meta, clientId, pkce, state, nonce, abortable } = ctx;
     f.loopback = loopback;
     if (f.cancelled) throw new OidcError('cancelled');
     const url = buildAuthorizeUrl(meta, { clientId, redirectUri: loopback.redirectUri, state, nonce, challenge: pkce.challenge });
     try { await openUrl(url); } catch { throw new OidcError('open_failed', 'Could not open the browser'); }
     const back = await abortable(loopback.wait());
-    const { code } = parseCallback(back.href, state);
+    const { code } = parseCallback(back.href, state, meta.issuer);
     const tokens = await abortable(exchangeCode(meta, { clientId, code, redirectUri: loopback.redirectUri, verifier: pkce.verifier, fetch }));
+    return { tokens, skipNonce: false };
+  }
+
+  // Fallback when every loopback port is busy: the user types a short code on the provider's page (RFC 8628).
+  async function viaDevice(f, ctx) {
+    const { meta, clientId, abortable } = ctx;
+    const dev = await abortable(startDeviceAuthorization(meta, { clientId, fetch }));
+    if (f.cancelled) throw new OidcError('cancelled');
+    // The user code and the page are meant to be shown; the device code never leaves this closure.
+    f.device = { userCode: dev.userCode, verificationUri: dev.verificationUri };
+    publish();
+    try { await openUrl(dev.verificationUriComplete || dev.verificationUri); } catch { /* the user can open the page by hand */ }
+    const tokens = await abortable(pollDeviceToken(meta, {
+      clientId, deviceCode: dev.deviceCode, interval: dev.interval, expiresIn: dev.expiresIn, fetch, signal: f.controller.signal, ...(sleep ? { sleep } : {})
+    }));
+    return { tokens, skipNonce: true };
+  }
+
+  async function run(f) {
+    const { issuer, clientId, ports } = settings();
+    const meta = await metaFor(issuer);
+    const abortable = (p) => Promise.race([p, f.aborted]);
+    const pkce = await createPkce();
+    const state = randomUrlSafe(24);
+    const nonce = randomUrlSafe(24);
+    let loopback = null;
+    try {
+      loopback = await startLoopback({ ports, expectedState: state, timeoutMs: loopbackTimeoutMs });
+    } catch (e) {
+      if (!(e instanceof OidcError && e.code === 'loopback_unavailable')) throw e;
+    }
+    const ctx = { meta, clientId, pkce, state, nonce, abortable };
+    const { tokens, skipNonce } = loopback ? await viaLoopback(f, ctx, loopback) : await viaDevice(f, ctx);
     if (typeof tokens.id_token !== 'string') throw new OidcError('provider_error', 'No ID token');
     if (typeof tokens.refresh_token !== 'string') throw new OidcError('no_refresh_token', 'No refresh token');
-    const getKey = createJwksGetter(meta, { fetch });
-    const claims = await abortable(validateIdToken(tokens.id_token, { issuer: meta.issuer, clientId, nonce, getKey, now: now() }));
+    const getKey = createJwksGetter(meta, { fetch, now });
+    const claims = await abortable(validateIdToken(tokens.id_token, { issuer: meta.issuer, clientId, nonce, getKey, now: now(), skipNonce }));
     if (f.cancelled) throw new OidcError('cancelled');
     const m = vault();
     if (!m) throw new OidcError('locked', 'The vault is locked');
@@ -75,6 +108,7 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
     m.set(K.profile, JSON.stringify({ sub: String(claims.sub ?? ''), name: claims.name ?? null, email: claims.email ?? null }));
     m.set(K.idToken, tokens.id_token);
     m.set(K.refresh, tokens.refresh_token);
+    expired = false;
     return claims;
   }
 
@@ -82,12 +116,12 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
     if (!configured()) return { started: false, error: 'not_configured' };
     if (flow) return { started: false, error: 'busy' };
     if (!vault()) return { started: false, error: 'locked' };
-    lastError = null; offline = false;
+    lastError = null; offline = false; expired = false;
     let abort;
-    const f = { loopback: null, cancelled: false };
+    const f = { loopback: null, device: null, cancelled: false, controller: new AbortController() };
     f.aborted = new Promise((_, rej) => { abort = rej; });
     f.aborted.catch(() => {});
-    f.abort = () => { f.cancelled = true; abort(new OidcError('cancelled')); try { f.loopback?.close(); } catch { /* closed */ } };
+    f.abort = () => { f.cancelled = true; f.controller.abort(); abort(new OidcError('cancelled')); try { f.loopback?.close(); } catch { /* closed */ } };
     flow = f;
     f.promise = run(f).then((claims) => {
       log(`cuenta: sesión iniciada (${subHashOf(claims.sub)})`);
@@ -118,7 +152,7 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
       const tokens = await refresh(meta, { clientId, refreshToken: old, fetch });
       let claims = null;
       if (typeof tokens.id_token === 'string') {
-        claims = await validateIdToken(tokens.id_token, { issuer: meta.issuer, clientId, getKey: createJwksGetter(meta, { fetch }), now: now(), skipNonce: true });
+        claims = await validateIdToken(tokens.id_token, { issuer: meta.issuer, clientId, getKey: createJwksGetter(meta, { fetch, now }), now: now(), skipNonce: true });
         if (claims.sub !== profileOf(m)?.sub) throw new OidcError('invalid_grant', 'Different account');
       }
       const cur = vault();
@@ -133,7 +167,11 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
     } catch (e) {
       const code = codeOf(e);
       if (code === 'offline' || code === 'timeout') { offline = true; return; }
-      if (code === 'invalid_grant') { try { vault()?.set(K.refresh, null); } catch { /* locked meanwhile */ } offline = false; return; }
+      if (code === 'invalid_grant') {
+        // A refused refresh token (also what refresh-token reuse detection looks like) ends the whole session.
+        try { const cur = vault(); if (cur) wipe(cur); } catch { log('cuenta: no se pudo borrar'); }
+        expired = true; offline = false; lastError = null; return;
+      }
       lastError = code; log(`cuenta: refresco ${code}`);
     }
   }
@@ -154,7 +192,7 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
       try { token = m.get(K.refresh); idToken = m.get(K.idToken); } catch { /* nothing to revoke */ }
       try { wipe(m); } catch (e) { log('cuenta: no se pudo borrar'); }
     }
-    lastError = null; offline = false;
+    lastError = null; offline = false; expired = false;
     publish();
     if (issuer && clientId && (token || idToken)) {
       try {

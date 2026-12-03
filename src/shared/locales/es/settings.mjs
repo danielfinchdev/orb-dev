@@ -430,5 +430,9 @@ export default {
   'settings.account.err.locked': 'Desbloquea Orb e inténtalo de nuevo.',
   'settings.account.err.not_configured': 'La cuenta Orb no está disponible.',
   'settings.account.err.busy': 'Ya hay un acceso en curso.',
+  'settings.account.device': 'Abre {uri} y escribe el código {code}',
+  'settings.account.err.expired_token': 'El código ha caducado. Inténtalo de nuevo.',
+  'settings.account.err.device_flow_unavailable': 'Este servidor de cuenta no permite entrar sin navegador local.',
+  'settings.account.err.bad_signature': 'No se pudo verificar la respuesta del servidor de la cuenta.',
   'settings.account.err.unknown': 'No se pudo entrar. Inténtalo de nuevo.'
 };

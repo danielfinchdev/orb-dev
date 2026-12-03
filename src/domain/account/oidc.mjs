@@ -91,6 +91,7 @@ export async function discover(issuer, { fetch: fetchFn = globalThis.fetch, time
   if (issuerUrl.protocol !== 'https:' && !(issuerUrl.protocol === 'http:' && isLoopbackUrl(issuerUrl))) {
     throw new OidcError('bad_discovery', 'Issuer must use https');
   }
+  if (issuerUrl.search || issuerUrl.hash || issuer.includes('?') || issuer.includes('#')) throw new OidcError('bad_discovery', 'Issuer must not carry a query or fragment');
   const base = issuer.replace(/\/+$/, '');
   const res = await request(fetchFn, `${base}/.well-known/openid-configuration`, { headers: { accept: 'application/json' } }, timeoutMs);
   if (!res.ok) throw new OidcError('bad_discovery', 'Discovery document unavailable');
@@ -104,7 +105,7 @@ export async function discover(issuer, { fetch: fetchFn = globalThis.fetch, time
     throw new OidcError('bad_discovery', 'Provider does not support PKCE S256');
   }
   const meta = { issuer: doc.issuer };
-  for (const k of ['authorization_endpoint', 'token_endpoint', 'jwks_uri', 'revocation_endpoint', 'end_session_endpoint']) {
+  for (const k of ['authorization_endpoint', 'token_endpoint', 'jwks_uri', 'revocation_endpoint', 'end_session_endpoint', 'device_authorization_endpoint']) {
     if (doc[k] != null) meta[k] = checkEndpointUrl(doc[k], issuerUrl);
   }
   return meta;
@@ -124,11 +125,15 @@ export function buildAuthorizeUrl(meta, { clientId, redirectUri, scope = DEFAULT
   return u.toString();
 }
 
-export function parseCallback(url, expectedState) {
+// `expectedIssuer` applies the RFC 9207 check: when the provider names itself in the response, it must be the one we asked.
+export function parseCallback(url, expectedState, expectedIssuer) {
   const q = new URL(url).searchParams;
   // State is checked first so a forged redirect cannot make us act on its error or code.
   if (!constantTimeEqual(q.get('state') || '', expectedState || '') || !expectedState) {
     throw new OidcError('state_mismatch', 'The sign-in response does not match this request');
+  }
+  if (q.has('iss') && (!expectedIssuer || !constantTimeEqual(q.get('iss'), expectedIssuer))) {
+    throw new OidcError('issuer_mismatch', 'The sign-in response comes from another issuer');
   }
   const err = q.get('error');
   if (err) {
@@ -187,16 +192,20 @@ export function endSessionUrl(meta, { clientId, idTokenHint, postLogoutRedirectU
 }
 
 // Cached JWKS reader; `refresh=true` forces a refetch (key rotation).
-export function createJwksGetter(meta, { fetch: fetchFn = globalThis.fetch, timeoutMs } = {}) {
+// Keys only ever come from the discovery `jwks_uri`, and a cached set is dropped after `maxAgeMs` (24 h by default).
+export const JWKS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export function createJwksGetter(meta, { fetch: fetchFn = globalThis.fetch, timeoutMs, now = Date.now, maxAgeMs = JWKS_MAX_AGE_MS } = {}) {
   let keys = null;
-  return async function getKey(kid, forceRefresh = false) {
-    if (!keys || forceRefresh) {
+  let fetchedAt = 0;
+  return async function getKey(kid, forceRefresh = false, alg) {
+    if (!keys || forceRefresh || now() - fetchedAt >= maxAgeMs) {
       const res = await request(fetchFn, meta.jwks_uri, { headers: { accept: 'application/json' } }, timeoutMs);
       const body = res.ok ? await readJson(res) : null;
       if (!body || !Array.isArray(body.keys)) throw new OidcError('provider_error', 'Key set unavailable');
       keys = body.keys;
+      fetchedAt = now();
     }
-    return keys.find((k) => k.kid === kid) || null;
+    return keys.find((k) => k.kid === kid && keyFits(k, alg)) || null;
   };
 }
 
@@ -205,10 +214,22 @@ function parseJwt(token) {
   if (parts.length !== 3) throw new OidcError('bad_signature', 'Malformed ID token');
   try {
     const dec = (s) => JSON.parse(new TextDecoder().decode(b64urlDecode(s)));
-    return { header: dec(parts[0]), claims: dec(parts[1]), signed: enc.encode(`${parts[0]}.${parts[1]}`), sig: b64urlDecode(parts[2]) };
+    const header = dec(parts[0]); const claims = dec(parts[1]);
+    if (!header || typeof header !== 'object' || !claims || typeof claims !== 'object') throw new Error('shape');
+    return { header, claims, signed: enc.encode(`${parts[0]}.${parts[1]}`), sig: b64urlDecode(parts[2]) };
   } catch {
     throw new OidcError('bad_signature', 'Malformed ID token');
   }
+}
+
+// A key must be meant for signatures and match the algorithm of the token header (kty, curve and any `alg` it declares).
+function keyFits(jwk, alg) {
+  if (!jwk || typeof jwk !== 'object' || jwk.use === 'enc') return false;
+  if (alg === undefined) return true;
+  if (jwk.alg !== undefined && jwk.alg !== alg) return false;
+  if (alg === 'RS256') return jwk.kty === 'RSA';
+  if (alg === 'ES256') return jwk.kty === 'EC' && jwk.crv === 'P-256';
+  return false;
 }
 
 async function verifySignature(alg, jwk, signed, sig) {
@@ -223,27 +244,110 @@ async function verifySignature(alg, jwk, signed, sig) {
   }
 }
 
-// `now` is epoch milliseconds (Date.now()), `jwks` a { keys } set or `getKey(kid, forceRefresh)` an async lookup.
-export async function validateIdToken(idToken, { issuer, clientId, nonce, jwks, getKey, now = Date.now(), skewSec = 120, skipNonce = false }) {
+// `now` is epoch milliseconds (Date.now()), `jwks` a { keys } set or `getKey(kid, forceRefresh, alg)` an async lookup.
+// `skipNonce` is for tokens that carry no nonce by design (refresh, device flow); a code-flow sign-in never sets it.
+export async function validateIdToken(idToken, { issuer, clientId, nonce, jwks, getKey, now = Date.now(), skewSec = 120, skipNonce = false } = {}) {
+  if (typeof issuer !== 'string' || !issuer || typeof clientId !== 'string' || !clientId) {
+    throw new OidcError('bad_config', 'Issuer and client id are required to validate an ID token');
+  }
   const { header, claims, signed, sig } = parseJwt(idToken);
   if (header.alg !== 'RS256' && header.alg !== 'ES256') throw new OidcError('bad_signature', 'Unsupported signing algorithm');
-  const lookup = getKey || (async (kid) => (jwks?.keys || []).find((k) => k.kid === kid) || null);
-  let jwk = await lookup(header.kid, false);
+  const lookup = getKey || (async (kid, _force, alg) => (jwks?.keys || []).find((k) => k.kid === kid && keyFits(k, alg)) || null);
+  let jwk = await lookup(header.kid, false, header.alg);
   // A single refetch covers key rotation without letting a bad kid cause repeated requests.
-  if (!jwk && getKey) jwk = await lookup(header.kid, true);
-  if (!jwk) throw new OidcError('bad_signature', 'Signing key not found');
+  if (!jwk && getKey) jwk = await lookup(header.kid, true, header.alg);
+  if (!jwk || !keyFits(jwk, header.alg)) throw new OidcError('bad_signature', 'Signing key not found');
   if (!(await verifySignature(header.alg, jwk, signed, sig))) throw new OidcError('bad_signature', 'ID token signature is invalid');
 
   if (claims.iss !== issuer) throw new OidcError('bad_issuer', 'ID token issuer is not the expected one');
-  const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  if (!aud.includes(clientId)) throw new OidcError('bad_audience', 'ID token is not meant for this client');
-  if (aud.length > 1 && claims.azp !== clientId) throw new OidcError('bad_audience', 'ID token authorized party is wrong');
+  // Exactly one audience, and it is this client: a token minted for several parties is never accepted.
+  const aud = typeof claims.aud === 'string' ? [claims.aud] : claims.aud;
+  if (!Array.isArray(aud) || aud.length !== 1 || aud[0] !== clientId) throw new OidcError('bad_audience', 'ID token is not meant for this client');
+  if (claims.azp != null && claims.azp !== clientId) throw new OidcError('bad_audience', 'ID token authorized party is wrong');
   const nowSec = Math.floor(now / 1000);
-  if (typeof claims.exp !== 'number' || claims.exp <= nowSec - skewSec) throw new OidcError('token_expired', 'ID token has expired');
-  if (typeof claims.iat === 'number' && claims.iat > nowSec + skewSec) throw new OidcError('token_expired', 'ID token was issued in the future');
-  // A refresh response carries no nonce; only that path may skip the check, a sign-in never does.
+  // exp beyond year ~5138 is a milliseconds value, not a lifetime: never accept it as "valid for ever".
+  if (typeof claims.exp !== 'number' || !Number.isFinite(claims.exp) || claims.exp > 1e11) throw new OidcError('bad_claims', 'ID token expiry is malformed');
+  if (claims.exp <= nowSec - skewSec) throw new OidcError('token_expired', 'ID token has expired');
+  if (typeof claims.iat !== 'number' || !Number.isFinite(claims.iat)) throw new OidcError('bad_claims', 'ID token has no issue time');
+  if (claims.iat > nowSec + skewSec) throw new OidcError('token_expired', 'ID token was issued in the future');
+  if (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || claims.nbf > nowSec + skewSec)) throw new OidcError('token_expired', 'ID token is not valid yet');
   if (!skipNonce && (!nonce || !constantTimeEqual(typeof claims.nonce === 'string' ? claims.nonce : '', nonce))) {
     throw new OidcError('nonce_mismatch', 'ID token does not belong to this sign-in');
   }
   return claims;
+}
+
+// RFC 8628 device authorization grant: the fallback when no loopback port can be bound.
+export async function startDeviceAuthorization(meta, { clientId, scope = DEFAULT_SCOPE, fetch: fetchFn = globalThis.fetch, timeoutMs } = {}) {
+  if (!meta.device_authorization_endpoint) throw new OidcError('device_flow_unavailable', 'The provider offers no device sign-in');
+  const res = await request(fetchFn, meta.device_authorization_endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+    body: new URLSearchParams({ client_id: clientId, scope }).toString()
+  }, timeoutMs);
+  const body = await readJson(res);
+  if (!res.ok) throw new OidcError('provider_error', `Device authorization failed${standardError(body) ? ` (${standardError(body)})` : ''}`);
+  const issuerUrl = new URL(meta.issuer);
+  const str = (v) => (typeof v === 'string' && v ? v : '');
+  const deviceCode = str(body?.device_code); const userCode = str(body?.user_code);
+  const verificationUri = str(body?.verification_uri || body?.verification_url);
+  if (!deviceCode || !userCode || !verificationUri) throw new OidcError('provider_error', 'Malformed device authorization response');
+  const complete = str(body.verification_uri_complete);
+  const expiresIn = Number(body.expires_in);
+  const interval = Number(body.interval);
+  return {
+    deviceCode, userCode,
+    verificationUri: checkEndpointUrl(verificationUri, issuerUrl),
+    verificationUriComplete: complete ? checkEndpointUrl(complete, issuerUrl) : '',
+    expiresIn: Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 900,
+    interval: Number.isFinite(interval) && interval > 0 ? interval : 5
+  };
+}
+
+const defaultSleep = (ms, signal) => new Promise((resolve, reject) => {
+  if (signal?.aborted) { reject(new OidcError('cancelled')); return; }
+  const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
+  const onAbort = () => { clearTimeout(timer); reject(new OidcError('cancelled')); };
+  signal?.addEventListener('abort', onAbort, { once: true });
+});
+
+const MAX_POLL_NETWORK_FAILURES = 3;
+
+// Polls the token endpoint until the user approves, denies, the code expires or `signal` aborts.
+// `sleep(ms, signal)` is injectable so tests do not wait for real intervals.
+export async function pollDeviceToken(meta, { clientId, deviceCode, interval = 5, expiresIn = 900, fetch: fetchFn = globalThis.fetch, signal, sleep = defaultSleep, timeoutMs } = {}) {
+  let waited = 0;
+  let wait = interval;
+  let failures = 0;
+  for (;;) {
+    if (signal?.aborted) throw new OidcError('cancelled');
+    await sleep(wait * 1000, signal);
+    if (signal?.aborted) throw new OidcError('cancelled');
+    waited += wait;
+    let res;
+    try {
+      res = await request(fetchFn, meta.token_endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+        body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: deviceCode, client_id: clientId }).toString()
+      }, timeoutMs);
+    } catch (e) {
+      // A network blip while the user is typing the code must not end the sign-in.
+      if (++failures >= MAX_POLL_NETWORK_FAILURES) throw e;
+      if (waited >= expiresIn) throw new OidcError('expired_token', 'The device code expired');
+      continue;
+    }
+    failures = 0;
+    const body = await readJson(res);
+    if (res.ok) {
+      if (!body || typeof body.access_token !== 'string') throw new OidcError('provider_error', 'Malformed token response');
+      return body;
+    }
+    const std = standardError(body);
+    if (std === 'slow_down') wait += 5;
+    else if (std === 'access_denied') throw new OidcError('access_denied', 'The sign-in was denied');
+    else if (std === 'expired_token') throw new OidcError('expired_token', 'The device code expired');
+    else if (std !== 'authorization_pending') throw new OidcError('provider_error', `Token request failed${std ? ` (${std})` : ''}`);
+    if (waited >= expiresIn) throw new OidcError('expired_token', 'The device code expired');
+  }
 }

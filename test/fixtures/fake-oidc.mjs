@@ -16,7 +16,8 @@ export async function startFakeOidc({ clientId = 'orb-desktop', mode = null } = 
   const codes = new Map();
   const refreshTokens = new Map();
   const revoked = new Set();
-  const counters = { discovery: 0, jwks: 0, authorize: 0, token: 0, refresh: 0, revoke: 0, endSession: 0 };
+  const devices = new Map(); // device_code -> { userCode, state: 'pending'|'approved'|'denied'|'expired', polls }
+  const counters = { device: 0, devicePoll: 0, discovery: 0, jwks: 0, authorize: 0, token: 0, refresh: 0, revoke: 0, endSession: 0 };
   let issuer = '';
 
   const fake = {
@@ -26,7 +27,13 @@ export async function startFakeOidc({ clientId = 'orb-desktop', mode = null } = 
     lastAuthorize: null,
     // Every secret the provider handed out or received, so tests can check none of them leaks into logs or events.
     issued: [],
-    seen: { codes: [], verifiers: [] },
+    seen: { codes: [], verifiers: [], deviceCodes: [], userCodes: [] },
+    // Device flow knobs: the first N polls answer slow_down; approval happens by approveDevice() or after N pending polls.
+    deviceSlowDowns: 0, deviceApproveAfterPolls: null, deviceInterval: 5, deviceExpiresIn: 900,
+    devicePollTimes: [],
+    approveDevice(userCode) { for (const d of devices.values()) if (d.userCode === userCode) d.state = 'approved'; },
+    denyDevice(userCode) { for (const d of devices.values()) if (d.userCode === userCode) d.state = 'denied'; },
+    expireDevice(userCode) { for (const d of devices.values()) if (d.userCode === userCode) d.state = 'expired'; },
     revokeRefreshToken(token) { refreshTokens.delete(token); revoked.add(token); },
     get refreshTokens() { return [...refreshTokens.keys()]; }
   };
@@ -81,6 +88,7 @@ export async function startFakeOidc({ clientId = 'orb-desktop', mode = null } = 
       return json(res, 200, {
         issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks`,
         revocation_endpoint: `${issuer}/revoke`, end_session_endpoint: `${issuer}/end_session`,
+        ...(fake.noDeviceEndpoint ? {} : { device_authorization_endpoint: `${issuer}/oauth/device/code` }),
         code_challenge_methods_supported: ['S256']
       });
     }
@@ -108,6 +116,20 @@ export async function startFakeOidc({ clientId = 'orb-desktop', mode = null } = 
       res.writeHead(302, { location: redirect.toString() });
       return res.end();
     }
+    if (p === '/oauth/device/code' && req.method === 'POST') {
+      counters.device++;
+      const f = await readForm(req);
+      if (f.get('client_id') !== clientId) return json(res, 400, { error: 'invalid_client' });
+      const deviceCode = `dc-${rand()}`;
+      const userCode = `${rand().slice(0, 4)}-${rand().slice(0, 4)}`.toUpperCase();
+      devices.set(deviceCode, { userCode, state: 'pending', polls: 0 });
+      fake.seen.deviceCodes.push(deviceCode);
+      fake.seen.userCodes.push(userCode);
+      return json(res, 200, {
+        device_code: deviceCode, user_code: userCode, verification_uri: `${issuer}/activate`,
+        verification_uri_complete: `${issuer}/activate?user_code=${userCode}`, expires_in: fake.deviceExpiresIn, interval: fake.deviceInterval
+      });
+    }
     if (p === '/token' && req.method === 'POST') {
       counters.token++;
       const f = await readForm(req);
@@ -121,6 +143,20 @@ export async function startFakeOidc({ clientId = 'orb-desktop', mode = null } = 
         const challenge = createHash('sha256').update(f.get('code_verifier') || '').digest('base64url');
         if (challenge !== entry.challenge) return json(res, 400, { error: 'invalid_grant' });
         return json(res, 200, issueTokens(entry.nonce));
+      }
+      if (f.get('grant_type') === 'urn:ietf:params:oauth:grant-type:device_code') {
+        counters.devicePoll++;
+        fake.devicePollTimes.push(Date.now());
+        const d = devices.get(f.get('device_code'));
+        if (!d) return json(res, 400, { error: 'invalid_grant' });
+        d.polls++;
+        if (d.polls <= fake.deviceSlowDowns) return json(res, 400, { error: 'slow_down' });
+        if (fake.deviceApproveAfterPolls != null && d.polls > fake.deviceApproveAfterPolls && d.state === 'pending') d.state = 'approved';
+        if (d.state === 'pending') return json(res, 400, { error: 'authorization_pending' });
+        if (d.state === 'denied') return json(res, 400, { error: 'access_denied' });
+        if (d.state === 'expired') return json(res, 400, { error: 'expired_token' });
+        devices.delete(f.get('device_code'));
+        return json(res, 200, issueTokens(undefined));
       }
       if (f.get('grant_type') === 'refresh_token') {
         counters.refresh++;
@@ -153,4 +189,24 @@ export async function startFakeOidc({ clientId = 'orb-desktop', mode = null } = 
   fake.clientId = clientId;
   fake.close = () => new Promise((r) => { server.close(r); server.closeAllConnections?.(); });
   return fake;
+}
+
+// Free ports picked by the OS, so tests never depend on the production loopback ports being free.
+export async function freePorts(n = 3) {
+  const net = await import('node:net');
+  const servers = await Promise.all(Array.from({ length: n }, () => new Promise((resolve) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => resolve(s));
+  })));
+  const ports = servers.map((s) => s.address().port);
+  await Promise.all(servers.map((s) => new Promise((r) => s.close(r))));
+  return ports;
+}
+
+// Holds the given ports open (a "busy" loopback). Returns a release function.
+export async function occupyPorts(ports) {
+  const net = await import('node:net');
+  const servers = await Promise.all(ports.map((port) => new Promise((resolve, reject) => {
+    const s = net.createServer().once('error', reject).listen(port, '127.0.0.1', () => resolve(s));
+  })));
+  return () => Promise.all(servers.map((s) => new Promise((r) => s.close(r))));
 }
