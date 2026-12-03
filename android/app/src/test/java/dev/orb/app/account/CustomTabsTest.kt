@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ResolveInfo
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,7 +28,7 @@ class CustomTabsTest {
     }
 
     @Test fun aDefaultBrowserWithoutCustomTabsGetsAPlainView() {
-        assertEquals(CustomTabs.Plan.Plain, CustomTabs.plan("com.other", listOf("com.chrome")))
+        assertEquals(CustomTabs.Plan.Plain("com.other"), CustomTabs.plan("com.other", listOf("com.chrome")))
     }
 
     @Test fun withoutADefaultBrowserTheSystemChooserDecides() {
@@ -57,11 +59,33 @@ class CustomTabsTest {
         assertNull(shadowOf(app).nextStartedActivity)
     }
 
-    @Test fun withNoDefaultBrowserTheChooserIsShown() {
+    private fun installBrowser(pkg: String) {
+        val info = ResolveInfo().apply { activityInfo = ActivityInfo().apply { packageName = pkg; name = "Main" } }
+        shadowOf(app.packageManager).addResolveInfoForIntent(CustomTabs.probeIntent(), info)
+    }
+
+    @Test fun withNoBrowserAtAllNothingIsStarted() {
+        assertFalse(CustomTabs.open(app, "https://id.example/a"))
+        assertNull(shadowOf(app).nextStartedActivity)
+    }
+
+    @Test fun aDefaultBrowserWithoutCustomTabsIsTargetedDirectly() {
+        installBrowser("com.plain.browser")
+        assertTrue(CustomTabs.open(app, "https://id.example/a"))
+        assertEquals("com.plain.browser", shadowOf(app).nextStartedActivity.`package`)
+    }
+
+    @Test fun theChooserIsRestrictedToBrowsers() {
+        // "android" is the system resolver: no default browser is set.
+        installBrowser("android")
         assertTrue(CustomTabs.open(app, "https://id.example/a"))
         val started = shadowOf(app).nextStartedActivity
-        assertNotNull(started)
         assertEquals(Intent.ACTION_CHOOSER, started.action)
+        val inner = started.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
+        assertEquals("https://id.example/a", inner.dataString)
+        val selector = inner.selector!!
+        assertTrue(selector.categories.contains(Intent.CATEGORY_BROWSABLE))
+        assertEquals("https", selector.data!!.scheme)
     }
 
     @Test fun aFailureToStartIsReportedNotThrown() {

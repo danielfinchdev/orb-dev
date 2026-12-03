@@ -647,4 +647,37 @@ class AccountServiceTest {
         assertEquals(AccountState.SignedOut, svc.status.value.state)
         assertTrue(svc.login().started)
     }
+
+    @Test fun aRefreshInTheGapOfASignOutIsHeldBack() = run {
+        val svc = service(); signIn(svc)
+        val grantsBefore = refreshGrants()
+        storage.afterGet = { key ->
+            // The sign-out reads the token to revoke between its generation bump and its wipe.
+            if (key == "account.refresh") {
+                storage.afterGet = null
+                Thread { runBlocking { svc.refreshNow() } }.also { it.start() }.join()
+            }
+        }
+        svc.logout()
+        assertEquals("the token being revoked is not spent by a refresh", grantsBefore, refreshGrants())
+        assertEquals(listOf("rt-0"), p.revoked)
+        assertEquals(emptyList<String>(), storage.accountKeys())
+        assertEquals(AccountState.SignedOut, svc.status.value.state)
+    }
+
+    @Test fun aRefusedRefreshOfAnOldSessionNeverWipesTheNewAccount() = run {
+        val svc = service(logoutWaitMs = 100); signIn(svc)
+        p.validRefresh.clear()
+        p.tokenDelayMs = 700
+        val refresh = scope.async { svc.refreshNow() }
+        waitFor("refresh request") { refreshGrants() == 1 }
+        svc.logout()
+        p.tokenDelayMs = 0
+        p.claimOverrides = mapOf("sub" to "user-2")
+        assertTrue(svc.onCallback(begin(svc, "code-b", "rt-B")))
+        refresh.await()
+        delay(100)
+        assertEquals(AccountState.SignedIn, svc.status.value.state)
+        assertEquals("rt-B", storage.map["account.refresh"])
+    }
 }

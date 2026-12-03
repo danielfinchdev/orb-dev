@@ -19,8 +19,8 @@ object CustomTabs {
     sealed interface Plan {
         /** The user's default browser supports Custom Tabs. */
         data class Tab(val pkg: String) : Plan
-        /** A default browser without Custom Tabs: a plain view, which the system sends to that browser. */
-        data object Plain : Plan
+        /** A default browser without Custom Tabs: a plain view aimed at that browser. */
+        data class Plain(val pkg: String) : Plan
         /** No default browser is set: the system chooser, never a browser we picked for the user. */
         data object Chooser : Plan
     }
@@ -32,7 +32,7 @@ object CustomTabs {
     fun plan(defaultPackage: String?, supporting: List<String>): Plan = when {
         defaultPackage == null || defaultPackage == "android" -> Plan.Chooser
         defaultPackage in supporting -> Plan.Tab(defaultPackage)
-        else -> Plan.Plain
+        else -> Plan.Plain(defaultPackage)
     }
 
     /** https always; http only for a loopback host (the local test provider). Anything else is never opened. */
@@ -40,6 +40,9 @@ object CustomTabs {
         val u = url.toHttpUrlOrNull() ?: return false
         return u.scheme == "https" || (u.scheme == "http" && u.host in LOOPBACK)
     }
+
+    /** What a "real browser" is: an app that handles a generic https VIEW with the BROWSABLE category. */
+    fun probeIntent(): Intent = view("https://example.com")
 
     private fun view(url: String) = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
         addCategory(Intent.CATEGORY_BROWSABLE)
@@ -54,8 +57,15 @@ object CustomTabs {
 
     fun intentFor(url: String, plan: Plan): Intent = when (plan) {
         is Plan.Tab -> tabIntent(url, plan.pkg)
-        Plan.Plain -> view(url)
-        Plan.Chooser -> Intent.createChooser(view(url), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        is Plan.Plain -> view(url).apply { setPackage(plan.pkg) }
+        // The selector limits the choices to browsers, so the authorization URL never lands in some other app that
+        // merely handles web links.
+        Plan.Chooser -> Intent.createChooser(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                selector = Intent(Intent.ACTION_VIEW, Uri.parse("https://")).addCategory(Intent.CATEGORY_BROWSABLE)
+            },
+            null,
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
     /** Opens [url]; false when it must not be opened or nothing (or something forbidden) could show it. */
@@ -63,11 +73,14 @@ object CustomTabs {
         if (!isOpenable(url)) return false
         return try {
             val pm = context.packageManager
-            val probe = view("https://example.com")
+            val probe = probeIntent()
             val browsers = pm.queryIntentActivities(probe, 0).map { it.activityInfo.packageName }.toSet()
             val supporting = pm.queryIntentServices(Intent(SERVICE_ACTION), 0).mapNotNull { it.serviceInfo?.packageName }.distinct().filter { it in browsers }
             val default = pm.resolveActivity(probe, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-            context.startActivity(intentFor(url, plan(default, supporting)))
+            val plan = plan(default, supporting)
+            // Nothing that could show the page: say so instead of offering it to apps that are not browsers.
+            if (plan == Plan.Chooser && browsers.isEmpty()) return false
+            context.startActivity(intentFor(url, plan))
             true
         } catch (e: Exception) {
             // ActivityNotFoundException, SecurityException and the like: the caller turns this into a typed error.

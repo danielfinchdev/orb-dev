@@ -12,6 +12,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.orb.app.account.AccountService
 import dev.orb.app.account.AccountState
@@ -42,6 +44,8 @@ fun AccountCard(service: AccountService, modifier: Modifier = Modifier) {
     }
     // The sign-in comes back as an App Link; without a verified one it could never finish, so it is not offered.
     LaunchedEffect(status.state) { linkReady = withContext(Dispatchers.IO) { service.appLinkReady() } }
+    // The user may have just enabled the link in Android's settings.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { linkReady = withContext(Dispatchers.IO) { service.appLinkReady() } } }
     OrbCard(modifier) {
         OrbSettingRow(
             AccountTexts.title(status), subtitle = AccountTexts.subtitle(status), divider = false,

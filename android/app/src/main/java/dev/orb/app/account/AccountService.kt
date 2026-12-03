@@ -77,6 +77,10 @@ class AccountService(
     private var refreshing: Deferred<Unit>? = null
     private var restored = false
 
+    // Set under the same lock as the generation bump of a sign-out and cleared once the wipe is done: a refresh that starts
+    // in that gap would carry the new generation, spend the token being revoked and write a rotated one after the wipe.
+    private var signingOut = 0
+
     // A rotated refresh token the secure store refused to take. It is the only valid one, so it is kept here and written
     // again before the next use, instead of falling back to the store's (already spent) copy.
     private var unsaved: String? = null
@@ -310,7 +314,7 @@ class AccountService(
         synchronized(lock) { ensureRestored() }
         val d: Deferred<Unit>
         synchronized(lock) {
-            if (flow != null) return status.value
+            if (flow != null || signingOut > 0) return status.value
             d = refreshing ?: scope.async(start = CoroutineStart.LAZY) { doRefresh() }.also { mine ->
                 refreshing = mine
                 mine.invokeOnCompletion { synchronized(lock) { if (refreshing === mine) refreshing = null } }
@@ -351,9 +355,10 @@ class AccountService(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (stale()) return
             val code = if (e is OidcException) e.code else "unknown"
             synchronized(lock) {
+                // Checked here, under the lock, so a sign-out or new sign-in that landed meanwhile is never wiped or flagged.
+                if (gen != generation) return
                 when (code) {
                     "offline", "timeout" -> offline = true
                     // A refused refresh token (also what reuse detection looks like) ends the whole session.
@@ -391,17 +396,21 @@ class AccountService(
             try { inflight.await() } catch (e: Exception) { if (e is CancellationException && !currentCoroutineContext().isActive) throw e }
         }
         val gen: Int; val rotated: String?
-        synchronized(lock) { rotated = unsaved; bump(); gen = generation; flow?.job?.cancel(); flow = null }
+        synchronized(lock) { rotated = unsaved; bump(); gen = generation; flow?.job?.cancel(); flow = null; signingOut++ }
         // A sign-in started while this sign-out waits on the network must not be ended by it.
         fun superseded() = synchronized(lock) { gen != generation }
         var token: String? = null; var idToken: String? = null; var binding: Binding? = null
         try {
-            // Only a session bound to the current provider is revoked, and always with the values it was created with.
-            binding = boundTo()
-            if (binding != null) { token = rotated ?: store.refreshToken(); idToken = store.idToken() }
-        } catch (e: Exception) { /* nothing to revoke */ }
-        safely { store.wipe() }
-        synchronized(lock) { lastError = null; offline = false; expired = false }
+            try {
+                // Only a session bound to the current provider is revoked, and always with the values it was created with.
+                binding = boundTo()
+                if (binding != null) { token = rotated ?: store.refreshToken(); idToken = store.idToken() }
+            } catch (e: Exception) { /* nothing to revoke */ }
+            safely { store.wipe() }
+            synchronized(lock) { lastError = null; offline = false; expired = false }
+        } finally {
+            synchronized(lock) { signingOut-- }
+        }
         publish()
         if (binding != null && (token != null || idToken != null)) {
             try {
