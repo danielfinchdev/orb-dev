@@ -159,8 +159,9 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
   }
 
   function cancel() {
-    bump();
-    if (flow) { flow.abort(); flow = null; }
+    // Only a running sign-in is cancelled: bumping without one would drop a refresh that the provider
+    // has already rotated, and the old refresh token would then be refused (reuse detection).
+    if (flow) { bump(); flow.abort(); flow = null; }
     lastError = null;
     return publish();
   }
@@ -214,6 +215,9 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
 
   async function logout() {
     bump();
+    const gen = generation;
+    // A sign-in started while this logout waits on the network must not be ended by it.
+    const superseded = () => gen !== generation;
     if (flow) { flow.abort(); flow = null; }
     const m = vault();
     let token = null; let idToken = null; let issuer = ''; let clientId = '';
@@ -229,9 +233,10 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
     if (issuer && clientId && (token || idToken)) {
       try {
         const meta = await metaFor(issuer, LOGOUT_TIMEOUT_MS);
+        if (superseded()) return status();
         if (token) { try { await revoke(meta, { clientId, token, fetch, timeoutMs: LOGOUT_TIMEOUT_MS }); } catch { /* the provider may be offline */ } }
         const end = endSessionUrl(meta, { clientId, idTokenHint: idToken });
-        if (end) { try { await openUrl(end); } catch { /* best effort */ } }
+        if (end && !superseded()) { try { await openUrl(end); } catch { /* best effort */ } }
       } catch { /* offline: local sign-out is what counts */ }
     }
     return publish();

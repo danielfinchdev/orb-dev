@@ -568,3 +568,34 @@ for (const [name, uri, complete] of [
     assert.equal(s.fake.counters.devicePoll, 0);
   });
 }
+
+test('cuenta: una entrada nueva mientras salir espera a la red no queda cerrada por ese salir', async (t) => {
+  const hold = gate(); const arrived = gate(); let once = true;
+  const wrapFetch = async (url, init) => { if (once && String(url).endsWith('/revoke')) { once = false; arrived.open(); await hold.promise; } return fetch(url, init); };
+  const s = await setup(t, { wrapFetch });
+  await signIn(s);
+  const out = s.account.logout();
+  await arrived.promise;
+  await signIn(s);
+  assert.equal(s.account.status().state, 'signed-in');
+  hold.open();
+  await out;
+  assert.ok(!s.opened.some((u) => u.includes('end_session')), 'the old logout does not end the new browser session');
+  assert.equal(s.account.status().state, 'signed-in');
+  assert.deepEqual(keys(s).sort(), ['account.binding', 'account.idToken', 'account.profile', 'account.refresh']);
+});
+
+test('cuenta: cancelar sin una entrada en curso no tira el refresco ya rotado', async (t) => {
+  const s = await setup(t);
+  await signIn(s);
+  const old = s.master.get('account.refresh');
+  const hold = holdRefresh(s.fake, 'after');
+  const pending = s.account.refreshNow();
+  await hold.arrived;
+  s.account.cancel();
+  hold.release();
+  await pending;
+  const now = s.master.get('account.refresh');
+  assert.ok(now && now !== old, 'the rotated refresh token is kept');
+  assert.equal(s.account.status().state, 'signed-in');
+});
