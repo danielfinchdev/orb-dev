@@ -62,8 +62,8 @@ export function DialogBody({ className, children, ...props }) {
   );
 }
 export function DialogFooter({ className, ...props }) { return <div data-slot="dialog-footer" className={cn('dialog-f border-border flex flex-col-reverse gap-2 border-t px-[18px] py-3 sm:flex-row sm:justify-end', className)} {...props} />; }
-export function DialogTitle({ className, ...props }) { return <DialogPrimitive.Title className={cn('font-(family-name:--title) text-title leading-tight font-semibold', className)} {...props} />; }
-export function DialogDescription({ className, ...props }) { return <DialogPrimitive.Description className={cn('text-muted-foreground text-caption', className)} {...props} />; }
+export function DialogTitle({ className, ...props }) { return <DialogPrimitive.Title className={cn('font-(family-name:--title) text-title leading-tight font-semibold wrap-anywhere', className)} {...props} />; }
+export function DialogDescription({ className, ...props }) { return <DialogPrimitive.Description className={cn('text-muted-foreground text-caption wrap-anywhere', className)} {...props} />; }
 
 // ---- select
 // title: what the control is for, shown as the app's bubble on hover (and as its accessible name).

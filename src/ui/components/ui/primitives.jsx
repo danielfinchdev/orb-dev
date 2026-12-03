@@ -107,7 +107,7 @@ export function ListRow({ title, meta, leading, trailing, selected, onClick, cla
   const body = (
     <>
       {leading}
-      <span className="main flex min-w-0 flex-1 flex-col gap-0.5"><b className="block truncate text-body font-medium">{title}</b>{meta ? <span className="meta2 text-muted-foreground block truncate text-caption">{meta}</span> : null}</span>
+      <span className="main flex min-w-0 flex-1 flex-col gap-0.5"><b className="block truncate text-body font-medium" title={typeof title === 'string' ? title : undefined}>{title}</b>{meta ? <span className="meta2 text-muted-foreground block truncate text-caption" title={typeof meta === 'string' ? meta : undefined}>{meta}</span> : null}</span>
       {trailing}
     </>
   );

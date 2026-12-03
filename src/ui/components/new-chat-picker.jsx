@@ -35,7 +35,7 @@ export function NewChatPicker({ onChoose }) {
               className={cn('flex h-(--ctl) w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-ctl px-2.5 text-left text-control', i === active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60')}
               data-testid={e.project === null ? 'new-conversation' : `new-chat-project-${e.project}`}>
               {e.project === null ? <CircleSlash className="size-4 shrink-0" aria-hidden="true" /> : <ProjectIcon name={e.project} />}
-              <span className="min-w-0 flex-1 truncate">{e.project ?? none}</span>
+              <span className="min-w-0 flex-1 truncate" title={e.project ?? undefined}>{e.project ?? none}</span>
               {i < PICKER_KEYS ? <kbd className="text-faint-foreground shrink-0 font-sans text-micro">Ctrl+{i + 1}</kbd> : null}
             </button>
           ))}

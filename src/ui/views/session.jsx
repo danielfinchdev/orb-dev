@@ -214,7 +214,7 @@ const Block = memo(function Block({ b, agent, who, brain, sessionId, project, ca
   if (b.type === 'item' && b.item.kind === 'approval') return <ApprovalCard sessionId={sessionId} body={b.item.body} />;
   if (b.type === 'item' && b.item.kind === 'opti_action') return <OptiOldCard body={b.item.body} />;
   if (b.type === 'item' && b.item.kind === 'image') return <div className="flex gap-3"><AgentIcon agent={agent} className="mt-1 size-5" /><GeneratedImage body={b.item.body} sessionId={sessionId} project={project} /></div>;
-  if (b.type === 'files') return <div className="flex flex-wrap gap-1.5">{b.files.map((f, i) => { const I = FILE_ICON[f?.change] ?? FileEdit; return <Badge key={i} variant="info" className="font-mono font-normal"><I />{f?.path}</Badge>; })}</div>;
+  if (b.type === 'files') return <div className="flex flex-wrap gap-1.5">{b.files.map((f, i) => { const I = FILE_ICON[f?.change] ?? FileEdit; return <Badge key={i} variant="info" className="max-w-full font-mono font-normal"><I /><span className="min-w-0 truncate" title={f?.path}>{f?.path}</span></Badge>; })}</div>;
   if (b.type === 'item' && b.item.kind === 'handoff') return <HandoffLine body={b.item.body} />;
   if (b.type === 'item' && b.item.kind === 'rewind') return <RewindLine sessionId={sessionId} item={b.item} />;
   const it = b.item; const body = it.body;
@@ -231,7 +231,7 @@ const Block = memo(function Block({ b, agent, who, brain, sessionId, project, ca
     );
   }
   if (it.kind === 'text' && it.role === 'assistant') return <MessageBox name={who ?? AGENT[agent]} at={it.at} icon={<AgentIcon agent={agent} className="size-5 shrink-0" />}><TypedMarkdown tail={`session:${sessionId}`}>{body}</TypedMarkdown></MessageBox>;
-  if (it.kind === 'reasoning') return <div className="text-muted-foreground border-l-2 pl-3 text-control italic whitespace-pre-wrap line-clamp-4">{body}</div>;
+  if (it.kind === 'reasoning') return <div className="text-muted-foreground border-l-2 pl-3 text-control italic whitespace-pre-wrap line-clamp-4 wrap-anywhere">{body}</div>;
   if (it.kind === 'usage') {
     // Ajustes › Apariencia can hide it (shown by default).
     if (!usageLine) return null;

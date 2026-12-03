@@ -127,11 +127,11 @@ const Message = memo(function Message({ m, name, user, onChanges, tail, onPin })
   // a finished task says it in one line; what the agent reported (technical) unfolds on request.
   if (m.meta?.kind === 'task-end' && m.meta.result) return (
     <div className="bg-muted/70 text-muted-foreground mx-auto max-w-[88%] rounded-xl px-3.5 py-2 text-center text-control">
-      <div className="whitespace-pre-wrap">{m.body}</div>
+      <div className="whitespace-pre-wrap wrap-anywhere">{m.body}</div>
       <Details label={t('chat.seeResult')} className="text-left"><div className="mt-1.5 max-h-60 overflow-auto text-xs whitespace-pre-wrap break-words">{m.meta.result}</div></Details>
     </div>
   );
-  return <div className="bg-muted/70 text-muted-foreground mx-auto max-w-[88%] rounded-xl px-3.5 py-2 text-center text-control whitespace-pre-wrap">{m.body}</div>;
+  return <div className="bg-muted/70 text-muted-foreground mx-auto max-w-[88%] rounded-xl px-3.5 py-2 text-center text-control whitespace-pre-wrap wrap-anywhere">{m.body}</div>;
 });
 
 // A fold: a small link that shows what is inside (details the user may want, not by default).

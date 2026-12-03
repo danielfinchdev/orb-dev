@@ -72,7 +72,7 @@ export function Notices() {
         <div className="flex items-center gap-2 pr-5 text-body font-medium">
           {ok ? <CircleCheck className="text-success size-4.5" /> : <TriangleAlert className="text-warning-ink size-4.5" />}{notice.title}
         </div>
-        <p className="text-muted-foreground mt-1 text-control leading-snug">{notice.text}</p>
+        <p className="text-muted-foreground mt-1 text-control leading-snug wrap-anywhere">{notice.text}</p>
         <Button size="xs" variant={ok ? 'soft' : 'default'} className="mt-2" onClick={() => { go(notice.go); close(); }}>{t('notice.open')}</Button>
         <span className="bg-card absolute -right-1.5 bottom-6 size-3 rotate-45 border-t border-r" aria-hidden="true" />
       </div>

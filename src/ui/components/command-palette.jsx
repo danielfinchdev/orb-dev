@@ -93,7 +93,7 @@ function Palette({ onClose }) {
                 <button key={row.key} type="button" role="option" aria-selected={i === at} data-active={i === at} onMouseMove={() => setAt(i)} onClick={() => run(row)}
                   className={cn('flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-left text-control compact:text-control', i === at && 'bg-accent')} data-testid={`palette-${row.key}`}>
                   <Icon className="text-muted-foreground size-4 shrink-0" />
-                  <span className="min-w-0 flex-1"><span className="block truncate">{row.label}</span>{row.detail ? <span className="text-muted-foreground block truncate text-caption">{row.detail}</span> : null}</span>
+                  <span className="min-w-0 flex-1"><span className="block truncate" title={typeof row.label === 'string' ? row.label : undefined}>{row.label}</span>{row.detail ? <span className="text-muted-foreground block truncate text-caption">{row.detail}</span> : null}</span>
                   {i === at ? <CornerDownLeft className="text-muted-foreground size-3.5 shrink-0" /> : null}
                 </button>
               );

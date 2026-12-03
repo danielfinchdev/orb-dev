@@ -297,7 +297,7 @@ const OrbRow = memo(function OrbRow({ item, phone, onSheet, showProject = false,
         <button type="button" onClick={() => openOrbItem(item)} aria-current={active ? 'true' : undefined} className="block w-full min-w-0 cursor-pointer rounded-ctl px-2 py-[7px] text-left" data-testid={`item-${item.kind === 'session' ? 's' : 'c'}${item.id}`}>
           <span className="flex min-h-5 items-center gap-1.5">
             <span className="grid shrink-0 place-items-center" role="img" aria-label={who || t('orbchats.noProject')} title={who || undefined} data-testid="orb-agent-mark">{!agents[0] && robotSkin(skin) ? <Robot size={16} still /> : <AgentIcon agent={agents[0]} className="size-2.5 opacity-70" />}</span>
-            <span className={cn('min-w-0 flex-1 truncate text-control leading-5', 'font-normal', item.done && 'text-foreground/70', fade && 'text-muted-foreground line-through')}>{item.title}</span>
+            <span className={cn('min-w-0 flex-1 truncate text-control leading-5', 'font-normal', item.done && 'text-foreground/70', fade && 'text-muted-foreground line-through')} title={item.title}>{item.title}</span>
             <AccountMark agent={item.agent} id={item.account} />
             {working ? <WorkMark className="shrink-0" seed={`${item.kind}${item.id}|${item.since ?? ''}`} size={14} label={t('chats.working')} data-testid="orb-working" /> : null}
             {item.snoozedUntil ? <AlarmClock className="text-muted-foreground size-3.5 shrink-0" aria-label={t('orbchats.snoozed', { when: new Date(item.snoozedUntil).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }) })} data-testid="chat-snoozed" /> : null}
@@ -307,7 +307,7 @@ const OrbRow = memo(function OrbRow({ item, phone, onSheet, showProject = false,
             <span className="-mr-1 w-6 shrink-0" aria-hidden="true" />
           </span>
           <span className={cn('mt-0.5 flex items-center gap-2 overflow-hidden text-caption whitespace-nowrap', needsYou || p.tone === 'warn' ? 'text-warning-ink' : p.tone === 'error' ? 'text-destructive' : 'text-faint-foreground')} data-testid="orb-progress" data-tone={p.tone}>
-            {showProject && item.project ? <span className="inline-flex shrink-0 items-center gap-1"><ProjectIcon name={item.project} small />{item.project}</span> : null}
+            {showProject && item.project ? <span className="inline-flex max-w-[55%] min-w-0 shrink-0 items-center gap-1"><ProjectIcon name={item.project} small /><span className="truncate" title={item.project}>{item.project}</span></span> : null}
             {item.branch && p.tone === 'muted' && !needsYou
               ? (
                 <span className="inline-flex min-w-0 items-center gap-2" data-testid="orb-branch">
@@ -333,7 +333,7 @@ const OrbRow = memo(function OrbRow({ item, phone, onSheet, showProject = false,
         <OrbAvatar item={item} size={phone ? 46 : 40} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
-            <span className={cn('min-w-0 flex-1 truncate text-card-title compact:text-control', 'font-medium', item.done && 'text-foreground/70', fade && 'text-muted-foreground line-through')}>{item.title}</span>
+            <span className={cn('min-w-0 flex-1 truncate text-card-title compact:text-control', 'font-medium', item.done && 'text-foreground/70', fade && 'text-muted-foreground line-through')} title={item.title}>{item.title}</span>
             <AccountMark agent={item.agent} id={item.account} />
             <span className={cn('shrink-0 text-caption tabular-nums', 'text-muted-foreground')}>{time}</span>
           </span>

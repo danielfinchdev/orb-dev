@@ -160,7 +160,7 @@ function TaskDetail({ id, live }) {
     <Card className="gap-5" data-testid="task-detail">
       <div className="flex items-start gap-3 px-5">
         <AgentIcon agent={who} className="mt-1 size-5" />
-        <div className="min-w-0 flex-1"><div className="text-muted-foreground text-xs">{tr('tasks.taskNo', { id: t.id, project: t.project })}</div><h2 className="text-title leading-snug">{t.title}</h2></div>
+        <div className="min-w-0 flex-1"><div className="text-muted-foreground text-xs">{tr('tasks.taskNo', { id: t.id, project: t.project })}</div><h2 className="text-title leading-snug wrap-anywhere">{t.title}</h2></div>
         {t.accepted ? <Badge variant="success"><ThumbsUp />{tr('tasks.accepted')}</Badge> : null}<TaskStatus status={t.status} undone={Boolean(t.undone)} task={t} />
       </div>
       <div className="flex flex-wrap gap-2 px-5">
@@ -261,12 +261,12 @@ function TasksLegacy({ route }) {
                   {/* The phone: the title on up to two lines, and under it the state and where (the agent is the icon). */}
                   {phone ? (
                     <div className="min-w-0 flex-1">
-                      <div className="line-clamp-2 text-body leading-snug">{t.title}</div>
+                      <div className="line-clamp-2 text-body leading-snug wrap-anywhere">{t.title}</div>
                       <div className="mt-1 flex min-w-0 items-center gap-2"><TaskStatus status={t.status} undone={t.undone} task={t} /><span className="text-muted-foreground truncate text-xs">{t.project} · {ago(t.updated_at)}</span></div>
                       {progress}
                     </div>
                   ) : (<>
-                    <div className="min-w-0 flex-1"><div className="truncate text-body">{t.title}</div><div className="text-muted-foreground truncate text-xs">#{t.id} · {t.project} · {AGENT[t.assigned_to ?? t.agent] ?? t.agent} · {ago(t.updated_at)}</div>{progress}</div>
+                    <div className="min-w-0 flex-1"><div className="truncate text-body" title={t.title}>{t.title}</div><div className="text-muted-foreground truncate text-xs">#{t.id} · {t.project} · {AGENT[t.assigned_to ?? t.agent] ?? t.agent} · {ago(t.updated_at)}</div>{progress}</div>
                     <TaskStatus status={t.status} undone={t.undone} task={t} />
                   </>)}
                 </button>
@@ -369,7 +369,7 @@ function TaskPanelDetail({ t, live, diff, onChanges }) {
   return (
     <div data-testid="task-detail">
       <div className="head flex items-start gap-2">
-        <h2 className="prt m-0 min-w-0 flex-1 font-(family-name:--title) text-title leading-snug">{t.title}</h2>
+        <h2 className="prt m-0 min-w-0 flex-1 wrap-anywhere font-(family-name:--title) text-title leading-snug">{t.title}</h2>
         {t.accepted ? <Badge variant="success"><ThumbsUp />{tr('tasks.accepted')}</Badge> : null}
         <TaskStatus status={t.status} undone={Boolean(t.undone)} task={t} board />
       </div>
@@ -473,7 +473,7 @@ function TaskPanelChanges({ t, diff, raw }) {
         <h2 className="prt m-0 min-w-0 flex-1 font-(family-name:--title) text-title leading-snug">{tr('tasks.changes.of', { id: t.id })}</h2>
         <TaskStatus status={t.status} undone={Boolean(t.undone)} task={t} board />
       </div>
-      <div className="by text-muted-foreground mt-1 text-control">{t.title} · {t.project}{t.branch ? <> · <code className="font-mono text-caption">{t.branch}</code></> : null}</div>
+      <div className="by text-muted-foreground mt-1 text-control wrap-anywhere">{t.title} · {t.project}{t.branch ? <> · <code className="font-mono text-caption">{t.branch}</code></> : null}</div>
       <div className="acts-r my-2.5 flex flex-wrap items-center justify-end gap-1.5">
         {canUndo ? <Button variant="ghost" disabled={busy} onClick={() => undoTask(tr, t, (fn) => run(fn)())}><Undo2 className="size-3.5" />{tr('tasks.undo.btn')}</Button> : null}
         {t.session_id ? <Button variant="outline" onClick={() => go({ view: 'session', id: t.session_id })} data-testid="task-request-changes"><MessageSquarePlus className="size-3.5" />{comments ? tr('tasks.changes.askN', { n: comments }) : tr('tasks.changes.ask')}</Button> : null}

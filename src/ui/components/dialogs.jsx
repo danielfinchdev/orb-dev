@@ -70,7 +70,7 @@ function ChoiceDialog({ d }) {
   const rich = d.options.some((o) => o.hint);
   return (
     <div className="flex max-h-[inherit] min-h-0 flex-col" data-testid={d.testid ?? 'choice-dialog'}>
-      <DialogHeader className="flex-none"><DialogTitle>{d.title}</DialogTitle>{d.description ? <DialogDescription className="whitespace-pre-wrap">{d.description}</DialogDescription> : <DialogDescription className="sr-only">{d.title}</DialogDescription>}</DialogHeader>
+      <DialogHeader className="flex-none"><DialogTitle>{d.title}</DialogTitle>{d.description ? <DialogDescription className="whitespace-pre-wrap wrap-anywhere">{d.description}</DialogDescription> : <DialogDescription className="sr-only">{d.title}</DialogDescription>}</DialogHeader>
       {rich ? (
         <DialogBody className="grid gap-2 p-[18px]">
           {d.options.map((o, i) => (
@@ -108,7 +108,7 @@ export function DialogHost() {
         {d.kind === 'confirm' ? (
           <>
             <DialogHeader><DialogTitle>{d.title}</DialogTitle></DialogHeader>
-            <DialogDescription className="text-foreground text-control whitespace-pre-wrap">{d.description}</DialogDescription>
+            <DialogDescription className="text-foreground text-control whitespace-pre-wrap wrap-anywhere">{d.description}</DialogDescription>
             <DialogFooter>
               {d.cancel ? <Button variant="outline" data-autofocus={d.danger ? "" : undefined} onClick={() => close(d.id, false)}>{d.cancel}</Button> : null}
               <Button variant={d.tone === 'primary' ? 'default' : d.danger ? 'destructive' : d.warn ? 'warn' : 'default'} data-autofocus={d.danger && d.cancel ? undefined : ""} onClick={() => close(d.id, true)}>{d.ok}</Button>

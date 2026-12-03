@@ -72,7 +72,7 @@ function LogCard({ p, full }) {
       {entry === undefined ? <Spinner /> : !entry ? <p className="text-muted-foreground text-control">{t('projects.log.none')}</p> : (<>
         <p className="text-muted-foreground text-caption">{[entry.who, `${entry.date}${entry.time ? ` ${entry.time}` : ''}`].filter(Boolean).join(' · ')}</p>
         <b className="text-body font-medium">{entry.topic}</b>
-        <p className={cn('text-control whitespace-pre-line', !full && 'line-clamp-6')}>{entry.body}</p>
+        <p className={cn('text-control whitespace-pre-line wrap-anywhere', !full && 'line-clamp-6')}>{entry.body}</p>
       </>)}
       <Actions>
         <Button variant="outline" onClick={() => writeEntryFlow(p, t, () => setWritten((n) => n + 1))} data-testid="project-log-write">{t('projects.log.write')}</Button>
