@@ -54,7 +54,7 @@ export function BarHeading({ title, project, onRename, renameLabel, extra, showP
       {onRename ? <BubbleTip title={renameLabel}><button type="button" className="bar-title-main" onClick={onRename} data-testid="bar-title-text">{title}</button></BubbleTip> : <span className="bar-title-main">{title}</span>}
       {showProject || extra ? (
         <span className="bar-title-sub" data-testid="bar-title-project">
-          {showProject ? <>{project ? <ProjectIcon name={project} className="size-3.5" /> : <Folder className="size-3 shrink-0" aria-hidden="true" />}<span className="truncate">{project ?? t('bar.noProject')}</span></> : null}{extra}
+          {showProject ? <>{project ? <ProjectIcon name={project} className="size-3.5" /> : <Folder className="size-3 shrink-0" aria-hidden="true" />}<span className="min-w-12 truncate">{project ?? t('bar.noProject')}</span></> : null}{extra}
         </span>
       ) : null}
     </div>
