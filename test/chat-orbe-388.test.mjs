@@ -26,7 +26,7 @@ test('the robot does not float or glow for a window without focus', () => {
 
 test('only the Orb theme draws the robot in the chat with Orbe; the other themes get a dot', () => {
   assert.match(chat, /robotSkin\(useStore\(\(s\) => s\.app\?\.config\?\.ui\?\.skin\)\)\) return <Robot size=\{size\} head still/);
-  assert.match(chat, /robotSkin\(app\.config\.ui\?\.skin\) \? <Robot size=\{130\} mood="hello" live \/>/);
+  assert.match(chat, /<Orb pose="head" size=\{size\} still=\{!alive\} live=\{alive\}/, 'the home draws the head in every theme, alive only in orb');
   assert.doesNotMatch(chat, /<Robot[^>]*\bmark\b/, 'the app icon no longer stands in for the robot here');
   assert.match(chat, /<span className="text-info shrink-0 leading-none"[^>]*>●<\/span>/);
 });
@@ -39,7 +39,7 @@ test('the header says «project · mark Orbe · model» and has the panel button
 });
 
 test('the empty chat has the status line, four suggestions with icons and the hint', () => {
-  assert.match(chat, /data-testid="empty-chat"/);
+  assert.match(chat, /'empty-chat'/);
   assert.match(chat, /function HeroStatus\(\)/);
   assert.equal(suggestionsFor(null).length, 4);
   for (const key of suggestionsFor(null)) assert.ok(/chat\.suggestion5|chat\.suggestion[124]/.test(key));

@@ -1,6 +1,13 @@
 // greet.*: the empty chat's greeting, picked in src/ui/lib/greeting.js. {user} is the person's name, {name} the
 // assistant's.
 export default {
+  // Added phrases
+  'greet.earlyBird': 'Up early, {user}',
+  'greet.afternoonTime': 'How’s the afternoon going, {user}?',
+  'greet.nightOwl': 'Hello, night owl',
+  'greet.weekday': 'Happy {day}, {user}',
+  'greet.backAtIt': 'Back at it, {user}',
+  'greet.gladToSee': 'Good to see you, {user}',
   // By the time and the day
   'greet.morning': 'Good morning, {user}',
   'greet.afternoon': 'Good afternoon, {user}.',

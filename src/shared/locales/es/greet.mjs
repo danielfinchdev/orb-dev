@@ -1,6 +1,13 @@
 // greet.*: el saludo del chat vacío, elegido en src/ui/lib/greeting.js. {user} es el nombre de la persona, {name}
 // el del asistente.
 export default {
+  // Added phrases
+  'greet.earlyBird': 'Buen madrugón, {user}',
+  'greet.afternoonTime': '¿Qué tal la tarde, {user}?',
+  'greet.nightOwl': 'Hola, ave nocturna',
+  'greet.weekday': 'Feliz {day}, {user}',
+  'greet.backAtIt': 'De vuelta al lío, {user}',
+  'greet.gladToSee': 'Qué alegría verte, {user}',
   // Según la hora y el día
   'greet.morning': 'Buenos días, {user}',
   'greet.afternoon': 'Buenas tardes, {user}.',

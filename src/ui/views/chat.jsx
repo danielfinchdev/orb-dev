@@ -3,7 +3,7 @@
 // it, the brain (agent and model), the reasoning (brain button) and, for a new conversation, the orchestrator (icon and a
 // small switch: on = with the assistant, who coordinates the agents; off = directly with the agent chosen).
 // each conversation is its own (route.id), several at once.
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { orbTurnTails } from '@/lib/turn-cards.js';
 import { onTerminalPaste } from '@/lib/terminal-paste.js';
 import { TerminalPanel } from '@/components/terminal-panel.jsx';
@@ -14,6 +14,7 @@ import { sideSessionIds } from '@/lib/html-mount.js';
 import { useDraft } from '@/lib/draft.js';
 import { PanelRight, FolderPlus, NotebookPen, Gauge, ShieldQuestion, Square, Pause, Play, Gamepad2, Check, CheckCheck, PencilLine, ShieldAlert, X, ExternalLink, ChevronRight, Presentation, History, FlaskConical, Folder, ListChecks, Info, BellOff, MessageSquare, SquareTerminal, Smartphone, Lightbulb } from 'lucide-react';
 import { Robot } from '@/components/robot.jsx';
+import { Orb } from '@/components/orb.jsx';
 import { Markdown, TypingMarkdown, TypedMarkdown } from '@/components/markdown.jsx';
 import { ExtensionRequestCard } from './extensions.jsx';
 import { ProjectPicker } from '@/components/project-actions.jsx';
@@ -38,7 +39,7 @@ import { AttachIcon, AttachedFiles } from '@/components/conversation/attach-chip
 import { StoppedCard } from '@/components/conversation/stopped-card.jsx';
 import { canCapture, captureFrame } from '@/lib/window-capture.js';
 import { approveTask, rejectTask } from '@/components/task-approval.jsx';
-import { pickGreeting, pickSubtitle, suggestionsFor, greetingFor } from '@/lib/greeting.js';
+import { pickGreeting, suggestionsFor, greetingFor, weekdayName } from '@/lib/greeting.js';
 import { LiveActivity, QuestionCard } from '@/components/chat-live.jsx';
 import { AccountActions } from '@/components/account-notice.jsx';
 import { BrainPicker, BrainChip, ReasoningMenu, UsageBubble, useCatalog, useUsageBubble, favoriteLabel, modelLabel, AUTO } from '@/components/brain-picker.jsx';
@@ -51,7 +52,7 @@ import { WorkspacePills } from '@/components/workspace-pills.jsx';
 import { baseName, cn } from '@/lib/utils.js';
 import { DECISION, AGENT, PERMISSION, options } from '@/lib/labels.js';
 import { unlockCore } from '@/lib/core-access.js';
-import { useT } from '@/lib/i18n.js';
+import { useT, useLocale } from '@/lib/i18n.js';
 import { AutonomySwitch, globalMode } from '@/components/autonomy-switch.jsx';
 import { OrchestratorIcon } from '@/components/orchestrator-icon.jsx';
 import { keepSame } from '@/lib/memo.js';
@@ -75,9 +76,8 @@ function useGreeting(project) {
     let last = {}; try { last = JSON.parse(localStorage.getItem('orb.greet') || '{}'); } catch { /* none */ }
     const ask = { tasks, first: !tasks.length && !projects.length, serious: plainSkin(app.config.ui?.skin), last: last.key };
     const pick = pickGreeting({ ...ask, project: app.activeProject?.name ?? null });
-    const sub = pickSubtitle({ last: last.sub });
-    try { localStorage.setItem('orb.greet', JSON.stringify({ key: pick.key, sub })); } catch { /* storage unavailable */ }
-    return { ...pick, sub, plain: pick.key === 'greet.project' ? pickGreeting({ ...ask, project: null }) : null };
+    try { localStorage.setItem('orb.greet', JSON.stringify({ key: pick.key })); } catch { /* storage unavailable */ }
+    return { ...pick, plain: pick.key === 'greet.project' ? pickGreeting({ ...ask, project: null }) : null };
   });
   return greetingFor(g, project);
 }
@@ -335,6 +335,37 @@ function HeroStatus() {
       {running && waiting ? <span className="text-faint-foreground" aria-hidden="true">·</span> : null}
       {waiting ? <span className="inline-flex items-center gap-1.5"><ShieldQuestion className="text-warning-ink size-3.5" aria-hidden="true" /><button type="button" className="text-primary-text cursor-pointer hover:underline" onClick={() => go('tasks')}>{t(`chat.statusWaiting.${waiting === 1 ? 'one' : 'many'}`, { n: waiting })}</button></span> : null}
     </div>
+  );
+}
+
+// The centred home needs room beside the sidebar; narrower windows keep the box docked at the bottom.
+const WIDE = '(min-width: 768px)';
+const watchWide = (fn) => { const m = window.matchMedia(WIDE); m.addEventListener('change', fn); return () => m.removeEventListener('change', fn); };
+const useWide = () => useSyncExternalStore(watchWide, () => window.matchMedia(WIDE).matches);
+
+// The robot's head with its eyes in every theme (the Robot wrapper draws nothing outside «orb»); alive only in «orb», the
+// animated theme. Decorative: the greeting next to it already says everything.
+function HomeHead({ size }) {
+  const alive = robotSkin(useStore((s) => s.app?.config?.ui?.skin));
+  return <span className="home-head shrink-0" aria-hidden="true"><Orb pose="head" size={size} still={!alive} live={alive} title="" /></span>;
+}
+
+function HomeGreeting({ greeting, userName, name, stacked }) {
+  const t = useT();
+  const locale = useLocale();
+  const day = greeting.weekday != null ? weekdayName(locale, greeting.weekday) : '';
+  return (
+    <div className={cn('chat-glass chat-hero flex items-start justify-center gap-3.5', stacked && 'flex-col items-center gap-3')} data-home-greeting>
+      <HomeHead size={stacked ? 40 : 44} />
+      <h2 className="hero-title text-balance text-2xl sm:text-[2.125rem] sm:leading-[1.15]" data-testid="chat-greeting">{userName ? t(greeting.key, { ...greeting, user: userName, name, day }) : t('chat.hello', { name })}</h2>
+    </div>
+  );
+}
+
+function HomePills({ project, empty, onPick }) {
+  const t = useT();
+  return (
+    <div className="flex max-w-xl flex-wrap justify-center gap-2" role="group" aria-label={t('chat.suggestions')}>{suggestionsFor(project, { empty }).map((s) => { const Icon = SUGGESTION_ICON[s]; return <Button key={s} variant="outline" size="sm" className="h-auto max-w-full shrink rounded-full py-1.5 whitespace-normal" onClick={() => onPick(t(s))}>{Icon ? <Icon /> : null}{t(s)}</Button>; })}</div>
   );
 }
 
@@ -603,6 +634,7 @@ export function ChatView({ route, onConversation, project: inProject }) {
   };
 
   const embedded = Boolean(onConversation);
+  const wide = useWide();
   const noTasks = useStore((s) => s.tasks.length === 0);
   // The focus goes to the message box, so Enter sends what the suggestion wrote (once it is drawn there).
   const suggest = (text) => {
@@ -613,6 +645,11 @@ export function ChatView({ route, onConversation, project: inProject }) {
   const infoOpen = useStore((s) => s.orbInfo?.type === 'chat') && !embedded;
   const headProject = conv ? conv.project ?? null : workProject?.name ?? null;
   const terminalDir = projects.find((p) => p.name === headProject)?.path ?? app?.home ?? '';
+  // home: the empty chat. On a wide window it is one centred group (greeting, box, suggestions); elsewhere the box stays docked.
+  const home = id == null && !sending;
+  const centred = home && wide && !embedded && !(terminal && fullPc());
+  const firstTime = noTasks && !projects.length;
+  const hint = firstTime ? <p className="text-faint-foreground max-w-[520px] text-center text-xs" data-testid="chat-hint">{t('chat.heroHint', { name })}</p> : null;
   const brainName = modelLabel(catalog, brain.agent, brain.model);
   const waitingTask = useStore((s) => (id != null ? s.tasks.find((x) => x.conversation_id === id && needsApproval(x)) : undefined));
   const waitingYou = Boolean(waitingTask);
@@ -660,21 +697,17 @@ export function ChatView({ route, onConversation, project: inProject }) {
           </DropdownMenu>
         ) : null}
       </ChatBar>
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className={cn('relative flex min-h-0 flex-1 flex-col', centred && 'hidden')}>
       <div ref={trail.ref} onScroll={scroll.onScroll} className="chat-fade min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         {/* the column is as wide as the text box (its 20 px sides are the padding); the bar's room is taken from the right padding and from the max width, so the text, the bubbles and the box share their edges */}
         <div className="lazy-lines mx-auto flex min-h-full max-w-[calc(var(--chat-max-width)+2.5rem-var(--sb-w))] flex-col gap-5 py-6 pr-[calc(1.25rem-var(--sb-w))] pl-5" data-testid="chat-lines" data-paste-chat={String(id ?? 'new')}>
           {more ? <Button variant="ghost" size="sm" className="text-muted-foreground mx-auto" onClick={loadOlder} disabled={loading} data-testid="chat-older"><History />{t('chat.older')}</Button> : null}
-          {id == null && !sending ? (
-            <div className="flex min-h-full flex-1 flex-col items-center justify-center gap-3 py-6 text-center" data-testid="empty-chat">
-              {robotSkin(app.config.ui?.skin) ? <Robot size={130} mood="hello" live /> : <span className="bg-secondary grid size-12 place-items-center rounded-full"><OrbeMark size={20} /></span>}
-              <div className="chat-glass chat-hero flex flex-col items-center gap-3">
-                <h2 className="hero-title mt-2 text-2xl" data-testid="chat-greeting">{userName ? t(greeting.key, { ...greeting, user: userName, name }) : t('chat.hello', { name })}</h2>
-                <p className="text-muted-foreground max-w-md">{t(greeting.sub)}</p>
-              </div>
+          {home ? (
+            <div className="flex min-h-full flex-1 flex-col items-center justify-center gap-3 py-6 text-center" data-testid={centred ? undefined : 'empty-chat'}>
+              <HomeGreeting greeting={greeting} userName={userName} name={name} stacked />
               <HeroStatus />
-              <div className="mt-1 flex max-w-xl flex-wrap justify-center gap-2" role="group" aria-label={t('chat.suggestions')}>{suggestionsFor(workProject?.name, { empty: noTasks && !projects.length }).map((s) => { const Icon = SUGGESTION_ICON[s]; return <Button key={s} variant="outline" size="sm" className="h-auto max-w-full shrink rounded-full py-1.5 whitespace-normal" onClick={() => suggest(t(s))}>{Icon ? <Icon /> : null}{t(s)}</Button>; })}</div>
-              <p className="text-faint-foreground max-w-[520px] text-xs">{t('chat.heroHint', { name })}</p>
+              <HomePills project={workProject?.name} empty={firstTime} onPick={suggest} />
+              {hint}
             </div>
           ) : lines.map((m) => (
             <Fragment key={m.id}>
@@ -692,6 +725,8 @@ export function ChatView({ route, onConversation, project: inProject }) {
       </div>
       <TaskSideCards conversation={id} />
       {terminal && fullPc() && !embedded ? <TerminalPanel dir={terminalDir} draft={termDraft} onDraftTaken={() => setTermDraft('')} onClose={() => setTerminal(false)} /> : null}
+      <div className={centred ? 'home-group' : 'contents'} data-testid={centred ? 'empty-chat' : undefined}>
+      {centred ? <div className="home-top"><HomeGreeting greeting={greeting} userName={userName} name={name} /><HeroStatus /></div> : null}
       <Composer draft={box} onSend={send} onStop={id != null ? () => act(call('chat.stop', { conversation: id })) : undefined} busy={chat.busy} disabled={sending} testid="chat-input"
         attached={images.length > 0}
         onPaste={(e) => { fromTransfer(e.clipboardData).then((f) => { if (f.length) addImages(f); }); }}
@@ -734,6 +769,8 @@ export function ChatView({ route, onConversation, project: inProject }) {
             </>}
           </div>
         </>} />
+      {centred ? <div className="home-bottom"><HomePills project={workProject?.name} empty={firstTime} onPick={suggest} />{hint}</div> : null}
+      </div>
     </>
   );
 }
