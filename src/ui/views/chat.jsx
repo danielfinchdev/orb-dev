@@ -365,7 +365,7 @@ function HomeGreeting({ greeting, userName, name, stacked }) {
 function HomePills({ project, empty, onPick }) {
   const t = useT();
   return (
-    <div className="flex max-w-xl flex-wrap justify-center gap-2" role="group" aria-label={t('chat.suggestions')}>{suggestionsFor(project, { empty }).map((s) => { const Icon = SUGGESTION_ICON[s]; return <Button key={s} variant="outline" size="sm" className="h-auto max-w-full shrink rounded-full py-1.5 whitespace-normal" onClick={() => onPick(t(s))}>{Icon ? <Icon /> : null}{t(s)}</Button>; })}</div>
+    <div className="flex max-w-2xl flex-wrap justify-center gap-2" role="group" aria-label={t('chat.suggestions')}>{suggestionsFor(project, { empty }).map((s) => { const Icon = SUGGESTION_ICON[s]; return <Button key={s} variant="outline" size="sm" className="h-auto max-w-full shrink rounded-full py-1.5 whitespace-normal" onClick={() => onPick(t(s))}>{Icon ? <Icon /> : null}{t(s)}</Button>; })}</div>
   );
 }
 
