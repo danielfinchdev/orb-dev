@@ -41,7 +41,7 @@ import { canCapture, captureFrame } from '@/lib/window-capture.js';
 import { approveTask, rejectTask } from '@/components/task-approval.jsx';
 import { pickGreeting, suggestionsFor, greetingFor, weekdayName, titleText } from '@/lib/greeting.js';
 import { OrbBall } from '@/components/orb-ball.jsx';
-import { speak, hush, canSpeak, greetedToday, markGreeted } from '@/lib/voice.js';
+import { speak, hush, canSpeak, greeted, markGreeted } from '@/lib/voice.js';
 import { voiceChoice } from '../../shared/voice.mjs';
 import { LiveActivity, QuestionCard } from '@/components/chat-live.jsx';
 import { AccountActions } from '@/components/account-notice.jsx';
@@ -346,11 +346,11 @@ const WIDE = '(min-width: 768px)';
 const watchWide = (fn) => { const m = window.matchMedia(WIDE); m.addEventListener('change', fn); return () => m.removeEventListener('change', fn); };
 const useWide = () => useSyncExternalStore(watchWide, () => window.matchMedia(WIDE).matches);
 
-// The mark next to the greeting: the painted ball, the big sibling of the project dots, in every theme but «orb», the
-// animated one, which keeps its live robot head. Decorative: the greeting next to it already says everything.
-function HomeHead({ stacked, speaking }) {
+// The mark over the greeting: the painted ball, the big sibling of the project dots, in every theme but «orb», the
+// animated one, which keeps its live robot head. Decorative: the greeting under it already says everything.
+function HomeHead({ small, speaking }) {
   const alive = robotSkin(useStore((s) => s.app?.config?.ui?.skin));
-  return <span className="home-head shrink-0" aria-hidden="true">{alive ? <Orb pose="head" size={stacked ? 40 : 44} live title="" /> : <OrbBall size={stacked ? 56 : 60} speaking={speaking} />}</span>;
+  return <span className="home-head shrink-0" aria-hidden="true">{alive ? <Orb pose="head" size={small ? 52 : 60} live title="" /> : <OrbBall size={small ? 72 : 88} speaking={speaking} />}</span>;
 }
 
 // The title of the home: the greeting picked for this visit, as one short line.
@@ -362,9 +362,10 @@ function useHomeTitle(greeting, userName, name) {
   return titleText(userName ? t(greeting.key, { ...greeting, user: userName, name, day }) : hello, hello);
 }
 
-// The greeting is read aloud the first time Orb is opened each day (Settings › Appearance › Sound): in the PC window,
-// with the home in view. Leaving the home hushes it. A webview that will not speak before the person has touched the
-// page gets one more try at their first key or click, while the greeting is still fresh. Returns whether it is speaking.
+// The greeting is read aloud each time Orb is opened, the first time its home shows (Settings › Appearance › Sound): in
+// the PC window, with the home in view. Leaving the home hushes it. A webview that will not speak before the person has
+// touched the page gets one more try at their first key or click, while the greeting is still fresh. Returns whether it
+// is speaking; the ball follows the voice by itself (lib/voice.js › onVoiceBeat).
 const VOICE_DELAY = 700;
 const VOICE_FRESH = 20000;
 function useGreetingVoice(title, on) {
@@ -374,12 +375,12 @@ function useGreetingVoice(title, on) {
   const volume = useStore((s) => s.app?.config?.ui?.volume ?? 0.5);
   const now = useRef(null); now.current = { title, locale, volume };
   useEffect(() => {
-    if (!on || choice === 'no' || !canSpeak() || greetedToday()) return undefined;
+    if (!on || choice === 'no' || !canSpeak() || greeted()) return undefined;
     let live = true;
     let asked = false;
     const since = Date.now();
     const start = () => {
-      if (!live || asked || document.visibilityState !== 'visible' || greetedToday()) return;
+      if (!live || asked || document.visibilityState !== 'visible' || greeted()) return;
       asked = true;
       const { title: text, locale: lang, volume: v } = now.current;
       speak(text, { locale: lang, gender: choice, volume: Math.min(1, v + 0.3), onStart: () => { markGreeted(); if (live) setSpeaking(true); }, onEnd: () => { if (live) setSpeaking(false); } })
@@ -400,10 +401,10 @@ function useGreetingVoice(title, on) {
   return speaking;
 }
 
-function HomeGreeting({ title, stacked, speaking }) {
+function HomeGreeting({ title, small, speaking }) {
   return (
-    <div className={cn('chat-glass chat-hero flex items-center justify-center gap-4', stacked && 'flex-col gap-3.5')} data-home-greeting>
-      <HomeHead stacked={stacked} speaking={speaking} />
+    <div className={cn('chat-glass chat-hero flex flex-col items-center justify-center', small ? 'gap-4' : 'gap-5')} data-home-greeting>
+      <HomeHead small={small} speaking={speaking} />
       <h2 className="hero-title text-balance text-center text-2xl sm:text-[2.125rem] sm:leading-[1.15]" data-testid="chat-greeting">{title}</h2>
     </div>
   );
@@ -753,7 +754,7 @@ export function ChatView({ route, onConversation, project: inProject }) {
           {more ? <Button variant="ghost" size="sm" className="text-muted-foreground mx-auto" onClick={loadOlder} disabled={loading} data-testid="chat-older"><History />{t('chat.older')}</Button> : null}
           {home ? (
             <div className="flex min-h-full flex-1 flex-col items-center justify-center gap-3 py-6 text-center" data-testid={centred ? undefined : 'empty-chat'}>
-              <HomeGreeting title={title} speaking={speaking} stacked />
+              <HomeGreeting title={title} speaking={speaking} small />
               <HeroStatus />
               <HomePills project={workProject?.name} empty={firstTime} onPick={suggest} />
               {hint}

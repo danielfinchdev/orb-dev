@@ -114,13 +114,18 @@ pub fn read_zoom(text: &str) -> f64 {
 /// TCP/TLS is not closed by this flag.
 const WEBRTC_POLICY: &str = "--force-webrtc-ip-handling-policy=disable_non_proxied_udp";
 
+/// Orb's own window may sound without a click first: the home greeting is read aloud as soon as Orb opens, and a webview
+/// otherwise stays silent until the person has touched the page. This reaches Orb's own pages only (the main window and
+/// the little browser window share these arguments); the agents' browser has its own (browser.rs).
+const AUTOPLAY: &str = "--autoplay-policy=no-user-gesture-required";
+
 /// Arguments of Orb's WebView2: Tauri's own (no Edge-only extras in the window), no direct WebRTC/STUN, and, only in a
 /// build with the `e2e` feature (tests and measurements), the DevTools port and no pausing of frames when the window is
 /// covered.
 pub fn browser_args(cdp_port: Option<u16>) -> String {
   match cdp_port {
-    Some(port) => format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion {WEBRTC_POLICY} --remote-debugging-port={port}"),
-    None => format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {WEBRTC_POLICY}"),
+    Some(port) => format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion {WEBRTC_POLICY} {AUTOPLAY} --remote-debugging-port={port}"),
+    None => format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {WEBRTC_POLICY} {AUTOPLAY}"),
   }
 }
 
@@ -385,6 +390,7 @@ mod tests {
     assert!(!browser_args(None).contains("remote-debugging"));
     for a in [browser_args(None), browser_args(Some(9400))] {
       assert!(a.contains("--force-webrtc-ip-handling-policy=disable_non_proxied_udp"));
+      assert!(a.contains("--autoplay-policy=no-user-gesture-required"));
     }
     assert!(browser_args(Some(9400)).ends_with("--remote-debugging-port=9400"));
     assert!(!browser_args(Some(9400)).contains("allow-origins"));

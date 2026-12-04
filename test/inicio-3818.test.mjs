@@ -51,7 +51,9 @@ test('the home is one group: head and greeting, the same Composer, then the sugg
   const order = ['className="home-top"', '<Composer ', 'className="home-bottom"'].map((s) => chat.indexOf(s));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2]);
   assert.match(chat, /data-testid="chat-greeting"/);
-  assert.match(chat, /aria-hidden="true">\{alive \? <Orb pose="head" size=\{stacked \? 40 : 44\} live title="" \/> : <OrbBall size=\{stacked \? 56 : 60\} speaking=\{speaking\} \/>\}/);
+  assert.match(chat, /aria-hidden="true">\{alive \? <Orb pose="head" size=\{small \? 52 : 60\} live title="" \/> : <OrbBall size=\{small \? 72 : 88\} speaking=\{speaking\} \/>\}/);
+  const head = chat.indexOf('<HomeHead small={small}');
+  assert.ok(head > 0 && head < chat.indexOf('data-testid="chat-greeting"'), 'the ball stands over the greeting');
   assert.doesNotMatch(chat, /t\(greeting\.sub\)/, 'the subtitle is gone');
 });
 
@@ -68,22 +70,26 @@ test('the greeting is a short title: one phrase, no full stop, centred beside th
   assert.equal(titleText('Hola, Dani. Soy Orbe.', 'Hola, Dani'), 'Hola, Dani. Soy Orbe');
   assert.equal(titleText('Seguimos con «Reforma integral de la web corporativa»', 'Hola, Dani'), 'Hola, Dani');
   assert.match(chat, /titleText\(userName \? t\(greeting\.key, [^)]*\) : hello, hello\)/);
-  assert.match(chat, /chat-hero flex items-center justify-center/);
+  assert.match(chat, /chat-hero flex flex-col items-center justify-center/);
   assert.match(css, /\.home-top \{[^}]*text-align: center/);
 });
 
 test('the painted ball moves only on the compositor and stands still when less motion is asked for', () => {
   const ball = readFileSync(new URL('../src/ui/components/orb-ball.jsx', import.meta.url), 'utf8');
   assert.match(ball, /aria-hidden="true"/);
-  assert.match(ball, /data-speaking=\{swelling \? '' : undefined\} onAnimationIteration=\{rest\}/, 'a swell ends at its rest pose');
-  const rules = css.slice(css.indexOf('.orb-ball {'));
+  const rules = css.slice(css.indexOf('.orb-ball-stage {'));
   assert.ok(rules.length > 100);
   assert.doesNotMatch(rules, /#[0-9a-fA-F]{3,8}\b|\brgb\(|\boklch\(/, 'hsl only');
   const frames = [...rules.matchAll(/@keyframes orb-ball-\w+ \{(.*)\}\n/g)].map((m) => m[1]);
-  assert.equal(frames.length, 3);
-  for (const f of frames) for (const [, prop] of f.matchAll(/[{;]\s*([a-z-]+):/g)) assert.ok(['rotate', 'scale', 'transform'].includes(prop), prop);
-  assert.match(rules, /html\[data-motion="minima"\] \.orb-ball, html\[data-motion="minima"\] \.orb-ball > i \{ animation: none; \}/);
-  assert.match(rules, /@media \(prefers-reduced-motion: reduce\) \{ \.orb-ball, \.orb-ball > i \{ animation: none; \} \}/);
+  assert.equal(frames.length, 2);
+  for (const f of frames) for (const [, prop] of f.matchAll(/[{;]\s*([a-z-]+):/g)) assert.ok(['rotate', 'scale'].includes(prop), prop);
+  assert.match(rules, /html\[data-motion="minima"\] \.orb-ball > i \{ animation: none; \}/);
+  assert.match(rules, /@media \(prefers-reduced-motion: reduce\) \{ \.orb-ball > i \{ animation: none; \} \}/);
+  // the ball follows the voice with scale and opacity only, and not at all when less motion is asked for
+  assert.match(ball, /onVoiceBeat\(\(strength\) => \{\s*if \(calm\(\)\) return;/);
+  const moved = [...ball.matchAll(/\.style\.(\w+) = /g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(moved)].sort(), ['opacity', 'scale']);
+  assert.match(ball, /return \(\) => \{ off\(\); cancelAnimationFrame\(frame\); paint\(0\); \}/);
 });
 
 test('the hint shows only for a first-time user', () => {
