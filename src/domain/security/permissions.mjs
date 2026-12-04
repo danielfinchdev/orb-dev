@@ -279,15 +279,16 @@ export function relatedTask(board, who, id) {
   if (!who?.signed || who.boss || !who.task) return false;
   const target = Number(id);
   if (!Number.isInteger(target) || target < 1) return false;
-  const one = (tid) => { try { return board.one('SELECT id, conversation_id, description, depends_on, review_of FROM tasks WHERE id = ?', Number(tid)); } catch { return null; } };
+  const one = (tid) => { try { return board.one('SELECT id, conversation_id, description, depends_on, review_of, parent_id FROM tasks WHERE id = ?', Number(tid)); } catch { return null; } };
   const mine = one(who.task); const other = one(target);
   if (!mine || !other) return false;
   let deps = []; try { deps = JSON.parse(mine.depends_on || '[]'); } catch { /* none */ }
   if (deps.map(Number).includes(target) || Number(mine.review_of) === target) return true;
-  if (!mine.conversation_id || mine.conversation_id !== other.conversation_id) return false;
+  // The names in a brief count only when the assistant wrote it: a subtask's brief is its parent worker's own text.
+  if (mine.parent_id || !mine.conversation_id || mine.conversation_id !== other.conversation_id) return false;
   const named = new Set();
   const text = String(mine.description ?? '');
-  for (const m of text.matchAll(/#(\d{1,7})(?:\s*(?:-|–|a|al|to)\s*#?(\d{1,7}))?/gi)) {
+  for (const m of text.matchAll(/#(\d{1,7})(?:\s*(?:-|–|a|al|to)\s*#(\d{1,7}))?/gi)) {
     const a = Number(m[1]); const b = m[2] ? Number(m[2]) : a;
     if (b >= a && b - a <= 20) for (let n = a; n <= b; n++) named.add(n);
     else { named.add(a); named.add(b); }

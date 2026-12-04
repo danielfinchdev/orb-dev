@@ -79,6 +79,28 @@ test('un móvil no puede llamar a ningún método del PC (la API lo niega antes 
   assert.ok((await api.call('projects.list', {}, phone)).some((p) => p.name === 'web'));
 });
 
+test('a worker reads only the tasks it depends on, the one it reviews and those the assistant\'s brief names, of its own conversation', async () => {
+  const { relatedTask } = await import('../src/domain/security/permissions.mjs');
+  const conv = board.createConversation({ title: 'R' }).id; const other = board.createConversation({ title: 'S' }).id;
+  const make = (fields, by = 'orb') => board.createTask({ project: 'web', title: 't', description: 'x', conversation_id: conv, ...fields }, by);
+  const first = make({}); const second = make({}); const third = make({}); const far = make({ conversation_id: other });
+  const dep = make({ depends_on: [first.id] });
+  const who = (task) => ({ signed: true, task: task.id, agent: 'claude' });
+  assert.equal(relatedTask(board, who(dep), first.id), true, 'what it depends on');
+  assert.equal(relatedTask(board, who(dep), second.id), false);
+  const named = make({ description: `Junta #${first.id} y #${far.id}; espera #${second.id} a 5 minutos` });
+  assert.deepEqual([first, second, third, far].map((t) => relatedTask(board, who(named), t.id)), [true, true, false, false], 'named ones of this conversation; «a 5» is no range');
+  const range = make({ description: `Revisa de #${first.id} a #${third.id}` });
+  assert.deepEqual([first, second, third].map((t) => relatedTask(board, who(range), t.id)), [true, true, true]);
+  // a subtask's brief is written by the worker that delegates it: its names open nothing
+  const sub = board.createTask({ project: 'web', title: 'sub', description: `Lee #${second.id}`, parent_id: named.id }, 'claude');
+  assert.equal(relatedTask(board, who(sub), second.id), false);
+  // never the assistant, an unsigned caller or a chat without a task
+  assert.equal(relatedTask(board, { signed: true, boss: true, task: named.id }, first.id), false);
+  assert.equal(relatedTask(board, { signed: false, task: named.id }, first.id), false);
+  assert.equal(relatedTask(board, { signed: true, task: null }, first.id), false);
+});
+
 test('agentes: sin firma nada; el coordinador, solo las tareas de su conversación; el trabajador, su tarea y lo que delega', () => {
   const convA = board.createConversation({ title: 'A' }).id; const convB = board.createConversation({ title: 'B' }).id;
   const a = board.createTask({ project: 'web', title: 'De A', description: 'x', conversation_id: convA }, 'orb');
