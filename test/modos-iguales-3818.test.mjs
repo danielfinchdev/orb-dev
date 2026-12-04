@@ -39,6 +39,8 @@ test('the global setting takes the four modes and refuses total', async () => {
   // the apps of 3.8.17 and older send `mode` with its two values: 'preguntar' was «ask before commands», never «Manual»
   assert.deepEqual(await e.call('permissions.setMode', { mode: 'preguntar' }), { mode: 'preguntar', chatMode: 'editar' });
   assert.equal((await e.call('sessions.create', { agent: 'claude' })).permission, 'editar');
+  // and it never loosens a PC that already asks for more: «Planificar» and «Manual» stay
+  for (const chatMode of ['plan', 'preguntar']) { await e.call('permissions.setMode', { chatMode }); assert.deepEqual(await e.call('permissions.setMode', { mode: 'preguntar' }), { mode: 'preguntar', chatMode }); }
   assert.deepEqual(await e.call('permissions.setMode', { mode: 'auto' }), { mode: 'auto', chatMode: 'auto' });
   for (const bad of ['plan', 'editar', 'total']) await assert.rejects(e.call('permissions.setMode', { mode: bad }), /./, `mode ${bad}: only its two old values`);
   await e.call('permissions.setMode', { chatMode: 'editar' });
@@ -88,6 +90,16 @@ test('an approved plan moves the chat to «preguntar», and nothing else raises 
     sessions.onLiveEvent(a.id, { type: 'permission', permission: 'preguntar', reason: 'plan-approved' });
     assert.equal(sessions.get(a.id).permission, 'auto', 'only a chat in plan moves');
   } finally { sessions.stopAll(); try { board.db.close(); } catch { /* closed */ } home.cleanup(); }
+});
+
+test('a mode changed while a turn is being prepared is the one the message is sent in', async () => {
+  // A process that has no turn yet does not follow a change (Codex's mode is fixed at start): the key is asked again right
+  // before the message goes, after the attachments and the photo of the folder, and another process is taken when it differs.
+  const src = (await import('node:fs')).readFileSync(new URL('../src/engine/sessions.mjs', import.meta.url), 'utf8');
+  const send = src.slice(src.indexOf('prepared.then(async (p) =>'));
+  const check = send.indexOf('this.liveKey(asTurn(now), acc) !== entry.key');
+  assert.ok(check > 0 && check < send.indexOf('entry.live.send('), 'checked before the message is sent');
+  assert.match(send.slice(check, check + 200), /entry = this\.getLive\(asTurn\(now\), acc, \{ taskId, budgetUsd \}\); run\.live = entry\.live; entry\.planOnly = planOnly;/);
 });
 
 test('getLive keeps a process only for what it was started for: its permission and whether git\'s push barrier goes in', () => {

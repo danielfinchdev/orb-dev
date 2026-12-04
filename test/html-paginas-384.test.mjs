@@ -424,6 +424,26 @@ test('3.8.18 two callers restoring at once bring a page back once; a lock during
 test('3.8.18 the pages come back when the lock screen goes away, also when the secrets stayed open under it', () => {
   const src = read('src/engine/api/index.mjs');
   assert.match(src, /onUnlocked: \(\) => \{ restorePages\(\);/);
-  assert.match(src, /onScreen: \(v\) => \{ terminals\.setLocked\(v\); if \(v\) screenWasUp = true; else if \(screenWasUp\) \{ screenWasUp = false; restorePages\(\); \} \}/);
-  assert.match(read('src/engine/api/master.mjs'), /const screenOff = \(\) => \{ if \(screen\) \{[^\n]*screenTold\(false\)/);
+  // and at a plain start: the first word about the screen says «not locked» while the secrets are open
+  assert.match(src, /onScreen: \(v\) => \{ const atStart = !screenKnown; screenKnown = true; terminals\.setLocked\(v\); if \(v\) screenWasUp = true; else if \(screenWasUp \|\| \(atStart && ctx\.master\?\.unlocked\(\)\)\) \{ screenWasUp = false; restorePages\(\); \} \}/);
+  const master = read('src/engine/api/master.mjs');
+  assert.match(master, /const screenOff = \(\) => \{ if \(screen\) \{[^\n]*screenTold\(false\)/);
+  assert.match(master, /let screen = ctx\.screenAtStart === true;[^\n]*\n[^\n]*\n\s*screenTold\(screen\);/, 'the screen is told once at the start');
+});
+
+test('3.8.18 a restore keeps the limits of show(): the newest pages of each chat, and the rest leave the store', async () => {
+  const kept = new Map();
+  const store = { all: () => [...kept.values()].map((p) => JSON.parse(p)), put: (p) => kept.set(p.id, JSON.stringify(p)), drop: (id) => kept.delete(id) };
+  const id = (n) => n.toString(16).padStart(32, '0');
+  for (let n = 1; n <= PER_SESSION + 5; n++) kept.set(id(n), JSON.stringify({ id: id(n), session: 's1', title: `p${n}`, html: HTML, createdAt: n }));
+  kept.set(id(900), JSON.stringify({ id: id(900), session: 's2', title: 'otra', html: HTML, createdAt: 2 }));
+  const pages = createHtmlPages({ sessions, emit: () => {}, log: () => {}, now: () => clock, store });
+  try {
+    assert.equal(await pages.restore(), PER_SESSION + 1);
+    const mine = pages.list().filter((p) => p.session === 's1').map((p) => p.title);
+    assert.equal(mine.length, PER_SESSION);
+    assert.deepEqual([mine[0], mine.at(-1)], ['p6', `p${PER_SESSION + 5}`], 'the oldest ones are the ones left out');
+    assert.equal(kept.size, PER_SESSION + 1, 'and they are gone from the store');
+    assert.equal(kept.has(id(900)), true);
+  } finally { pages.wipe(); }
 });

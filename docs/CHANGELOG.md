@@ -45,6 +45,11 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 - The pages an agent showed were lost when Orb locked or was started again, while the chat still said it showed them: they are kept with their chat and come back, with internet off.
 - Codex in a read-only chat could not read any file, and a command Orb refused was stored as if it had run; a refused command is now an error with its reason.
 - A Codex turn that had just started could miss a stop asked for in its first moments.
+- Publishing through a launcher or a shell keyword (`npx vercel --prod`, `pnpm dlx`, `python -m twine upload`, `dotnet nuget push`, `if npm publish; then …`, `sudo`) did not ask first; neither did `vercel --prod` on its own, nor a `git push` run inside WSL, which Orb's push block does not reach.
+- With your own `pushInsteadOf` rules in git, a push to an explicit URL could go out without a question: Orb now asks before each `git push` in that case.
+- Codex in «Manual» let a read-only search run outside its sandbox without a card; it does so only for a search that stays inside it.
+- A mode changed while a message was being prepared was not the one the turn ran in, and raising the mode of an old chat without a project mid-turn let it write in the workspace folder before moving to its own.
+- Saving a recording of the agents' browser always failed.
 - An older phone app switching to "Preguntar" no longer makes the PC stricter than its switch says.
 - A card asked by one of Orb's fixed limits (publishing) no longer offers "Allow always here", on the PC, the phone and the Android app: it asks every time, so "always" only ever meant this once.
 - A folder closed to an agent whose name has brackets is denied by a pattern that matches it, and when Codex's list of closed folders would not fit Windows' command line it goes straight to Orb's guard instead of failing to start first.

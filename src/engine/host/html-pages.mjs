@@ -195,7 +195,15 @@ export function createHtmlPages({ sessions, emit = () => {}, log = () => {}, now
   async function restoreNow() {
     if (!store) return 0;
     const stored = store.all().filter((p) => !pages.has(p?.id));
-    const good = stored.filter((p) => ID_RE.test(String(p?.id)) && typeof p.html === 'string' && sessions.get(String(p.session)));
+    const readable = stored.filter((p) => ID_RE.test(String(p?.id)) && typeof p.html === 'string' && sessions.get(String(p.session)))
+      .sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
+    // the same limits show() keeps, newest first: what is over them is not brought back and leaves the store
+    const perChat = new Map(); const good = [];
+    for (const p of readable) {
+      const n = perChat.get(String(p.session)) ?? [...pages.values()].filter((x) => x.session === String(p.session)).length;
+      if (n >= PER_SESSION || pages.size + good.length >= MAX_PAGES) continue;
+      perChat.set(String(p.session), n + 1); good.push(p);
+    }
     for (const p of stored) if (!good.includes(p) && p?.id) store.drop(p.id);
     if (!good.length) return 0;
     const gen = generation;

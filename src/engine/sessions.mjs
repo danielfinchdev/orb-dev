@@ -294,7 +294,14 @@ export class Sessions {
     if (entry) {
       if ('model' in fields) { if (entry.live.caps.models) entry.live.setModel?.(fields.model); else if (!this.running.has(id)) this.closeLive(id); }
       // a «/plan» turn runs in «Solo lectura»: a change made meanwhile applies from the next turn (its process is rebuilt then)
-      if ('permission' in fields && !this.running.get(id)?.planOnly) Promise.resolve(entry.live.setPermission?.(fields.permission)).catch((error) => this.log?.(`permiso de ${id}: ${error?.message ?? error}`));
+      if ('permission' in fields && !this.running.get(id)?.planOnly) {
+        const c = this.get(id);
+        // A chat without a project that sat in Orb's own folder and may now write moves to a folder of its own at its next
+        // message: its process is never raised where it is, so a turn under way stops before anything is written there.
+        if (c?.kind === 'chat' && !c.project && needsOwnFolder(c)) {
+          if (this.running.has(id)) { if (!fields.moveTold) this.addItem(id, 'system', 'status', tr('msg.sessions.modeMoveFirst')); this.stop(id); } else this.closeLive(id);
+        } else Promise.resolve(entry.live.setPermission?.(fields.permission)).catch((error) => this.log?.(`permiso de ${id}: ${error?.message ?? error}`));
+      }
       if ('reasoning' in fields && !this.running.has(id)) this.closeLive(id);
       if ('cwd' in fields || 'account' in fields) this.closeLive(id); // not while running: that case waited above
     }
@@ -661,11 +668,11 @@ export class Sessions {
     if (ev.type === 'permission') {
       const s = this.get(id);
       if (s?.kind === 'chat' && ev.permission === 'preguntar' && ev.reason === 'plan-approved' && s.permission === 'plan' && !run?.planOnly) {
-        const next = this.update(id, { permission: 'preguntar' });
-        // a chat that sat in Orb's own folder must not write there: the turn stops and the chat moves before anything is written
-        if (needsOwnFolder(next)) {
-          if (run) { this.addItem(id, 'system', 'status', tr('msg.sessions.planMoveFirst')); this.stop(id); } else this.ensureOwnFolder(id);
-        }
+        // a chat that sat in Orb's own folder must not write there: the turn stops (update) and the chat moves before anything is written
+        const moving = needsOwnFolder({ ...s, permission: 'preguntar' });
+        if (moving && run) this.addItem(id, 'system', 'status', tr('msg.sessions.planMoveFirst'));
+        this.update(id, { permission: 'preguntar', moveTold: true });
+        if (moving && !run) this.ensureOwnFolder(id);
       }
       return;
     }
@@ -1018,6 +1025,10 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
     // the light photo of the folder for the «Cambios» panel (turns.mjs): the baseline before the first turn, one more when each ends.
     prepared.then(async (p) => { if (direct && !run.stopped) await snapshotBeforeTurn(s.cwd, id, alive, { mark: shown?.id }); return p; }).then(async (p) => {
       if (run.stopped) return { final: '', text: '', isError: true };
+      // The chat's mode may have changed while the turn was being prepared, and a process that is not working yet does not
+      // follow it: the message goes to one started for what the chat has now.
+      const now = this.get(id);
+      if (now && this.liveKey(asTurn(now), acc) !== entry.key) { entry = this.getLive(asTurn(now), acc, { taskId, budgetUsd }); run.live = entry.live; entry.planOnly = planOnly; }
       const held = await this.identityGate(id, acc, entry); // a process of another login never gets the message
       return held ?? entry.live.send({ text: p.text ? `${body}\n\n${p.text}` : body, images: p.images });
     }).then((result) => {

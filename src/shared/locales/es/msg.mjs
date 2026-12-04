@@ -67,6 +67,7 @@ export default {
   "msg.sessions.backgroundStopped": "El agente tenía trabajo en segundo plano y se ha parado: este mensaje necesita arrancarlo de nuevo (otro modo de permisos, o publicar).",
   "msg.sessions.queuedFileGone": "Un archivo de un mensaje en cola ya no existe ({files}): el mensaje sale sin él.",
   "msg.sessions.planMoveFirst": "Plan aprobado. Este chat va a pasar a una carpeta propia antes de escribir: escribe de nuevo para seguir.",
+  "msg.sessions.modeMoveFirst": "Con este modo el chat pasa a una carpeta propia antes de escribir: escribe de nuevo para seguir.",
   "msg.api.noScheduled": "esa tarea programada ya no existe",
   "msg.api.noTaskThat": "no existe esa tarea",
   "msg.api.fileNotInDiff": "ese archivo no está entre los cambios de la tarea",

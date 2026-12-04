@@ -67,6 +67,7 @@ export default {
   "msg.sessions.backgroundStopped": "The agent had work running in the background and it has been stopped: this message needs the agent started again (another permission mode, or publishing).",
   "msg.sessions.queuedFileGone": "A file of a queued message no longer exists ({files}): the message goes without it.",
   "msg.sessions.planMoveFirst": "Plan approved. This chat will move to a folder of its own before writing: write again to go on.",
+  "msg.sessions.modeMoveFirst": "With this mode the chat moves to a folder of its own before writing: write again to go on.",
   "msg.api.noScheduled": "that scheduled task no longer exists",
   "msg.api.noTaskThat": "that task does not exist",
   "msg.api.fileNotInDiff": "that file is not among the task's changes",

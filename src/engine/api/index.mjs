@@ -20,7 +20,7 @@ import { PRODUCT } from '../../shared/product.mjs';
 import { oneLine } from '../../shared/text.mjs';
 import { redactSecrets } from '../../shared/secrets-scan.mjs';
 import { quickRun } from '../../agents/index.mjs';
-import { CHAT_MODES } from '../../domain/security/guard.mjs';
+import { CHAT_MODES, globalPermission } from '../../domain/security/guard.mjs';
 import { approvalWaitMinutes, approvalWaitAction } from '../../domain/rules/rails.mjs';
 import { readLog, writeLog, writeHandEntry, logFiles, countLogEntries } from '../../domain/journal/journal.mjs';
 import { ofUserLabel, userLabel, userName } from '../../domain/tasks/board.mjs';
@@ -191,9 +191,10 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     put: (p) => board.settingJson(`htmlpage:${p.id}`, { id: p.id, session: p.session, title: p.title, html: p.html, choices: p.choices, createdAt: p.createdAt }),
     drop: (id) => board.settingJson(`htmlpage:${id}`, null)
   } });
-  // A lock wipes the pages from memory; they come back when Orb opens again: when the secrets open (a lock without a
-  // master password) or when the lock screen goes away, whether or not the secrets were closed under it.
-  let screenWasUp = false;
+  // A lock wipes the pages from memory; they come back when Orb opens again: at a start with the secrets open and no lock
+  // screen, when the secrets open (a lock without a master password) or when the lock screen goes away, whether or not the
+  // secrets were closed under it.
+  let screenWasUp = false; let screenKnown = false;
   const restorePages = () => { htmlPages.restore().catch((error) => log(`html: ${error.message}`)); };
   // the session as this turn runs it: a «/plan» turn is read-only for Orb's own tools too (the chat keeps its permission).
   const asRunning = (id) => {
@@ -343,9 +344,10 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     // The mode of everything that has none of its own (new chats, the tasks the assistant creates). `chatMode` is one of
     // the four modes. `mode` is what the apps of 3.8.17 and older send, with the meaning it had for them: 'auto', or
     // 'preguntar' = ask before commands, which is «Aceptar ediciones» now (never «Manual»: an old phone app must not make
-    // the PC stricter than it says). Also from a linked phone («Omitir permisos» never comes this way).
+    // the PC stricter than it says, nor looser: with the PC already in a mode that asks, its 'preguntar' changes nothing).
+    // Also from a linked phone («Omitir permisos» never comes this way).
     'permissions.setMode': ({ mode, chatMode }) => {
-      const m = chatMode !== undefined ? oneOf(chatMode, CHAT_MODES, 'modo') : oneOf(mode, ['auto', 'preguntar'], 'modo') === 'auto' ? 'auto' : 'editar';
+      const m = chatMode !== undefined ? oneOf(chatMode, CHAT_MODES, 'modo') : oneOf(mode, ['auto', 'preguntar'], 'modo') === 'auto' ? 'auto' : globalPermission() === 'auto' ? 'editar' : globalPermission();
       const c = saveConfig({ permissions: { mode: m === 'auto' ? 'auto' : 'preguntar', chatMode: m } }); emit('config:changed', c);
       return { mode: c.permissions.mode, chatMode: m };
     },
@@ -496,7 +498,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     ...uninstall.methods,
     // Orb locked (or a new password): the grants go, and so does whatever waits for a secret or runs with one.
     // under the lock screen the user's terminals take nothing and show nothing (user-terminal.mjs).
-    ...masterMethods({ ...shared, onUnlocked: () => { restorePages(); onUnlocked(); }, onLock: (why) => { secrets.wipe(); prTools.wipe(); copyProposals.wipe(); htmlPages.wipe(); try { onLocked(); } catch (error) { log(`bloqueo: ${error.message}`); } return grants.revokeAll(why); }, onScreen: (v) => { terminals.setLocked(v); if (v) screenWasUp = true; else if (screenWasUp) { screenWasUp = false; restorePages(); } } }),
+    ...masterMethods({ ...shared, onUnlocked: () => { restorePages(); onUnlocked(); }, onLock: (why) => { secrets.wipe(); prTools.wipe(); copyProposals.wipe(); htmlPages.wipe(); try { onLocked(); } catch (error) { log(`bloqueo: ${error.message}`); } return grants.revokeAll(why); }, onScreen: (v) => { const atStart = !screenKnown; screenKnown = true; terminals.setLocked(v); if (v) screenWasUp = true; else if (screenWasUp || (atStart && ctx.master?.unlocked())) { screenWasUp = false; restorePages(); } } }),
     // the private card of a secret an agent asked for (this PC only; saving or using a saved one asks for
     // the master password: permissions.mjs › needsUnlock).
     'secrets.pending': () => secrets.pending(),

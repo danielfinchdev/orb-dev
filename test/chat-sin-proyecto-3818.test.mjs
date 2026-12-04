@@ -45,6 +45,30 @@ test('a chat that sat in the workspace folder and may write moves to its own fol
   assert.equal(sessions.get(r.id).cwd, ctx.paths.home);
 });
 
+test('raising the mode of a chat that sits in the workspace folder never raises its process there: a turn under way stops', () => {
+  const fake = () => { const calls = []; return { calls, live: { caps: {}, setPermission: (p) => calls.push(['mode', p]), interrupt: () => calls.push(['stop']), close: () => calls.push(['close']), isClosed: () => false } }; };
+  // working: the turn stops, the chat says why once, and the process is not told the new mode
+  const s = sessions.create({ agent: 'claude', title: 'en marcha', permission: 'plan' });
+  board.run('UPDATE sessions SET cwd = ? WHERE id = ?', ctx.paths.home, s.id);
+  const a = fake(); sessions.lives.set(s.id, { key: 'k', live: a.live }); sessions.running.set(s.id, { live: a.live, stopped: false });
+  sessions.update(s.id, { permission: 'auto' });
+  assert.deepEqual(a.calls.map((c) => c[0]), ['stop']);
+  assert.equal(sessions.items(s.id).filter((i) => i.kind === 'status' && /carpeta propia/.test(String(i.body))).length, 1);
+  sessions.running.delete(s.id); sessions.lives.delete(s.id);
+  // idle: its process is closed, and the next message starts one in the chat's own folder
+  const q = sessions.create({ agent: 'claude', title: 'quieto', permission: 'plan' });
+  board.run('UPDATE sessions SET cwd = ? WHERE id = ?', ctx.paths.home, q.id);
+  const b = fake(); sessions.lives.set(q.id, { key: 'k', live: b.live });
+  sessions.update(q.id, { permission: 'editar' });
+  assert.deepEqual(b.calls.map((c) => c[0]), ['close']);
+  // a chat that already has a folder of its own follows the mode at once
+  const o = sessions.create({ agent: 'claude', title: 'propio', permission: 'plan' });
+  const c = fake(); sessions.lives.set(o.id, { key: 'k', live: c.live });
+  sessions.update(o.id, { permission: 'auto' });
+  assert.deepEqual(c.calls, [['mode', 'auto']]);
+  sessions.lives.delete(o.id);
+});
+
 test('removing a chat deletes its empty folder and keeps one with files, and says so', async () => {
   const e = sessions.create({ agent: 'claude', title: 'vacío', permission: 'editar' });
   sessions.send(e.id, 'hola'); await idle(e.id);
