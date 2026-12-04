@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Orbit, NotebookPen, MessageSquareWarning, Settings, LifeBuoy, Headphones, SkipForward, LoaderCircle } from 'lucide-react';
 import { Robot } from './robot.jsx';
+import { Wordmark } from './wordmark.jsx';
 import { ThemeToggle, SidebarToggle } from './theme-toggle.jsx';
 import { useStore, go, bridge, openSettings, anyChatBusy } from '@/lib/store.js';
 import { Tip, BubbleTip, PopoverTrigger } from './ui/overlay.jsx';
@@ -14,16 +15,6 @@ import { BrowserSettingsMenu } from './browser-settings-menu.jsx';
 import { OrbInbox } from '@/views/orb/inbox.jsx';
 import { available as musicAvailable, musicState, subscribe as onMusic, skipTheme, setMusicTheme } from '@/lib/music.js';
 import { musicPrefs, nextTheme } from '../../shared/music.mjs';
-
-// The assistant's wordmark ORB·E, drawn its own way in each theme (app.css .wordmark): spaced capitals with a dot of the
-// theme's colour in Orb, a techno one underlined in Vaporwave…
-function Wordmark() {
-  return (
-    <div className="wordmark" role="img" aria-label={PRODUCT.assistant} data-testid="wordmark">
-      <span className="wordmark-orb" aria-hidden="true">ORB</span><span className="wordmark-dot" aria-hidden="true" /><span className="wordmark-e" aria-hidden="true">E</span>
-    </div>
-  );
-}
 
 // A place in the menu (components/ui/primitives.jsx › NavRow).
 export const NavItem = NavRow;

@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; worker-src 'self' blob:; media-src blob:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src http://orbpage.localhost orbpage://localhost">
   <title>Orb</title>
+  <script src="./boot.js"></script>
   <link rel="icon" type="image/png" href="./icon.png">
 </head>
 <body>
-  <div id="root"></div>
+  <div id="root"><div class="splash" role="status" aria-busy="true" data-testid="splash"><div class="wordmark wordmark-lg" role="img" aria-label="Orbe" data-testid="splash-wordmark"><span class="wordmark-orb" aria-hidden="true">ORB</span><span class="wordmark-dot" aria-hidden="true"></span><span class="wordmark-e" aria-hidden="true">E</span></div></div></div>
   <script type="module" src="./main.jsx"></script>
 </body>
 </html>

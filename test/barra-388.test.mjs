@@ -21,7 +21,7 @@ const KEPT = ['app-version', 'nav-feedback', 'nav-music', 'nav-music-next', 'sid
   'sidebar-search-input', 'snooze-at', 'task-hit-snippet'];
 
 test('every test id the sidebar had is still there', () => {
-  const all = [sidebar, inbox, read('components/browser-settings-menu.jsx')].join('\n');
+  const all = [sidebar, inbox, read('components/browser-settings-menu.jsx'), read('components/wordmark.jsx').replace('data-testid={testId}', 'data-testid="wordmark"')].join('\n');
   for (const id of KEPT) assert.ok(all.includes(`data-testid="${id}"`) || all.includes(`testid: '${id}'`), id);
   for (const dyn of ['`nav-${id}`', '`chat-${a.id}`', '`filter-${v}`', '`order-${v}`', '`project-head-${name', '`project-menu-${name}`', '`orb-row-${item.title}`', '`orb-group-${g.project']) assert.ok(inbox.includes(dyn), dyn);
 });

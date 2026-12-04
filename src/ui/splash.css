@@ -1,0 +1,33 @@
+/* The loading screen and the logo of the start screens. components/splash.jsx draws them; index.html carries a copy of the
+   splash so the first paint (before any script) already shows it. Everything reads the theme's tokens, which boot.js
+   restores on <html> from the last run. */
+
+/* On top of the whole window; the PC's drag strip (z-40 in splash.jsx) sits below it, the splash brings its own. */
+.splash { position: fixed; inset: 0; z-index: 45; display: grid; place-items: center; background: var(--background); color: var(--foreground); }
+.splash-drag { position: absolute; inset: 0 0 auto 0; height: 3.5rem; }
+.splash-ghost { pointer-events: none; animation: splash-out 180ms var(--ease-out, ease-out) forwards; }
+@keyframes splash-out { to { opacity: 0; } }
+
+/* The big wordmark. Specific enough to win over the per-theme sizes of app.css (.wordmark in Vaporwave and Retro). */
+html .wordmark.wordmark-lg { font-size: 2.4rem; }
+html[data-skin="vaporwave"] .wordmark.wordmark-lg { font-size: 2.2rem; }
+html[data-skin="retro"] .wordmark.wordmark-lg { font-size: 3.2rem; }
+.wordmark-lg .wordmark-dot { width: 0.3em; height: 0.3em; }
+
+/* The dot breathes: the sign that Orb is loading. `scale` is its own property so Vaporwave's rotated diamond keeps its turn. */
+.splash .wordmark-dot { animation: splash-breathe 1.6s ease-in-out infinite; }
+@keyframes splash-breathe { 0%, 100% { scale: 0.7; opacity: 0.55; } 50% { scale: 1; opacity: 1; } }
+html[data-motion="minima"] .splash .wordmark-dot, html[data-motion="minima"] .splash .wordmark::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { .splash .wordmark-dot { animation: none; } }
+
+/* While boot.js waits for the title font, the letters stay invisible instead of showing a fallback face that then jumps. */
+.splash .wordmark { transition: opacity 120ms var(--ease-out, ease-out); }
+html.wm-wait .splash .wordmark { opacity: 0; }
+
+/* The logo at the top of a start screen: centred in the 56 px of the strip (the PC's window buttons live in the last 120 px)
+   and below the status bar / notch on a phone. It takes no click or drag. */
+.start-logo { position: fixed; inset: 0 0 auto 0; z-index: 41; display: flex; justify-content: center; align-items: center; height: calc(3.5rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px); pointer-events: none; }
+/* The lock screen veils the window (z-46, 47): its logo goes over the veil so it stays sharp. */
+.start-logo-above { z-index: 48; }
+/* Cristal paints its window with its own base colour, not --background. */
+html[data-skin="cristal"] .splash { background: var(--g-base); }

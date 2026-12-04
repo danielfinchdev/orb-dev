@@ -277,6 +277,20 @@ export function applyTheme(next = theme) {
   document.documentElement.classList.toggle('dark', dark);
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   if (bridge.mobile) syncThemeColor(dark);
+  rememberLook(dark);
+}
+
+// The look of <html> is saved so public/boot.js can put it back before the next first paint (the loading screen then has
+// the right colours and theme). Only after the appearance has been applied, and never at the cost of the start.
+const BOOT_ATTRS = ['skin', 'palette', 'font', 'codeFont', 'codeTheme', 'motion'];
+function rememberLook(dark) {
+  try {
+    const data = document.documentElement.dataset;
+    if (!data.skin) return;
+    const attrs = {};
+    for (const key of BOOT_ATTRS) if (data[key]) attrs[key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`).replace(/^/, 'data-')] = data[key];
+    localStorage.setItem('orb.boot', JSON.stringify({ dark, attrs }));
+  } catch { /* storage unavailable */ }
 }
 // The phone's status bar follows the page, not the OS scheme: the served page carries a media pair for the first
 // paint, and here the theme chosen in the app replaces it with one tag holding the real background colour.

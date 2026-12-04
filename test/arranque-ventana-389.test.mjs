@@ -34,9 +34,13 @@ test('window_ready es un comando solo de la ventana principal, registrado y perm
   assert.doesNotMatch(read('src-tauri/capabilities/pip.json'), /window-ready/);
 });
 
-test('la página avisa en cuanto sale de «loading» y el puente lo expone', () => {
+test('la página enseña la ventana con la pantalla de carga y la primera pantalla real espera al idioma', () => {
   assert.match(read('src/ui/lib/tauri-bridge.js'), /windowReady: \(\) => invoke\('window_ready'\)/);
-  assert.match(read('src/ui/main.jsx'), /if \(phase !== 'loading'\) languageReady\.then\(\(\) => bridge\.windowReady\?\.\(\)\?\.catch\(quiet\)\)/);
+  const main = read('src/ui/main.jsx');
+  assert.match(main, /useEffect\(\(\) => \{ bridge\.windowReady\?\.\(\)\?\.catch\(quiet\); \}, \[\]\);/);
+  assert.doesNotMatch(main, /languageReady\.then\(\(\) => bridge\.windowReady/);
+  assert.match(main, /languageReady\.then\(\(\) => setTextsReady\(true\)\)/);
+  assert.match(main, /if \(phase === 'loading' \|\| !textsReady \|\| \(phase === 'app' && !ready\)\) return <Splash \/>;/);
 });
 
 test('el inglés no va en el bloque principal: la interfaz lo carga bajo demanda', () => {

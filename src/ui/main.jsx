@@ -3,6 +3,7 @@ import './lib/tauri-bridge.js'; // first of all: in the desktop app it provides 
 import './lib/app-bridge.js'; // then: in the Android app it tells the web bridge where the linked Orb is
 import './lib/web-bridge.js'; // last: in a phone's browser (or the app) it provides window.orb
 import './app.css';
+import './splash.css';
 import './lib/scroll-hint.js';
 // the Android app's «glass» look, only in the Android build (the other builds drop this line and its CSS).
 if (import.meta.env.MODE === 'android') (await import('./lib/glass.js')).enableGlass();
@@ -30,6 +31,8 @@ import { ChatTabs } from '@/components/chat-tabs.jsx';
 import { loadKeys } from '@/lib/keys.js';
 import { Scene } from '@/components/scene.jsx';
 import { Robot } from '@/components/robot.jsx';
+import { Wordmark } from '@/components/wordmark.jsx';
+import { Splash, StartStrip } from '@/components/splash.jsx';
 import { useStore, setState, getState, refresh, refreshSoon, call, bridge, act, go, goBack, resetRoute, setViews, applyTheme, openTerminal, startTour, closeSettings, anyChatBusy, flushChatStates, phoneLayout, loadOrbInbox } from '@/lib/store.js';
 import { restoreRoute, keyboardOpen } from '@/lib/phone-nav.js';
 import { listenPoints } from '@/lib/browser-points.js';
@@ -283,13 +286,13 @@ function AppRoot() {
   const [layout, setLayout] = useState(null);
   const [masterState, setMasterState] = useState(null);
   const [resume, setResume] = useState(null); // a welcome left halfway: { step, plan }
-  // The desktop window is born hidden: it is shown when the first real screen (not the blank «loading») has been
-  // committed, so no empty black window is ever seen. Rust shows it anyway after a time limit if this never runs.
-  useEffect(() => {
-    // no wait for an animation frame: a hidden page runs none, and the window's colour already matches the theme
-    // in English it also waits (at most ~300 ms) for the English texts, so the first paint is already in English
-    if (phase !== 'loading') languageReady.then(() => bridge.windowReady?.()?.catch(quiet));
-  }, [phase]);
+  // The desktop window is born hidden and shown as soon as the splash (a first screen of its own, with no text) has been
+  // committed. Rust shows it anyway after a time limit if this never runs. No wait for an animation frame: a hidden page
+  // runs none.
+  useEffect(() => { bridge.windowReady?.()?.catch(quiet); }, []);
+  // The first real screen waits (at most ~300 ms, i18n.js) for the English texts, so an English start never shows Spanish.
+  const [textsReady, setTextsReady] = useState(false);
+  useEffect(() => { languageReady.then(() => setTextsReady(true)); }, []);
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -420,7 +423,8 @@ function AppRoot() {
   }, [phase]);
   // Screens without a top bar of their own (welcome, loading, error): a strip at the top still moves the window (the
   // PC's only: on a phone it would only take the taps at the top of the screen).
-  const strip = bridge.mobile ? null : <div className="app-titlebar fixed inset-x-0 top-0 z-40 h-14" aria-hidden="true" />;
+  // The wordmark sits in it, on the PC and on a phone (it is the product's logo: the assistant's own name does not change it).
+  const strip = <StartStrip />;
   useEngineEvents(phase);
   // the main screen's first frame, marked for scripts/medir.mjs (the same mark under every app, read whenever the
   // measurement reaches the page).
@@ -428,9 +432,11 @@ function AppRoot() {
     if (phase !== 'app' || !ready) return;
     try { if (!performance.getEntriesByName('orb:ready').length) requestAnimationFrame(() => performance.mark('orb:ready')); } catch { /* no performance API */ }
   }, [phase, ready]);
+  // the loading screen: while the engine answers, while the texts load and while the main screen waits for its data
+  if (phase === 'loading' || !textsReady || (phase === 'app' && !ready)) return <Splash />;
   // whichever the answer, the app now has a workspace: the start goes on as for any start (the welcome included, after «Empezar de cero»)
-  if (phase === 'previous') return <>{strip}<Suspense fallback={null}><PreviousQuestion previous={getState().info?.previous} onAnswered={() => window.location.reload()} /></Suspense></>;
-  if (phase === 'setup') return <>{strip}<Suspense fallback={null}><Setup resume={resume} onDone={async (route) => { await refresh(); setPhase('app'); if (route) go(route); }} /></Suspense></>;
+  if (phase === 'previous') return <>{strip}<Suspense fallback={<Splash />}><PreviousQuestion previous={getState().info?.previous} onAnswered={() => window.location.reload()} /></Suspense></>;
+  if (phase === 'setup') return <>{strip}<Suspense fallback={<Splash />}><Setup resume={resume} onDone={async (route) => { await refresh(); setPhase('app'); if (route) go(route); }} /></Suspense></>;
   if (phase === 'pair' && bridge.link) return <>{strip}<AppLink /></>;
   // a browser opened from the QR: the master password before linking.
   if (phase === 'pair' && getState().info?.pairLink && bridge.pairPending) return <>{strip}<BrowserPair /></>;
@@ -447,17 +453,17 @@ function AppRoot() {
     </div>
   );
   if (phase === 'update') return <>{strip}<UpdateNeeded info={getState().info} /></>;
-  if (phase === 'offline') return <PcOffline info={getState().info} onRelink={() => setPhase('pair')} />;
+  if (phase === 'offline') return <>{strip}<PcOffline info={getState().info} onRelink={() => setPhase('pair')} /></>;
   if (phase === 'stoppedDelete') return <>{strip}<StoppedDelete pending={core} /></>;
   if (phase === 'uninstalling') return <>{strip}<FinishUninstall code={core?.code} /></>;
-  if (phase === 'core') return <>{strip}<Suspense fallback={null}><CoreMissing state={core} /></Suspense></>;
+  if (phase === 'core') return <>{strip}<Suspense fallback={<Splash />}><CoreMissing state={core} /></Suspense></>;
   if (phase === 'master') return <>{strip}<MasterCreate upgrade={Boolean(masterState?.upgraded)} onDone={() => location.reload()} /></>;
-  if (phase === 'unlock') return <>{strip}<MasterLocked state={masterState} onDone={() => { if (masterState?.screenLocked && getState().ready) { setPhase('app'); refreshSoon(); } else location.reload(); }} /></>;
-  if (phase === 'layout') return <>{strip}<Suspense fallback={null}><LayoutReview plan={layout} onDone={() => location.reload()} /></Suspense></>;
+  if (phase === 'unlock') return <><StartStrip above /><MasterLocked state={masterState} onDone={() => { if (masterState?.screenLocked && getState().ready) { setPhase('app'); refreshSoon(); } else location.reload(); }} /></>;
+  if (phase === 'layout') return <>{strip}<Suspense fallback={<Splash />}><LayoutReview plan={layout} onDone={() => location.reload()} /></Suspense></>;
   if (phase === 'migration') return <>{strip}<MigrationFailed state={migration} /></>;
   // on the phone, a way out: try again, or link with another PC.
   if (phase === 'error') return <>{strip}<StartError error={error} startError={startError} onRelink={() => setPhase('pair')} /></>;
-  if (phase !== 'app' || !ready) return <div className="grid h-full place-items-center">{strip}<Robot size={80} mood="thinking" /></div>;
+  if (phase !== 'app') return <Splash />;
   // a tapped notification opens its chat (lib/notes.js).
   return bridge.mobile ? <><NoteOpener /><Shell /></> : <Shell />;
 }
@@ -561,7 +567,7 @@ function PreviewSidebar() {
   return (
     <aside className="bg-sidebar hidden h-full w-[340px] shrink-0 flex-col border-r md:flex" aria-hidden="true" inert data-testid="start-preview-sidebar">
       <div className="flex h-14 shrink-0 items-center px-4">
-        <div className="wordmark"><span className="wordmark-orb">ORB</span><span className="wordmark-dot" /><span className="wordmark-e">E</span></div>
+        <Wordmark />
       </div>
       <div className="px-3 pb-2">
         <div className="bg-muted text-muted-foreground flex h-[var(--ctl)] items-center gap-2 rounded-ctl px-3 text-control opacity-70"><Search className="size-4" />{t('orbchats.search')}</div>
@@ -604,7 +610,9 @@ function StartPreview({ name }) {
   if (!data) return null;
   return (
     <>
-      <div className="bg-foreground text-background fixed top-0 left-1/2 z-[60] -translate-x-1/2 rounded-b-md px-2 py-0.5 text-micro" data-testid="start-preview-tag">Vista previa — datos de ejemplo</div>
+      {/* the full-window cards wear the logo strip like the real screens; the tag sits at the right so it does not cover it or the sidebar's */}
+      {data.card === 'crash' || data.card === 'offline' ? null : <StartStrip />}
+      <div className="bg-foreground text-background fixed top-0 right-3 z-[60] rounded-b-md px-2 py-0.5 text-micro" data-testid="start-preview-tag">Vista previa — datos de ejemplo</div>
       <div inert className="flex h-full flex-col" data-testid="start-preview" data-preview={name}>
         {data.card === 'core' ? <Suspense fallback={null}><CoreMissing state={data.state} /></Suspense>
           : data.card === 'migration' ? <MigrationFailed state={data.state} preview={{ update: data.update }} />

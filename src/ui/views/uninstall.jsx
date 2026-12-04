@@ -342,7 +342,7 @@ export function PreviousQuestion({ previous, onAnswered }) {
   const date = previous.since ? new Date(previous.since).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
   const day = new Date().toISOString().slice(0, 10);
   return (
-    <div className="bg-background fixed inset-0 z-50 grid place-items-center p-6" data-testid="previous-question">
+    <div className="bg-background fixed inset-0 z-[39] grid place-items-center p-6" data-testid="previous-question">
       <div role="alertdialog" aria-label={t('uninstall.q.title')} className="bg-card border-border rounded-card grid w-full max-w-[520px] gap-4 border p-6 shadow-lg">
         <div className="flex items-start gap-4">
           <span className="bg-primary-soft text-primary-text grid size-12 flex-none place-items-center rounded-[14px]"><History className="size-6" aria-hidden="true" /></span>
