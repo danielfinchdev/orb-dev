@@ -102,7 +102,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   // screen after that long without use (src/ui/lib/idle-lock.js).
   // skin, font, codeFont, codeTheme: Ajustes → Apariencia (src/shared/appearance.mjs). usageLine: the cost and tokens
   // under each reply of an agent's conversation (Ajustes → Apariencia).
-  ui: { companion: true, theme: 'sistema', pip: true, sounds: true, volume: 0.5, voice: 'femenina', motion: 'completa', lockMinutes: 15, usageLine: true, ...APPEARANCE_DEFAULTS },
+  ui: { companion: true, theme: 'sistema', pip: true, sounds: true, volume: 0.5, voice: 'femenina', voiceKit: null, motion: 'completa', lockMinutes: 15, usageLine: true, ...APPEARANCE_DEFAULTS },
   // Expert mode (PC only): an IDE-like view with the panels chosen here around the assistant's chat. The history panel starts
   // off: the last commits already sit inside the git panel, whose «Ver todo» opens the full history.
   expert: { enabled: false, panels: { explorer: true, git: true, history: false, running: true, usage: true, system: true, activity: true } },

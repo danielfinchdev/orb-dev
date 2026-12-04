@@ -170,8 +170,18 @@ export function SoundCard({ c }) {
   const [ui, set] = useUi(c);
   const [volume, setVolume] = useState(c.ui?.volume ?? 0.5);
   const locale = useLocale();
+  // whether this PC has the natural voice, and for which choices (src/engine/host/voice.mjs)
+  const [natural, setNatural] = useState(null);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve(fullPc() ? bridge.voiceEngine?.() : null).then((r) => { if (live && r?.found && r.id) setNatural({ id: r.id, voices: VOICE_CHOICES.filter((v) => r.voices?.[v]) }); }).catch(quiet);
+    return () => { live = false; };
+  }, []);
+  // on only for the very program the person turned it on for: one that changed since then asks again
+  const naturalOn = Boolean(natural) && ui.voiceKit === natural.id;
+  const naturalHint = !natural ? '' : ui.voiceKit && !naturalOn ? t('settings.voiceNaturalChanged') : t('settings.voiceNaturalHint', { voices: natural.voices.map((v) => t(`settings.voice.${v}`).toLocaleLowerCase(locale)).join(', ') });
   // choosing a voice says hello with it, so the choice is heard at once
-  const sample = (gender) => speak(c.userName?.trim() ? t('greet.hello', { user: c.userName.trim() }) : t('chat.hello', { name: c.assistantName ?? 'Orbe' }), { locale, gender, volume: Math.min(1, volume + 0.3) });
+  const sample = (gender) => speak(c.userName?.trim() ? t('greet.hello', { user: c.userName.trim() }) : t('chat.hello', { name: c.assistantName ?? 'Orbe' }), { locale, gender, volume: Math.min(1, volume + 0.3), make: false });
   return (
     <Block title={t('settings.soundTitle')} note={t('appearance.noRobot')} data-testid="sound-card">
       <Panel>
@@ -183,6 +193,7 @@ export function SoundCard({ c }) {
             onChange={(e) => setVolume(Number(e.target.value))} onPointerUp={() => set({ volume }).then(() => play('boop'))} onKeyUp={() => set({ volume })} />
         </Setting>
         {fullPc() ? <Setting label={t('settings.voice')} hint={t('settings.voiceHint')}><Select caret="solid" value={voiceChoice(ui.voice)} onValueChange={(voice) => set({ voice }).then(() => voice !== 'no' && sample(voice))} title={t('settings.voice')} options={VOICE_CHOICES.map((value) => ({ value, label: t(`settings.voice.${value}`) }))} data-testid="voice-select" /></Setting> : null}
+        {fullPc() && natural?.voices.length ? <Row label={t('settings.voiceNatural')} hint={naturalHint}><Switch checked={naturalOn} disabled={ui.voice === 'no'} onCheckedChange={(on) => set({ voiceKit: on ? natural.id : null }, on ? t('settings.voiceNaturalOn') : t('settings.voiceNaturalOff'))} data-testid="voice-natural" /></Row> : null}
       </Panel>
     </Block>
   );

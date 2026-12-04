@@ -72,3 +72,31 @@ const dayOf = (d) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 // was last read in this run (as dayStamp gives it).
 export const dayStamp = (now = new Date()) => dayOf(now);
 export const readToday = (last, now = new Date()) => last === dayOf(now);
+
+// How loud a recorded clip is, LEVEL_FPS times a second, as 0..1 against its own loud passages: what the home ball
+// moves to when the natural voice speaks. The pauses between words stay at 0, so the ball rests in them.
+// samples: Float32Array, -1..1.
+export const LEVEL_FPS = 60;
+export function loudness(samples, rate, fps = LEVEL_FPS) {
+  const step = Math.max(1, Math.round(rate / fps));
+  const out = new Float32Array(Math.ceil(samples.length / step));
+  for (let i = 0; i < out.length; i++) {
+    const end = Math.min(samples.length, (i + 1) * step);
+    let sum = 0;
+    for (let j = i * step; j < end; j++) sum += samples[j] * samples[j];
+    out[i] = Math.sqrt(sum / (end - i * step));
+  }
+  // against the loud passages, not the single loudest frame (one plosive would flatten the rest)
+  const top = Float32Array.from(out).sort()[Math.floor(out.length * 0.9)] || 0;
+  if (top < 1e-4) return out.fill(0);
+  for (let i = 0; i < out.length; i++) { const v = Math.min(1, out[i] / top); out[i] = v < 0.08 ? 0 : v; }
+  return out;
+}
+
+// The greetings known to have a clip, after an answer of the engine: the ones asked about leave the list unless the
+// answer names them, and the list keeps its newest `max`.
+export function mergeReady(list, asked, ready, max = 80) {
+  const gone = new Set([...asked, ...ready]);
+  const kept = (Array.isArray(list) ? list : []).filter((x) => typeof x === 'string' && !gone.has(x));
+  return [...kept, ...new Set(ready.filter((x) => typeof x === 'string'))].slice(-max);
+}

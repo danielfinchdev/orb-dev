@@ -60,6 +60,24 @@ export function weekdayName(locale, weekday) {
   return String(locale).startsWith('es') ? name.toLocaleLowerCase(locale) : name.charAt(0).toLocaleUpperCase(locale) + name.slice(1);
 }
 
+// The title a pick becomes. t: the interface's texts; userName: the person's (without it the title is the plain hello);
+// name: the assistant's.
+export function greetingTitle(greeting, { t, locale, userName, name }) {
+  const hello = userName ? t('greet.hello', { user: userName }) : t('chat.hello', { name });
+  const day = greeting.weekday != null ? weekdayName(locale, greeting.weekday) : '';
+  return titleText(userName ? t(greeting.key, { ...greeting, user: userName, name, day }) : hello, hello);
+}
+
+// The natural voice can only say the greetings it already has a clip for (lib/voice.js › readyTexts), so the home draws
+// a few and keeps the first it can say. What must be said is never traded for it: the first visit and a task waiting
+// for approval stay, read by a voice of the device. candidates: [{ key, title }], chance's own choice first.
+const MUST_SAY = /^greet\.(first\d|approvals\.)/;
+export function preferReady(candidates, ready) {
+  const [first] = candidates;
+  if (!first || MUST_SAY.test(first.key) || !ready.length) return first ?? null;
+  return candidates.find((c) => !MUST_SAY.test(c.key) && ready.includes(c.title)) ?? first;
+}
+
 // the greeting picked when the chat opened, for the project chosen now: one naming a project names this one, or
 // gives way to `plain` (picked at the same time, without a project) when there is none.
 export function greetingFor(g, project) {

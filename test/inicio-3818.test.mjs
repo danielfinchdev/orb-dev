@@ -69,7 +69,8 @@ test('the greeting is a short title: one phrase, no full stop, centred beside th
   }
   assert.equal(titleText('Hola, Dani. Soy Orbe.', 'Hola, Dani'), 'Hola, Dani. Soy Orbe');
   assert.equal(titleText('Seguimos con «Reforma integral de la web corporativa»', 'Hola, Dani'), 'Hola, Dani');
-  assert.match(chat, /titleText\(userName \? t\(greeting\.key, [^)]*\) : hello, hello\)/);
+  assert.match(readFileSync(new URL('../src/ui/lib/greeting.js', import.meta.url), 'utf8'), /titleText\(userName \? t\(greeting\.key, [^)]*\) : hello, hello\)/);
+  assert.match(chat, /return greetingTitle\(greeting, \{ t, locale, userName, name \}\)/);
   assert.match(chat, /chat-hero flex flex-col items-center justify-center/);
   assert.match(css, /\.home-top \{[^}]*text-align: center/);
 });

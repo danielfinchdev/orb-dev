@@ -152,7 +152,9 @@ test('la barra de estado: el hueco lo deja la página, no cada cabecera; nada pu
   // …because no bar adds it twice.
   for (const f of ['src/ui/components/page.jsx', 'src/ui/components/chat-bar.jsx']) assert.doesNotMatch(read(f), /safe-area-inset-top/, f);
   // The invisible strip that moves the PC's window is not on a phone (it took the taps at the top).
-  assert.match(read('src/ui/main.jsx'), /const strip = bridge\.mobile \? null :/);
+  assert.match(read('src/ui/components/splash.jsx'), /\{bridge\.mobile \? null : <div className="app-titlebar fixed inset-x-0 top-0 z-40 h-14"/);
+  assert.match(read('src/ui/components/splash.jsx'), /className=\{above \? 'start-logo start-logo-above' : 'start-logo'\}/);
+  assert.match(read('src/ui/splash.css'), /\.start-logo \{[^}]*pointer-events: none/, 'the logo of the start screens takes no tap');
   assert.doesNotMatch(read('src/ui/components/update-needed.jsx'), /app-titlebar fixed/);
   // Notifications below the status bar; sheets never reach it.
   assert.match(read('src/ui/main.jsx'), /mobileOffset=\{\{ top: 'calc\(env\(safe-area-inset-top, 0px\) \+ 64px\)' \}\}/);

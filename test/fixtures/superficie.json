@@ -51,6 +51,7 @@
   "app.runAction": "pc",
   "app.state": "remote",
   "app.updateFound": "pc",
+  "app.voiceEngine": "pc",
   "approvals.list": "remote",
   "approve.devices": "pc",
   "approve.enroll": "remote",
@@ -357,6 +358,7 @@
   "usage.now": "remote",
   "usage.records": "remote",
   "usage.refresh": "remote",
+  "voice.greeting": "pc",
   "whiteboard.attach": "pc",
   "whiteboard.canvasNote": "remote",
   "whiteboard.folder": "pc",
@@ -599,6 +601,7 @@
   "ui.theme",
   "ui.usageLine",
   "ui.voice",
+  "ui.voiceKit",
   "ui.volume",
   "userName",
   "version"

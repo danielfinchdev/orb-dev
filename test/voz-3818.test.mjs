@@ -75,12 +75,12 @@ test('what is said has no quote marks, and it is said once per opening', () => {
   assert.ok(!readToday(null, monday));
   const voice = read('src/ui/lib/voice.js');
   assert.match(voice, /readToday\(sessionStorage\.getItem\(KEY\), now\)/, 'kept for the life of the window, not across openings');
-  assert.doesNotMatch(voice, /localStorage/);
+  assert.doesNotMatch(voice, /localStorage\.(get|set)Item\(KEY\b/);
 });
 
 test('the home reads the greeting on the PC window only, remembers it when the voice starts and hushes on leaving', () => {
   const chat = read('src/ui/views/chat.jsx');
-  assert.match(chat, /const speaking = useGreetingVoice\(title, home && !embedded && fullPc\(\)\)/);
+  assert.match(chat, /const speaking = useGreetingVoice\(title, home && !embedded && fullPc\(\), greeting\.others\)/);
   assert.match(chat, /if \(!on \|\| choice === 'no' \|\| !canSpeak\(\) \|\| greeted\(\)\) return undefined/);
   assert.match(chat, /document\.visibilityState !== 'visible'/, 'never while Orb is out of view');
   assert.match(chat, /onStart: \(\) => \{ markGreeted\(\);/);
