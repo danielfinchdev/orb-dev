@@ -39,7 +39,8 @@ import { AttachIcon, AttachedFiles } from '@/components/conversation/attach-chip
 import { StoppedCard } from '@/components/conversation/stopped-card.jsx';
 import { canCapture, captureFrame } from '@/lib/window-capture.js';
 import { approveTask, rejectTask } from '@/components/task-approval.jsx';
-import { pickGreeting, suggestionsFor, greetingFor, weekdayName } from '@/lib/greeting.js';
+import { pickGreeting, suggestionsFor, greetingFor, weekdayName, titleText } from '@/lib/greeting.js';
+import { OrbHelmet } from '@/components/orb-helmet.jsx';
 import { LiveActivity, QuestionCard } from '@/components/chat-live.jsx';
 import { AccountActions } from '@/components/account-notice.jsx';
 import { BrainPicker, BrainChip, ReasoningMenu, UsageBubble, useCatalog, useUsageBubble, favoriteLabel, modelLabel, AUTO } from '@/components/brain-picker.jsx';
@@ -343,21 +344,22 @@ const WIDE = '(min-width: 768px)';
 const watchWide = (fn) => { const m = window.matchMedia(WIDE); m.addEventListener('change', fn); return () => m.removeEventListener('change', fn); };
 const useWide = () => useSyncExternalStore(watchWide, () => window.matchMedia(WIDE).matches);
 
-// The robot's head with its eyes in every theme (the Robot wrapper draws nothing outside «orb»); alive only in «orb», the
-// animated theme. Decorative: the greeting next to it already says everything.
+// Orb's helmet next to the greeting: drawn flat in every theme but «orb», the animated one, which keeps its live robot
+// head. Decorative: the greeting next to it already says everything.
 function HomeHead({ size }) {
   const alive = robotSkin(useStore((s) => s.app?.config?.ui?.skin));
-  return <span className="home-head shrink-0" aria-hidden="true"><Orb pose="head" size={size} still={!alive} live={alive} title="" /></span>;
+  return <span className="home-head shrink-0" aria-hidden="true">{alive ? <Orb pose="head" size={size} live title="" /> : <OrbHelmet />}</span>;
 }
 
 function HomeGreeting({ greeting, userName, name, stacked }) {
   const t = useT();
   const locale = useLocale();
   const day = greeting.weekday != null ? weekdayName(locale, greeting.weekday) : '';
+  const hello = userName ? t('greet.hello', { user: userName }) : t('chat.hello', { name });
   return (
-    <div className={cn('chat-glass chat-hero flex items-start justify-center gap-3.5', stacked && 'flex-col items-center gap-3')} data-home-greeting>
+    <div className={cn('chat-glass chat-hero flex items-center justify-center gap-3.5', stacked && 'flex-col gap-3')} data-home-greeting>
       <HomeHead size={stacked ? 40 : 44} />
-      <h2 className="hero-title text-balance text-2xl sm:text-[2.125rem] sm:leading-[1.15]" data-testid="chat-greeting">{userName ? t(greeting.key, { ...greeting, user: userName, name, day }) : t('chat.hello', { name })}</h2>
+      <h2 className="hero-title text-balance text-center text-2xl sm:text-[2.125rem] sm:leading-[1.15]" data-testid="chat-greeting">{titleText(userName ? t(greeting.key, { ...greeting, user: userName, name, day }) : hello, hello)}</h2>
     </div>
   );
 }

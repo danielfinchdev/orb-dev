@@ -74,7 +74,8 @@ test('an install with nothing yet is offered a beginner suggestion instead of th
 
 test('a suggestion leaves the message box focused with the cursor at the end', () => {
   const chat = read('src/ui/views/chat.jsx');
-  assert.match(chat, /onClick=\{\(\) => suggest\(t\(s\)\)\}/);
+  assert.match(chat, /onClick=\{\(\) => onPick\(t\(s\)\)\}/);
+  assert.match(chat, /<HomePills [^>]*onPick=\{suggest\}/);
   assert.match(chat, /el\.focus\(\); el\.setSelectionRange\(el\.value\.length, el\.value\.length\)/);
 });
 

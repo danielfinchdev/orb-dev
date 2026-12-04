@@ -675,9 +675,13 @@ html.window-idle .wordmark::after { animation-play-state: paused; }
    above the middle. The Composer is the same instance as in a conversation; only the box around it changes. */
 .home-group { flex: 1 1 0; min-height: 0; width: 100%; max-width: calc(var(--chat-max-width) + 2.5rem); margin-inline: auto; display: flex; flex-direction: column; justify-content: safe center; gap: 1rem; padding-bottom: 11vh; overflow-y: auto; }
 .home-group > .composer-dock { padding-bottom: 0; }
-.home-top { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding-inline: 1.25rem; padding-bottom: 0.5rem; text-align: left; }
+.home-top { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding-inline: 1.25rem; padding-bottom: 0.5rem; text-align: center; }
 .home-bottom { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding-inline: 1.25rem; text-align: center; }
 .home-top [data-home-greeting] { width: fit-content; max-width: 100%; }
 .home-head { display: inline-flex; align-items: center; justify-content: center; }
-.home-group .home-head { margin-top: 0.3rem; }
+/* Orb's flat helmet (components/orb-helmet.jsx): the blue of Orbe's mark, the dot of the wordmark on the antenna. */
+.orb-helmet-body { fill: var(--info); }
+.orb-helmet-dot { fill: var(--ring); }
+.orb-helmet-visor { fill: color-mix(in srgb, var(--info) 24%, black); }
+.orb-helmet-eyes { fill: color-mix(in srgb, var(--info) 28%, white); }
 .home-head .orb { cursor: default; }

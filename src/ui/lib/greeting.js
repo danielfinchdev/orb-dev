@@ -15,7 +15,7 @@ const TIME = (h, day) => [
   ...(h >= 21 ? ['greet.lastHour'] : []),
   ...(day === 5 ? ['greet.friday'] : day === 6 ? ['greet.saturday'] : day === 0 ? ['greet.sunday'] : [])
 ];
-const BACK = ['greet.backAtIt', 'greet.gladToSee', 'greet.again', 'greet.otherTime', 'greet.missed', 'greet.welcome', 'greet.onTime', 'greet.lookWho', 'chat.helloUser'];
+const BACK = ['greet.backAtIt', 'greet.gladToSee', 'greet.again', 'greet.otherTime', 'greet.missed', 'greet.welcome', 'greet.onTime', 'greet.lookWho', 'greet.hello'];
 const FUN = ['greet.reporting', 'greet.online','greet.rested', 'greet.bits', 'greet.build', 'greet.prod', 'greet.permission', 'greet.circuits'];
 const SUBS = ['chat.intro', 'greet.sub.1', 'greet.sub.2', 'greet.sub.3', 'greet.sub.4', 'greet.sub.5'];
 
@@ -47,6 +47,12 @@ export function pickGreeting({ tasks = [], project = null, first = false, seriou
   if (!serious && roll > 0.8) return pick(words(FUN.filter((k) => !(working && k === 'greet.rested'))));
   return pick([...words(TIME(now.getHours(), now.getDay())), ...words(BACK)]);
 }
+
+// The greeting is the title of the home screen, one short line: no closing full stop, and a phrase that a long name has
+// stretched past the line gives way to `fallback`, the plain hello.
+export const TITLE_MAX = 34;
+const noStop = (s) => String(s).replace(/\.$/, '');
+export const titleText = (text, fallback) => (noStop(text).length > TITLE_MAX ? noStop(fallback) : noStop(text));
 
 // «martes» / «Tuesday» for a getDay() number: lower case in Spanish, capitalised in English.
 export function weekdayName(locale, weekday) {

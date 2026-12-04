@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import es from '../src/shared/locales/es.mjs';
 import en from '../src/shared/locales/en.mjs';
-import { pickGreeting, weekdayName } from '../src/ui/lib/greeting.js';
+import { pickGreeting, weekdayName, titleText, TITLE_MAX } from '../src/ui/lib/greeting.js';
 
 const chat = readFileSync(new URL('../src/ui/views/chat.jsx', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../src/ui/app.css', import.meta.url), 'utf8');
 const keysAt = (opts) => new Set(Array.from({ length: 600 }, () => pickGreeting({ ...opts, random: Math.random }).key));
 const at = (h, d) => new Date(2026, 9, 12 + d, h); // 12 Oct 2026 is a Monday
 
@@ -50,9 +51,33 @@ test('the home is one group: head and greeting, the same Composer, then the sugg
   const order = ['className="home-top"', '<Composer ', 'className="home-bottom"'].map((s) => chat.indexOf(s));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2]);
   assert.match(chat, /data-testid="chat-greeting"/);
-  assert.match(chat, /<Orb pose="head"[^>]*title=""/);
-  assert.match(chat, /aria-hidden="true"><Orb pose="head"/);
+  assert.match(chat, /aria-hidden="true">\{alive \? <Orb pose="head" size=\{size\} live title="" \/> : <OrbHelmet \/>\}/);
   assert.doesNotMatch(chat, /t\(greeting\.sub\)/, 'the subtitle is gone');
+});
+
+test('the greeting is a short title: one phrase, no full stop, centred beside the helmet', () => {
+  const sample = { user: 'Daniela', name: 'Orbe', day: 'miércoles', n: 12, project: 'Web de la tienda' };
+  const fill = (s) => s.replace(/\{(\w+)\}/g, (_, k) => sample[k]);
+  for (const [lang, texts] of [['es', es], ['en', en]]) {
+    for (const [key, text] of Object.entries(texts)) {
+      if (!key.startsWith('greet.') || key.startsWith('greet.sub.')) continue;
+      assert.doesNotMatch(text, /\.$/, `${lang} ${key} ends without a full stop`);
+      assert.ok(fill(text).length <= TITLE_MAX, `${lang} ${key} fits the line: ${fill(text)}`);
+    }
+  }
+  assert.equal(titleText('Hola, Dani. Soy Orbe.', 'Hola, Dani'), 'Hola, Dani. Soy Orbe');
+  assert.equal(titleText('Seguimos con «Reforma integral de la web corporativa»', 'Hola, Dani'), 'Hola, Dani');
+  assert.match(chat, /titleText\(userName \? t\(greeting\.key, [^)]*\) : hello, hello\)/);
+  assert.match(chat, /chat-hero flex items-center justify-center/);
+  assert.match(css, /\.home-top \{[^}]*text-align: center/);
+});
+
+test('the flat helmet is drawn on whole pixels with theme colours only', () => {
+  const helmet = readFileSync(new URL('../src/ui/components/orb-helmet.jsx', import.meta.url), 'utf8');
+  assert.match(helmet, /shapeRendering="crispEdges"/);
+  assert.match(helmet, /aria-hidden="true"/);
+  assert.doesNotMatch(helmet, /#[0-9a-fA-F]{3,8}\b|\brgb\(|\boklch\(|fill="/);
+  for (const part of ['body', 'dot', 'visor', 'eyes']) assert.match(css, new RegExp(`\\.orb-helmet-${part} \\{ fill: [^}]*var\\(--`), part);
 });
 
 test('the hint shows only for a first-time user', () => {
