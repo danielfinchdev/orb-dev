@@ -163,3 +163,17 @@ test('helper agents start outside core, and a connector name cannot pass for one
   for (const ok of ['github', 'my-server_2']) assert.equal(MCP_NAME.test(ok), true, ok);
   for (const bad of ['orb__x', 'a__b', '']) assert.equal(MCP_NAME.test(bad), false, bad);
 });
+
+test('a follow-up with a file to a task whose isolated copy is gone does not make a plain folder where the copy must go', () => {
+  const file = path.join(t.home, 'web', 'web', 'nota.txt');
+  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'hola');
+  const s = sessions.create({ agent: 'claude', title: 'tarea', cwd: path.dirname(file), permission: 'editar' });
+  const gone = path.join(ctx.paths.worktrees, 'web-999');
+  board.run("UPDATE sessions SET kind = 'task', cwd = ? WHERE id = ?", gone, s.id);
+  assert.deepEqual(sessions.settle(s.id, [file]), [file], 'the file keeps its own path');
+  assert.equal(fs.existsSync(gone), false);
+  // with its folder there, the file is placed among the task's attachments as before
+  fs.mkdirSync(gone, { recursive: true });
+  const [placed] = sessions.settle(s.id, [file]);
+  assert.ok(placed.startsWith(path.join(gone, '.orb-adjuntos')), placed);
+});

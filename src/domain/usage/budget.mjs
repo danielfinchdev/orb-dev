@@ -41,7 +41,6 @@ const rules = (id, board = null) => {
 // Models that use the quota faster: the agent's heavyModels, any of a known heavy family (Opus, Fable, Pro…), so a model
 // Orb picks by its full name (claude-opus-5-5) counts as heavy too, and the ones the agent itself declares as its most
 // capable (Codex's Astra), read from the list it reported.
-export { HEAVY_FAMILY };
 function declaredHeavy(board, id) {
   const list = board?.settingJson?.(`models:${id}`) ?? board?.settingJson?.(`models:${agentOf(id)}`);
   return Array.isArray(list) ? new Set(classifyModels(agentOf(id), list).filter((m) => m.tier === 'heavy').map((m) => m.id)) : new Set();

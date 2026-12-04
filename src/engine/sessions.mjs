@@ -768,7 +768,11 @@ export class Sessions {
   // reaches the user before anything is stored, and what waits never points into Orb's core.
   settle(id, files) {
     if (!files?.length) return files ?? [];
-    const cwd = this.must(id).cwd; const placed = placedIn(cwd);
+    const { cwd, kind } = this.must(id);
+    // A task whose isolated copy is gone gets its folder again when it runs: making it here would leave a plain folder where
+    // the copy must go. The files keep their own paths until then.
+    if (kind === 'task' && !fs.existsSync(cwd)) return files;
+    const placed = placedIn(cwd);
     return [...placeAttachments(files.filter((f) => !placed(f)), cwd, this.recordedImages(id, files)).map((f) => f.path), ...files.filter(placed)];
   }
   // front: a message that was taken from the queue and could not go yet returns to the first place.
@@ -808,8 +812,13 @@ export class Sessions {
     const next = this.takeQueued(id); if (!next) return null;
     const gone = next.images.filter((f) => !fs.existsSync(f));
     if (gone.length) this.addItem(id, 'system', 'status', tr('msg.sessions.queuedFileGone', { files: gone.map((f) => path.basename(f)).join(', ') }));
-    try { return this.send(id, next.text, { images: next.images.filter((f) => !gone.includes(f)), fromQueue: true }); }
-    catch (error) { this.enqueue(id, next.text, next.images, { front: true }); this.addItem(id, 'error', 'text', error.message); return null; }
+    const kept = next.images.filter((f) => !gone.includes(f));
+    try { return this.send(id, next.text, { images: kept, fromQueue: true }); }
+    catch (error) {
+      // back to the front with the files that are still there: a file gone meanwhile must not throw into the turn that just ended
+      try { this.enqueue(id, next.text, kept.filter((f) => fs.existsSync(f)), { front: true }); } catch (again) { this.log?.(`cola de ${id}: ${again?.message ?? again}`); }
+      this.addItem(id, 'error', 'text', error.message); return null;
+    }
   }
 
   // A message to a conversation: a new turn if it is idle; if it is working, steer it (the agent reads it at its next
