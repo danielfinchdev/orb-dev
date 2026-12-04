@@ -226,6 +226,10 @@ export function createLive(o) {
   let liveMode = null; let modeWork = Promise.resolve(); let broken = false;
   const said = new Set();
   const say = (key, vars = {}) => { if (!said.has(key)) { said.add(key); onEvent({ type: 'item', role: 'system', kind: 'status', body: tr(key, { name: label, ...vars }) }); } };
+  // The highest mode the chat had in the turn under way: what a step may run in at most (a mode lowered a moment ago may
+  // still show in a call already on its way).
+  let turnTop = null;
+  const raiseTop = () => { const { mode } = sdkModeOf(permission, o.model); if (turnTop === null || claudeModeAbove(mode, turnTop)) turnTop = mode; };
   const approved = new Map(); // plan mode only: tool call id → its input, for calls the owner already answered in the hook
   const live = {
     sessionId: o.resumeId ?? o.newSessionId ?? null,
@@ -280,6 +284,9 @@ export function createLive(o) {
       if (!native) return {};
       await modeWork;
       if (broken) return reply('deny', tr('sys.agents.modeNotLowered', { name: label }));
+      // A subagent may carry a permission mode of its own (the project's agent files): never one above the chat's.
+      raiseTop();
+      if (claudeModeAbove(input.permission_mode, turnTop)) return reply('deny', refusal(tr('sys.agents.modeAboveChat')));
       const verdict = limitsOf(input.tool_name, input.tool_input);
       if (!verdict) return {};
       if (verdict.decision === 'deny') return reply('deny', refusal(verdict.reason));
@@ -437,8 +444,9 @@ export function createLive(o) {
     let env = cleanEnv({ ...(o.env ?? {}), ...mcp.env });
     if (native && o.pushBarrier) {
       const barrier = await gitPushBarrier(o.cwd ?? '.', { base: env });
-      barrierOn = Boolean(barrier.env);
-      if (barrierOn) { env = { ...env, ...barrier.env }; if (barrier.existing.length) say('sys.agents.pushBarrierUserRules', { rules: barrier.existing.join(', ') }); } else say('sys.agents.pushBarrierFailed', { reason: barrier.reason });
+      // with the owner's own pushInsteadOf rules the barrier may not cover every push: git keeps it, and each `git push` asks too
+      barrierOn = Boolean(barrier.env) && !barrier.existing.length;
+      if (barrier.env) { env = { ...env, ...barrier.env }; if (barrier.existing.length) say('sys.agents.pushBarrierUserRules', { rules: barrier.existing.join(', ') }); } else say('sys.agents.pushBarrierFailed', { reason: barrier.reason });
     }
     // The mode the process is started for. A change of the chat's that came while starting is followed once it runs.
     const { mode, downgraded } = sdkModeOf(born, o.model);
@@ -517,7 +525,7 @@ export function createLive(o) {
   live.send = async ({ text, images = [] }) => {
     if (closed) throw new Error(tr('sys.agents.sessionClosed', { name: label }));
     if (turn && !turn.done) throw new Error(tr('sys.agents.busy'));
-    turn = new Turn();
+    turn = new Turn(); turnTop = null; raiseTop();
     const current = turn;
     started ??= start().catch((error) => { closed = true; startError = error; });
     await started;

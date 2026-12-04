@@ -114,6 +114,23 @@ test('the hook: limits deny, ask or pass, for the main thread and a subagent, in
   asked.live.close();
 });
 
+test('the hook: a step that runs in a permission mode above the chat\'s is refused (a subagent with a mode of its own)', async () => {
+  const s = await session({ permission: 'preguntar' });
+  const ls = { command: 'ls' };
+  assert.deepEqual(await s.hook('Bash', ls, { permission_mode: 'default' }), {});
+  assert.deepEqual(await s.hook('Bash', ls, { permission_mode: 'plan' }), {}, 'a lower one is the mode\'s own business');
+  for (const permission_mode of ['acceptEdits', 'auto', 'bypassPermissions']) {
+    const r = await s.hook('Edit', { file_path: 'a.txt' }, { permission_mode });
+    assert.equal(verdictOf(r), 'deny', permission_mode); assert.match(r.hookSpecificOutput.permissionDecisionReason, /por encima del de este chat/);
+  }
+  assert.deepEqual(await s.hook('Bash', ls, { permission_mode: 'something-new' }), {}, 'a mode this code does not know is not judged');
+  s.live.close();
+  const auto = await session({ permission: 'auto' });
+  assert.deepEqual(await auto.hook('Bash', ls, { permission_mode: 'acceptEdits' }), {});
+  assert.equal(verdictOf(await auto.hook('Bash', ls, { permission_mode: 'bypassPermissions' })), 'deny');
+  auto.live.close();
+});
+
 test('the hook: a failure while deciding is a denial; the old modes leave it to the guard', async () => {
   const s = await session({ permission: 'auto' });
   const broken = new Proxy({}, { get() { throw new Error('boom'); } });

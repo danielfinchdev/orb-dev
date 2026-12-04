@@ -104,7 +104,9 @@ export function codexToolCall(event) {
   }
   if (name === 'apply_patch') {
     const text = [input.command, input.patch, input.input].find((x) => typeof x === 'string');
-    return text == null ? { unreadable: true } : { tool: 'Edit', command: '', paths: patchPaths(text) };
+    // a patch that names no file cannot be judged
+    const paths = text == null ? [] : patchPaths(text);
+    return paths.length ? { tool: 'Edit', command: '', paths } : { unreadable: true };
   }
   if (name === 'view_image') return typeof input.path === 'string' && input.path ? { tool: 'Read', command: '', paths: [path.resolve(event.cwd || '.', input.path)] } : { unreadable: true };
   // a connector's tool (a filesystem server, say) reads and writes in its own process, past the sandbox

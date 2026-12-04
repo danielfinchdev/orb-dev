@@ -10,7 +10,7 @@ import { IS_WIN, firstFile, inPath, npmPrefixes, appDataDirs, userHome, discover
 import { clip } from './common.mjs';
 import { Turn, Approvals, JsonRpcPeer, spawnAgent, killTree, hidingEnvValues, onProcessEnd } from './live.mjs';
 import { decide } from '../domain/security/guard.mjs';
-import { asOldGuard, usesNative, codexMode, lowerThan } from '../domain/security/native-modes.mjs';
+import { asOldGuard, usesNative, codexMode, lowerThan, MODES } from '../domain/security/native-modes.mjs';
 import { limits, publishing } from '../domain/security/limits.mjs';
 import { isOrbData } from '../domain/security/guard.mjs';
 import { searchExempt } from '../domain/security/guard/exemptions.mjs';
@@ -295,6 +295,7 @@ export function createLive(o) {
   const answeredInHook = new Set(); // tool calls the owner approved in the hook: their request to leave the sandbox is not asked again
   let child = null; let peer = null; let threadId = null; let turn = null; let turnId = null; let turnStart = null; let started = null; let closed = false; let closing = false; let compacting = null; let pendingNote = null;
   const live = { sessionId: o.resumeId ?? null, caps, pid: null, get busy() { return Boolean(turn && !turn.done); } };
+  const inSandbox = new Set(); // «Manual»: commands the hook saw staying in the sandbox (their routine question may be skipped for a search)
   const sentBack = new Set(); // publishing commands of this turn already told how to ask to leave the sandbox
   const gate = createGate({ log, decide: (event) => (settings().kind === 'guard' ? hookOutput(event, { check: mayView, cwd: o.cwd }) : nativeHookOutput(event, { judge: nativeJudge })) });
   // Commands the guard denies that Codex announced and still has to ask about (itemId → { why, asked, timer }).
@@ -325,8 +326,10 @@ export function createLive(o) {
     if (verdict?.decision === 'deny') return no(refusal(verdict.reason));
     if (tool !== 'Bash' && paths.some((x) => isOrbData(x, o.internalDir, o.cwd, { read: false }))) return no(refusal(translate(o.lang ?? 'es', 'msg.guard.internal')));
     if (settings().total || answeredInHook.delete(item) || (tool === 'Bash' && !verdict && forSession.has(command))) return 'allow';
-    // «Manual» has Codex ask before every command; one that is only read-only searches changes nothing and goes on
-    if (permission === 'preguntar' && tool === 'Bash' && !verdict && searchExempt(judged)) return 'allow';
+    // «Manual» has Codex ask before every command; one that is only read-only searches changes nothing and goes on. Only
+    // inside the sandbox: the same question is how a command asks to leave it, where a search reads any folder of the PC.
+    const inside = inSandbox.delete(item);
+    if (permission === 'preguntar' && tool === 'Bash' && !verdict && inside && searchExempt(judged)) return 'allow';
     const d = await approvals.ask({ id: itemId, tool, title, raw: judged, reason: verdict?.reason ?? tr(permission === 'preguntar' ? 'sys.agents.claudeAsks' : 'sys.agents.codexAsks', { name: label }), input: clip(title, 400), once: verdict?.decision === 'ask' });
     return d === 'deny' ? no(tr('sys.agents.declinedByUser')) : d;
   };
@@ -352,6 +355,7 @@ export function createLive(o) {
       const asked = askedToLeave(event?.transcript_path, event?.tool_use_id, call.command, event?.turn_id);
       if (!asked) { sentBack.add(call.command); log(`codex: publishing command sent back to ask to leave the sandbox (${asked === null ? 'call not found' : 'not asked'})`); return LEAVE_TO_PUBLISH; }
     }
+    if (call.tool === 'Bash' && permission === 'preguntar' && !settings().fallback && askedToLeave(event?.transcript_path, event?.tool_use_id, call.command, event?.turn_id) === false) inSandbox.add(id);
     if (verdict?.decision !== 'ask') return null;
     if (settings().denyEscalation) return no(refusal(tr('sys.agents.planReadOnly')));
     const d = await approvals.ask({ id, tool: call.tool, title, raw: call.command, reason: verdict.reason, input: title, once: true });
@@ -486,7 +490,7 @@ export function createLive(o) {
         const output = refused ? (declined.get(item.id) ?? tr('sys.agents.declinedByUser')) : clip(item.aggregatedOutput ?? '', 3000);
         onEvent({ type: 'item', role: 'tool', kind: 'tool_result', body: { id: item.id, output, error: refused || (item.exitCode != null && item.exitCode !== 0) } });
       }
-      declined.delete(item.id); answeredInHook.delete(item.id);
+      declined.delete(item.id); answeredInHook.delete(item.id); inSandbox.delete(item.id);
       if (item.type === 'fileChange' && !refused) for (const c of item.changes ?? []) onEvent({ type: 'item', role: 'tool', kind: 'file', body: { path: c.path, change: typeof c.kind === 'string' ? c.kind : c.kind?.type ?? 'update' } });
       if (item.type === 'mcpToolCall' || item.type === 'dynamicToolCall') onEvent({ type: 'item', role: 'tool', kind: 'tool_result', body: { id: item.id, output: clip(item.result ?? item.error ?? item.contentItems ?? '', 3000), error: Boolean(item.error) || item.success === false } });
       if (item.type === 'webSearch') onEvent({ type: 'item', role: 'tool', kind: 'tool_result', body: { id: item.id, output: '', error: false } });
@@ -541,7 +545,7 @@ export function createLive(o) {
       if (/usageLimitExceeded|rateLimitExceeded/.test(errInfo) && turn) turn.limit = turn.limit ?? { resetAt: null };
       // the turn ended and a denied command was never asked about: told as a stop, so it does not pass as finished.
       const unasked = [...held.values()].find((h) => !h.asked);
-      releaseAll(); declined.clear(); answeredInHook.clear(); sentBack.clear();
+      releaseAll(); declined.clear(); answeredInHook.clear(); inSandbox.clear(); sentBack.clear();
       if (unasked) tellStopped(unasked.why);
       if (turn?.usage) onEvent({ type: 'item', role: 'system', kind: 'usage', body: turn.usage });
       turn?.finish({ isError, stopReason: t.status, final: isError ? (t.error?.message ?? turn.text) : turn.text });
@@ -578,8 +582,9 @@ export function createLive(o) {
     if (native && o.pushBarrier) {
       const home = env.CODEX_HOME || process.env.CODEX_HOME || path.join(userHome(), '.codex');
       const barrier = narrowsEnvironment([path.join(home, 'config.toml'), path.join(o.cwd ?? '.', '.codex', 'config.toml')]) ? { env: null, existing: [], reason: 'shell_environment_policy.include_only' } : await gitPushBarrier(o.cwd ?? '.', { base: cleanEnv(env) });
-      barrierOn = Boolean(barrier.env);
-      if (barrierOn) { env = { ...env, ...barrier.env }; barrierArgs.push(...envArgs(barrier.env)); if (barrier.existing.length) say('sys.agents.pushBarrierUserRules', { rules: barrier.existing.join(', ') }); } else say('sys.agents.pushBarrierFailed', { reason: barrier.reason });
+      // with the owner's own pushInsteadOf rules the barrier may not cover every push: git keeps it, and each `git push` asks too
+      barrierOn = Boolean(barrier.env) && !barrier.existing.length;
+      if (barrier.env) { env = { ...env, ...barrier.env }; barrierArgs.push(...envArgs(barrier.env)); if (barrier.existing.length) say('sys.agents.pushBarrierUserRules', { rules: barrier.existing.join(', ') }); } else say('sys.agents.pushBarrierFailed', { reason: barrier.reason });
     }
     // The profiles are told at start (the same for every mode; the thread and each turn name the one they use). A Codex that
     // does not know them ends before it says hello: it is started again without them and works the old way.
@@ -701,7 +706,11 @@ export function createLive(o) {
   // The chat's permission changed while this process has a turn. A turn of Codex keeps the sandbox and the approvals it
   // started with, so when the chat now allows less the turn stops; the engine starts a process for the new permission on
   // the next message.
-  live.setPermission = async (p) => { if (live.busy && lowerThan(p, permission)) { say('sys.agents.modeStopsTurn'); await live.interrupt(); } };
+  // The internal values have no place in that order: any change to one, or from one to a mode that asks, stops it too.
+  live.setPermission = async (p) => {
+    const lowered = lowerThan(p, permission) || (p !== permission && (!MODES.includes(p) || (!MODES.includes(permission) && ['plan', 'preguntar'].includes(p))));
+    if (live.busy && lowered) { say('sys.agents.modeStopsTurn'); await live.interrupt(); }
+  };
   // A process stopped within seconds of starting leaves Codex's sandbox helper behind (a child the tree kill misses): it is
   // given a moment to end by itself first, its input closed.
   live.close = () => {

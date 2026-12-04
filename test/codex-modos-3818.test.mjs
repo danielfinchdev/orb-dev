@@ -331,12 +331,20 @@ test('one card for one command: approved in the hook or answered «always», the
 });
 
 test('«Manual»: Codex asks before every command, and only a read-only search goes on without a card', async () => {
-  const run = async (command) => {
+  // The hook sees each call first, with what the model asked for it in the thread's rollout (args; none: the hook never saw it).
+  const run = async (command, args = { command }) => {
     const h = open({ permission: 'preguntar', env: { FAKE_CMD: command } });
     const a = answering(h, 'allow');
+    await h.live.send({ text: 'hola' });
+    if (args) {
+      const rollout = path.join(tmp, `manual-${++seq}.jsonl`);
+      fs.writeFileSync(rollout, `${JSON.stringify({ payload: { call_id: 'c8', arguments: JSON.stringify(args) } })}\n`);
+      assert.notEqual(verdict(await hookAsk(h, { tool_name: 'Bash', tool_input: { command }, tool_use_id: 'c8', cwd: tmp, transcript_path: rollout })), 'deny');
+    }
+    const before = a.cards.length;
     const final = (await h.live.send({ text: 'SIEMPRE' })).final;
     a.stop(); h.live.close();
-    return { cards: a.cards, final };
+    return { cards: a.cards.slice(before), final };
   };
   const made = await run('New-Item a.txt');
   assert.equal(made.cards.length, 1); assert.match(made.final, /siempre: accept$/);
@@ -344,6 +352,9 @@ test('«Manual»: Codex asks before every command, and only a read-only search g
   const search = await run('rg -n hola src');
   assert.equal(search.cards.length, 0, 'a search changes nothing'); assert.match(search.final, /siempre: accept$/);
   assert.equal((await run('rg -n hola src; New-Item a.txt')).cards.length, 1, 'a search with something else is not a search');
+  // the same question is how a command asks to leave the sandbox, where a search reads any folder: that one is the owner's
+  assert.equal((await run('rg -n hola src', { command: 'rg -n hola src', sandbox_permissions: 'require_escalated' })).cards.length, 1, 'a search that asks to leave the sandbox');
+  assert.equal((await run('rg -n hola src', null)).cards.length, 1, 'a search the hook did not see');
 });
 
 test('a publishing command that did not ask to leave the sandbox is sent back with the way to ask, once and before any card', async () => {
@@ -461,6 +472,7 @@ test('tool calls as the hook sees them: shell names, patch paths, images, other 
   assert.deepEqual(codexToolCall({ tool_name: 'Bash', tool_input: { command: ['git', 'status'] } }), { tool: 'Bash', command: 'git status', paths: [] });
   assert.deepEqual(patchPaths('*** Begin Patch\n*** Add File: a b.txt\n+x\n*** Update File: c/d.txt\n*** Move to: e.txt\n*** Delete File: f.txt\n*** End Patch'), ['a b.txt', 'c/d.txt', 'e.txt', 'f.txt']);
   assert.equal(codexToolCall({ tool_name: 'view_image', tool_input: {}, cwd: tmp }).unreadable, true);
+  assert.equal(codexToolCall({ tool_name: 'apply_patch', tool_input: { command: '*** Begin Patch\n*** End Patch' } }).unreadable, true, 'a patch that names no file cannot be judged');
   assert.equal(codexToolCall({ tool_name: 'mcp__x__y', tool_input: {} }), null);
   assert.equal(codexToolCall({ tool_name: 'web_search', tool_input: {} }), null);
 });
