@@ -57,6 +57,7 @@ test('the kit is looked for in fixed folders only, and it takes the runner, a mo
   assert.equal(found(kit('other-model', { model: 'something-else.gguf' })).found, false);
   const src = read('src/engine/host/voice.mjs');
   assert.match(src, /spawn\(kit\.file, \['speak', '--model', kit\.model, '--voices', kit\.voicesDir, '--out', out\], \{ windowsHide: true, stdio:/, 'started directly, with fixed arguments');
+  assert.match(src, /env: \{ \.\.\.process\.env, RAYON_NUM_THREADS: RUNNER_THREADS \}/, 'on two cores, so the PC stays the person\'s');
   assert.doesNotMatch(src, /shell:|exec\(|execSync|ctx\.config|fetch\(|https?:/, 'no shell, no path from the settings, no network');
   assert.match(src, /child\.stdin\.end\(`\$\{JSON\.stringify\(\{ text, lang, voice \}\)\}\\n`\)/, 'the phrase travels as data on stdin');
   assert.match(src, /os\.setPriority\(child\.pid, os\.constants\.priority\.PRIORITY_LOW\)/);

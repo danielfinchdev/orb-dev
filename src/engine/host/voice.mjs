@@ -63,13 +63,16 @@ const failure = (code, detail = '') => Object.assign(new Error(detail ? `${code}
 
 // A phrase on a busy laptop: several minutes at idle priority before it is given up.
 export const RENDER_TIMEOUT_MS = 10 * 60_000;
+// The runner takes every core it is given. Two give the same audio a quarter slower (64 s instead of 50 s on a
+// six-core laptop) and leave the rest of the PC to the person.
+const RUNNER_THREADS = '2';
 
 // Runs the kit over one phrase and resolves when the clip is written at `out`. onChild gets the process while it lives
 // (and null when it ends), so whoever asked can stop it.
 export function runSpeak(kit, { text, lang, voice, out }, { timeoutMs = RENDER_TIMEOUT_MS, onChild } = {}) {
   return new Promise((resolve, reject) => {
     let child;
-    try { child = spawn(kit.file, ['speak', '--model', kit.model, '--voices', kit.voicesDir, '--out', out], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] }); } catch (error) { reject(failure('failed', error.message)); return; }
+    try { child = spawn(kit.file, ['speak', '--model', kit.model, '--voices', kit.voicesDir, '--out', out], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'], env: { ...process.env, RAYON_NUM_THREADS: RUNNER_THREADS } }); } catch (error) { reject(failure('failed', error.message)); return; }
     // The greeting can wait: whatever the person is doing goes first.
     try { os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW); } catch { /* not started, or not allowed: as it is */ }
     let said = '';
