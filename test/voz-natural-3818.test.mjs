@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectVoice, kitDirs, createVoice, runSpeak, fileId, RUNNER, MAX_TEXT, MAX_CLIPS, MAX_PER_RUN } from '../src/engine/host/voice.mjs';
+import { detectVoice, kitDirs, createVoice, runSpeak, fileId, RUNNER, MAX_TEXT, MAX_CLIPS, MAX_PER_RUN, MAX_NEXT } from '../src/engine/host/voice.mjs';
 import { encodeWav, speechWav, MAX_SPEECH_SECONDS, MAX_SPEECH_BYTES } from '../src/shared/wav.mjs';
 import { loudness, mergeReady, LEVEL_FPS } from '../src/shared/voice.mjs';
 import { appMethods } from '../src/engine/api/app.mjs';
@@ -186,6 +186,13 @@ test('of the greetings that may come next, the ready ones are told and only the 
   assert.deepEqual(only, { engine: true, wav: null, ready: ['Hola, Dani'] });
   await voice.idle();
   assert.equal(asked.length, 3);
+  // the home asks about a dozen; whatever comes after that is not looked at
+  const many = Array.from({ length: MAX_NEXT }, (_, i) => `Saludo de relleno ${i}`);
+  const capped = await voice.greeting({ text: 'Buenos días, Dani', lang: 'es', gender: 'masculina', next: [...many, 'Hola, Dani'], make: false });
+  assert.deepEqual(capped.ready, ['Buenos días, Dani']);
+  assert.deepEqual((await voice.greeting({ text: 'Buenos días, Dani', lang: 'es', gender: 'masculina', next: [...many.slice(1), 'Hola, Dani'], make: false })).ready, ['Buenos días, Dani', 'Hola, Dani']);
+  assert.match(read('src/ui/views/chat.jsx'), /const DRAWS = 12;/);
+  assert.equal(MAX_NEXT, 12);
 });
 
 test('no kit, no voice for the choice, or something that is not a greeting: the engine has nothing and makes nothing', async () => {

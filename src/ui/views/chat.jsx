@@ -73,9 +73,10 @@ import { ConversationTrail, useTrailScroll } from '@/components/conversation/tra
 // a different greeting each time the chat opens (lib/greeting.js); the last one is remembered so it does not repeat.
 // one that names the project («Seguimos con «orb-bots»») follows the project chosen for the new chat afterwards:
 // it names the new one, or gives way to one without a project (picked at the same time) after «Sin proyecto».
-// Where the greeting is read aloud by the natural voice, a few are drawn and the first it already has a clip for is
-// kept (lib/greeting.js › preferReady); the others are told to the engine, which gets one of them ready for another day.
-const DRAWS = 4;
+// Where the greeting is read aloud by the natural voice, a dozen are drawn and the first it already has a clip for is
+// kept (lib/greeting.js › preferReady). The others are told to the engine: it answers which of them have a clip, which
+// is how the window learns of the ones made since the last visit, and gets one more ready for another day.
+const DRAWS = 12;
 function useGreeting(project) {
   const [g] = useState(() => {
     const { app, tasks, projects } = getState();

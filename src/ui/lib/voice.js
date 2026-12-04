@@ -152,7 +152,7 @@ export async function speak(text, { locale, gender, volume = 1, next = [], make 
   const mine = ++turn;
   playing?.stop(); synth()?.cancel();
   const choice = voiceChoice(gender);
-  const wav = await clipOf(text, { lang: langOf(locale), gender: choice, next: next.filter((n) => typeof n === 'string' && n !== text).slice(0, 4), make });
+  const wav = await clipOf(text, { lang: langOf(locale), gender: choice, next: next.filter((n) => typeof n === 'string' && n !== text).slice(0, 12), make });
   if (mine !== turn) return false;
   if (wav && await playClip(wav, mine, { volume, onStart, onEnd })) return true;
   if (mine !== turn) return false;

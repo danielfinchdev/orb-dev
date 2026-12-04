@@ -96,8 +96,9 @@ export function runSpeak(kit, { text, lang, voice, out }, { timeoutMs = RENDER_T
 export const MAX_TEXT = 120;
 // How many clips are kept (about 150 KB each); the ones not heard for longest go first.
 export const MAX_CLIPS = 60;
-// Each call may ask for the greeting on screen and the ones that may come next; only the first missing of those is made.
-export const MAX_NEXT = 4;
+// Each call may ask about the greeting on screen and the ones that may come next (the home draws a dozen); only the
+// first missing of those is made.
+export const MAX_NEXT = 12;
 // Phrases made per run of Orb, so a day of opening and closing the home never keeps the fan on.
 export const MAX_PER_RUN = 4;
 // Orb has just opened when the first greeting is asked for: the kit waits until that is over.
