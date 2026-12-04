@@ -42,7 +42,12 @@ export function BrainSearch({ inputRef, query, onQuery }) {
     if (e.key === 'Tab') return;
     e.stopPropagation();
     if (e.key === 'ArrowDown') { e.preventDefault(); rows(e.currentTarget)[0]?.focus(); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (query.trim()) rows(e.currentTarget).find((r) => r.hasAttribute('data-brain-row'))?.click(); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      // a name no model matches is offered once per agent: Enter takes the chat's own agent, never whichever comes first
+      const list = query.trim() ? rows(e.currentTarget).filter((r) => r.hasAttribute('data-brain-row')) : [];
+      (list.find((r) => r.hasAttribute('data-brain-own')) ?? list[0])?.click();
+    }
   };
   return (
     <div className="bg-popover sticky top-0 z-10 -mx-1 -mt-1 mb-1 px-2 pt-2 pb-1.5">

@@ -58,11 +58,12 @@ export function classifyModels(agent, list, { heavyModels = [] } = {}) {
 export const consumptionOf = (tier) => (tier === 'light' ? 'low' : tier === 'heavy' ? 'high' : 'mid');
 
 const plain = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-// the models whose name, id or description contain every word typed, in any case and with or without accents.
+// the models whose name, id, description or keywords (what the caller adds: the agent's name, Orb's own line about the
+// model) contain every word typed, in any case and with or without accents.
 export function filterModels(list, text) {
   const words = plain(text).split(/\s+/).filter(Boolean);
   if (!words.length) return list;
-  return list.filter((m) => { const hay = plain(`${m.id} ${m.label ?? ''} ${m.description ?? ''}`); return words.every((w) => hay.includes(w)); });
+  return list.filter((m) => { const hay = plain(`${m.id} ${m.label ?? ''} ${m.description ?? ''} ${m.keywords ?? ''}`); return words.every((w) => hay.includes(w)); });
 }
 
 // the same rule the engine applies to a model name it stores (catalog.rememberModels).

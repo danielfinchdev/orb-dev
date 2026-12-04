@@ -85,7 +85,7 @@ function useGreeting(project) {
     const who = { t: say, locale: currentLocale(), userName: app.config.userName?.trim() || '', name: app.config.assistantName };
     // only where the greeting is read aloud, and once the texts of the language are here (a title in the wrong
     // language would be made into a clip nobody hears)
-    const voice = fullPc() && textsReady() ? voiceChoice(app.config.ui?.voice) : 'no';
+    const voice = fullPc() && textsReady() && app.config.ui?.sounds !== false ? voiceChoice(app.config.ui?.voice) : 'no';
     const drawn = Array.from({ length: voice === 'no' ? 1 : DRAWS }, () => pickGreeting({ ...ask, project: app.activeProject?.name ?? null })).map((p) => ({ ...p, title: greetingTitle(p, who) }));
     const { title, ...pick } = preferReady(drawn, voice === 'no' ? [] : readyTexts(who.locale, voice));
     try { localStorage.setItem('orb.greet', JSON.stringify({ key: pick.key })); } catch { /* storage unavailable */ }
@@ -379,7 +379,8 @@ const VOICE_FRESH = 20000;
 function useGreetingVoice(title, on, next) {
   const [speaking, setSpeaking] = useState(false);
   const locale = useLocale();
-  const choice = useStore((s) => voiceChoice(s.app?.config?.ui?.voice));
+  // «Sonidos» off silences the voice too: it is Orb's own switch for everything it plays
+  const choice = useStore((s) => (s.app?.config?.ui?.sounds === false ? 'no' : voiceChoice(s.app?.config?.ui?.voice)));
   const volume = useStore((s) => s.app?.config?.ui?.volume ?? 0.5);
   const now = useRef(null); now.current = { title, locale, volume, next };
   useEffect(() => {
@@ -400,7 +401,8 @@ function useGreetingVoice(title, on, next) {
     window.addEventListener('pointerdown', touched, { capture: true, passive: true });
     window.addEventListener('keydown', touched, { capture: true, passive: true });
     return () => {
-      live = false; clearTimeout(timer); hush(); setSpeaking(false);
+      // only a greeting this visit started is cut: another voice (the sample in Ajustes) is not this hook's to stop
+      live = false; clearTimeout(timer); if (asked) hush(); setSpeaking(false);
       document.removeEventListener('visibilitychange', start);
       window.removeEventListener('pointerdown', touched, { capture: true });
       window.removeEventListener('keydown', touched, { capture: true });
@@ -760,8 +762,8 @@ export function ChatView({ route, onConversation, project: inProject }) {
         {/* the column is as wide as the text box (its 20 px sides are the padding); the bar's room is taken from the right padding and from the max width, so the text, the bubbles and the box share their edges */}
         <div className="lazy-lines mx-auto flex min-h-full max-w-[calc(var(--chat-max-width)+2.5rem-var(--sb-w))] flex-col gap-5 py-6 pr-[calc(1.25rem-var(--sb-w))] pl-5" data-testid="chat-lines" data-paste-chat={String(id ?? 'new')}>
           {more ? <Button variant="ghost" size="sm" className="text-muted-foreground mx-auto" onClick={loadOlder} disabled={loading} data-testid="chat-older"><History />{t('chat.older')}</Button> : null}
-          {home ? (
-            <div className="flex min-h-full flex-1 flex-col items-center justify-center gap-3 py-6 text-center" data-testid={centred ? undefined : 'empty-chat'}>
+          {home && !centred ? (
+            <div className="flex min-h-full flex-1 flex-col items-center justify-center gap-3 py-6 text-center" data-testid="empty-chat">
               <HomeGreeting title={title} speaking={speaking} small />
               <HeroStatus />
               <HomePills project={workProject?.name} empty={firstTime} onPick={suggest} />

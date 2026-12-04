@@ -148,7 +148,7 @@ export default {
   'session.continueHere': 'In this chat',
   'session.continueNew': 'In a new chat',
   'session.switchAgentOk': 'Continue',
-  'session.handoffDesc': 'The chat stays here, in the same folder and with the same permission (full access and Android do not pass). The other agent gets a summary of what was said, not the session of the previous one.',
+  'session.handoffDesc': 'The chat stays here, in the same folder and with the same permission («Skip permissions» and Android do not pass). The other agent gets a summary of what was said, not the session of the previous one.',
   'session.handoffLine': 'Handed from {from} to {to}',
   'session.handoffSeen': 'see what was passed',
   'session.handoffCut': 'Older messages were left out because of size.',

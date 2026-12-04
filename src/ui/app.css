@@ -669,7 +669,7 @@ input::-ms-reveal, input::-ms-clear { display: none; }
 
 /* Looping decoration stops while the window is hidden or unfocused (class set in main.jsx). Spinners and progress
    keep running: an unfocused window is often still in view beside the editor, and a frozen spinner reads as a hang. */
-html.window-idle .wordmark::after { animation-play-state: paused; }
+html.window-idle .wordmark::after, html.window-idle .orb-ball > i { animation-play-state: paused; }
 
 /* Home (the empty chat) on a wide window: greeting, message box and suggestions are one group centred in the pane, a little
    above the middle. The Composer is the same instance as in a conversation; only the box around it changes. */

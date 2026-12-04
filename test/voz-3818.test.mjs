@@ -84,7 +84,8 @@ test('the home reads the greeting on the PC window only, remembers it when the v
   assert.match(chat, /if \(!on \|\| choice === 'no' \|\| !canSpeak\(\) \|\| greeted\(\)\) return undefined/);
   assert.match(chat, /document\.visibilityState !== 'visible'/, 'never while Orb is out of view');
   assert.match(chat, /onStart: \(\) => \{ markGreeted\(\);/);
-  assert.match(chat, /live = false; clearTimeout\(timer\); hush\(\)/);
+  assert.match(chat, /live = false; clearTimeout\(timer\); if \(asked\) hush\(\)/, 'a visit that never spoke does not cut what another one is saying');
+  assert.match(chat, /ui\?\.sounds === false \? 'no' : voiceChoice\(/, 'sounds off: the greeting stays silent too');
   const voice = read('src/ui/lib/voice.js');
   assert.match(voice, /if \(!voice\) return false/, 'no fitting voice: silence');
   const settings = read('src/ui/views/settings/general.jsx');

@@ -359,7 +359,7 @@ test('the home keeps the first greeting drawn that the natural voice can say, ne
   assert.equal(greetingTitle({ key: 'greet.morning' }, { t: t(es), locale: 'es-ES', userName: '', name: 'Orbe' }), t(es)('chat.hello', { name: 'Orbe' }).replace(/\.$/, ''));
   const chat = read('src/ui/views/chat.jsx');
   assert.match(chat, /const \{ title, \.\.\.pick \} = preferReady\(drawn, voice === 'no' \? \[\] : readyTexts\(who\.locale, voice\)\)/);
-  assert.match(chat, /const voice = fullPc\(\) && textsReady\(\) \? voiceChoice\(app\.config\.ui\?\.voice\) : 'no'/, 'only where the greeting is read aloud, and in the language on screen');
+  assert.match(chat, /const voice = fullPc\(\) && textsReady\(\) && app\.config\.ui\?\.sounds !== false \? voiceChoice\(app\.config\.ui\?\.voice\) : 'no'/, 'only where the greeting is read aloud, and in the language on screen');
   assert.match(chat, /useGreetingVoice\(title, home && !embedded && fullPc\(\), greeting\.others\)/);
   for (const texts of [es, en]) { assert.match(texts['settings.voiceNaturalHint'], /\{voices\}/); for (const k of ['settings.voiceNatural', 'settings.voiceNaturalChanged', 'settings.voiceNaturalOn', 'settings.voiceNaturalOff']) assert.ok(texts[k], k); }
 });

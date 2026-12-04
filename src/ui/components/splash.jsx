@@ -34,7 +34,7 @@ export function Splash() {
   );
 }
 
-// The top of every start screen: the PC's strip that moves the window (as before) and, on the PC and on a phone, the
+// The top of every start screen: the PC's strip that moves the window and, on the PC and on a phone, the
 // wordmark centred at the top. The logo takes no click, so it never gets in the way of the screen under it.
 export function StartStrip({ above = false }) {
   return (

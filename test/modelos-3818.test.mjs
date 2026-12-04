@@ -1,5 +1,6 @@
 // The facts about a model come from what its agent declares (never from a code name alone): kind, main or older, what
 // «Orb elige el modelo» picks for each kind of task and why it saves; the search of the selector and the names typed in it.
+import fs from 'node:fs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { tempHome } from './helpers.mjs';
@@ -62,6 +63,12 @@ test('search ignores case and accents, and every word must match', () => {
   assert.deepEqual(filterModels(list, 'OPUS').map((m) => m.id), ['claude-opus-5-5']);
   assert.deepEqual(filterModels(list, 'mas capaz').map((m) => m.id), ['claude-opus-5-5']);
   assert.deepEqual(filterModels(list, 'luna 6').map((m) => m.id), ['gpt-6-luna']);
+  // what the menu adds to each model (the agent's name, Orb's own line about it) is searched too
+  assert.deepEqual(filterModels([{ id: 'x-1', keywords: 'Códex rápido' }, { id: 'y-2', keywords: 'Claude' }], 'codex rapido').map((m) => m.id), ['x-1']);
+  const menu = fs.readFileSync(new URL('../src/ui/components/brain-picker.jsx', import.meta.url), 'utf8');
+  const box = fs.readFileSync(new URL('../src/ui/components/brain-search.jsx', import.meta.url), 'utf8');
+  assert.match(menu, /data-brain-own=\{a\.id === value\?\.agent \? '' : undefined\}/, 'the «use this name» row of the chat\'s own agent is marked');
+  assert.match(box, /list\.find\(\(r\) => r\.hasAttribute\('data-brain-own'\)\) \?\? list\[0\]/, 'and Enter takes it before any other agent\'s');
   assert.deepEqual(filterModels(list, 'luna opus'), []);
   assert.equal(filterModels(list, '  ').length, 2);
 });

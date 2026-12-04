@@ -47,7 +47,8 @@ test('motion: games and smooth scrolls honour reduced motion and the minimal set
 test('motion: dialogs leave faster than they arrive and only decoration pauses with the window', () => {
   const overlay = read('src/ui/components/ui/overlay.jsx');
   assert.equal(overlay.match(/data-\[state=closed\]:duration-150/g).length, 2);
-  assert.match(css, /html\.window-idle \.wordmark::after \{ animation-play-state: paused; \}/);
+  assert.match(css, /html\.window-idle \.wordmark::after, html\.window-idle \.orb-ball > i \{ animation-play-state: paused; \}/);
+  assert.match(read('src/ui/main.jsx'), /document\.addEventListener\('visibilitychange', idle\);\r?\nidle\(\);/, 'a window that opens in the background starts paused');
   // a spinner frozen in a window that is unfocused but in view would read as a hang
   assert.doesNotMatch(css, /html\.window-idle[^{]*animate-(?:spin|pulse)/);
 });

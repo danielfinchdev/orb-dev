@@ -296,7 +296,7 @@ function BrainResults({ catalog, value, onChange, query }) {
     {found.length ? null : <>
       <div className="text-muted-foreground px-2 py-1.5 text-xs" role="status">{t('brain.noMatch')}</div>
       {typed ? catalog.map((a) => (
-        <DropdownMenuItem key={a.id} onSelect={() => onChange({ agent: a.id, model: typed, account: accountFor(a, value, null) })} onPointerMove={keepFocus} onPointerLeave={keepFocus} data-brain-row data-testid={`brain-use-${a.id}`}>
+        <DropdownMenuItem key={a.id} onSelect={() => onChange({ agent: a.id, model: typed, account: accountFor(a, value, null) })} onPointerMove={keepFocus} onPointerLeave={keepFocus} data-brain-row data-brain-own={a.id === value?.agent ? '' : undefined} data-testid={`brain-use-${a.id}`}>
           <AgentIcon agent={a.id} className="size-3.5" />
           <span className="grid min-w-0 flex-1"><span className="truncate">{t('brain.useTyped', { text: typed, agent: a.label })}</span><span className="text-muted-foreground text-micro leading-tight whitespace-normal">{t('brain.useTypedNote')}</span></span>
         </DropdownMenuItem>

@@ -1,6 +1,6 @@
 // The mark that says «Orb is working»: one of four original marks (an orbit, a stroke of ink, a breathing orb, a quill) in
-// three states (thinking, writing, using a tool), with the three dots when it stands beside a line of text. It replaces only
-// the picture of the old spinners: the text, the time and the buttons next to it stay where they were.
+// three states (thinking, writing, using a tool), with the three dots when it stands beside a line of text. It is only
+// the picture: the text, the time and the buttons next to it are the caller's.
 // All the motion is CSS on transform and opacity (work-mark.css); this file only chooses the mark and stops it from running
 // while nobody can see it.
 import { useEffect, useRef, useState } from 'react';
@@ -32,7 +32,7 @@ const SHAPES = {
       <circle data-part="halo" cx="24" cy="24" r="21" fill="currentColor" opacity=".25" />
       <circle data-part="ripple" cx="24" cy="24" r="16" fill="none" stroke="currentColor" strokeWidth="2" />
       <circle data-part="body" cx="24" cy="24" r="12" fill="currentColor" />
-      <circle cx="20" cy="20" r="3.4" fill="var(--background, #fff)" opacity=".5" />
+      <circle cx="20" cy="20" r="3.4" fill="var(--background)" opacity=".5" />
       <g className="full" data-part="sat"><rect x="21.5" y="2" width="5" height="5" rx="1.5" fill="currentColor" /></g>
     </>
   ),
@@ -41,8 +41,8 @@ const SHAPES = {
       <rect data-part="line" x="8" y="42" width="32" height="3" rx="1.5" fill="currentColor" />
       <g data-part="pen">
         <path d="M41 5C30 6 17 13 12 25C10 30 10 36 11 40C16 37 21 35 26 33C36 29 40 19 41 5Z" fill="currentColor" />
-        <path d="M9 44 38 9" fill="none" stroke="var(--background, #fff)" strokeWidth="1.6" strokeLinecap="round" opacity=".55" />
-        <path d="M17 26 23 21M20 31 28 24M25 34 31 28" fill="none" stroke="var(--background, #fff)" strokeWidth="1.2" strokeLinecap="round" opacity=".4" />
+        <path d="M9 44 38 9" fill="none" stroke="var(--background)" strokeWidth="1.6" strokeLinecap="round" opacity=".55" />
+        <path d="M17 26 23 21M20 31 28 24M25 34 31 28" fill="none" stroke="var(--background)" strokeWidth="1.2" strokeLinecap="round" opacity=".4" />
       </g>
       <rect data-part="tool" x="32" y="32" width="11" height="11" rx="3" fill="currentColor" />
     </>

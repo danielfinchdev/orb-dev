@@ -74,7 +74,7 @@ export default {
   'mcpext.until': 'Expires on {date}',
   'master.ask.mcpExt': 'To turn on the MCP for outside agents or create its tokens.',
   'master.ask.androidPair': 'To pair an Android phone.',
-  'session.fullPcChip': 'Full access',
+  'session.fullPcChip': 'Skip permissions',
   'session.fullPcTip': 'The agent can use the whole PC except Orb’s data and protected items. Removed when Orb locks.',
   'session.android': 'Use my Android phone',
   'session.androidOn': 'The agent can use your Android phone. Removed when Orb locks.',

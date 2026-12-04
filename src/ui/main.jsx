@@ -866,6 +866,7 @@ if (window.orb?.windowControls) document.documentElement.classList.add('has-win-
 // The animated backdrop pauses while the window is in the background or hidden (themes.css: html.window-idle).
 const idle = () => document.documentElement.classList.toggle('window-idle', document.hidden || !document.hasFocus());
 window.addEventListener('blur', idle); window.addEventListener('focus', idle); document.addEventListener('visibilitychange', idle);
+idle(); // a window that opens behind another one starts paused
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <TooltipProvider delayDuration={300} skipDelayDuration={600} disableHoverableContent>

@@ -205,11 +205,13 @@ function ImageEditor({ src, body, sessionId, project, onClose }) {
 
   const canPan = size.w > room.w + 1 || size.h > room.h + 1;
   const mode = editable && (view.z <= 1 || !canPan) ? 'mark' : canPan ? 'pan' : 'none';
+  // with a touch keyboard, focusing the text box at once would cover the picture the person opened to look at
+  const narrow = Boolean(bridge.mobile) || Boolean(window.matchMedia?.('(pointer: coarse)').matches);
   const hint = !editable ? null : zone ? t('img.zoneHint') : canPan ? t('img.hintPan') : t('img.markHint');
   return (
     <DialogPrimitive.Root open onOpenChange={(o) => !o && onClose()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Content className="iw" data-testid="image-editor" onKeyDown={windowKeys} onEscapeKeyDown={escape} onOpenAutoFocus={(e) => { if (editable) { e.preventDefault(); inputRef.current?.focus(); } }} aria-describedby={undefined}>
+        <DialogPrimitive.Content className="iw" data-testid="image-editor" onKeyDown={windowKeys} onEscapeKeyDown={escape} onOpenAutoFocus={(e) => { if (editable) { e.preventDefault(); (narrow ? e.currentTarget : inputRef.current)?.focus(); } }} aria-describedby={undefined}>
           <div className="iw-bar app-titlebar">
             <DialogPrimitive.Title className="iw-name" title={body.prompt ?? undefined}>{baseName(body.path) || t('img.title')}</DialogPrimitive.Title>
             <span className="iw-sp" />

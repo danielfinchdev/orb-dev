@@ -192,8 +192,8 @@ export function SoundCard({ c }) {
           <Range min={0.1} max={1} step={0.1} value={volume} aria-label={t('settings.volume')} disabled={ui.sounds === false} className="w-[120px]! cursor-pointer"
             onChange={(e) => setVolume(Number(e.target.value))} onPointerUp={() => set({ volume }).then(() => play('boop'))} onKeyUp={() => set({ volume })} />
         </Setting>
-        {fullPc() ? <Setting label={t('settings.voice')} hint={t('settings.voiceHint')}><Select caret="solid" value={voiceChoice(ui.voice)} onValueChange={(voice) => set({ voice }).then(() => voice !== 'no' && sample(voice))} title={t('settings.voice')} options={VOICE_CHOICES.map((value) => ({ value, label: t(`settings.voice.${value}`) }))} data-testid="voice-select" /></Setting> : null}
-        {fullPc() && natural?.voices.length ? <Row label={t('settings.voiceNatural')} hint={naturalHint}><Switch checked={naturalOn} disabled={ui.voice === 'no'} onCheckedChange={(on) => set({ voiceKit: on ? natural.id : null }, on ? t('settings.voiceNaturalOn') : t('settings.voiceNaturalOff'))} data-testid="voice-natural" /></Row> : null}
+        {fullPc() ? <Setting label={t('settings.voice')} hint={t('settings.voiceHint')}><Select caret="solid" value={voiceChoice(ui.voice)} onValueChange={(voice) => set({ voice }).then(() => voice !== 'no' && sample(voice))} disabled={ui.sounds === false} title={t('settings.voice')} options={VOICE_CHOICES.map((value) => ({ value, label: t(`settings.voice.${value}`) }))} data-testid="voice-select" /></Setting> : null}
+        {fullPc() && natural?.voices.length ? <Row label={t('settings.voiceNatural')} hint={naturalHint}><Switch checked={naturalOn} disabled={ui.voice === 'no' || ui.sounds === false} onCheckedChange={(on) => set({ voiceKit: on ? natural.id : null }, on ? t('settings.voiceNaturalOn') : t('settings.voiceNaturalOff'))} data-testid="voice-natural" /></Row> : null}
       </Panel>
     </Block>
   );

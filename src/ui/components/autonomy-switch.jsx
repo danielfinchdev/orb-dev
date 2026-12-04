@@ -18,7 +18,7 @@ import { notify } from '@/lib/notify.js';
 const ICON = { auto: Zap, editar: Pencil, preguntar: ShieldQuestion, plan: ListChecks, total: Lock, leer: Eye, probar: FlaskConical };
 // The modes a chat is offered, from the one that asks least to the one that touches nothing.
 export const CHAT_MODES = ['auto', 'editar', 'preguntar', 'plan'];
-// The mode new chats start in (Ajustes): permissions.chatMode, or what 3.8.17's two values meant.
+// The mode new chats start in (Ajustes): permissions.chatMode; a config without it has only `mode`, whose «preguntar» is «editar».
 export const globalMode = (config) => (CHAT_MODES.includes(config?.permissions?.chatMode) ? config.permissions.chatMode : config?.permissions?.mode === 'preguntar' ? 'editar' : 'auto');
 // The agents with a line of their own for a mode; any other agent gets the general one, and the internal levels none.
 const OWN_LINE = { auto: ['claude', 'codex', 'cursor'], editar: ['claude', 'codex'], preguntar: ['claude', 'codex'], plan: ['claude', 'codex', 'cursor'], total: ['claude', 'codex', 'cursor'] };

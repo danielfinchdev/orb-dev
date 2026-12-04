@@ -57,6 +57,10 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 - Very long names of projects, chats, tasks, schedules and branches no longer run out of their box or push the buttons away: they are cut with "…" or wrap.
 - The phone's browser: no highlight stays stuck after a tap, screens follow the keyboard and the edges of the phone, the small buttons of the top bar are easier to hit, the system bar takes the colour of the theme, and the "+" button no longer covers the offer to turn notices on.
 - The screen no longer jumps while Orb loads on a phone, when switching to Chats or when opening the new chat menu.
+- With sounds turned off the greeting is no longer read aloud, and leaving a chat no longer cuts a voice it did not start.
+- The model search also finds a model by its other names, and Enter picks the match of the agent already chosen first.
+- The moving logo stops when Orb opens in the background, as it does when the window loses focus.
+- The chip of a chat with every permission says "Omitir permisos", the same words as the mode it stands for.
 
 ## What's new in 3.8.17
 
