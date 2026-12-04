@@ -11,7 +11,7 @@ import { onVoiceBeat } from '@/lib/voice.js';
 // like something with weight instead of flickering.
 const FADE = 120;
 const FOLLOW = 45;
-const SWELL = 0.1;
+const SWELL = 0.14;
 const calm = () => document.documentElement.dataset.motion === 'minima' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // size: the diameter in CSS pixels.
@@ -26,8 +26,8 @@ export function OrbBall({ size = 60, speaking = false, className }) {
     const paint = (v) => {
       if (!ball.current || !halo.current) return;
       ball.current.style.scale = v ? String(1 + SWELL * v) : '';
-      halo.current.style.scale = v ? String(1 + 0.32 * v) : '';
-      halo.current.style.opacity = v ? String(0.2 + 0.55 * v) : '';
+      halo.current.style.scale = v ? String(1 + 0.36 * v) : '';
+      halo.current.style.opacity = v ? String(Math.min(0.85, 0.95 * v)) : '';
     };
     const step = (t) => {
       const dt = last ? Math.min(50, t - last) : 16;

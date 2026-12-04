@@ -682,10 +682,10 @@ html.window-idle .wordmark::after { animation-play-state: paused; }
 .home-head .orb { cursor: default; }
 /* The painted ball of the home (components/orb-ball.jsx): a base of colour, two layers of strokes that orbit at different
    speeds, and the bristles of the project dots on top, under a light that never moves. Sized in % of --d, its diameter.
-   Behind it, a glow of the same colours that only shows while a voice speaks; the component moves both to the voice. */
+   Behind it, a glow of the same colours that only shows while a voice speaks; the component moves both to the voice,
+   frame by frame, so neither has a transition of its own. */
 .orb-ball-stage { --d: 60px; position: relative; display: block; flex: none; width: var(--d); height: var(--d); }
-.orb-ball-halo { position: absolute; inset: -4%; border-radius: 50%; pointer-events: none; opacity: 0; filter: blur(calc(var(--d) * 0.16)); background: conic-gradient(from 200deg, hsl(212 88% 60%), hsl(268 80% 64%), hsl(335 86% 66%), hsl(24 94% 62%), hsl(48 100% 62%), hsl(172 78% 50%), hsl(212 88% 60%)); transition: opacity 500ms ease; will-change: opacity, scale; }
-.orb-ball-stage[data-speaking] .orb-ball-halo { opacity: 0.2; }
+.orb-ball-halo { position: absolute; inset: -4%; border-radius: 50%; pointer-events: none; opacity: 0; filter: blur(calc(var(--d) * 0.16)); background: conic-gradient(from 200deg, hsl(212 88% 60%), hsl(268 80% 64%), hsl(335 86% 66%), hsl(24 94% 62%), hsl(48 100% 62%), hsl(172 78% 50%), hsl(212 88% 60%)); will-change: opacity, scale; }
 .orb-ball { --orb-ball-bristles: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='.011 .075' numOctaves='2' seed='7'/><feColorMatrix values='1.5 1.5 1.5 0 -1.75 1.5 1.5 1.5 0 -1.75 1.5 1.5 1.5 0 -1.75 0 0 0 0 1'/></filter><rect x='-25' y='-25' width='150' height='150' filter='url(%23b)'/></svg>"); position: absolute; inset: 0; display: block; border-radius: 50%; overflow: hidden; isolation: isolate; contain: paint; box-shadow: 0 calc(var(--d) * 0.04) calc(var(--d) * 0.12) hsl(0 0% 0% / 0.16); will-change: scale; }
 .orb-ball > i { position: absolute; display: block; will-change: transform; }
 .orb-ball::after { content: ""; position: absolute; inset: 0; z-index: 5; border-radius: 50%; pointer-events: none; background: radial-gradient(circle at 32% 26%, hsl(0 0% 100% / 0.3), hsl(0 0% 100% / 0) 58%), radial-gradient(circle at 50% 50%, hsl(0 0% 0% / 0) 62%, hsl(0 0% 0% / 0.2) 100%); }
