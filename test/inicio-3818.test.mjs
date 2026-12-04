@@ -72,12 +72,11 @@ test('the greeting is a short title: one phrase, no full stop, centred beside th
   assert.match(css, /\.home-top \{[^}]*text-align: center/);
 });
 
-test('the flat helmet is drawn on whole pixels with theme colours only', () => {
+test('the flat helmet is a few plain shapes with theme colours only', () => {
   const helmet = readFileSync(new URL('../src/ui/components/orb-helmet.jsx', import.meta.url), 'utf8');
-  assert.match(helmet, /shapeRendering="crispEdges"/);
   assert.match(helmet, /aria-hidden="true"/);
   assert.doesNotMatch(helmet, /#[0-9a-fA-F]{3,8}\b|\brgb\(|\boklch\(|fill="/);
-  for (const part of ['body', 'dot', 'visor', 'eyes']) assert.match(css, new RegExp(`\\.orb-helmet-${part} \\{ fill: [^}]*var\\(--`), part);
+  for (const part of ['shell', 'ears', 'dot', 'visor', 'eyes']) assert.match(css, new RegExp(`\\.orb-helmet-${part} \\{ fill: [^}]*var\\(--`), part);
 });
 
 test('the hint shows only for a first-time user', () => {
