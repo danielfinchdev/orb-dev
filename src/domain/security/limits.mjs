@@ -175,19 +175,26 @@ function runsSkill(command, internalDir, cwd) {
 // message or a grep that mentions it does not ask. `git push` asks only when the push barrier is not in the agent's
 // environment (with it, git fails every push by itself).
 const OPT = String.raw`(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+`;
-const START = String.raw`(?:^|[;|&\n(\x60{]|\$\(|\b(?:sh|bash|zsh|dash|cmd|powershell|pwsh|wsl|eval)(?:\.exe)?(?:\s+[-/]\S+)*\s+["']?)\s*(?:(?:\w+=\S*|(?:env|time|nohup|exec|command|call|start|nice|setsid|stdbuf|timeout)(?:\s+-\S+)*)\s+)*["']?(?:[^\s"';|&]*[\\/])?`;
+// What may stand before the program: a variable, a wrapper, a shell keyword, or a launcher that runs the program named after
+// it (`npx vercel`, `pnpm dlx`, `python -m twine`, `dotnet nuget`), each with its own options.
+const LAUNCHERS = String.raw`env|time|nohup|exec|command|call|start|nice|setsid|stdbuf|timeout|sudo|doas|npx(?:\.cmd)?|bunx|bun\s+x|(?:npm|pnpm|yarn)(?:\.cmd)?\s+(?:exec|dlx|x)|(?:python3?|py)(?:\.exe)?\s+-m|dotnet(?:\.exe)?`;
+const START = String.raw`(?:^|[;|&\n(\x60{]|\$\(|\b(?:sh|bash|zsh|dash|cmd|powershell|pwsh|wsl|eval)(?:\.exe)?(?:\s+[-/]\S+)*\s+["']?)\s*(?:(?:\w+=\S*|!|(?:if|then|do|else|elif|while|until)\b|(?:${LAUNCHERS})(?:\s+-\S+(?:\s+[^-\s]\S*)?)*)\s+)*["']?(?:[^\s"';|&]*[\\/])?`;
 const programRe = (programs) => new RegExp(`${START}(?:${programs.join('|')})`, 'i');
 const GITHUB = programRe([`gh(?:\\.exe)?${OPT}(?:repo|pr|release|api|gist|secret|workflow|issue)\\b`]);
 const PUSH = programRe([`git(?:\\.exe)?${OPT}push\\b`]);
 const PUBLISH = new RegExp(`${START}(?:${[
   `(?:npm|pnpm|yarn|bun|poetry|uv|vsce|ovsx)(?:\\.cmd)?${OPT}(?:workspace\\s+\\S+\\s+)?publish\\b`, `cargo(?:\\s+\\+\\S+)?${OPT}publish\\b`, 'gem\\s+push\\b', 'twine\\s+upload\\b', 'nuget(?:\\.exe)?\\s+push\\b',
   `(?:docker|podman)(?:\\.exe)?${OPT}(?:(?:compose|image|manifest|buildx|builder)\\s+)*push\\b`, '(?:docker|podman)(?:\\.exe)?\\b[^;|&\\n]*\\sbuild\\b[^;|&\\n]*\\s--push\\b',
-  `npx${OPT}semantic-release\\b`, '(?:vercel|netlify|firebase|wrangler|flyctl|fly)(?:\\.cmd)?\\b[^;|&\\n]*\\b(?:deploy|publish|--prod)\\b', 'gh-pages\\b'].join('|')})`, 'i');
+  'yarn(?:\\.cmd)?\\s+npm\\s+publish\\b', 'semantic-release\\b', '(?:vercel|netlify|firebase|wrangler|flyctl|fly)(?:\\.cmd)?\\b[^;|&\\n]*(?:\\b(?:deploy|publish)\\b|\\s--prod(?:uction)?\\b)',
+  // `vercel` alone, or with options only, deploys
+  'vercel(?:\\.cmd)?(?!\\s+(?:-v|--version|-h|--help)\\b)(?:\\s+-\\S+)*\\s*(?:$|[;|&\\n)])', 'gh-pages\\b'].join('|')})`, 'i');
+// The push barrier lives in the environment of this PC's git: a push run inside WSL does not see it.
+const WSL_PUSH = new RegExp(`\\bwsl(?:\\.exe)?\\b[^;|&\\n]*\\bgit(?:\\.exe)?${OPT}push\\b`, 'i');
 // a separator inside quotes is no program position, except in what a shell is told to run
 // → which question fits (its text is msg.guard.<name>) or null
 const publishes = (c, barrier) => {
   const plain = c.replace(/"[^"]*"|'[^']*'/g, (q, at) => (/\b(?:sh|bash|zsh|dash|cmd|powershell|pwsh|wsl|eval)(?:\.exe)?(?:\s+[-/]\S+)*\s+$/i.test(c.slice(Math.max(0, at - 60), at)) ? q : q.replace(/[;|&\n(`{]/g, '_')));
-  return GITHUB.test(plain) ? 'github' : PUBLISH.test(plain) ? 'publish' : !barrier && PUSH.test(plain) ? 'push' : null;
+  return GITHUB.test(plain) ? 'github' : PUBLISH.test(plain) ? 'publish' : (!barrier && PUSH.test(plain)) || WSL_PUSH.test(plain) ? 'push' : null;
 };
 // Whether a command publishes, as limits() reads it (barrier: git's push barrier is in the agent's environment).
 export const publishing = (command, barrier = false) => typeof command === 'string' && command.length <= MAX_TEXT && Boolean(publishes(command, barrier));

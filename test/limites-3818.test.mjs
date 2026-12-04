@@ -328,3 +328,23 @@ test('a scheme-like word before a share of this PC is no URL', () => {
   denied([`grep -src:\\\\localhost\\${drive}$${rest} x`, `cat -x:\\\\localhost\\${drive}$${rest}`, `cat src:\\\\localhost\\${drive}$${rest}`]);
   allowed(['curl http://localhost/api', 'curl ssh://localhost/x', 'curl ftp://127.0.0.1/a']);
 });
+
+test('publishing asks behind a launcher, a shell keyword or sudo too, and a mention still does not', () => {
+  const asks = ['npx vercel --prod', 'vercel --prod', 'vercel', 'vercel --yes', 'npx wrangler deploy', 'npx netlify deploy --prod', 'npx firebase deploy', 'npx gh-pages -d dist', 'npx -y vsce publish',
+    'npx gh pr create', 'pnpm dlx vercel --prod', 'bunx wrangler deploy', 'yarn npm publish', 'yarn dlx vsce publish', 'npm exec -- vsce publish', 'python -m twine upload dist/*', 'py -m twine upload dist/*',
+    'dotnet nuget push pkg.nupkg', 'sudo npm publish', 'if npm publish; then echo ok; fi', 'for p in a b; do npm publish $p; done', '! npm publish', 'npx semantic-release', 'cd pkg && npm publish'];
+  for (const c of asks) assert.equal(sh(c)?.decision, 'ask', c);
+  const quiet = ['git commit -m "npm publish later"', 'grep -r "npm publish" .', 'echo vercel', 'npm install vercel', 'npm view vercel version', 'ls vercel', 'cd vercel && ls', 'vercel --version', 'npx vitest run',
+    'npx tsc --noEmit', 'npx eslint .', 'python -m pytest', 'dotnet build', 'dotnet nuget list source', 'pnpm dlx create-vite app', 'npm i -D gh-pages', 'pnpm add wrangler', 'yarn npm info left-pad', 'node scripts/publish-notes.mjs'];
+  for (const c of quiet) assert.equal(sh(c), null, c);
+  // without the barrier a push asks in these forms as well
+  for (const c of ['if git push; then echo ok; fi', 'for r in a b; do git push $r; done', 'sudo git push']) assert.equal(sh(c, { pushBarrier: false })?.decision, 'ask', c);
+});
+
+test('a push inside WSL asks even with the barrier: this PC\'s git settings do not reach it', () => {
+  for (const c of ['wsl git push', 'wsl.exe -e git push origin main']) {
+    assert.equal(sh(c, { pushBarrier: true })?.decision, 'ask', c);
+    assert.equal(sh(c, { pushBarrier: true, userAsked: ['publish'] }), null, c);
+  }
+  assert.equal(sh('wsl git status', { pushBarrier: true }), null);
+});
