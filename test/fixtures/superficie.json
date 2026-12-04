@@ -598,6 +598,7 @@
   "ui.sounds",
   "ui.theme",
   "ui.usageLine",
+  "ui.voice",
   "ui.volume",
   "userName",
   "version"

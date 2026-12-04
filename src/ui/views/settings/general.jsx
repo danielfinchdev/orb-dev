@@ -14,7 +14,9 @@ import { AGENT, PERMISSION } from '@/lib/labels.js';
 import { CHAT_MODES, globalMode } from '@/components/autonomy-switch.jsx';
 import { act, call, refresh, bridge, go, openTerminal, closeSettings, fullPc, runTest, darkOnlySkin, lightOnlySkin, useStore } from '@/lib/store.js';
 import { cn } from '@/lib/utils.js';
-import { useT } from '@/lib/i18n.js';
+import { useT, useLocale } from '@/lib/i18n.js';
+import { speak } from '@/lib/voice.js';
+import { VOICE_CHOICES, voiceChoice } from '../../../shared/voice.mjs';
 import { LANGUAGES } from '../../../shared/i18n-core.mjs';
 import { play } from '@/lib/sounds.js';
 import { DEFAULT_PROTECTED } from '../../../shared/layout.mjs';
@@ -167,6 +169,9 @@ export function SoundCard({ c }) {
   const t = useT();
   const [ui, set] = useUi(c);
   const [volume, setVolume] = useState(c.ui?.volume ?? 0.5);
+  const locale = useLocale();
+  // choosing a voice says hello with it, so the choice is heard at once
+  const sample = (gender) => speak(c.userName?.trim() ? t('greet.hello', { user: c.userName.trim() }) : t('chat.hello', { name: c.assistantName ?? 'Orbe' }), { locale, gender, volume: Math.min(1, volume + 0.3) });
   return (
     <Block title={t('settings.soundTitle')} note={t('appearance.noRobot')} data-testid="sound-card">
       <Panel>
@@ -177,6 +182,7 @@ export function SoundCard({ c }) {
           <Range min={0.1} max={1} step={0.1} value={volume} aria-label={t('settings.volume')} disabled={ui.sounds === false} className="w-[120px]! cursor-pointer"
             onChange={(e) => setVolume(Number(e.target.value))} onPointerUp={() => set({ volume }).then(() => play('boop'))} onKeyUp={() => set({ volume })} />
         </Setting>
+        {fullPc() ? <Setting label={t('settings.voice')} hint={t('settings.voiceHint')}><Select caret="solid" value={voiceChoice(ui.voice)} onValueChange={(voice) => set({ voice }).then(() => voice !== 'no' && sample(voice))} title={t('settings.voice')} options={VOICE_CHOICES.map((value) => ({ value, label: t(`settings.voice.${value}`) }))} data-testid="voice-select" /></Setting> : null}
       </Panel>
     </Block>
   );

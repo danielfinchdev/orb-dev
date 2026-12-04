@@ -40,7 +40,9 @@ import { StoppedCard } from '@/components/conversation/stopped-card.jsx';
 import { canCapture, captureFrame } from '@/lib/window-capture.js';
 import { approveTask, rejectTask } from '@/components/task-approval.jsx';
 import { pickGreeting, suggestionsFor, greetingFor, weekdayName, titleText } from '@/lib/greeting.js';
-import { OrbHelmet } from '@/components/orb-helmet.jsx';
+import { OrbBall } from '@/components/orb-ball.jsx';
+import { speak, hush, canSpeak, greetedToday, markGreeted } from '@/lib/voice.js';
+import { voiceChoice } from '../../shared/voice.mjs';
 import { LiveActivity, QuestionCard } from '@/components/chat-live.jsx';
 import { AccountActions } from '@/components/account-notice.jsx';
 import { BrainPicker, BrainChip, ReasoningMenu, UsageBubble, useCatalog, useUsageBubble, favoriteLabel, modelLabel, AUTO } from '@/components/brain-picker.jsx';
@@ -344,22 +346,65 @@ const WIDE = '(min-width: 768px)';
 const watchWide = (fn) => { const m = window.matchMedia(WIDE); m.addEventListener('change', fn); return () => m.removeEventListener('change', fn); };
 const useWide = () => useSyncExternalStore(watchWide, () => window.matchMedia(WIDE).matches);
 
-// Orb's helmet next to the greeting: drawn flat in every theme but «orb», the animated one, which keeps its live robot
-// head. Decorative: the greeting next to it already says everything.
-function HomeHead({ size }) {
+// The mark next to the greeting: the painted ball, the big sibling of the project dots, in every theme but «orb», the
+// animated one, which keeps its live robot head. Decorative: the greeting next to it already says everything.
+function HomeHead({ stacked, speaking }) {
   const alive = robotSkin(useStore((s) => s.app?.config?.ui?.skin));
-  return <span className="home-head shrink-0" aria-hidden="true">{alive ? <Orb pose="head" size={size} live title="" /> : <OrbHelmet />}</span>;
+  return <span className="home-head shrink-0" aria-hidden="true">{alive ? <Orb pose="head" size={stacked ? 40 : 44} live title="" /> : <OrbBall size={stacked ? 56 : 60} speaking={speaking} />}</span>;
 }
 
-function HomeGreeting({ greeting, userName, name, stacked }) {
+// The title of the home: the greeting picked for this visit, as one short line.
+function useHomeTitle(greeting, userName, name) {
   const t = useT();
   const locale = useLocale();
   const day = greeting.weekday != null ? weekdayName(locale, greeting.weekday) : '';
   const hello = userName ? t('greet.hello', { user: userName }) : t('chat.hello', { name });
+  return titleText(userName ? t(greeting.key, { ...greeting, user: userName, name, day }) : hello, hello);
+}
+
+// The greeting is read aloud the first time Orb is opened each day (Settings › Appearance › Sound): in the PC window,
+// with the home in view. Leaving the home hushes it. A webview that will not speak before the person has touched the
+// page gets one more try at their first key or click, while the greeting is still fresh. Returns whether it is speaking.
+const VOICE_DELAY = 700;
+const VOICE_FRESH = 20000;
+function useGreetingVoice(title, on) {
+  const [speaking, setSpeaking] = useState(false);
+  const locale = useLocale();
+  const choice = useStore((s) => voiceChoice(s.app?.config?.ui?.voice));
+  const volume = useStore((s) => s.app?.config?.ui?.volume ?? 0.5);
+  const now = useRef(null); now.current = { title, locale, volume };
+  useEffect(() => {
+    if (!on || choice === 'no' || !canSpeak() || greetedToday()) return undefined;
+    let live = true;
+    let asked = false;
+    const since = Date.now();
+    const start = () => {
+      if (!live || asked || document.visibilityState !== 'visible' || greetedToday()) return;
+      asked = true;
+      const { title: text, locale: lang, volume: v } = now.current;
+      speak(text, { locale: lang, gender: choice, volume: Math.min(1, v + 0.3), onStart: () => { markGreeted(); if (live) setSpeaking(true); }, onEnd: () => { if (live) setSpeaking(false); } })
+        .then((ok) => { if (!ok) asked = false; });
+    };
+    const touched = () => { if (Date.now() - since < VOICE_FRESH) start(); };
+    const timer = setTimeout(start, VOICE_DELAY);
+    document.addEventListener('visibilitychange', start);
+    window.addEventListener('pointerdown', touched, { capture: true, passive: true });
+    window.addEventListener('keydown', touched, { capture: true, passive: true });
+    return () => {
+      live = false; clearTimeout(timer); hush(); setSpeaking(false);
+      document.removeEventListener('visibilitychange', start);
+      window.removeEventListener('pointerdown', touched, { capture: true });
+      window.removeEventListener('keydown', touched, { capture: true });
+    };
+  }, [on, choice]);
+  return speaking;
+}
+
+function HomeGreeting({ title, stacked, speaking }) {
   return (
-    <div className={cn('chat-glass chat-hero flex items-center justify-center gap-3.5', stacked && 'flex-col gap-3')} data-home-greeting>
-      <HomeHead size={stacked ? 40 : 44} />
-      <h2 className="hero-title text-balance text-center text-2xl sm:text-[2.125rem] sm:leading-[1.15]" data-testid="chat-greeting">{titleText(userName ? t(greeting.key, { ...greeting, user: userName, name, day }) : hello, hello)}</h2>
+    <div className={cn('chat-glass chat-hero flex items-center justify-center gap-4', stacked && 'flex-col gap-3.5')} data-home-greeting>
+      <HomeHead stacked={stacked} speaking={speaking} />
+      <h2 className="hero-title text-balance text-center text-2xl sm:text-[2.125rem] sm:leading-[1.15]" data-testid="chat-greeting">{title}</h2>
     </div>
   );
 }
@@ -651,6 +696,8 @@ export function ChatView({ route, onConversation, project: inProject }) {
   const home = id == null && !sending;
   const centred = home && wide && !embedded && !(terminal && fullPc());
   const firstTime = noTasks && !projects.length;
+  const title = useHomeTitle(greeting, userName, name);
+  const speaking = useGreetingVoice(title, home && !embedded && fullPc());
   const hint = firstTime ? <p className="text-faint-foreground max-w-[520px] text-center text-xs" data-testid="chat-hint">{t('chat.heroHint', { name })}</p> : null;
   const brainName = modelLabel(catalog, brain.agent, brain.model);
   const waitingTask = useStore((s) => (id != null ? s.tasks.find((x) => x.conversation_id === id && needsApproval(x)) : undefined));
@@ -706,7 +753,7 @@ export function ChatView({ route, onConversation, project: inProject }) {
           {more ? <Button variant="ghost" size="sm" className="text-muted-foreground mx-auto" onClick={loadOlder} disabled={loading} data-testid="chat-older"><History />{t('chat.older')}</Button> : null}
           {home ? (
             <div className="flex min-h-full flex-1 flex-col items-center justify-center gap-3 py-6 text-center" data-testid={centred ? undefined : 'empty-chat'}>
-              <HomeGreeting greeting={greeting} userName={userName} name={name} stacked />
+              <HomeGreeting title={title} speaking={speaking} stacked />
               <HeroStatus />
               <HomePills project={workProject?.name} empty={firstTime} onPick={suggest} />
               {hint}
@@ -728,7 +775,7 @@ export function ChatView({ route, onConversation, project: inProject }) {
       <TaskSideCards conversation={id} />
       {terminal && fullPc() && !embedded ? <TerminalPanel dir={terminalDir} draft={termDraft} onDraftTaken={() => setTermDraft('')} onClose={() => setTerminal(false)} /> : null}
       <div className={centred ? 'home-group' : 'contents'} data-testid={centred ? 'empty-chat' : undefined}>
-      {centred ? <div className="home-top"><HomeGreeting greeting={greeting} userName={userName} name={name} /><HeroStatus /></div> : null}
+      {centred ? <div className="home-top"><HomeGreeting title={title} speaking={speaking} /><HeroStatus /></div> : null}
       <Composer draft={box} onSend={send} onStop={id != null ? () => act(call('chat.stop', { conversation: id })) : undefined} busy={chat.busy} disabled={sending} testid="chat-input"
         attached={images.length > 0}
         onPaste={(e) => { fromTransfer(e.clipboardData).then((f) => { if (f.length) addImages(f); }); }}

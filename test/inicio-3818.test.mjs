@@ -51,11 +51,11 @@ test('the home is one group: head and greeting, the same Composer, then the sugg
   const order = ['className="home-top"', '<Composer ', 'className="home-bottom"'].map((s) => chat.indexOf(s));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2]);
   assert.match(chat, /data-testid="chat-greeting"/);
-  assert.match(chat, /aria-hidden="true">\{alive \? <Orb pose="head" size=\{size\} live title="" \/> : <OrbHelmet \/>\}/);
+  assert.match(chat, /aria-hidden="true">\{alive \? <Orb pose="head" size=\{stacked \? 40 : 44\} live title="" \/> : <OrbBall size=\{stacked \? 56 : 60\} speaking=\{speaking\} \/>\}/);
   assert.doesNotMatch(chat, /t\(greeting\.sub\)/, 'the subtitle is gone');
 });
 
-test('the greeting is a short title: one phrase, no full stop, centred beside the helmet', () => {
+test('the greeting is a short title: one phrase, no full stop, centred beside the ball', () => {
   const sample = { user: 'Daniela', name: 'Orbe', day: 'miércoles', n: 12, project: 'Web de la tienda' };
   const fill = (s) => s.replace(/\{(\w+)\}/g, (_, k) => sample[k]);
   for (const [lang, texts] of [['es', es], ['en', en]]) {
@@ -72,11 +72,18 @@ test('the greeting is a short title: one phrase, no full stop, centred beside th
   assert.match(css, /\.home-top \{[^}]*text-align: center/);
 });
 
-test('the flat helmet is a few plain shapes with theme colours only', () => {
-  const helmet = readFileSync(new URL('../src/ui/components/orb-helmet.jsx', import.meta.url), 'utf8');
-  assert.match(helmet, /aria-hidden="true"/);
-  assert.doesNotMatch(helmet, /#[0-9a-fA-F]{3,8}\b|\brgb\(|\boklch\(|fill="/);
-  for (const part of ['shell', 'ears', 'dot', 'visor', 'eyes']) assert.match(css, new RegExp(`\\.orb-helmet-${part} \\{ fill: [^}]*var\\(--`), part);
+test('the painted ball moves only on the compositor and stands still when less motion is asked for', () => {
+  const ball = readFileSync(new URL('../src/ui/components/orb-ball.jsx', import.meta.url), 'utf8');
+  assert.match(ball, /aria-hidden="true"/);
+  assert.match(ball, /data-speaking=\{swelling \? '' : undefined\} onAnimationIteration=\{rest\}/, 'a swell ends at its rest pose');
+  const rules = css.slice(css.indexOf('.orb-ball {'));
+  assert.ok(rules.length > 100);
+  assert.doesNotMatch(rules, /#[0-9a-fA-F]{3,8}\b|\brgb\(|\boklch\(/, 'hsl only');
+  const frames = [...rules.matchAll(/@keyframes orb-ball-\w+ \{(.*)\}\n/g)].map((m) => m[1]);
+  assert.equal(frames.length, 3);
+  for (const f of frames) for (const [, prop] of f.matchAll(/[{;]\s*([a-z-]+):/g)) assert.ok(['rotate', 'scale', 'transform'].includes(prop), prop);
+  assert.match(rules, /html\[data-motion="minima"\] \.orb-ball, html\[data-motion="minima"\] \.orb-ball > i \{ animation: none; \}/);
+  assert.match(rules, /@media \(prefers-reduced-motion: reduce\) \{ \.orb-ball, \.orb-ball > i \{ animation: none; \} \}/);
 });
 
 test('the hint shows only for a first-time user', () => {

@@ -22,6 +22,7 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 - A picture opens in a full-window viewer with zoom, pan and a zone you can drag, and can be saved on this PC; a capture or a marked zone can be sent to the agent.
 - Four original working marks (orbit, ink, orb and quill), picked per turn, replace the spinner while an agent works; they stand still when the system asks for less motion.
 - Android: the direct chat has a "Mode" sheet with the four modes a phone may choose; in the phone's browser and in a window as narrow as a phone the "Mode" menu rises from the bottom edge too.
+- The home greeting is read aloud the first time you open Orb each day, with a voice of your PC in the language of the interface. Settings › Appearance › Sound chooses a female voice (the default), a male one or no voice.
 - A loading screen with the ORB·E wordmark in the colours of your theme while Orb starts, instead of an empty window; the wordmark also heads the start screens (unlock, link, update, offline).
 
 ### Changed
@@ -32,7 +33,7 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 - OpenCode is started told to ask Orb before each tool, whatever a project's `opencode.json` says, so "read-only" and the asking modes hold with it.
 - A verification task can read the tasks it verifies and the ones it depends on.
 - The dot of a project without a picture is painted like a brush stroke of a few colours, with a faint texture, and is a little bigger.
-- A new chat opens on a home screen centred in the window: Orb's helmet drawn flat next to a short greeting that changes each time, the message box right under it and the suggestions below. Narrow windows and the phone keep the box at the bottom.
+- A new chat opens on a home screen centred in the window: a painted ball that moves slowly (the big sibling of the project dots) next to a short greeting that changes each time, the message box right under it and the suggestions below. Narrow windows and the phone keep the box at the bottom.
 - The app icon shows the short "o•" mark up to 64 px, so the taskbar of a scaled screen no longer shows the whole word too small to read.
 - Motion is shorter and smoother: dialogs and the chat panel leave faster than they arrive, tooltips appear without a bounce and follow one another without a delay, and the "minimal motion" setting is honoured by the games and by smooth scrolls too.
 - A button keeps its width while it works: its label stays in place under the spinner.

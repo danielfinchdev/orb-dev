@@ -26,7 +26,7 @@ test('the robot does not float or glow for a window without focus', () => {
 
 test('only the Orb theme draws the robot in the chat with Orbe; the other themes get a dot', () => {
   assert.match(chat, /robotSkin\(useStore\(\(s\) => s\.app\?\.config\?\.ui\?\.skin\)\)\) return <Robot size=\{size\} head still/);
-  assert.match(chat, /\{alive \? <Orb pose="head" size=\{size\} live title="" \/> : <OrbHelmet \/>\}/, 'the home draws the live head in orb and the flat helmet in the other themes');
+  assert.match(chat, /\{alive \? <Orb pose="head" size=\{stacked \? 40 : 44\} live title="" \/> : <OrbBall /, 'the home draws the live head in orb and the painted ball in the other themes');
   assert.doesNotMatch(chat, /<Robot[^>]*\bmark\b/, 'the app icon no longer stands in for the robot here');
   assert.match(chat, /<span className="text-info shrink-0 leading-none"[^>]*>●<\/span>/);
 });
