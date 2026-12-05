@@ -166,7 +166,8 @@ try {
   for (let i = 0; !gone() && i < 5; i++) {
     await win.getByRole('button', { name: 'Deshacer esta tarea' }).click();
     await dialogButton('Deshacer').click();
-    for (let j = 0; j < 15 && !gone(); j++) await win.waitForTimeout(200);
+    // an accepted undo hides the button, so a second round would wait for a button that is gone: give this one time
+    for (let j = 0; j < 75 && !gone(); j++) await win.waitForTimeout(200);
   }
   await until(gone, 'deshacer');
 
