@@ -79,7 +79,7 @@ test('«Continuar con otro agente…» offers this chat or a new one; a task ses
   for (const lg of ['es', 'en']) {
     const tt = createT(lg);
     for (const k of ['session.continueAgentPick', 'session.continueWhere', 'session.continueHere', 'session.continueNew', 'session.handoffDesc', 'session.switchAgentDesc']) assert.notEqual(tt(k), k, `${lg} ${k}`);
-    assert.match(tt('session.handoffDesc'), lg === 'es' ? /acceso total.*resumen/ : /full access.*summary/);
+    assert.match(tt('session.handoffDesc'), lg === 'es' ? /Omitir permisos.*resumen/ : /Skip permissions.*summary/);
   }
 
 });
