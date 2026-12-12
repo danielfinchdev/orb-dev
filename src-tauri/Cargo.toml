@@ -1,6 +1,6 @@
 [package]
 name = "orb"
-version = "3.8.18"
+version = "3.8.19"
 description = "Orb: one app for your AI coding agents"
 authors = ["Orb"]
 license = "MIT"
