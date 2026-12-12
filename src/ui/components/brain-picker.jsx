@@ -320,7 +320,7 @@ export function BrainMenuContent({ catalog, value, onChange, children, className
     if (first === e.target) { e.preventDefault(); input.current?.focus(); }
   };
   return (
-    <DropdownMenuContent {...props} className={cn('max-h-[60dvh] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto', className)} onCloseAutoFocus={(e) => e.preventDefault()} onEscapeKeyDown={escape} onKeyDown={keys}
+    <DropdownMenuContent {...props} className={cn('max-h-[min(60dvh,var(--radix-dropdown-menu-content-available-height))] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto', className)} onCloseAutoFocus={(e) => e.preventDefault()} onEscapeKeyDown={escape} onKeyDown={keys}
       onOpenAutoFocus={(e) => { if (!narrow) { e.preventDefault(); input.current?.focus(); } }}>
       {!catalog?.length ? <div className="text-muted-foreground px-2 py-1.5 text-xs">{t('brain.none')}</div> : <>
         <BrainSearch inputRef={input} query={query} onQuery={setQuery} />
@@ -418,7 +418,7 @@ export function AgentChip({ catalog, agent, account, live, models, model, modelN
           </button>
         </DropdownMenuTrigger>
       </BubbleTip>
-      <DropdownMenuContent align="end" side="top" className={cn('max-h-[70dvh] overflow-y-auto', a ? 'w-[min(22rem,calc(100vw-1.5rem))]' : 'w-[240px]')} onCloseAutoFocus={(e) => e.preventDefault()} onEscapeKeyDown={escape}
+      <DropdownMenuContent align="end" side="top" className={cn('max-h-[min(70dvh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto', a ? 'w-[min(22rem,calc(100vw-1.5rem))]' : 'w-[240px]')} onCloseAutoFocus={(e) => e.preventDefault()} onEscapeKeyDown={escape}
         onOpenAutoFocus={(e) => { if (a && !narrow) { e.preventDefault(); input.current?.focus(); } }} data-testid="reasoning-menu">
         {mark && onAccount ? <>
           <DropdownMenuLabel>{t('acct.account')}</DropdownMenuLabel>
@@ -509,7 +509,7 @@ export function BrainChip({ catalog, value, onChange, onReasoning, className }) 
           </button>
         </DropdownMenuTrigger>
       </BubbleTip>
-      <BrainMenuContent catalog={catalog} value={value} onChange={onChange} align="end" side="top" className="max-h-[70dvh]" data-testid="reasoning-menu">
+      <BrainMenuContent catalog={catalog} value={value} onChange={onChange} align="end" side="top" className="max-h-[min(70dvh,var(--radix-dropdown-menu-content-available-height))]" data-testid="reasoning-menu">
         <DropdownMenuSeparator />
         <ReasoningTail list={list} current={current} onReasoning={onReasoning} />
       </BrainMenuContent>

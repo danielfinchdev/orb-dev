@@ -63,6 +63,9 @@
 html[data-motion="minima"] .orb-tip { animation: none; }
 /* Radix reports a tooltip opened inside the provider's skip delay as instant-open: it must not replay the pop. */
 .orb-tip[data-state="instant-open"] { animation: none; }
+/* Nor on its way out: going from no animation back to orb-tip-in made Radix take it for an exit animation, so the old
+   bubble stayed (and popped again) under the next one while the pointer moved along a row of buttons. */
+.orb-tip[data-state="closed"] { animation: none; }
 @media (prefers-reduced-motion: reduce) { .orb-tip { animation: none; } }
 
 /* Progress of a task that does not report its percentage: a sliding bar (a third of the track wide). It

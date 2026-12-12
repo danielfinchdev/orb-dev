@@ -26,6 +26,17 @@ test('motion: tooltips pop without overshoot and skip the pop when opened instan
   assert.match(css, /\.orb-tip\[data-state="instant-open"\] \{ animation: none; \}/);
 });
 
+test('tooltips: a closing one never replays the pop, so two bubbles are never on screen together', () => {
+  assert.match(css, /\.orb-tip\[data-state="closed"\] \{ animation: none; \}/);
+});
+
+test('menus: a viewport cap never lets a menu grow past the room it has in the window', () => {
+  for (const f of uiSources) {
+    for (const l of fs.readFileSync(f, 'utf8').split('\n').filter((x) => /DropdownMenuContent|BrainMenuContent/.test(x))) assert.doesNotMatch(l, /max-h-\[\d+d?vh\]/, f);
+  }
+  assert.equal(read('src/ui/components/brain-picker.jsx').match(/max-h-\[min\(\d+dvh,var\(--radix-dropdown-menu-content-available-height\)\)\]/g).length, 3);
+});
+
 test('motion: progress bars follow quickly and the games hover lift animates the real properties', () => {
   for (const f of ['views/tasks.jsx', 'components/live-tasks.jsx', 'components/update-card.jsx']) assert.match(read(`src/ui/${f}`), /transition-\[width\] duration-300 ease-out/, f);
   assert.match(read('src/ui/games/games.jsx'), /transition-\[background-color,translate\]/);
