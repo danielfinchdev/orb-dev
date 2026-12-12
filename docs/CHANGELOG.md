@@ -1,17 +1,17 @@
 ## Download
 
-### [Descargar para Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.18/Orb-3.8.18-instalador.exe)
+### [Descargar para Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.19/Orb-3.8.19-instalador.exe)
 
-`Orb-3.8.18-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
+`Orb-3.8.19-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
 It needs Microsoft Edge WebView2, which Windows 11 and an up-to-date Windows 10 already have (if it is missing, the
 installer gets it). Since it isn't signed yet, SmartScreen warns you the first time: "More info" → "Run anyway".
 
-### [Descargar para Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.18/Orb-3.8.18-android.apk)
+### [Descargar para Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.19/Orb-3.8.19-android.apk)
 
-`Orb-3.8.18-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
+`Orb-3.8.19-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
 the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](docs/ANDROID.md).
 
-## What's new in 3.8.18
+## What's new in 3.8.19
 
 ### Added
 
@@ -22,8 +22,7 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 - A picture opens in a full-window viewer with zoom, pan and a zone you can drag, and can be saved on this PC; a capture or a marked zone can be sent to the agent.
 - Four original working marks (orbit, ink, orb and quill), picked per turn, replace the spinner while an agent works; they stand still when the system asks for less motion.
 - Android: the direct chat has a "Mode" sheet with the four modes a phone may choose; in the phone's browser and in a window as narrow as a phone the "Mode" menu rises from the bottom edge too.
-- The home greeting is read aloud each time you open Orb, with a voice of your PC in the language of the interface, and the ball of the home moves to the voice as if it were the one speaking. Settings › Appearance › Sound chooses a female voice (the default), a male one or no voice.
-- A natural voice for that greeting, on a PC that already has the local Chatterbox speech kit (in `%LOCALAPPDATA%\orb-voz`; Orb does not download it). It is off until you turn it on in Settings › Appearance › Sound, and Orb only ever runs the exact program you turned it on for: if the file changes, it asks again. A neural voice needs about a minute per phrase on a laptop, so Orb prepares each greeting in the background, at idle priority and a few per run, keeps the clip, and says it with that voice the next time; the home prefers a greeting it already has a clip for, and the ball follows the real loudness of the voice. Until a clip is ready, and for the choices the kit has no voice for, the greeting is read by the voice of the PC as before.
+- The home greeting is read aloud each time you open Orb with a single voice: Piper's Spanish woman, run by a separate local program (sherpa-onnx) that Orb only looks for in `%LOCALAPPDATA%\orb-voz` (it never downloads it). It is off until you turn on Settings › Appearance › Sound › Greeting voice, and Orb only ever runs the exact kit you turned it on for: every file of the program and the voice is checked again before each phrase, and if anything changes it asks again. The clip is made on the spot (one to three seconds, below normal priority) and kept; the ball of the home moves to the real loudness of the voice. It speaks Spanish only. If the voice cannot speak, Orb stays silent; it never falls back to another voice.
 - A loading screen with the ORB·E wordmark in the colours of your theme while Orb starts, instead of an empty window; the wordmark also heads the start screens (unlock, link, update, offline).
 
 ### Changed
@@ -58,6 +57,8 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 - The phone's browser: no highlight stays stuck after a tap, screens follow the keyboard and the edges of the phone, the small buttons of the top bar are easier to hit, the system bar takes the colour of the theme, and the "+" button no longer covers the offer to turn notices on.
 - The screen no longer jumps while Orb loads on a phone, when switching to Chats or when opening the new chat menu.
 - With sounds turned off the greeting is no longer read aloud, and leaving a chat no longer cuts a voice it did not start.
+- The model menu no longer grows out of the window: it stays inside it and scrolls.
+- Tooltips never overlap: only one is shown at a time.
 - The model search also finds a model by its other names, and Enter picks the match of the agent already chosen first.
 - The moving logo stops when Orb opens in the background, as it does when the window loses focus.
 - The chip of a chat with every permission says "Omitir permisos", the same words as the mode it stands for.

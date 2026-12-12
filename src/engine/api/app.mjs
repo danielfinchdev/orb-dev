@@ -22,9 +22,9 @@ import os from 'node:os';
 
 const absolute = localPath;
 
-// The clips of the natural voice (src/engine/host/voice.mjs) live with the app's own data, outside the workspace: they
+// The clips of the greeting voice (src/engine/host/voice.mjs) live with the app's own data, outside the workspace: they
 // are made again from nothing, so they are no part of a backup. One for the whole engine: one phrase at a time. The
-// runner it may start is the one the person turned on in Ajustes (ui.voiceKit, its SHA-256).
+// kit it may run is the one the person turned on in Ajustes (ui.voiceKit, its id).
 let voice = null;
 function greetingVoice() {
   if (!voice) {
@@ -33,6 +33,9 @@ function greetingVoice() {
   }
   return voice;
 }
+
+// Closing Orb: the phrase in the making is cut and no new one starts.
+export const stopGreetingVoice = () => { try { voice?.stop(); } catch { /* closing anyway */ } };
 
 // The same folder however it is written (case on Windows, trailing separators, links).
 const folderKey = (p) => { let r = path.resolve(p); try { r = fs.realpathSync.native(r); } catch { /* not there: as written */ } return process.platform === 'win32' ? r.toLowerCase() : r; };
@@ -115,12 +118,11 @@ export function appMethods({ home, version, folders = () => [] }) {
         fail(tr(`msg.dictation.${['noEngine', 'noModel', 'timeout', 'empty'].includes(error.code) ? error.code : 'failed'}`));
       } finally { busy = false; }
     },
-    // Ajustes › Sonido: whether this PC has the natural voice, for which choices, and whether it is turned on
-    // (read-only, nothing is run).
+    // Ajustes › Sonido: whether this PC has the greeting voice, its id and whether it is turned on (read-only, nothing
+    // is run).
     'app.voiceEngine': () => greetingVoice().status(),
-    // The home greeting in the natural voice: the clip of `text` if it was made on an earlier visit, and which of
-    // `text` and `next` are ready; the missing ones are left to be made in the background (not with make: false).
-    // This PC's window only.
-    'voice.greeting': ({ text, lang, gender, next, make } = {}) => greetingVoice().greeting({ text, lang, gender, next, make })
+    // The home greeting in Piper's voice: the clip of `text`, made now if it is not kept yet (a second or two). This
+    // PC's window only.
+    'voice.greeting': ({ text, lang } = {}) => greetingVoice().greeting({ text, lang })
   };
 }

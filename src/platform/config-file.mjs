@@ -97,12 +97,12 @@ export const DEFAULT_CONFIG = Object.freeze({
   // the skills of core\skills that are on ([{ name, enabled, source }]; one without an entry is off).
   skills: [],
   projectRoots: [],
-  // pip: the little window that shows the agent's browser; sounds and motion: the robot's. voice: who reads the home
-  // greeting aloud once a day (src/shared/voice.mjs). lockMinutes: Orb's lock
+  // pip: the little window that shows the agent's browser; sounds and motion: the robot's. voiceKit: the id of the
+  // greeting voice kit the person turned on (src/engine/host/voice.mjs). lockMinutes: Orb's lock
   // screen after that long without use (src/ui/lib/idle-lock.js).
   // skin, font, codeFont, codeTheme: Ajustes → Apariencia (src/shared/appearance.mjs). usageLine: the cost and tokens
   // under each reply of an agent's conversation (Ajustes → Apariencia).
-  ui: { companion: true, theme: 'sistema', pip: true, sounds: true, volume: 0.5, voice: 'femenina', voiceKit: null, motion: 'completa', lockMinutes: 15, usageLine: true, ...APPEARANCE_DEFAULTS },
+  ui: { companion: true, theme: 'sistema', pip: true, sounds: true, volume: 0.5, voiceKit: null, motion: 'completa', lockMinutes: 15, usageLine: true, ...APPEARANCE_DEFAULTS },
   // Expert mode (PC only): an IDE-like view with the panels chosen here around the assistant's chat. The history panel starts
   // off: the last commits already sit inside the git panel, whose «Ver todo» opens the full history.
   expert: { enabled: false, panels: { explorer: true, git: true, history: false, running: true, usage: true, system: true, activity: true } },
@@ -172,7 +172,8 @@ export function configFrom(stored) {
   // «Monitoreo del equipo» and Opti Bot are gone, and so are the bots, Open Control Edge and the «Orb | Bots» mode too.
   // Their settings go (the file loses them at the next save).
   delete config.monitor; delete config.bots; delete config.oce;
-  if (config.ui) { delete config.ui.mode; delete config.ui.menuBar; }
+  // ui.voice (female or male device voice) went with the device voices: there is one greeting voice now.
+  if (config.ui) { delete config.ui.mode; delete config.ui.menuBar; delete config.ui.voice; }
   // The background music is only the adaptive one: the source and the track an earlier version saved are dropped, the rest stays.
   if (config.ui?.music) { delete config.ui.music.mode; delete config.ui.music.track; } // menuBar: Windows' menu bar is always hidden now
   // the phone never types the master password on a page without encryption: «mobile.lanHttp» is gone.

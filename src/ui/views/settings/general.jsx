@@ -15,8 +15,7 @@ import { CHAT_MODES, globalMode } from '@/components/autonomy-switch.jsx';
 import { act, call, refresh, bridge, go, openTerminal, closeSettings, fullPc, runTest, darkOnlySkin, lightOnlySkin, useStore } from '@/lib/store.js';
 import { cn } from '@/lib/utils.js';
 import { useT, useLocale } from '@/lib/i18n.js';
-import { speak } from '@/lib/voice.js';
-import { VOICE_CHOICES, voiceChoice } from '../../../shared/voice.mjs';
+import { speak, hush, markGreeted } from '@/lib/voice.js';
 import { LANGUAGES } from '../../../shared/i18n-core.mjs';
 import { play } from '@/lib/sounds.js';
 import { DEFAULT_PROTECTED } from '../../../shared/layout.mjs';
@@ -170,18 +169,28 @@ export function SoundCard({ c }) {
   const [ui, set] = useUi(c);
   const [volume, setVolume] = useState(c.ui?.volume ?? 0.5);
   const locale = useLocale();
-  // whether this PC has the natural voice, and for which choices (src/engine/host/voice.mjs)
-  const [natural, setNatural] = useState(null);
+  // whether this PC has the greeting voice (src/engine/host/voice.mjs): undefined while asking, null when it is not here
+  const [kit, setKit] = useState(undefined);
   useEffect(() => {
     let live = true;
-    Promise.resolve(fullPc() ? bridge.voiceEngine?.() : null).then((r) => { if (live && r?.found && r.id) setNatural({ id: r.id, voices: VOICE_CHOICES.filter((v) => r.voices?.[v]) }); }).catch(quiet);
+    Promise.resolve(fullPc() ? bridge.voiceEngine?.() : null).then((r) => { if (live) setKit(r?.found && r.id ? { id: r.id } : null); }).catch(() => { if (live) setKit(null); });
     return () => { live = false; };
   }, []);
-  // on only for the very program the person turned it on for: one that changed since then asks again
-  const naturalOn = Boolean(natural) && ui.voiceKit === natural.id;
-  const naturalHint = !natural ? '' : ui.voiceKit && !naturalOn ? t('settings.voiceNaturalChanged') : t('settings.voiceNaturalHint', { voices: natural.voices.map((v) => t(`settings.voice.${v}`).toLocaleLowerCase(locale)).join(', ') });
-  // choosing a voice says hello with it, so the choice is heard at once
-  const sample = (gender) => speak(c.userName?.trim() ? t('greet.hello', { user: c.userName.trim() }) : t('chat.hello', { name: c.assistantName ?? 'Orbe' }), { locale, gender, volume: Math.min(1, volume + 0.3), make: false });
+  // on only for the very kit the person turned it on for: one that changed since then asks again
+  const voiceOn = Boolean(kit) && ui.voiceKit === kit.id;
+  const english = !String(locale).startsWith('es');
+  const voiceHint = kit === undefined ? '' : !kit ? t('settings.voiceMissing') : ui.voiceKit && !voiceOn ? t('settings.voiceChanged') : t(english ? 'settings.voiceHintEn' : 'settings.voiceHint');
+  // turning it on says hello with it, so the voice is heard at once. The sample is the greeting of this opening of Orb: if
+  // it were not counted as said, the home (still mounted) would start its own a moment later and cut it.
+  const sampling = useRef(false);
+  const sample = () => {
+    markGreeted(); sampling.current = true;
+    speak(c.userName?.trim() ? t('greet.hello', { user: c.userName.trim() }) : t('chat.hello', { name: c.assistantName ?? 'Orbe' }), { locale, volume: Math.min(1, volume + 0.3), onEnd: () => { sampling.current = false; } }).then((ok) => { if (!ok) sampling.current = false; });
+  };
+  // only the sample of this card is cut, never a greeting that is playing on its own
+  const stopSample = () => { if (sampling.current) { sampling.current = false; hush(); } };
+  useEffect(() => { if (!voiceOn || ui.sounds === false) stopSample(); }, [voiceOn, ui.sounds]);
+  useEffect(() => stopSample, []);
   return (
     <Block title={t('settings.soundTitle')} note={t('appearance.noRobot')} data-testid="sound-card">
       <Panel>
@@ -192,8 +201,7 @@ export function SoundCard({ c }) {
           <Range min={0.1} max={1} step={0.1} value={volume} aria-label={t('settings.volume')} disabled={ui.sounds === false} className="w-[120px]! cursor-pointer"
             onChange={(e) => setVolume(Number(e.target.value))} onPointerUp={() => set({ volume }).then(() => play('boop'))} onKeyUp={() => set({ volume })} />
         </Setting>
-        {fullPc() ? <Setting label={t('settings.voice')} hint={t('settings.voiceHint')}><Select caret="solid" value={voiceChoice(ui.voice)} onValueChange={(voice) => set({ voice }).then(() => voice !== 'no' && sample(voice))} disabled={ui.sounds === false} title={t('settings.voice')} options={VOICE_CHOICES.map((value) => ({ value, label: t(`settings.voice.${value}`) }))} data-testid="voice-select" /></Setting> : null}
-        {fullPc() && natural?.voices.length ? <Row label={t('settings.voiceNatural')} hint={naturalHint}><Switch checked={naturalOn} disabled={ui.voice === 'no' || ui.sounds === false} onCheckedChange={(on) => set({ voiceKit: on ? natural.id : null }, on ? t('settings.voiceNaturalOn') : t('settings.voiceNaturalOff'))} data-testid="voice-natural" /></Row> : null}
+        {fullPc() ? <Row label={t('settings.voice')} hint={voiceHint}><Switch checked={voiceOn} disabled={!kit || ui.sounds === false} onCheckedChange={(on) => { if (on) markGreeted(); else stopSample(); return set({ voiceKit: on ? kit.id : null }, on ? t('settings.voiceOn') : t('settings.voiceOff')).then(() => on && sample()); }} data-testid="voice-switch" /></Row> : null}
       </Panel>
     </Block>
   );

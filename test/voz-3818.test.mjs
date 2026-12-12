@@ -1,70 +1,18 @@
-// The voice that reads the home greeting: which voice of the device is picked, what is said, when (once per opening)
-// and the rhythm the home ball moves to.
+// The home greeting voice, window side: what is said, when (once per opening), the single switch in Ajustes, the one
+// retry, and that no voice of the device is used anywhere.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { VOICE_CHOICES, voiceChoice, voiceGender, pickVoice, spokenText, dayStamp, readToday, syllables, wordBeats, phraseBeats, SYLLABLE_MS } from '../src/shared/voice.mjs';
-import { DEFAULT_CONFIG } from '../src/platform/config-file.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spokenText, dayStamp, readToday, loudness, LEVEL_FPS } from '../src/shared/voice.mjs';
+import * as shared from '../src/shared/voice.mjs';
+import { DEFAULT_CONFIG, configFrom } from '../src/platform/config-file.mjs';
 import es from '../src/shared/locales/es.mjs';
 import en from '../src/shared/locales/en.mjs';
 
-const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
-const PC = [
-  { name: 'Microsoft Helena - Spanish (Spain)', lang: 'es-ES' },
-  { name: 'Microsoft Laura - Spanish (Spain)', lang: 'es-ES' },
-  { name: 'Microsoft Pablo - Spanish (Spain)', lang: 'es-ES' },
-  { name: 'Microsoft Sabina - Spanish (Mexico)', lang: 'es-MX' },
-  { name: 'Microsoft Zira - English (United States)', lang: 'en-US' },
-  { name: 'Microsoft George - English (United Kingdom)', lang: 'en-GB' }
-];
-
-test('the setting is female by default, male or no voice', () => {
-  assert.deepEqual([...VOICE_CHOICES], ['femenina', 'masculina', 'no']);
-  assert.equal(voiceChoice(undefined), 'femenina');
-  assert.equal(voiceChoice('masculina'), 'masculina');
-  assert.equal(voiceChoice('otra'), 'femenina');
-  assert.equal(DEFAULT_CONFIG.ui.voice, 'femenina');
-  for (const texts of [es, en]) for (const v of VOICE_CHOICES) assert.ok(texts[`settings.voice.${v}`], v);
-  assert.ok(es['settings.voice'] && en['settings.voiceHint']);
-});
-
-test('a voice is picked by language first, then natural, then gender, then accent', () => {
-  assert.equal(voiceGender('Microsoft Helena - Spanish (Spain)'), 'femenina');
-  assert.equal(voiceGender('Google UK English Male'), 'masculina');
-  assert.equal(voiceGender('es-es-x-eea-local'), null);
-  assert.equal(pickVoice(PC, { locale: 'es-ES', gender: 'femenina' }).name, 'Microsoft Helena - Spanish (Spain)');
-  assert.equal(pickVoice(PC, { locale: 'es', gender: 'masculina' }).name, 'Microsoft Pablo - Spanish (Spain)');
-  assert.equal(pickVoice(PC, { locale: 'en-US', gender: 'femenina' }).name, 'Microsoft Zira - English (United States)');
-  assert.equal(pickVoice(PC, { locale: 'en', gender: 'masculina' }).name, 'Microsoft George - English (United Kingdom)');
-  const natural = [...PC, { name: 'Microsoft Elvira Online (Natural) - Spanish (Spain)', lang: 'es-ES' }, { name: 'Microsoft Alvaro Online (Natural) - Spanish (Spain)', lang: 'es-ES' }];
-  assert.match(pickVoice(natural, { locale: 'es', gender: 'femenina' }).name, /Elvira/);
-  assert.match(pickVoice(natural, { locale: 'es', gender: 'masculina' }).name, /Alvaro/);
-  // the other gender is better than silence; another language never is
-  assert.equal(pickVoice([PC[4]], { locale: 'en', gender: 'masculina' }).name, PC[4].name);
-  assert.equal(pickVoice([PC[4]], { locale: 'es', gender: 'femenina' }), null);
-  assert.equal(pickVoice([], { locale: 'es' }), null);
-});
-
-test('the ball beats once per syllable, strongest on the first of each word', () => {
-  assert.equal(syllables('Buenos'), 2);
-  assert.equal(syllables('días'), 1, 'a vowel group counts once: close enough for a rhythm');
-  assert.equal(syllables('Encantado'), 4);
-  assert.equal(syllables('Dani'), 2);
-  assert.equal(syllables('12'), 1);
-  const w = wordBeats('Encantado');
-  assert.deepEqual(w.map((b) => b.at), [0, SYLLABLE_MS, 2 * SYLLABLE_MS, 3 * SYLLABLE_MS]);
-  assert.equal(w[0].strength, 1);
-  for (const b of w.slice(1)) assert.ok(b.strength >= 0.5 && b.strength < 1, String(b.strength));
-  const p = phraseBeats('Buenos días, Dani');
-  assert.equal(p.length, 5);
-  assert.deepEqual(p.map((b) => b.at), [...p.map((b) => b.at)].sort((a, b) => a - b), 'in order');
-  assert.ok(p[3].at - p[2].at > 300, 'a breath after the comma');
-  assert.deepEqual(phraseBeats(''), []);
-  const voice = read('src/ui/lib/voice.js');
-  assert.match(voice, /if \(e\.name !== 'word'\) return;/);
-  assert.match(voice, /if \(!words\) plan\(phraseBeats\(say\)\)/, 'a voice that reports no words is mimed from the text');
-  assert.match(voice, /const end = \(\) => \{ clear\(\);/, 'no beat outlives the voice');
-});
+const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const sources = (dir) => fs.readdirSync(path.join(ROOT, dir), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && /\.(jsx?|mjs)$/.test(e.name)).map((e) => path.join(e.parentPath ?? e.path, e.name));
 
 test('what is said has no quote marks, and it is said once per opening', () => {
   assert.equal(spokenText('Seguimos con «Web de la tienda»'), 'Seguimos con Web de la tienda');
@@ -78,17 +26,87 @@ test('what is said has no quote marks, and it is said once per opening', () => {
   assert.doesNotMatch(voice, /localStorage\.(get|set)Item\(KEY\b/);
 });
 
-test('the home reads the greeting on the PC window only, remembers it when the voice starts and hushes on leaving', () => {
+test('the ball follows the loudness of the clip: still in the pauses, full in the loud passages', () => {
+  const rate = 22050;
+  const samples = Float32Array.from({ length: rate }, (_, i) => (i < rate / 2 ? 0 : 0.5 * Math.sin(i / 7)));
+  const levels = loudness(samples, rate);
+  assert.equal(levels.length, LEVEL_FPS);
+  assert.equal(levels[5], 0);
+  assert.ok(levels[50] > 0.9);
+});
+
+test('the voices of the device and the gender choice are gone from the shared helpers', () => {
+  assert.deepEqual(Object.keys(shared).sort(), ['LEVEL_FPS', 'dayStamp', 'loudness', 'readToday', 'spokenText']);
+});
+
+test('no voice of the device is used anywhere in the window', () => {
+  for (const file of sources('src/ui')) {
+    const text = fs.readFileSync(file, 'utf8');
+    assert.doesNotMatch(text, /speechSynthesis|SpeechSynthesisUtterance|getVoices\(/, file);
+  }
+  const voice = read('src/ui/lib/voice.js');
+  for (const gone of ['pickVoice', 'voiceGender', 'canSpeak', 'readyTexts', 'mergeReady', 'wordBeats', 'phraseBeats', 'voiceChoice', 'VOICE_CHOICES', 'preferReady', 'gender']) {
+    for (const file of [...sources('src/ui'), ...sources('src/shared'), ...sources('src/engine')]) assert.ok(!new RegExp(`\\b${gone}\\b`).test(fs.readFileSync(file, 'utf8')), `${gone} in ${file}`);
+  }
+  assert.match(voice, /if \(!say \|\| langOf\(locale\) !== 'es'\) return false/, 'only Spanish');
+  assert.match(voice, /if \(!wav \|\| mine !== turn \|\| !current\(\)\) return false/, 'a clip that arrives late never sounds');
+  assert.match(voice, /ctx\.state !== 'running' \|\| mine !== turn \|\| !current\(\)\) return false/, 'nor one that was decoded late');
+  assert.match(voice, /const CLIP_WAIT = 12000/);
+  assert.match(voice, /export function hush\(\) \{ turn \+= 1; playing\?\.stop\(\); \}/);
+  assert.match(read('src/ui/lib/greeting.js'), /^(?![\s\S]*preferReady)/);
+});
+
+test('the home reads one greeting, on the PC window only, with the voice on, sounds on and a Spanish interface', () => {
   const chat = read('src/ui/views/chat.jsx');
-  assert.match(chat, /const speaking = useGreetingVoice\(title, home && !embedded && fullPc\(\), greeting\.others\)/);
-  assert.match(chat, /if \(!on \|\| choice === 'no' \|\| !canSpeak\(\) \|\| greeted\(\)\) return undefined/);
+  assert.match(chat, /const speaking = useGreetingVoice\(title, home && !embedded && fullPc\(\)\)/);
+  assert.match(chat, /s\.app\?\.config\?\.ui\?\.sounds !== false && Boolean\(s\.app\?\.config\?\.ui\?\.voiceKit\)\) && on && String\(locale\)\.startsWith\('es'\)/);
+  assert.match(chat, /if \(!enabled \|\| greeted\(\)\) return undefined/);
   assert.match(chat, /document\.visibilityState !== 'visible'/, 'never while Orb is out of view');
   assert.match(chat, /onStart: \(\) => \{ markGreeted\(\);/);
   assert.match(chat, /live = false; clearTimeout\(timer\); if \(asked\) hush\(\)/, 'a visit that never spoke does not cut what another one is saying');
-  assert.match(chat, /ui\?\.sounds === false \? 'no' : voiceChoice\(/, 'sounds off: the greeting stays silent too');
-  const voice = read('src/ui/lib/voice.js');
-  assert.match(voice, /if \(!voice\) return false/, 'no fitting voice: silence');
+  assert.match(chat, /current: \(\) => live && now\.current\.title === text/, 'a title that changed is not read');
+  assert.match(chat, /const VOICE_TRIES = 2;/, 'the first try and one more: a voice that cannot speak does not loop');
+  assert.match(chat, /tries >= VOICE_TRIES/);
+  assert.match(chat, /const pick = pickGreeting\(/, 'one greeting is drawn');
+  assert.doesNotMatch(chat, /DRAWS|greeting\.others|preferReady/);
+});
+
+test('Settings › Sound has one switch for the greeting voice, never on a phone or in a browser', () => {
   const settings = read('src/ui/views/settings/general.jsx');
-  assert.match(settings, /\{fullPc\(\) \? <Setting label=\{t\('settings\.voice'\)\}/);
-  assert.match(settings, /set\(\{ voice \}\)\.then\(\(\) => voice !== 'no' && sample\(voice\)\)/, 'choosing a voice lets you hear it');
+  assert.equal([...settings.matchAll(/data-testid="voice-/g)].length, 1);
+  assert.match(settings, /\{fullPc\(\) \? <Row label=\{t\('settings\.voice'\)\} hint=\{voiceHint\}>/);
+  assert.match(settings, /disabled=\{!kit \|\| ui\.sounds === false\}/, 'missing kit or sounds off: disabled');
+  assert.match(settings, /set\(\{ voiceKit: on \? kit\.id : null \}/, 'on stores the kit id, off clears it');
+  assert.match(settings, /const voiceOn = Boolean\(kit\) && ui\.voiceKit === kit\.id;/, 'a kit that changed is off again');
+  assert.match(settings, /\.then\(\(\) => on && sample\(\)\)/, 'turning it on says hello with it');
+  assert.match(settings, /settings\.voiceMissing/);
+  assert.match(settings, /settings\.voiceChanged/);
+  assert.match(settings, /english \? 'settings\.voiceHintEn' : 'settings\.voiceHint'/);
+  assert.match(settings, /if \(on\) markGreeted\(\); else stopSample\(\); return set\(\{ voiceKit/, 'the sample counts as the greeting of this opening before the setting changes');
+  assert.match(settings, /const stopSample = \(\) => \{ if \(sampling\.current\) \{ sampling\.current = false; hush\(\); \} \};/, 'only its own sample is cut');
+  assert.match(settings, /if \(!voiceOn \|\| ui\.sounds === false\) stopSample\(\)/, 'off, or sounds off: the sample stops');
+  assert.match(settings, /useEffect\(\(\) => stopSample, \[\]\)/, 'and when the card goes away');
+  assert.doesNotMatch(read('src/ui/lib/i18n.js'), /textsReady/);
+  assert.doesNotMatch(settings, /voice-select|voice-natural|VOICE_CHOICES/);
+});
+
+test('the texts of the switch are in both languages, and the old ones are gone', () => {
+  for (const texts of [es, en]) {
+    for (const k of ['voice', 'voiceHint', 'voiceHintEn', 'voiceMissing', 'voiceChanged', 'voiceOn', 'voiceOff']) assert.ok(texts[`settings.${k}`], k);
+    for (const k of Object.keys(texts)) assert.ok(!/^settings\.voice(Natural|\.)/.test(k), k);
+  }
+  assert.equal(es['settings.voice'], 'Voz del saludo');
+  assert.equal(en['settings.voice'], 'Greeting voice');
+  assert.match(en['settings.voiceHintEn'], /only speaks Spanish/);
+});
+
+test('the setting ui.voice is gone, and an old settings file that has it still loads', () => {
+  assert.ok(!('voice' in DEFAULT_CONFIG.ui));
+  assert.equal(DEFAULT_CONFIG.ui.voiceKit, null);
+  const old = configFrom({ version: 5, ui: { voice: 'masculina', voiceKit: 'a'.repeat(64), sounds: false, volume: 0.8 }, assistantName: 'Orbe' });
+  assert.equal(old.ui.voiceKit, 'a'.repeat(64), 'what is kept is kept');
+  assert.equal(old.ui.sounds, false);
+  assert.equal(old.ui.volume, 0.8);
+  assert.ok(!('voice' in old.ui));
+  assert.equal(configFrom({}).ui.sounds, true);
 });

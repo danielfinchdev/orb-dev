@@ -104,7 +104,7 @@ if (import.meta.env.MODE !== 'android' && window.__TAURI_INTERNALS__ && !window.
     moreApps: () => engine('app.moreApps'),
     dictationEngines: () => engine('app.dictationEngines'),
     transcribe: (wav) => engine('dictation.transcribe', { wav }),
-    // The natural voice of the home greeting (src/engine/host/voice.mjs).
+    // The voice of the home greeting (src/engine/host/voice.mjs).
     voiceEngine: () => engine('app.voiceEngine'),
     voiceGreeting: (ask) => engine('voice.greeting', ask ?? {}),
     // New versions (src-tauri/src/updater.rs); the state also comes as the 'app:update' event.

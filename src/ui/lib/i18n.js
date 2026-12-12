@@ -45,7 +45,5 @@ export function useT() {
 // Outside components (dialogs, toasts): the current language at call time.
 export const t = (key, vars) => { const lang = uiLanguage(getState()); ensure(lang); return createT(lang)(key, vars); };
 export const useLocale = () => localeOf(useStore(uiLanguage));
-// Whether the texts of the current language have arrived (until then t gives the Spanish ones).
-export const textsReady = () => hasLocale(uiLanguage(getState()));
 // Outside components: the locale for dates and numbers at call time.
 export const currentLocale = () => localeOf(uiLanguage(getState()));

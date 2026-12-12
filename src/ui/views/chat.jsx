@@ -39,10 +39,9 @@ import { AttachIcon, AttachedFiles } from '@/components/conversation/attach-chip
 import { StoppedCard } from '@/components/conversation/stopped-card.jsx';
 import { canCapture, captureFrame } from '@/lib/window-capture.js';
 import { approveTask, rejectTask } from '@/components/task-approval.jsx';
-import { pickGreeting, suggestionsFor, greetingFor, greetingTitle, preferReady } from '@/lib/greeting.js';
+import { pickGreeting, suggestionsFor, greetingFor, greetingTitle } from '@/lib/greeting.js';
 import { OrbBall } from '@/components/orb-ball.jsx';
-import { speak, hush, canSpeak, greeted, markGreeted, readyTexts } from '@/lib/voice.js';
-import { voiceChoice } from '../../shared/voice.mjs';
+import { speak, hush, greeted, markGreeted } from '@/lib/voice.js';
 import { LiveActivity, QuestionCard } from '@/components/chat-live.jsx';
 import { AccountActions } from '@/components/account-notice.jsx';
 import { BrainPicker, BrainChip, ReasoningMenu, UsageBubble, useCatalog, useUsageBubble, favoriteLabel, modelLabel, AUTO } from '@/components/brain-picker.jsx';
@@ -55,7 +54,7 @@ import { WorkspacePills } from '@/components/workspace-pills.jsx';
 import { baseName, cn } from '@/lib/utils.js';
 import { DECISION, AGENT, PERMISSION, options } from '@/lib/labels.js';
 import { unlockCore } from '@/lib/core-access.js';
-import { useT, useLocale, t as say, currentLocale, textsReady } from '@/lib/i18n.js';
+import { useT, useLocale } from '@/lib/i18n.js';
 import { AutonomySwitch, globalMode } from '@/components/autonomy-switch.jsx';
 import { OrchestratorIcon } from '@/components/orchestrator-icon.jsx';
 import { keepSame } from '@/lib/memo.js';
@@ -73,23 +72,14 @@ import { ConversationTrail, useTrailScroll } from '@/components/conversation/tra
 // a different greeting each time the chat opens (lib/greeting.js); the last one is remembered so it does not repeat.
 // one that names the project («Seguimos con «orb-bots»») follows the project chosen for the new chat afterwards:
 // it names the new one, or gives way to one without a project (picked at the same time) after «Sin proyecto».
-// Where the greeting is read aloud by the natural voice, a dozen are drawn and the first it already has a clip for is
-// kept (lib/greeting.js › preferReady). The others are told to the engine: it answers which of them have a clip, which
-// is how the window learns of the ones made since the last visit, and gets one more ready for another day.
-const DRAWS = 12;
 function useGreeting(project) {
   const [g] = useState(() => {
     const { app, tasks, projects } = getState();
     let last = {}; try { last = JSON.parse(localStorage.getItem('orb.greet') || '{}'); } catch { /* none */ }
     const ask = { tasks, first: !tasks.length && !projects.length, serious: plainSkin(app.config.ui?.skin), last: last.key };
-    const who = { t: say, locale: currentLocale(), userName: app.config.userName?.trim() || '', name: app.config.assistantName };
-    // only where the greeting is read aloud, and once the texts of the language are here (a title in the wrong
-    // language would be made into a clip nobody hears)
-    const voice = fullPc() && textsReady() && app.config.ui?.sounds !== false ? voiceChoice(app.config.ui?.voice) : 'no';
-    const drawn = Array.from({ length: voice === 'no' ? 1 : DRAWS }, () => pickGreeting({ ...ask, project: app.activeProject?.name ?? null })).map((p) => ({ ...p, title: greetingTitle(p, who) }));
-    const { title, ...pick } = preferReady(drawn, voice === 'no' ? [] : readyTexts(who.locale, voice));
+    const pick = pickGreeting({ ...ask, project: app.activeProject?.name ?? null });
     try { localStorage.setItem('orb.greet', JSON.stringify({ key: pick.key })); } catch { /* storage unavailable */ }
-    return { ...pick, plain: pick.key === 'greet.project' ? pickGreeting({ ...ask, project: null }) : null, others: [...new Set(drawn.map((d) => d.title))].filter((x) => x !== title) };
+    return { ...pick, plain: pick.key === 'greet.project' ? pickGreeting({ ...ask, project: null }) : null };
   });
   return greetingFor(g, project);
 }
@@ -370,29 +360,32 @@ function useHomeTitle(greeting, userName, name) {
 }
 
 // The greeting is read aloud each time Orb is opened, the first time its home shows (Settings › Appearance › Sound): in
-// the PC window, with the home in view. Leaving the home hushes it. A webview that will not speak before the person has
-// touched the page gets one more try at their first key or click, while the greeting is still fresh. Returns whether it
-// is speaking; the ball follows the voice by itself (lib/voice.js › onVoiceBeat). next: the other greetings drawn for
-// this visit, for the natural voice to get ready.
+// the PC window, with the home in view, with sounds on, the greeting voice turned on (ui.voiceKit) and the interface
+// in Spanish, the only language it speaks. Leaving the home hushes it. A webview that will not speak before the person
+// has touched the page gets one more try, at the first touch while the greeting is still fresh; there are never more
+// than two tries, so a voice that cannot speak does not keep asking. Returns whether it is speaking; the ball follows
+// the voice by itself (lib/voice.js › onVoiceBeat).
 const VOICE_DELAY = 700;
 const VOICE_FRESH = 20000;
-function useGreetingVoice(title, on, next) {
+const VOICE_TRIES = 2;
+function useGreetingVoice(title, on) {
   const [speaking, setSpeaking] = useState(false);
   const locale = useLocale();
   // «Sonidos» off silences the voice too: it is Orb's own switch for everything it plays
-  const choice = useStore((s) => (s.app?.config?.ui?.sounds === false ? 'no' : voiceChoice(s.app?.config?.ui?.voice)));
+  const enabled = useStore((s) => s.app?.config?.ui?.sounds !== false && Boolean(s.app?.config?.ui?.voiceKit)) && on && String(locale).startsWith('es');
   const volume = useStore((s) => s.app?.config?.ui?.volume ?? 0.5);
-  const now = useRef(null); now.current = { title, locale, volume, next };
+  const now = useRef(null); now.current = { title, locale, volume };
   useEffect(() => {
-    if (!on || choice === 'no' || !canSpeak() || greeted()) return undefined;
+    if (!enabled || greeted()) return undefined;
     let live = true;
     let asked = false;
+    let tries = 0;
     const since = Date.now();
     const start = () => {
-      if (!live || asked || document.visibilityState !== 'visible' || greeted()) return;
-      asked = true;
-      const { title: text, locale: lang, volume: v, next: others } = now.current;
-      speak(text, { locale: lang, gender: choice, volume: Math.min(1, v + 0.3), next: others ?? [], onStart: () => { markGreeted(); if (live) setSpeaking(true); }, onEnd: () => { if (live) setSpeaking(false); } })
+      if (!live || asked || tries >= VOICE_TRIES || document.visibilityState !== 'visible' || greeted()) return;
+      asked = true; tries += 1;
+      const { title: text, locale: lang, volume: v } = now.current;
+      speak(text, { locale: lang, volume: Math.min(1, v + 0.3), current: () => live && now.current.title === text, onStart: () => { markGreeted(); if (live) setSpeaking(true); }, onEnd: () => { if (live) setSpeaking(false); } })
         .then((ok) => { if (!ok) asked = false; });
     };
     const touched = () => { if (Date.now() - since < VOICE_FRESH) start(); };
@@ -407,7 +400,7 @@ function useGreetingVoice(title, on, next) {
       window.removeEventListener('pointerdown', touched, { capture: true });
       window.removeEventListener('keydown', touched, { capture: true });
     };
-  }, [on, choice]);
+  }, [enabled]);
   return speaking;
 }
 
@@ -708,7 +701,7 @@ export function ChatView({ route, onConversation, project: inProject }) {
   const centred = home && wide && !embedded && !(terminal && fullPc());
   const firstTime = noTasks && !projects.length;
   const title = useHomeTitle(greeting, userName, name);
-  const speaking = useGreetingVoice(title, home && !embedded && fullPc(), greeting.others);
+  const speaking = useGreetingVoice(title, home && !embedded && fullPc());
   const hint = firstTime ? <p className="text-faint-foreground max-w-[520px] text-center text-xs" data-testid="chat-hint">{t('chat.heroHint', { name })}</p> : null;
   const brainName = modelLabel(catalog, brain.agent, brain.model);
   const waitingTask = useStore((s) => (id != null ? s.tasks.find((x) => x.conversation_id === id && needsApproval(x)) : undefined));

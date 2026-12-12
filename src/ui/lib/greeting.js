@@ -68,16 +68,6 @@ export function greetingTitle(greeting, { t, locale, userName, name }) {
   return titleText(userName ? t(greeting.key, { ...greeting, user: userName, name, day }) : hello, hello);
 }
 
-// The natural voice can only say the greetings it already has a clip for (lib/voice.js › readyTexts), so the home draws
-// a few and keeps the first it can say. What must be said is never traded for it: the first visit and a task waiting
-// for approval stay, read by a voice of the device. candidates: [{ key, title }], chance's own choice first.
-const MUST_SAY = /^greet\.(first\d|approvals\.)/;
-export function preferReady(candidates, ready) {
-  const [first] = candidates;
-  if (!first || MUST_SAY.test(first.key) || !ready.length) return first ?? null;
-  return candidates.find((c) => !MUST_SAY.test(c.key) && ready.includes(c.title)) ?? first;
-}
-
 // the greeting picked when the chat opened, for the project chosen now: one naming a project names this one, or
 // gives way to `plain` (picked at the same time, without a project) when there is none.
 export function greetingFor(g, project) {
