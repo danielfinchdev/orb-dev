@@ -15,8 +15,10 @@ import { PRODUCT } from '../shared/product.mjs';
 // (the hooks folder is the null device, never a folder: %TEMP% is open to agents in «Auto».)
 const SAFE = ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${os.devNull}`];
 export const git = (cwd, ...args) => gitEnv(cwd, {}, ...args);
-export const gitEnv = (cwd, env, ...args) => {
-  const res = spawnSync('git', ['-C', cwd, ...SAFE, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: 120_000, env: cleanEnv(env) });
+export const gitEnv = (cwd, env, ...args) => gitInput(cwd, { env }, ...args);
+// input: text for the command's standard input.
+export const gitInput = (cwd, { env = {}, input, timeout = 120_000 } = {}, ...args) => {
+  const res = spawnSync('git', ['-C', cwd, ...SAFE, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout, input, env: cleanEnv(env) });
   return { status: res.status ?? -1, stdout: res.stdout ?? '', stderr: res.stderr || res.error?.message || '' };
 };
 // The same git off the event loop. Same answer shape; never throws. A call whose output goes over `max` is killed and says

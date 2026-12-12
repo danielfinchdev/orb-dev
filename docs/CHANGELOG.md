@@ -40,6 +40,7 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 
 ### Fixed
 
+- Orb could delete isolated copies still in use, with their uncommitted work, when it started with a new or empty database next to existing copies. It now asks each copy's own repository first, and keeps any copy that is still registered, may hold uncommitted changes or cannot be checked. A new task whose folder name is taken by such a copy works in a folder of its own.
 - The HTML page an agent shows in a chat was cut off with empty space under it, and cut in two when folded: its height was halved twice. It now reaches the message box and folds whole.
 - The pages an agent showed were lost when Orb locked or was started again, while the chat still said it showed them: they are kept with their chat and come back, with internet off.
 - Codex in a read-only chat could not read any file, and a command Orb refused was stored as if it had run; a refused command is now an error with its reason.

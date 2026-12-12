@@ -854,7 +854,13 @@ function respellPath(repo, now, want, done) {
 export function prepareWorkdir(task, project, worktrees, deps = []) {
   if (!isGitRepo(project.path)) return { workdir: project.path, cwd: project.path, branch: null, isGit: false, notes: [] };
   const branch = `${BRANCH_PREFIX}/${task.id}-${slug(task.title)}`;
-  const workdir = path.join(worktrees, `${slug(project.name)}-${task.id}`);
+  const named = path.join(worktrees, `${slug(project.name)}-${task.id}`);
+  const headOf = (dir) => git(dir, 'rev-parse', '--abbrev-ref', 'HEAD').stdout.trim();
+  // The folder this task already has, or a free one: with a new database the numbers start again, and the name may be
+  // taken by a copy of an earlier life that the startup sweep kept because it may hold work.
+  const own = Boolean(task.branch && task.workdir && path.dirname(path.resolve(task.workdir)).toLowerCase() === path.resolve(worktrees).toLowerCase());
+  let workdir = own ? task.workdir : named;
+  if (!own) for (let n = 2; fs.existsSync(workdir) && headOf(workdir) !== branch; n++) workdir = `${named}-${n}`;
   const notes = [];
   if (!fs.existsSync(workdir)) {
     fs.mkdirSync(worktrees, { recursive: true });
@@ -879,7 +885,7 @@ export function prepareWorkdir(task, project, worktrees, deps = []) {
     }
   } else {
     // A folder with the right name but another branch is somebody else's work: never reuse it.
-    const head = git(workdir, 'rev-parse', '--abbrev-ref', 'HEAD').stdout.trim();
+    const head = headOf(workdir);
     if (head !== branch) throw new Error(tr('msg.workspace.wrongBranch', { workdir, head: head || '?', branch }));
   }
   // A project that lives in a subfolder of a repo works in the same subfolder of its worktree.

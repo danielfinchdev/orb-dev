@@ -19,6 +19,7 @@ import { parallelLimits, taskTimeoutMinutes } from '../../domain/rules/rails.mjs
 import { label, mixin } from './common.mjs';
 import { SafetyPart } from './safety.mjs';
 import { FoldersPart } from './folders.mjs';
+import { inspectCopy } from './orphan-copies.mjs';
 import { LeftoversPart } from './leftovers.mjs';
 import { ReportsPart } from './reports.mjs';
 import { ReviewsPart } from './reviews.mjs';
@@ -99,8 +100,9 @@ export class Scheduler {
   }
 
   // isolated copies left over from a previous run (a task's process still held the folder open when Orb tried to
-  // remove it, or Orb was closed before joining). At startup, folders under core\copias\aisladas that no git worktree and
-  // no open task refers to any more are removed, and git forgets the worktrees it can no longer find.
+  // remove it, or Orb was closed before joining). At startup, folders under core\copias\aisladas that no open task
+  // refers to, no repository registers as a worktree and hold nothing uncommitted are removed (inspectCopy asks the copy
+  // itself: the database may be new while the copies are not), and git forgets the worktrees it can no longer find.
   pruneCopies() {
     let dirs = []; try { dirs = fs.readdirSync(ctx.paths.worktrees, { withFileTypes: true }); } catch { return; }
     const projects = this.board.projects();
@@ -113,22 +115,30 @@ export class Scheduler {
     const seen = new Map(); const repos = projects.filter((p) => mayHaveWorktrees(p.path, seen));
     const listed = new Set();
     for (const p of repos) { try { for (const line of git(p.path, 'worktree', 'list', '--porcelain').stdout.split('\n')) { const m = line.match(/^worktree\s+(.+)$/); if (m) listed.add(path.resolve(m[1].trim().replace(/\//g, path.sep)).toLowerCase()); } } catch { /* not a repo */ } }
+    // Copies Orb already decided to remove when their task ended (locked then) have their own step below.
+    const deferred = this.board.all("SELECT key, value FROM settings WHERE key LIKE 'orphan_copy:%'").map((row) => {
+      let info = null; try { info = JSON.parse(row.value); } catch { /* broken */ }
+      return { key: row.key, path: typeof info?.path === 'string' ? info.path : null };
+    });
+    const noted = new Set(deferred.filter((x) => x.path).map((x) => path.resolve(x.path).toLowerCase()));
     for (const d of dirs) {
       // The chats' worktrees live in core\copias\chats, outside this folder. A development build once put them in
       // aisladas\chats: that folder has its own records and cleanup, so it is skipped instead of swept as an orphan copy.
       if (!d.isDirectory() || d.name.toLowerCase() === 'chats') continue;
       const dir = path.join(ctx.paths.worktrees, d.name); const low = path.resolve(dir).toLowerCase();
-      if (keep.has(low) || listed.has(low)) continue;
+      if (keep.has(low) || listed.has(low) || noted.has(low)) continue;
+      const { orphan, reason } = inspectCopy(dir);
+      if (!orphan) { this.log(`copia sin tarea conservada: ${d.name} (${reason})`); continue; }
       try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); this.log(`copia huérfana borrada: ${d.name}`); } catch (error) { this.log(`copia huérfana ${d.name}: ${error.message}`); }
     }
     // Each repository forgets the worktrees it can no longer find.
     const roots = new Set();
     for (const p of repos) { let root = null; try { root = repoRoot(p.path); } catch { /* not a repo */ } if (root && !roots.has(root)) { roots.add(root); try { git(p.path, 'worktree', 'prune'); } catch { /* best effort */ } } }
     // Copies noted as orphans (locked when the task ended) are cleared once their folder is gone.
-    for (const row of this.board.all("SELECT key, value FROM settings WHERE key LIKE 'orphan_copy:%'")) {
-      let info = null; try { info = JSON.parse(row.value); } catch { /* broken */ }
-      if (!info?.path || !fs.existsSync(info.path)) { this.board.settingJson(row.key, null); continue; }
-      try { fs.rmSync(info.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); this.board.settingJson(row.key, null); this.log(`copia huérfana borrada (diferida): ${path.basename(info.path)}`); } catch { /* still locked: next start */ }
+    for (const row of deferred) {
+      // A path a task works in again is no longer the copy that was noted.
+      if (!row.path || !fs.existsSync(row.path) || keep.has(path.resolve(row.path).toLowerCase())) { this.board.settingJson(row.key, null); continue; }
+      try { fs.rmSync(row.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); this.board.settingJson(row.key, null); this.log(`copia huérfana borrada (diferida): ${path.basename(row.path)}`); } catch { /* still locked: next start */ }
     }
   }
 
