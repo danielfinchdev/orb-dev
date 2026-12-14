@@ -22,7 +22,7 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
   let expired = false; // the provider refused the refresh token: everything was wiped, the user has to sign in again
   let lastError = null;
   let offline = false;
-  let refreshing = null;
+  let refreshing = null; // { promise, rotated }: the refresh in flight and the token the provider gave it
   let unsaved = null; // { token, gen }: a rotated refresh token the vault could not take (locked meanwhile); memory only
   let metaCache = null; // { issuer, meta, at }
   // Bumped whenever the session changes under a request in flight (sign-in start, sign-out, cancel, lock): a late answer
@@ -174,25 +174,27 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
     return publish();
   }
 
-  async function doRefresh() {
+  async function doRefresh(flight) {
     saveRotated();
     const m = vault();
     const old = m && (unsaved?.token ?? m.get(K.refresh));
     const bound = m && old ? boundTo(m) : null;
     if (!old || !bound) return; // no session, or one that belongs to another provider: nobody is contacted
     const { issuer, clientId } = bound;
+    const sub = profileOf(m)?.sub; // read now: the vault may be closed by the time the answer comes
     const gen = generation;
     const stale = () => gen !== generation;
     try {
       const meta = await metaFor(issuer);
       const tokens = await refresh(meta, { clientId, refreshToken: old, fetch });
+      if (typeof tokens.refresh_token === 'string') flight.rotated = tokens.refresh_token;
       if (stale()) return;
       // Before anything else can fail or the vault can lock: with the old one spent, losing this one ends the session.
       if (typeof tokens.refresh_token === 'string') { unsaved = { token: tokens.refresh_token, gen }; saveRotated(); }
       let claims = null;
       if (typeof tokens.id_token === 'string') {
         claims = await validateIdToken(tokens.id_token, { issuer: meta.issuer, clientId, getKey: createJwksGetter(meta, { fetch, now }), now: now(), skipNonce: true });
-        if (String(claims.sub) !== profileOf(m)?.sub) throw new OidcError('invalid_grant', 'Different account');
+        if (String(claims.sub) !== sub) throw new OidcError('invalid_grant', 'Different account');
       }
       if (stale()) return;
       const cur = vault();
@@ -218,8 +220,12 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
 
   async function refreshNow() {
     if (!configured() || !vault() || flow) return status();
-    if (!refreshing) { const p = doRefresh().catch(() => {}).finally(() => { if (refreshing === p) refreshing = null; }); refreshing = p; }
-    await refreshing;
+    if (!refreshing) {
+      const flight = { rotated: null, promise: null };
+      flight.promise = doRefresh(flight).catch(() => {}).finally(() => { if (refreshing === flight) refreshing = null; });
+      refreshing = flight;
+    }
+    await refreshing.promise;
     return publish();
   }
 
@@ -227,12 +233,7 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
   function unlocked() { saveRotated(); return publish(); }
 
   async function logout() {
-    // A refresh in flight may be rotating the token: it is let finish first, so the one revoked below is the live one.
-    if (refreshing) {
-      let timer;
-      await Promise.race([refreshing, new Promise((resolve) => { timer = setTimeout(resolve, logoutWaitMs); })]);
-      clearTimeout(timer);
-    }
+    const flight = refreshing;
     const rotated = unsaved?.gen === generation ? unsaved.token : null;
     bump();
     const gen = generation;
@@ -251,10 +252,21 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
     lastError = null; offline = false; expired = false;
     publish();
     if (issuer && clientId && (token || idToken)) {
+      const revokeAt = async (meta, spent) => { try { await revoke(meta, { clientId, token: spent, fetch, timeoutMs: LOGOUT_TIMEOUT_MS }); } catch { /* the provider may be offline */ } };
       try {
+        // This PC is already signed out. A refresh in flight may be rotating the token, and the one to revoke is the live
+        // one: it is given a moment, and if its answer comes later still, that token is revoked then.
+        if (flight) {
+          let timer; let late = false;
+          const ended = flight.promise.then(async () => { if (late && flight.rotated && !superseded()) { try { await revokeAt(await metaFor(issuer), flight.rotated); } catch { /* offline */ } } });
+          await Promise.race([flight.promise, new Promise((resolve) => { timer = setTimeout(() => { late = true; resolve(); }, logoutWaitMs); })]);
+          clearTimeout(timer);
+          ended.catch(() => {});
+          token = flight.rotated ?? token;
+        }
         const meta = await metaFor(issuer, LOGOUT_TIMEOUT_MS);
         if (superseded()) return status();
-        if (token) { try { await revoke(meta, { clientId, token, fetch, timeoutMs: LOGOUT_TIMEOUT_MS }); } catch { /* the provider may be offline */ } }
+        if (token) await revokeAt(meta, token);
         const end = endSessionUrl(meta, { clientId, idTokenHint: idToken });
         if (end && !superseded()) { try { await openUrl(end); } catch { /* best effort */ } }
       } catch { /* offline: local sign-out is what counts */ }

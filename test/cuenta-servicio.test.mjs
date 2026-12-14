@@ -19,7 +19,7 @@ import { Scheduler } from '../src/engine/scheduler/index.mjs';
 
 const PASS = 'una frase larga de prueba';
 
-async function setup(t, { vaultOf = (m) => m, mode = null, configured = true, busyPorts = 0, tick = 0, wrapFetch = null } = {}) {
+async function setup(t, { logoutWaitMs, vaultOf = (m) => m, mode = null, configured = true, busyPorts = 0, tick = 0, wrapFetch = null } = {}) {
   const fake = await startFakeOidc({ mode });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-cuenta-'));
   const master = new Master(dir, { secret: crypto.randomBytes(32) });
@@ -48,7 +48,7 @@ async function setup(t, { vaultOf = (m) => m, mode = null, configured = true, bu
   const account = createAccount({
     master: () => vaultOf(master), config: () => (configured ? cfg : {}), openUrl, now: () => Date.now() + clock.offset,
     ...(wrapFetch ? { fetch: wrapFetch } : {}),
-    emit: (event, payload) => events.push({ event, payload }), log: (line) => logs.push(String(line)), loopbackTimeoutMs: 5000, sleep
+    emit: (event, payload) => events.push({ event, payload }), log: (line) => logs.push(String(line)), loopbackTimeoutMs: 5000, logoutWaitMs, sleep
   });
   t.after(async () => { account.cancel(); await fake.close().catch(() => {}); master.close(); await release?.(); fs.rmSync(dir, { recursive: true, force: true }); });
   return { fake, master, account, logs, events, opened, cfg, ports, sleeps, sleep, clock, openUrl };
@@ -615,7 +615,9 @@ test('cuenta: si falla la validación tras rotar, el token nuevo ya está guarda
 
 test('cuenta: una bóveda cerrada durante un refresco no pierde el token rotado; al abrirla se guarda y se avisa', async (t) => {
   let open = true;
-  const s = await setup(t, { vaultOf: (m) => (open ? m : null) });
+  // A closed vault refuses every read, also through a reference taken before it closed.
+  const refuse = new Set(['get', 'set', 'ids']);
+  const s = await setup(t, { vaultOf: (m) => new Proxy(m, { get: (o, k) => (k === 'unlocked' ? () => open : refuse.has(k) && !open ? () => { throw new Error('locked'); } : typeof o[k] === 'function' ? o[k].bind(o) : o[k]) }) });
   await signIn(s);
   const old = s.master.get('account.refresh');
   const hold = holdRefresh(s.fake, 'after');
@@ -629,6 +631,7 @@ test('cuenta: una bóveda cerrada durante un refresco no pierde el token rotado;
   assert.equal(s.events.at(-1).payload.state, 'signed-in', 'the card is told');
   const now = s.master.get('account.refresh');
   assert.ok(now !== old && s.fake.refreshTokens.includes(now));
+  assert.equal((await s.account.refreshNow()).state, 'signed-in');
 });
 
 test('cuenta: salir durante un refresco revoca el token que queda vivo', async (t) => {
@@ -638,8 +641,22 @@ test('cuenta: salir durante un refresco revoca el token que queda vivo', async (
   const pending = s.account.refreshNow();
   await hold.arrived;
   const out = s.account.logout();
+  assert.deepEqual(keys(s), [], 'signed out here at once, before the provider answers');
   await tick(); hold.release();
   await pending; await out;
   assert.deepEqual(s.fake.refreshTokens, [], 'no token is left alive at the provider');
+  assert.deepEqual(keys(s), []);
+});
+
+test('cuenta: un refresco que contesta después de salir también queda revocado', async (t) => {
+  const s = await setup(t, { logoutWaitMs: 20 });
+  await signIn(s);
+  const hold = holdRefresh(s.fake, 'after');
+  const pending = s.account.refreshNow();
+  await hold.arrived;
+  await s.account.logout();
+  assert.equal(s.fake.refreshTokens.length, 1, 'the late token is still alive');
+  hold.release(); await pending;
+  await waitFor(() => s.fake.refreshTokens.length === 0);
   assert.deepEqual(keys(s), []);
 });

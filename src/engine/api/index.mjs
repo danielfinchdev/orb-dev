@@ -500,8 +500,9 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     ...data.methods,
     ...uninstall.methods,
     // Orb locked (or a new password): the grants go, and so does whatever waits for a secret or runs with one.
+    // One step failing never stops the others.
     // under the lock screen the user's terminals take nothing and show nothing (user-terminal.mjs).
-    ...masterMethods({ ...shared, onUnlocked: () => { restorePages(); orbAccount.account.unlocked(); onUnlocked(); }, onLock: (why) => { secrets.wipe(); prTools.wipe(); copyProposals.wipe(); htmlPages.wipe(); for (const step of [onLocked, orbAccount.account.cancel]) { try { step(); } catch (error) { log(`bloqueo: ${error.message}`); } } return grants.revokeAll(why); }, onScreen: (v) => { const atStart = !screenKnown; screenKnown = true; terminals.setLocked(v); if (v) screenWasUp = true; else if (screenWasUp || (atStart && ctx.master?.unlocked())) { screenWasUp = false; restorePages(); } } }),
+    ...masterMethods({ ...shared, onUnlocked: () => { restorePages(); orbAccount.account.unlocked(); onUnlocked(); }, onLock: (why) => { for (const step of [() => secrets.wipe(), () => prTools.wipe(), () => copyProposals.wipe(), () => htmlPages.wipe(), onLocked, orbAccount.account.cancel]) { try { step(); } catch (error) { log(`bloqueo: ${error.message}`); } } return grants.revokeAll(why); }, onScreen: (v) => { const atStart = !screenKnown; screenKnown = true; terminals.setLocked(v); if (v) screenWasUp = true; else if (screenWasUp || (atStart && ctx.master?.unlocked())) { screenWasUp = false; restorePages(); } } }),
     // the private card of a secret an agent asked for (this PC only; saving or using a saved one asks for
     // the master password: permissions.mjs › needsUnlock).
     'secrets.pending': () => secrets.pending(),
