@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process';
 import { ADAPTERS, quickRun } from '../../agents/index.mjs';
 import { IS_WIN, cleanEnv, inPath, killTree } from '../../platform/proc.mjs';
 import { checkDevTools, toolVersion } from '../../platform/dev-tools.mjs';
-import { EXTRA_ITEMS, PROBES, WINGET_IDS, wingetInstall, wingetUpgrade, playwrightInstalled, vswhere, hasAndroidStudio, parseUpgrades, suggestionsFor } from './tool-catalog.mjs';
+import { EXTRA_ITEMS, PROBES, wingetInstall, wingetUpgrade, playwrightInstalled, vswhere, hasAndroidStudio, parseUpgrades, suggestionsFor } from './tool-catalog.mjs';
 
 // id → what it is, how to check it and the official way to install it.
 const ITEMS = [

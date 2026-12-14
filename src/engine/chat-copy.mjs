@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { ctx, tr } from '../platform/context.mjs';
+import { tr } from '../platform/context.mjs';
 import { gitAsync, gitBufferAsync, repoRootAsync, isGitRepoAsync, ORB_GIT, REF_PREFIX } from '../platform/git.mjs';
 import { fullSnapshot, undoCheckpointAsync, changedBetweenAsync, integrateIntoAsync, RAW_GIT } from '../domain/tasks/checkpoints.mjs';
 import { turnPairs, forgetPhotos, retirePhotos, restorePhotos, photoMarks, dirtyFiles, startDirtyOf } from '../domain/conversations/turns.mjs';

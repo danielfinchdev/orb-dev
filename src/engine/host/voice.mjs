@@ -15,7 +15,6 @@ import { spokenText } from '../../shared/voice.mjs';
 import { kitDirs } from '../../shared/voice-kit.mjs';
 import { speechWav, MAX_SPEECH_BYTES } from '../../shared/wav.mjs';
 
-const kind = (file, fn) => { try { return fs.lstatSync(file)[fn](); } catch { return false; } };
 const isFile = (file) => { try { return fs.statSync(file).isFile(); } catch { return false; } };
 const isDir = (file) => { try { return fs.statSync(file).isDirectory(); } catch { return false; } };
 

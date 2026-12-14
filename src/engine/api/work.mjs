@@ -1,7 +1,6 @@
 // Window actions of models, tasks, direct sessions and schedules.
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
 import { ctx, tr } from '../../platform/context.mjs';
 import { AGENT_IDS } from '../../platform/config-file.mjs';
 import { accountsOf, accountLabel, requireBrainAccount } from '../../domain/usage/accounts.mjs';
