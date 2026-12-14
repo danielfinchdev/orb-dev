@@ -116,10 +116,10 @@ test('8C-a: a form dialog keeps its header and footer in view and scrolls only i
 });
 
 test('8C-a: the notices stay clear of the whiteboard bar and of the controls of an open dialog', () => {
-  const main = read('src/ui/main.jsx');
+  const main = read('src/ui/lib/notice-place.js');
   assert.match(main, /whiteboard-status"\], \.zoom-actions/);
   assert.match(main, /\[data-slot="dialog-content"\]/);
-  assert.match(main, /const dialog = \[\.\.\.document\.querySelectorAll\('\[data-slot="dialog-content"\]'\)\]/);
+  assert.match(main, /const dialog = all\('\[data-slot="dialog-content"\]'\)\.pop\(\)/);
   // the old guarantees: only a watched box or panel coming or going costs a measure, and gone nodes are let go
   assert.match(main, /if \(!el\.isConnected\) \{ resizes\.unobserve\(el\); seen\.delete\(el\); \}/);
   assert.match(main, /const touches = \(nodes\)/);
