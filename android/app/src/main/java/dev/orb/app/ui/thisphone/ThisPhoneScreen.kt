@@ -65,6 +65,8 @@ import dev.orb.app.ui.theme.ThemePrefs
 @Composable
 fun ThisPhoneScreen(
     vm: ThisPhoneViewModel, theme: ThemePrefs, onBack: () -> Unit, onLinkTest: () -> Unit, onUnlinked: () -> Unit, modifier: Modifier = Modifier,
+    /** The optional Orb account; null hides its card entirely. */
+    account: dev.orb.app.account.AccountService? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val look by theme.settings.collectAsStateWithLifecycle()
@@ -130,6 +132,12 @@ fun ThisPhoneScreen(
 
                 Group(ThisPhoneTexts.SECTION_LOOK)
                 Padded { AppearanceCard(look, theme::setPalette, theme::setDark) }
+
+                if (account != null) {
+                    Group(dev.orb.app.ui.settings.AccountTexts.SECTION)
+                    Padded { dev.orb.app.ui.settings.AccountCard(account) }
+                    OrbNote(dev.orb.app.ui.settings.AccountTexts.NOTE, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                }
 
                 Group(ThisPhoneTexts.SECTION_SECURITY)
                 Padded {

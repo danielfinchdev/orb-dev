@@ -1,5 +1,10 @@
 {
  "methods": {
+  "account.cancel": "pc",
+  "account.login": "pc",
+  "account.logout": "pc",
+  "account.refresh": "pc",
+  "account.status": "pc",
   "accounts.add": "pc",
   "accounts.clearCooldown": "pc",
   "accounts.identityFound": "pc",
@@ -606,6 +611,7 @@
   "version"
  ],
  "events": [
+  "account",
   "agentBrowser:closeTask",
   "agents:install",
   "agents:login",

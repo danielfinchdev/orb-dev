@@ -513,6 +513,7 @@ private fun OrbNav(container: AppContainer, start: Any, nav: androidx.navigation
             ThisPhoneScreen(
                 vm, container.themePrefs, onBack = { nav.popBackStack() }, onLinkTest = { nav.navigate(LinkTest) },
                 onUnlinked = { nav.navigate(Welcome) { popUpTo(0) { inclusive = true } } },
+                account = container.account,
             )
         }
         composable<ShareRoute>(

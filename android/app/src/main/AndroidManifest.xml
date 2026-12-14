@@ -23,6 +23,15 @@
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
+        <!-- The Orb account opens its sign-in in a Custom Tab: which browsers offer them, and which one is the default. -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
     </queries>
 
     <!-- No backups: this phone's keys must not travel to another phone (they would not open there anyway).
@@ -53,6 +62,13 @@
             </intent-filter>
 
             <!-- «Compartir con Orb»: text, links, pictures and the files the PC reads. */* is not offered: the sheet would list Orb for everything. -->
+            <!-- The Orb account sign-in comes back here as a verified App Link; the path is exact on purpose. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="meet-orb.app" android:path="/app/orb/callback" />
+            </intent-filter>
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

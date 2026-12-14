@@ -28,6 +28,8 @@ export const STATE_KEYS = Object.freeze({
     'agent_updates',
     // assistant notices sent in the last hour (src/domain/notes/assistant-notify.mjs)
     'assistant_notify_log',
+    // the optional Orb account's provider (src/domain/account/config.mjs)
+    'account.issuer', 'account.clientId',
   ]),
   prefixes: Object.freeze({
     // a device's (the morning summary card shown today)
