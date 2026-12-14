@@ -226,10 +226,10 @@ test('9C-b: the foot of the navigation starts 18 px in, like the mock-up (8 + 10
 });
 
 test('9C-b: a notice beside a dialog is placed by its real height and falls back to the window corner', () => {
-  const main = fs.readFileSync(path.join(ROOT, 'src', 'ui', 'main.jsx'), 'utf8');
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'ui', 'lib', 'notice-place.js'), 'utf8');
   assert.match(main, /\[data-sonner-toast\], \$\{BOARD_BAR\}/);
   assert.match(main, /\.height \?\? TOAST_H/);
-  assert.match(main, /else next = \{ bottom: 4, right: 4 \};/);
+  assert.match(main, /bottom: 4, right: 4 \};/);
   assert.doesNotMatch(main, /dialog-footer/);
 });
 

@@ -37,9 +37,9 @@ test('los avisos flotantes usan los tokens de .pop y no pisan la barra de filtro
   assert.match(block, /font-size: 13px/);
   const main = read('src/ui/main.jsx');
   assert.match(main, /position=\{phone \? 'top-center' : 'bottom-right'\}/);
-  // the PC offset is measured from what is on screen (over the text box, left of an open side panel)
+  // the PC offset is measured from what is on screen (lib/notice-place.js; its geometry: avisos-esquina-3819.test.mjs)
   assert.match(main, /offset=\{phone \? 72 : insets\}/);
-  assert.match(main, /function useToastInsets\(\)/);
+  assert.match(main, /useNoticePlace\(\)/);
   assert.match(main, /visibleToasts=\{1\}/);
   assert.match(main, /orb-toast/);
   assert.doesNotMatch(main, /<Toaster[^>]*richColors/);

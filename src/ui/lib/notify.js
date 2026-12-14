@@ -61,7 +61,7 @@ export function notify(n, { toast: asToast = true, ms, always = false, record = 
   return { show: true, id: entry.id };
 }
 
-// A dialog that leaves no room around it holds the tall notices back (main.jsx › useToastInsets says when): they are in the
+// A dialog that leaves no room around it holds the tall notices back (lib/notice-place.js says when): they are in the
 // bell meanwhile, and the latest one shows when the dialog closes (unless a newer notice has shown since).
 let held = false;
 let waiting = null;

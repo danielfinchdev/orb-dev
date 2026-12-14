@@ -9,7 +9,7 @@ import './lib/scroll-hint.js';
 if (import.meta.env.MODE === 'android') (await import('./lib/glass.js')).enableGlass();
 import { StrictMode, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { notify, notifyError, notifyOk, holdNotices, Toaster } from '@/lib/notify.js';
+import { notify, notifyError, notifyOk, Toaster } from '@/lib/notify.js';
 import { Menu, Smartphone, ScanLine, Link2, RotateCw, RefreshCw, FolderOpen, Folder, Database, TriangleAlert, Download, KeyRound, ArrowLeft, WifiOff, Search, ClipboardCheck, FolderGit2, CalendarSync, Presentation } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
 import { BusyLabel, Field, Input, Textarea, Spinner } from '@/components/ui/basic.jsx';
@@ -24,6 +24,7 @@ import { Companion } from '@/components/companion.jsx';
 import { UpdateCard, useUpdate, updateActions } from '@/components/update-card.jsx';
 import { migrationView } from '@/lib/migration.js';
 import { Notices } from '@/components/notices.jsx';
+import { useNoticePlace } from '@/lib/notice-place.js';
 import { ActionShortcuts } from '@/components/project-tools.jsx';
 import { CommandPalette } from '@/components/command-palette.jsx';
 import { SelectionToChat } from '@/components/conversation/selection-to-chat.jsx';
@@ -776,89 +777,21 @@ function AppLink() {
   );
 }
 
-// Where the notices sit on the PC, worked out from what is on screen: bottom right of the content column (left of an open side
-// panel) and, when a text box is there, over it and the row above it («Compactar»), never over its send button.
-// Without a box they sit in the page's bottom padding, which a list leaves free once it is scrolled to its end.
-// Over the whiteboard they clear its status bar and zoom controls; with a dialog open they stay outside its box (beside it,
-// under it or above it, wherever the notice's real height fits) and only as a last resort sit in the window's corner.
-const TOAST_GAP = 24;
-const TOAST_W = 356;
-const TOAST_H = 56;
-// a notice with a title, a description and a button
-const TOAST_TALL = 140;
-function useToastInsets() {
-  const [ins, setIns] = useState({ bottom: TOAST_GAP, right: TOAST_GAP });
-  useEffect(() => {
-    // a phone keeps its notices at the top: nothing to measure there
-    if (phoneLayout()) return undefined;
-    let frame = 0;
-    const seen = new Set();
-    const resizes = new ResizeObserver(() => schedule());
-    const BOARD_BAR = '[data-testid="whiteboard-status"], .zoom-actions, .layer-ui__wrapper__footer-left';
-    // the notice itself is watched too: a long text makes it taller than the guess, and the gap beside a dialog depends on it
-    const WATCHED = `.composer-dock, [data-testid="chat-panel"], [data-slot="dialog-content"], [data-sonner-toast], ${BOARD_BAR}`;
-    const measure = () => {
-      frame = 0;
-      // a box or panel that left the page is let go, or the observer would keep its whole view alive
-      for (const el of seen) if (!el.isConnected) { resizes.unobserve(el); seen.delete(el); }
-      // boxes and panels come and go with the views: watch each as it appears, and its size from then on
-      for (const el of document.querySelectorAll(WATCHED)) if (!seen.has(el)) { seen.add(el); resizes.observe(el); }
-      const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? r : null; };
-      // with two conversations side by side the one nearest the right edge is where the notice lands
-      const docks = [...document.querySelectorAll('.composer-dock')].map(shown).filter(Boolean).sort((a, b) => b.right - a.right);
-      const panel = [...document.querySelectorAll('[data-testid="chat-panel"][data-state="open"]')].map(shown).find(Boolean);
-      const bars = [...document.querySelectorAll(BOARD_BAR)].map(shown).filter(Boolean);
-      const barTop = bars.length ? Math.min(...bars.map((r) => r.top)) : null;
-      // the newest dialog is the last one in the page
-      const dialog = [...document.querySelectorAll('[data-slot="dialog-content"]')].map(shown).filter(Boolean).pop();
-      let next = {
-        bottom: docks[0] ? Math.max(TOAST_GAP, Math.round(innerHeight - docks[0].top + 8)) : barTop != null ? Math.max(TOAST_GAP, Math.round(innerHeight - barTop + 8)) : TOAST_GAP,
-        right: panel && panel.left < innerWidth ? Math.round(innerWidth - panel.left + TOAST_GAP) : TOAST_GAP
-      };
-      if (dialog) {
-        const below = innerHeight - dialog.bottom;
-        const edge = Math.max(TOAST_GAP, Math.round(innerWidth - dialog.right));
-        if (innerWidth - dialog.right >= TOAST_W + 2 * TOAST_GAP) next = { bottom: TOAST_GAP, right: TOAST_GAP };
-        else {
-          const toastH = [...document.querySelectorAll('[data-sonner-toast]')].map(shown).find(Boolean)?.height ?? TOAST_H;
-          if (below >= toastH + 8) next = { bottom: Math.max(4, Math.floor((below - toastH) / 2)), right: edge };
-          else if (dialog.top >= toastH + 8) next = { bottom: Math.round(innerHeight - dialog.top + 8), right: edge };
-          // nowhere outside the box: the window's corner, so the notice never sits inside the dialog's own area higher up
-          else next = { bottom: 4, right: 4 };
-        }
-      }
-      // no room for a tall notice at the right of the dialog, below it or above it: those wait until it closes
-      holdNotices(Boolean(dialog) && innerWidth - dialog.right < TOAST_W + 2 * TOAST_GAP && innerHeight - dialog.bottom < TOAST_TALL + 8 && dialog.top < TOAST_TALL + 8);
-      setIns((old) => (old.bottom === next.bottom && old.right === next.right ? old : next));
-    };
-    function schedule() { if (!frame) frame = requestAnimationFrame(measure); }
-    // Only a box or a panel coming or going moves the notices (their size is the ResizeObserver's): an agent writing its
-    // answer changes the page many times a second and must not cost a measure each time.
-    const touches = (nodes) => { for (const n of nodes) if (n.nodeType === 1 && (n.matches(WATCHED) || n.querySelector(WATCHED))) return true; return false; };
-    const mutations = new MutationObserver((list) => { if (list.some((m) => touches(m.addedNodes) || touches(m.removedNodes))) schedule(); });
-    mutations.observe(document.body, { childList: true, subtree: true });
-    addEventListener('resize', schedule);
-    schedule();
-    return () => { cancelAnimationFrame(frame); mutations.disconnect(); resizes.disconnect(); removeEventListener('resize', schedule); };
-  }, []);
-  return ins;
-}
-
 // the notifications follow the app's day / night (not the system's): more of them now that the notices pass by here.
 function ThemedToaster() {
-  const insets = useToastInsets();
+  const { width, ...insets } = useNoticePlace();
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
   useEffect(() => {
     const obs = new MutationObserver(() => setDark(document.documentElement.classList.contains('dark')));
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     return () => obs.disconnect();
   }, []);
-  // On the PC they sit at the bottom right (useToastInsets), clear of the top bar's and the filters' controls
+  // On the PC they sit at the bottom right (lib/notice-place.js), clear of the top bar's and the filters' controls
   // (the robot of the Orb theme keeps its own corner lower down); drawn as the mock-up's .pop (themes/pieces.css › .orb-toast),
   // the tone shown by its icon. One on screen at a time (the newest); the others are under the bell of the top bar.
   // On a phone they stay at the top, below the status bar as well (edge to edge, the page starts under it).
   const phone = phoneLayout();
-  return <Toaster position={phone ? 'top-center' : 'bottom-right'} offset={phone ? 72 : insets} mobileOffset={{ top: 'calc(env(safe-area-inset-top, 0px) + 64px)' }} visibleToasts={1} theme={dark ? 'dark' : 'light'} closeButton toastOptions={{ className: 'font-sans orb-toast' }} />;
+  return <Toaster position={phone ? 'top-center' : 'bottom-right'} offset={phone ? 72 : insets} mobileOffset={{ top: 'calc(env(safe-area-inset-top, 0px) + 64px)' }} visibleToasts={1} style={phone ? undefined : { '--width': `${width}px` }} theme={dark ? 'dark' : 'light'} closeButton toastOptions={{ className: 'font-sans orb-toast' }} />;
 }
 
 applyTheme();

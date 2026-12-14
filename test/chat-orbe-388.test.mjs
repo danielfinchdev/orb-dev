@@ -116,11 +116,11 @@ test('step 7C-b: the row with the project and «Compactar» is outside the box, 
   assert.match(chat, /import \{ useAutoScroll, Composer \} from '@\/components\/conversation\/composer\.jsx'/);
 });
 
-test('step 7C-b: the notices sit over the text box and left of an open side panel, from what is on screen', () => {
+test('step 7C-b: the notices sit in the corner of the window, worked out from the text boxes on screen', () => {
   const main = read('src/ui/main.jsx');
-  assert.match(main, /function useToastInsets\(\)/);
-  assert.match(main, /querySelectorAll\('\.composer-dock'\)/);
-  assert.match(main, /\[data-testid="chat-panel"\]\[data-state="open"\]/);
+  const place = read('src/ui/lib/notice-place.js');
+  assert.match(main, /const \{ width, \.\.\.insets \} = useNoticePlace\(\)/);
+  assert.match(place, /boxes: all\('\[data-slot="composer"\]'\)/);
   assert.match(main, /offset=\{phone \? 72 : insets\}/);
   assert.match(main, /visibleToasts=\{1\}/);
   assert.doesNotMatch(main, /bottom: 112, right: 24/);
