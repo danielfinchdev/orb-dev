@@ -63,6 +63,7 @@ import { StoppedDelete, FinishUninstall } from '@/views/uninstall.jsx';
 import { AutoNotice } from '@/components/autonomy-switch.jsx';
 import { useEngineEvents } from '@/app/engine-events.js';
 import { quiet } from '@/lib/quiet.js';
+import { pauseDecoration } from '@/lib/window-idle.js';
 
 // the screens other than the chats load the first time they open, so the app starts with less to read; once
 // it is up, they load in the background while the window is idle (opening one later is instant; on a phone's browser
@@ -796,10 +797,7 @@ function ThemedToaster() {
 
 applyTheme();
 if (window.orb?.windowControls) document.documentElement.classList.add('has-win-controls');
-// The animated backdrop pauses while the window is in the background or hidden (themes.css: html.window-idle).
-const idle = () => document.documentElement.classList.toggle('window-idle', document.hidden || !document.hasFocus());
-window.addEventListener('blur', idle); window.addEventListener('focus', idle); document.addEventListener('visibilitychange', idle);
-idle(); // a window that opens behind another one starts paused
+pauseDecoration();
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <TooltipProvider delayDuration={300} skipDelayDuration={600} disableHoverableContent>

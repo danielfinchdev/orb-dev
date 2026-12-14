@@ -108,6 +108,7 @@ export const hasShader = (skin) => Object.hasOwn(FRAG, skin);
 
 const SCALE = 0.5; // half resolution: the backdrop is soft and the GPU cost drops to a quarter
 const FRAME_MS = 33; // 30 frames a second at most
+const NAP_MS = FRAME_MS - 4; // asleep between two frames: wakes just before the screen's refresh that draws the next one
 const STILL_AT = 12; // the second a still frame is drawn at (a pleasant moment of every shader)
 const POLL_MS = 40; // how often a shader being prepared is asked about
 const VERT = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
@@ -123,10 +124,10 @@ export function startShader(canvas, skin) {
 
   let prog = null, buf = null, shaders = [], uR = null, uT = null, uD = null;
   let pending = null, poll = 0; // the program the GPU is still preparing
-  let raf = 0, last = 0, lost = false, alive = true, drawn = false;
-  const t0 = performance.now();
+  let raf = 0, nap = 0, last = 0, time = STILL_AT * 1000, lost = false, alive = true, drawn = false;
   const reduce = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   const still = () => Boolean(reduce?.matches) || root.dataset.motion === 'minima';
+  const behind = () => root.classList.contains('window-idle'); // nobody is looking at it (lib/window-idle.js)
 
   // Preparing a shader takes the GPU's driver up to a quarter of a second the first time, and asking for its result (COMPILE_STATUS,
   // LINK_STATUS, a uniform) stops the page until it has finished. So it is only started here; ready() asks whether it is
@@ -164,10 +165,10 @@ export function startShader(canvas, skin) {
     forget();
   }
 
-  function draw(now) {
+  function draw() {
     if (lost || !prog || canvas.width < 2) return;
     gl.uniform2f(uR, canvas.width, canvas.height);
-    gl.uniform1f(uT, still() ? STILL_AT : (now - t0) / 1000);
+    gl.uniform1f(uT, still() ? STILL_AT : time / 1000);
     gl.uniform1f(uD, root.classList.contains('dark') || skin === 'retro' ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     drawn = true;
@@ -176,17 +177,20 @@ export function startShader(canvas, skin) {
     raf = 0;
     // no frame requested: the loop is really off. A canvas taken out of the page has nothing to show either.
     if (!alive || lost || document.hidden || still() || !canvas.isConnected) return;
-    raf = requestAnimationFrame(frame);
-    if (now - last < FRAME_MS) return;
+    time += Math.min(now - last, 2 * FRAME_MS); // the scene goes on from where it was paused instead of jumping
     last = now;
-    draw(now);
+    draw();
+    // Asking for every refresh and skipping most made the page restyle 144 times a second on a 144 Hz screen.
+    nap = setTimeout(() => { nap = 0; raf = requestAnimationFrame(frame); }, NAP_MS);
   }
-  // One place decides what runs: a loop while moving and visible, a single frame when still, nothing when hidden or lost.
+  function rest() { if (raf) cancelAnimationFrame(raf); clearTimeout(nap); raf = nap = 0; }
+  // One place decides what runs: a loop while moving and in use, a single frame when still or when nobody is
+  // looking (its picture stays on screen), nothing when hidden or lost.
   function update() {
     if (!alive || lost || !prog) return;
-    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    rest();
     if (document.hidden) return;
-    if (still()) { draw(performance.now()); return; }
+    if (still() || behind()) { draw(); return; }
     raf = requestAnimationFrame(frame);
   }
   // The size comes from the observer, never from layout reads in the frame; resizing clears the buffer, so draw at once.
@@ -196,10 +200,10 @@ export function startShader(canvas, skin) {
     canvas.width = cw; canvas.height = ch;
     if (!lost) gl.viewport(0, 0, cw, ch);
     drawn = false;
-    if (!document.hidden) draw(performance.now());
+    if (!document.hidden) draw();
   }
 
-  const onLost = (e) => { e.preventDefault(); lost = true; if (raf) { cancelAnimationFrame(raf); raf = 0; } forget(); };
+  const onLost = (e) => { e.preventDefault(); lost = true; rest(); forget(); };
   const onRestored = () => {
     lost = false; drawn = false;
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -207,8 +211,8 @@ export function startShader(canvas, skin) {
   };
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver((es) => { const r = es[0].contentRect; size(r.width, r.height); }) : null;
   const onResize = () => size(canvas.clientWidth, canvas.clientHeight);
-  // dark mode and the «animations off» setting live on <html>; changing either only needs a new frame
-  const look = () => `${root.classList.contains('dark')}|${root.dataset.motion}`;
+  // dark mode, the «animations off» setting and nobody looking live on <html>
+  const look = () => `${root.classList.contains('dark')}|${root.dataset.motion}|${behind()}`;
   let seen = look();
   const mo = new MutationObserver(() => { const now = look(); if (now !== seen) { seen = now; update(); } });
   const onPlay = () => update();
@@ -225,8 +229,7 @@ export function startShader(canvas, skin) {
     stop() {
       if (!alive) return;
       alive = false;
-      if (raf) cancelAnimationFrame(raf);
-      raf = 0;
+      rest();
       ro?.disconnect(); mo.disconnect();
       window.removeEventListener('resize', onResize);
       document.removeEventListener('visibilitychange', onPlay);
