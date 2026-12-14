@@ -19,7 +19,7 @@ import { Scheduler } from '../src/engine/scheduler/index.mjs';
 
 const PASS = 'una frase larga de prueba';
 
-async function setup(t, { mode = null, configured = true, busyPorts = 0, tick = 0, wrapFetch = null } = {}) {
+async function setup(t, { vaultOf = (m) => m, mode = null, configured = true, busyPorts = 0, tick = 0, wrapFetch = null } = {}) {
   const fake = await startFakeOidc({ mode });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-cuenta-'));
   const master = new Master(dir, { secret: crypto.randomBytes(32) });
@@ -46,7 +46,7 @@ async function setup(t, { mode = null, configured = true, busyPorts = 0, tick = 
   // A virtual clock on top of the real one (tokens are minted with the real time).
   const clock = { offset: 0 };
   const account = createAccount({
-    master: () => master, config: () => (configured ? cfg : {}), openUrl, now: () => Date.now() + clock.offset,
+    master: () => vaultOf(master), config: () => (configured ? cfg : {}), openUrl, now: () => Date.now() + clock.offset,
     ...(wrapFetch ? { fetch: wrapFetch } : {}),
     emit: (event, payload) => events.push({ event, payload }), log: (line) => logs.push(String(line)), loopbackTimeoutMs: 5000, sleep
   });
@@ -598,4 +598,48 @@ test('cuenta: cancelar sin una entrada en curso no tira el refresco ya rotado', 
   const now = s.master.get('account.refresh');
   assert.ok(now && now !== old, 'the rotated refresh token is kept');
   assert.equal(s.account.status().state, 'signed-in');
+});
+
+test('cuenta: si falla la validación tras rotar, el token nuevo ya está guardado', async (t) => {
+  const s = await setup(t);
+  await signIn(s);
+  const old = s.master.get('account.refresh');
+  s.fake.mode = 'badSignature';
+  await s.account.refreshNow();
+  const now = s.master.get('account.refresh');
+  assert.ok(now && now !== old && s.fake.refreshTokens.includes(now), 'the live token is the stored one');
+  s.fake.mode = null;
+  const st = await s.account.refreshNow();
+  assert.equal(st.state, 'signed-in'); assert.equal(st.error, null);
+});
+
+test('cuenta: una bóveda cerrada durante un refresco no pierde el token rotado; al abrirla se guarda y se avisa', async (t) => {
+  let open = true;
+  const s = await setup(t, { vaultOf: (m) => (open ? m : null) });
+  await signIn(s);
+  const old = s.master.get('account.refresh');
+  const hold = holdRefresh(s.fake, 'after');
+  const pending = s.account.refreshNow();
+  await hold.arrived;
+  open = false; s.account.cancel(); // what the lock handler does
+  hold.release(); await pending;
+  assert.equal(s.account.status().state, 'locked');
+  open = true;
+  assert.equal(s.account.unlocked().state, 'signed-in');
+  assert.equal(s.events.at(-1).payload.state, 'signed-in', 'the card is told');
+  const now = s.master.get('account.refresh');
+  assert.ok(now !== old && s.fake.refreshTokens.includes(now));
+});
+
+test('cuenta: salir durante un refresco revoca el token que queda vivo', async (t) => {
+  const s = await setup(t);
+  await signIn(s);
+  const hold = holdRefresh(s.fake, 'after');
+  const pending = s.account.refreshNow();
+  await hold.arrived;
+  const out = s.account.logout();
+  await tick(); hold.release();
+  await pending; await out;
+  assert.deepEqual(s.fake.refreshTokens, [], 'no token is left alive at the provider');
+  assert.deepEqual(keys(s), []);
 });

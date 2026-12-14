@@ -17,12 +17,13 @@ const META_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export const subHashOf = (sub) => (sub ? crypto.createHash('sha256').update(String(sub)).digest('hex').slice(0, 16) : null);
 const codeOf = (e) => (e instanceof OidcError ? e.code : 'unknown');
 
-export function createAccount({ master, config, openUrl, emit = () => {}, log = () => {}, fetch = globalThis.fetch, now = Date.now, loopbackTimeoutMs, sleep } = {}) {
+export function createAccount({ master, config, openUrl, emit = () => {}, log = () => {}, fetch = globalThis.fetch, now = Date.now, loopbackTimeoutMs, logoutWaitMs = LOGOUT_TIMEOUT_MS, sleep } = {}) {
   let flow = null; // { loopback, device, controller, abort(), promise }
   let expired = false; // the provider refused the refresh token: everything was wiped, the user has to sign in again
   let lastError = null;
   let offline = false;
   let refreshing = null;
+  let unsaved = null; // { token, gen }: a rotated refresh token the vault could not take (locked meanwhile); memory only
   let metaCache = null; // { issuer, meta, at }
   // Bumped whenever the session changes under a request in flight (sign-in start, sign-out, cancel, lock): a late answer
   // from an older generation must not write, wipe or change anything.
@@ -68,7 +69,14 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
   }
 
   const wipe = (m) => { for (const id of m.ids(PREFIX)) m.set(id, null); };
-  const bump = () => { generation += 1; refreshing = null; };
+  const bump = () => { generation += 1; refreshing = null; unsaved = null; };
+  // The provider spends the old refresh token when it rotates it, so the new one is the session from that moment on.
+  const saveRotated = () => {
+    if (!unsaved) return;
+    if (unsaved.gen !== generation) { unsaved = null; return; }
+    const m = vault(); if (!m) return;
+    try { m.set(K.refresh, unsaved.token); unsaved = null; } catch { log('cuenta: no se pudo guardar el refresco'); }
+  };
 
   // Browser sign-in through the loopback redirect (code flow with PKCE, nonce checked).
   async function viaLoopback(f, ctx, loopback) {
@@ -167,8 +175,9 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
   }
 
   async function doRefresh() {
+    saveRotated();
     const m = vault();
-    const old = m && m.get(K.refresh);
+    const old = m && (unsaved?.token ?? m.get(K.refresh));
     const bound = m && old ? boundTo(m) : null;
     if (!old || !bound) return; // no session, or one that belongs to another provider: nobody is contacted
     const { issuer, clientId } = bound;
@@ -178,6 +187,8 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
       const meta = await metaFor(issuer);
       const tokens = await refresh(meta, { clientId, refreshToken: old, fetch });
       if (stale()) return;
+      // Before anything else can fail or the vault can lock: with the old one spent, losing this one ends the session.
+      if (typeof tokens.refresh_token === 'string') { unsaved = { token: tokens.refresh_token, gen }; saveRotated(); }
       let claims = null;
       if (typeof tokens.id_token === 'string') {
         claims = await validateIdToken(tokens.id_token, { issuer: meta.issuer, clientId, getKey: createJwksGetter(meta, { fetch, now }), now: now(), skipNonce: true });
@@ -186,7 +197,6 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
       if (stale()) return;
       const cur = vault();
       if (!cur) return;
-      cur.set(K.refresh, typeof tokens.refresh_token === 'string' ? tokens.refresh_token : old);
       if (claims) {
         cur.set(K.idToken, tokens.id_token);
         const prev = profileOf(cur) || {};
@@ -200,7 +210,7 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
       if (code === 'invalid_grant') {
         // A refused refresh token (also what refresh-token reuse detection looks like) ends the whole session.
         try { const cur = vault(); if (cur) wipe(cur); } catch { log('cuenta: no se pudo borrar'); }
-        expired = true; offline = false; lastError = null; return;
+        unsaved = null; expired = true; offline = false; lastError = null; return;
       }
       lastError = code; log(`cuenta: refresco ${code}`);
     }
@@ -213,7 +223,17 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
     return publish();
   }
 
+  // The vault was opened again: the card must stop saying it is locked.
+  function unlocked() { saveRotated(); return publish(); }
+
   async function logout() {
+    // A refresh in flight may be rotating the token: it is let finish first, so the one revoked below is the live one.
+    if (refreshing) {
+      let timer;
+      await Promise.race([refreshing, new Promise((resolve) => { timer = setTimeout(resolve, logoutWaitMs); })]);
+      clearTimeout(timer);
+    }
+    const rotated = unsaved?.gen === generation ? unsaved.token : null;
     bump();
     const gen = generation;
     // A sign-in started while this logout waits on the network must not be ended by it.
@@ -225,7 +245,7 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
       // Only a session bound to the current provider is revoked, and always with the values it was created with.
       const bound = boundTo(m);
       if (bound) ({ issuer, clientId } = bound);
-      try { if (bound) { token = m.get(K.refresh); idToken = m.get(K.idToken); } } catch { /* nothing to revoke */ }
+      try { if (bound) { token = rotated ?? m.get(K.refresh); idToken = m.get(K.idToken); } } catch { /* nothing to revoke */ }
       try { wipe(m); } catch (e) { log('cuenta: no se pudo borrar'); }
     }
     lastError = null; offline = false; expired = false;
@@ -242,5 +262,5 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
     return publish();
   }
 
-  return { status, login, cancel, refreshNow, logout, idle: () => flow?.promise ?? Promise.resolve() };
+  return { status, login, cancel, refreshNow, logout, unlocked, idle: () => flow?.promise ?? Promise.resolve() };
 }
