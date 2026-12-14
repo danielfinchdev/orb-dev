@@ -258,14 +258,14 @@ export function createAccount({ master, config, openUrl, emit = () => {}, log = 
         // one: it is given a moment, and if its answer comes later still, that token is revoked then.
         if (flight) {
           let timer; let late = false;
-          const ended = flight.promise.then(async () => { if (late && flight.rotated && !superseded()) { try { await revokeAt(await metaFor(issuer), flight.rotated); } catch { /* offline */ } } });
+          const ended = flight.promise.then(async () => { if (late && flight.rotated) { try { await revokeAt(await metaFor(issuer), flight.rotated); } catch { /* offline */ } } });
           await Promise.race([flight.promise, new Promise((resolve) => { timer = setTimeout(() => { late = true; resolve(); }, logoutWaitMs); })]);
           clearTimeout(timer);
           ended.catch(() => {});
           token = flight.rotated ?? token;
         }
         const meta = await metaFor(issuer, LOGOUT_TIMEOUT_MS);
-        if (superseded()) return status();
+        // The old session's own token: revoking it does not touch a sign-in made meanwhile, and left alone it would live on.
         if (token) await revokeAt(meta, token);
         const end = endSessionUrl(meta, { clientId, idTokenHint: idToken });
         if (end && !superseded()) { try { await openUrl(end); } catch { /* best effort */ } }

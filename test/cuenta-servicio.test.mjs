@@ -660,3 +660,21 @@ test('cuenta: un refresco que contesta después de salir también queda revocado
   await waitFor(() => s.fake.refreshTokens.length === 0);
   assert.deepEqual(keys(s), []);
 });
+
+test('cuenta: volver a entrar mientras salir espera al refresco no deja viva la sesión anterior', async (t) => {
+  for (const logoutWaitMs of [5000, 20]) { // the refresh answers within the wait, and after it
+    const s = await setup(t, { logoutWaitMs });
+    await signIn(s);
+    const hold = holdRefresh(s.fake, 'after');
+    const pending = s.account.refreshNow();
+    await hold.arrived;
+    const out = s.account.logout();
+    await signIn(s);
+    if (logoutWaitMs === 20) await out;
+    hold.release(); await pending; await out;
+    const mine = s.master.get('account.refresh');
+    await waitFor(() => s.fake.refreshTokens.length === 1);
+    assert.deepEqual(s.fake.refreshTokens, [mine], 'only the new session is alive at the provider');
+    assert.equal(s.account.status().state, 'signed-in');
+  }
+});
