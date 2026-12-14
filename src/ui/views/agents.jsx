@@ -14,14 +14,14 @@ import { ToolsBlock, TEAM_AGENTS } from './agents-tools.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { IconButton, MoreButton, Note, ListCard, ListRow } from '@/components/ui/primitives.jsx';
 import { Badge, Field, Input, Spinner } from '@/components/ui/basic.jsx';
-import { Collapsible, CollapsibleTrigger, CollapsibleContent, BubbleTip, Checkbox, Select, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuCheckboxItem, Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/overlay.jsx';
+import { Collapsible, CollapsibleTrigger, CollapsibleContent, BubbleTip, Checkbox, Select, Switch, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuCheckboxItem, Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/overlay.jsx';
 import { cn, baseName, errorText } from '@/lib/utils.js';
 import { useStore, call, act, bridge, setState, getState } from '@/lib/store.js';
 import { LOGIN, OFF_AGENTS } from '@/lib/labels.js';
 import { unlockCore } from '@/lib/core-access.js';
 import { t, useT, useLocale } from '@/lib/i18n.js';
 import { quiet } from '@/lib/quiet.js';
-import { Block, Setting, Fld } from './settings/rows.jsx';
+import { Block, Setting, Fld, Panel, Row, save as saveSettings } from './settings/rows.jsx';
 
 const INSTALL = { claude: 'https://docs.claude.com/en/docs/claude-code/setup', codex: 'https://developers.openai.com/codex/cli', cursor: 'https://cursor.com/cli',
   gemini: 'https://github.com/google-gemini/gemini-cli', opencode: 'https://opencode.ai', qwen: 'https://github.com/QwenLM/qwen-code', copilot: 'https://github.com/github/copilot-cli', hermes: 'https://hermes-agent.nousresearch.com',
@@ -662,6 +662,7 @@ export function AgentsView() {
   const recheck = () => { setAgents(null); load(true); };
   // «Buscar actualizaciones»: the only thing here that asks the internet (the public version of each agent's package);
   // it updates nothing, it only lets each card say «hay X». Explicit: never on opening the page.
+  const autoUpdate = useStore((s) => s.app?.config?.updates?.agents !== false);
   const [searching, setSearching] = useState(false);
   const searchUpdates = async () => {
     setSearching(true);
@@ -709,6 +710,7 @@ export function AgentsView() {
             {!agents ? <ListCard className="flex items-center justify-center py-6"><Spinner /></ListCard>
               : mine.length ? <ListCard>{mine.map((a) => <AgentRow key={a.id} a={a} reload={reload} usage={usage} team={team} today={today} />)}</ListCard>
                 : <p className="text-muted-foreground text-control">{t('agents.mineEmpty')}</p>}
+            <Panel><Row label={t('agents.autoUpdate')} hint={t('agents.autoUpdateHint')}><Switch checked={autoUpdate} onCheckedChange={(on) => saveSettings({ updates: { agents: on } })} data-testid="agents-auto-update" /></Row></Panel>
           </Block>
           {available.length ? (
             <Block title={t('agents.addTitle')} count={available.length} note={t('agents.addNote')} data-testid="agents-add">

@@ -23,6 +23,7 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 - Four original working marks (orbit, ink, orb and quill), picked per turn, replace the spinner while an agent works; they stand still when the system asks for less motion.
 - Android: the direct chat has a "Mode" sheet with the four modes a phone may choose; in the phone's browser and in a window as narrow as a phone the "Mode" menu rises from the bottom edge too.
 - The home greeting is read aloud each time you open Orb with a single voice: Piper's Spanish woman, run by a separate local program (sherpa-onnx) that Orb only looks for in `%LOCALAPPDATA%\orb-voz` (it never downloads it). It is off until you turn on Settings › Appearance › Sound › Greeting voice, and Orb only ever runs the exact kit you turned it on for: every file of the program and the voice is checked again before each phrase, and if anything changes it asks again. The clip is made on the spot (one to three seconds, below normal priority) and kept; the ball of the home moves to the real loudness of the voice. It speaks Spanish only. If the voice cannot speak, Orb stays silent; it never falls back to another voice.
+- Orb keeps Claude Code, Codex, Cursor and the agents installed with npm up to date by itself: it looks twice a day, waits until the agent is not in use, installs the new version and asks it again for its models, so new ones (such as GPT-6.3 Astra, which needs a recent Codex) show up in the selector. A switch in Agents turns it off.
 - A loading screen with the ORB·E wordmark in the colours of your theme while Orb starts, instead of an empty window; the wordmark also heads the start screens (unlock, link, update, offline).
 
 ### Changed
@@ -42,6 +43,7 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 
 - Passing notices (the ones closed with an X) stay in the window's bottom right corner instead of rising above the text box; they only go over it in a window too narrow for both.
 - Putting on a theme with a moving backdrop no longer waits for the graphics card to prepare it.
+- The moving backdrops (Orb, Vaporwave, Retro, Candy, Cristal) made the window work on every refresh of the screen to draw 30 frames a second, and kept moving while another window was in use: they now wake only for the frames they draw and stand still in the background or after a minute without touching Orb.
 - Orb could delete isolated copies still in use, with their uncommitted work, when it started with a new or empty database next to existing copies. It now asks each copy's own repository first, and keeps any copy that is still registered, may hold uncommitted changes or cannot be checked. A new task whose folder name is taken by such a copy works in a folder of its own.
 - The HTML page an agent shows in a chat was cut off with empty space under it, and cut in two when folded: its height was halved twice. It now reaches the message box and folds whole.
 - The pages an agent showed were lost when Orb locked or was started again, while the chat still said it showed them: they are kept with their chat and come back, with internet off.

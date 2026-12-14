@@ -16,7 +16,7 @@ import { ACCOUNT_COLORS, TAG_RE } from '../shared/account-marks.mjs';
 // Settings saved from the app. Only known top-level keys are accepted.
 // A connector's name as it goes into environment variable names (case does not count on Windows).
 export const connectorKey = (name) => String(name ?? '').toLowerCase().replace(/[^a-z0-9_]/g, '_');
-const EDITABLE = ['assistantName', 'userName', 'language', 'orchestrator', 'autoRun', 'maxParallel', 'perAgent', 'timeoutMinutes', 'agentOrder', 'agents', 'budget', 'policy', 'review', 'mcpServers', 'skills', 'projectRoots', 'ui', 'accounts', 'mobile', 'expert', 'browser', 'continuity', 'delegation', 'oneAtATime', 'approvalWaitMinutes', 'approvalWaitAction', 'permissions', 'rails', 'protected', 'backup', 'tz', 'setupPending', 'git', 'suggestNext'];
+const EDITABLE = ['assistantName', 'userName', 'language', 'orchestrator', 'autoRun', 'maxParallel', 'perAgent', 'timeoutMinutes', 'agentOrder', 'agents', 'budget', 'policy', 'review', 'mcpServers', 'skills', 'projectRoots', 'ui', 'accounts', 'mobile', 'expert', 'browser', 'continuity', 'delegation', 'oneAtATime', 'approvalWaitMinutes', 'approvalWaitAction', 'permissions', 'rails', 'protected', 'backup', 'tz', 'setupPending', 'git', 'suggestNext', 'updates'];
 // A `projects` scope written by hand that is not a list of texts: the texts are kept; with none left (or not a list at all)
 // the entry reaches nobody, so it is turned off instead (an empty list would mean every project).
 function tidyScope(entry) {
@@ -151,6 +151,7 @@ export function validateConfig(c) {
   const bool = (v, name) => { if (v !== undefined && typeof v !== 'boolean') throw new Error(tr('msg.ctx.boolean', { name })); };
   bool(c.continuity?.resumeAfterRestart, 'continuity.resumeAfterRestart'); bool(c.continuity?.resumeAtReset, 'continuity.resumeAtReset'); bool(c.continuity?.switchAccount, 'continuity.switchAccount');
   bool(c.suggestNext, 'suggestNext');
+  bool(c.updates?.agents, 'updates.agents'); // Orb keeps the agents' programs up to date (true / missing)
   bool(c.delegation?.enabled, 'delegation.enabled'); bool(c.delegation?.trusted, 'delegation.trusted');
   // the background music (Windows; src/ui/lib/music.js; any other key, such as the source an earlier version saved, is ignored) and the games' own music (gameMusic: false = muted).
   const music = c.ui?.music;

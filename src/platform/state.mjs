@@ -26,6 +26,8 @@ export const STATE_KEYS = Object.freeze({
     'mcpext_enabled', 'mcpext_port',
     // what the last look for newer agent programs found (src/engine/usage/versions.mjs)
     'agent_updates',
+    // when Orb last looked for them on its own and what it tried to install (src/engine/usage/auto-update.mjs)
+    'agent_auto_update',
     // assistant notices sent in the last hour (src/domain/notes/assistant-notify.mjs)
     'assistant_notify_log',
     // the optional Orb account's provider (src/domain/account/config.mjs)

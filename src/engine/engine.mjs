@@ -551,6 +551,18 @@ async function run(board, { home, version, restored, restoreFailed = null, repai
   // once every 12 h), so the brain selector names them before any conversation.
   const { refreshAllModels } = await import('./usage/catalog.mjs');
   setTimeout(() => { refreshAllModels(board, { log }).catch(() => {}); }, Number(process.env.ORB_MODELS_DELAY_MS ?? 3000)).unref?.();
+  // the agents' programs kept up to date (a new model needs a new program): the list of models is asked again after each one.
+  if (!process.env.ORB_FAKE_AGENTS && !process.env.ORB_NO_UPDATE) {
+    const [{ startAutoUpdates }, { installAgent }, { refreshModels }, agents] = await Promise.all([import('./usage/auto-update.mjs'), import('./host/installer.mjs'), import('./usage/catalog.mjs'), import('../agents/index.mjs')]);
+    const fresh = async (a) => { agents.forgetInstalled(); return (await agents.status(a, { refresh: true })).version; };
+    startAutoUpdates(board, {
+      list: () => agents.statusAll({ refresh: false }), fresh, exe: agents.executable, log,
+      install: (a, command) => installAgent(a, emit, { command, version: () => fresh(a), onDone: (st) => {
+        log(`agentes: ${a}: ${st.state}${st.version ? ` (${st.version})` : ''}${st.state === 'error' ? ` ${st.message}` : ''}`);
+        if (st.state === 'hecho') { refreshModels(board, a, { force: true, log }); emit('config:changed', ctx.config); }
+      } })
+    });
+  }
   // the plan of every account (Claude Pro, ChatGPT Plus, Cursor Pro…), so the usage limits fit what is paid for.
   // Not with the test agents: a fake engine must not start the real CLIs.
   if (!process.env.ORB_FAKE_AGENTS) {

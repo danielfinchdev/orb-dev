@@ -267,7 +267,7 @@ export const agentInstallState = (agent) => { const j = agentJobs.get(agent); re
 
 // Starts it; resolves at once with the first state. onDone(state) runs after it ends (the engine refreshes the agents).
 export function installAgent(agent, emit, { onDone = null, command = null, version = null } = {}) {
-  if (!AGENT_INSTALL.includes(agent)) throw new Error(tr('msg.installer.agentUnsupported'));
+  if (!command && !AGENT_INSTALL.includes(agent)) throw new Error(tr('msg.installer.agentUnsupported'));
   if (agentJobs.get(agent)?.state === 'instalando') throw new Error(tr('msg.installer.alreadyRunning'));
   if (IS_WIN && agent === 'codex' && !command && !inPath('npm').length && !inPath('node').length) throw new Error(tr('msg.installer.agentNoNpm'));
   const how = command ?? agentInstallCommand(agent);

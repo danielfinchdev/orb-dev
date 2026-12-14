@@ -1,5 +1,5 @@
-// «Hay una versión nueva» of each agent's program. The only thing in Orb that asks the internet about agents, and only
-// when the user presses «Buscar actualizaciones»: one GET per package to npm's public registry with the package's name in the
+// «Hay una versión nueva» of each agent's program. Asked when the user presses «Buscar actualizaciones» and, unless
+// it is switched off, by Orb itself twice a day (auto-update.mjs): one GET per package to npm's public registry with the package's name in the
 // address and nothing else (no identifiers, no account, no PC data). The answer is kept, so the window can show it again
 // without asking; nothing is ever updated here.
 

@@ -63,8 +63,8 @@ export function accountMethods({ board, emit, log, sessions, orchestrator }) {
       }
       return statusAll({ refresh: Boolean(refresh) }).then((list) => list.map(decorate));
     },
-    // «Buscar actualizaciones»: the only call that asks the internet about agents (npm's public registry, a package name per
-    // request, nothing else). It never updates anything; the window shows what it found and the user presses «Actualizar».
+    // «Buscar actualizaciones»: asks the internet about the agents' versions (npm's public registry, a package name per
+    // request, nothing else; the engine also does it by itself, usage/auto-update.mjs). It never updates anything; the window shows what it found and the user presses «Actualizar».
     'agents.checkUpdates': async () => {
       const list = await statusAll({ refresh: false });
       const mine = list.filter((a) => a.installed && PACKAGES[a.id]).map((a) => a.id);

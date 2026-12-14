@@ -120,6 +120,8 @@ export default {
   'agents.tipGuide': 'Which one should I use? Which model suits each task.',
   'agents.tipUpdatesTitle': 'Check for updates',
   'agents.tipUpdates': 'Checks whether there are new versions of the agents.',
+  'agents.autoUpdate': 'Update agents automatically',
+  'agents.autoUpdateHint': 'Orb looks for new versions twice a day and installs them when the agent is not in use. New models show up this way.',
   'agents.refresh': 'Refresh',
   'usage.tokens': 'Tokens',
   'usage.costEst': 'Est. cost',
