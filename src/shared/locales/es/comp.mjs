@@ -42,8 +42,6 @@ export default {
   'comp.live.now': 'ahora: {now}',
   'comp.live.noPercentNoLimit': '{agent} no informa del progreso; se muestra cada paso.',
   'comp.live.noPercent': '{agent} no informa del progreso; se muestra cada paso. Máximo {min} min por tarea.',
-  'comp.live.running': 'En curso ({n})',
-  'comp.live.more': 'y {n} más en Tareas',
   'comp.markdown.image': 'imagen',
   'comp.sidebar.collapse': 'Plegar el menú',
   'comp.sidebar.expand': 'Desplegar el menú',

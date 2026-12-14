@@ -3,7 +3,7 @@
 // route, title, body, hidden, kind, icon, actions, silent) with a `target` saying where a tap leads, and no action
 // at all (information and destination only, never a token). remote.mjs delivers them like a chat's note.
 // The texts live here (not in the locale files) so the note's wording stays next to its shape.
-import { ctx, tr } from '../../platform/context.mjs';
+import { tr } from '../../platform/context.mjs';
 import { noteId } from '../../shared/notes.mjs';
 import { hiddenNoticeText } from '../../domain/notes/recent.mjs';
 import { redactSecrets } from '../../shared/secrets-scan.mjs';

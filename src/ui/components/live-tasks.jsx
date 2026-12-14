@@ -69,23 +69,4 @@ export function LiveTask({ t: task, compact = false, actions = true }) {
   );
 }
 
-// The block above the assistant's message box: what is running now. In a conversation, only its own tasks (a new,
-// empty chat shows none: each conversation has its tasks); without a conversation given, all of them.
-export function LiveTasksStrip({ conversation }) {
-  const t = useT();
-  const all = useLiveTasks();
-  const owner = useStore((s) => (conversation === undefined ? null : Object.fromEntries(s.tasks.filter((x) => x.status === 'running').map((x) => [x.id, x.conversation_id ?? null]))));
-  const live = conversation === undefined ? all : conversation == null ? [] : all.filter((x) => owner?.[x.id] === conversation);
-  if (!live.length) return null;
-  return (
-    <div className="shrink-0 px-5 pb-2">
-      <div className="bg-card mx-auto grid max-w-3xl gap-3 rounded-2xl border px-4 py-3 shadow-xs" data-testid="live-strip">
-        <div className="text-muted-foreground text-micro tracking-wide uppercase">{t('comp.live.running', { n: live.length })}</div>
-        {live.slice(0, 4).map((task) => <LiveTask key={task.id} t={task} compact />)}
-        {live.length > 4 ? <button className="text-muted-foreground cursor-pointer text-left text-xs hover:underline" onClick={() => go('tasks')}>{t('comp.live.more', { n: live.length - 4 })}</button> : null}
-      </div>
-    </div>
-  );
-}
-
 export const liveOf = (live, id) => live.find((t) => t.id === id) ?? null;
