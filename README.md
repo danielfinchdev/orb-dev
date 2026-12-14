@@ -162,3 +162,10 @@ npm run icon            # renders every app icon (Windows, favicon, Android) fro
 ## License
 
 [MIT](LICENSE)
+
+### Optional greeting voice
+
+Orb does not ship or download a voice. If you install the greeting voice kit yourself, its parts keep their own licenses:
+
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx): Apache-2.0. Its text-to-speech program includes [eSpeak NG](https://github.com/espeak-ng/espeak-ng), GPL-3.0-or-later, as does the kit's `espeak-ng-data` folder.
+- The Piper voice `es_ES-sharvard-medium` is trained on the [Sharvard corpus](https://doi.org/10.7488/ds/75) by Vincent Aubanel, Maria Luisa Garcia Lecumberri and Martin Cooke ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), starting from a base voice trained on [Hi-Fi TTS](https://www.openslr.org/109/) by Evelina Bakhturina, Vitaly Lavrukhin, Boris Ginsburg and Yang Zhang ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
