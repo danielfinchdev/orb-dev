@@ -1,6 +1,7 @@
 // how long the window takes to show what the user just did (a blocked engine made it 1.5–8 s). Measured in the window of a test build (scripts/lib/e2e-window.mjs: throwaway workspace,
 // fake agents), from the click to the first frame that shows the result:
-//   pause / resume   «Pausar» → the button turns into «Reanudar», and back
+//   pause / resume   the queue paused → «Reanudar» is in the bar, and gone once clicked («Pausar» itself only shows with
+//                    two agents working: components/conversation/bar.jsx)
 //   theme            Ajustes › Apariencia › Retro → the window wears it (html[data-skin]), and back to Orb
 //   delete           ⋯ › Eliminar › confirm → the conversation is gone from the list
 //
@@ -38,9 +39,9 @@ for (let i = 1; i <= RUNS; i++) {
   await until(() => page.evaluate(() => /reflejo/.test(document.querySelector('[data-testid=chat-lines]')?.textContent ?? '') && !document.querySelector('[data-testid=chat-activity]')), 'la respuesta', 30000, 100);
   await wait(1500);
 
-  row.pauseMs = r1(await timed(page, '[data-testid=bar-pause]', () => Boolean(document.querySelector('[data-testid=bar-resume]'))));
+  row.pauseMs = r1(await timed(page, () => { window.orb.call('control.pause'); }, () => Boolean(document.querySelector('[data-testid=bar-resume]'))));
   await wait(500);
-  row.resumeMs = r1(await timed(page, '[data-testid=bar-resume]', () => Boolean(document.querySelector('[data-testid=bar-pause]'))));
+  row.resumeMs = r1(await timed(page, '[data-testid=bar-resume]', () => !document.querySelector('[data-testid=bar-resume]')));
   await wait(500);
 
   const rows = () => page.evaluate(() => document.querySelectorAll('[data-testid^="orb-row-"]').length);
@@ -53,6 +54,7 @@ for (let i = 1; i <= RUNS; i++) {
   await wait(800);
 
   await page.click('[data-testid=nav-settings]');
+  await page.click('[data-testid=settings-nav-apariencia]');
   await page.locator('[data-testid=skin-retro]').waitFor({ timeout: 15000 });
   row.themeMs = r1(await timed(page, '[data-testid=skin-retro]', () => document.documentElement.dataset.skin === 'retro'));
   await wait(800);

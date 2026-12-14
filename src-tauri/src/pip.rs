@@ -109,7 +109,7 @@ fn round_corners(w: &WebviewWindow) {
 }
 
 /// Shown without taking the focus from whatever the user is doing.
-fn show_inactive(w: &WebviewWindow) {
+pub fn show_inactive(w: &WebviewWindow) {
   #[cfg(windows)]
   if let Ok(hwnd) = w.hwnd() {
     use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};

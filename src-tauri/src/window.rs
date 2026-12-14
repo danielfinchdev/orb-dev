@@ -16,6 +16,7 @@ pub struct Ui {
   zoom: Mutex<f64>,
   interface_file: PathBuf,
   hidden: bool,
+  aside: bool,
   closing: AtomicBool,
   maximized: AtomicBool,
   shown: AtomicBool,
@@ -27,6 +28,8 @@ pub struct Ui {
 pub struct E2e {
   pub cdp_port: Option<u16>,
   pub hidden: bool,
+  /// The window goes to the smallest of several screens and never takes the focus: someone is using the other one.
+  pub aside: bool,
 }
 
 pub fn e2e(separate_data: bool) -> E2e {
@@ -37,10 +40,11 @@ pub fn e2e(separate_data: bool) -> E2e {
     return E2e {
       cdp_port: std::env::var("ORB_E2E_CDP_PORT").ok().and_then(|p| p.parse().ok()),
       hidden: std::env::var("ORB_HIDDEN_WINDOW").as_deref() == Ok("1"),
+      aside: std::env::var("ORB_SECOND_SCREEN").as_deref() == Ok("1"),
     };
   }
   let _ = separate_data;
-  E2e { cdp_port: None, hidden: false }
+  E2e { cdp_port: None, hidden: false, aside: false }
 }
 
 /// How long the window stays hidden waiting for the page's first screen.
@@ -51,8 +55,35 @@ pub const REVEAL_LIMIT: Duration = Duration::from_millis(2500);
 pub fn reveal(w: &WebviewWindow) {
   let ui = w.app_handle().state::<Ui>();
   if !ui.hidden && !ui.shown.swap(true, Ordering::SeqCst) {
+    if ui.aside {
+      // With no second screen it is not shown at all: it would land on top of what the user is doing.
+      if second_screen(w) {
+        crate::pip::show_inactive(w);
+      }
+      return;
+    }
     let _ = w.show();
   }
+}
+
+/// Moves the window to the middle of the smallest screen (a laptop's own, with a bigger monitor plugged in: the one nobody
+/// works on, whichever of them Windows calls the main one). → false with a single screen.
+fn second_screen(w: &WebviewWindow) -> bool {
+  let screens = w.available_monitors().unwrap_or_default();
+  if screens.len() < 2 {
+    return false;
+  }
+  let Some(other) = screens.iter().min_by_key(|m| u64::from(m.size().width) * u64::from(m.size().height)) else { return false };
+  let (at, screen) = (*other.position(), *other.size());
+  let place = |w: &WebviewWindow| {
+    let size = w.outer_size().unwrap_or_default();
+    let (x, y) = ((screen.width as i32 - size.width as i32).max(0) / 2, (screen.height as i32 - size.height as i32).max(0) / 2);
+    let _ = w.set_position(tauri::PhysicalPosition::new(at.x + x, at.y + y));
+  };
+  // Twice: crossing to a screen with another scale changes the window's size.
+  place(w);
+  place(w);
+  true
 }
 
 const DARK: (u8, u8, u8) = (0x16, 0x15, 0x1d);
@@ -61,7 +92,7 @@ const LIGHT: (u8, u8, u8) = (0xfb, 0xfb, 0xfe);
 pub fn create_main(app: &AppHandle, user_data: &std::path::Path, webview_data: PathBuf, e2e: E2e) -> tauri::Result<()> {
   let interface_file = user_data.join("interfaz.json");
   let zoom = protocol::read_zoom(&std::fs::read_to_string(&interface_file).unwrap_or_default());
-  app.manage(Ui { zoom: Mutex::new(zoom), interface_file, hidden: e2e.hidden, closing: AtomicBool::new(false), maximized: AtomicBool::new(false), shown: AtomicBool::new(false) });
+  app.manage(Ui { zoom: Mutex::new(zoom), interface_file, hidden: e2e.hidden, aside: e2e.aside, closing: AtomicBool::new(false), maximized: AtomicBool::new(false), shown: AtomicBool::new(false) });
   let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
     .title("Orb")
     .inner_size(1360.0, 880.0)
@@ -69,6 +100,9 @@ pub fn create_main(app: &AppHandle, user_data: &std::path::Path, webview_data: P
     .decorations(false)
     .shadow(true)
     .visible(false)
+    // Only a test window on the other screen is refused the focus (both are on by default).
+    .focusable(!e2e.aside)
+    .focused(!e2e.aside)
     .data_directory(webview_data)
     .additional_browser_args(&protocol::browser_args(e2e.cdp_port))
     .zoom_hotkeys_enabled(false)
