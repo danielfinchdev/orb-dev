@@ -71,11 +71,12 @@ test('the phone and a linked browser keep their layout', () => {
 });
 
 test('every data-testid the files had before is still there', () => {
+  const retired = new Set(['live-strip']); // the block above the message box: its tasks are lines of the conversation now
   const files = ['src/ui/views/tasks.jsx', 'src/ui/components/task-approval.jsx', 'src/ui/components/task-changes.jsx', 'src/ui/components/task-state.jsx', 'src/ui/components/live-tasks.jsx'];
   for (const f of files) {
     let old; try { old = execFileSync('git', ['show', `d3324046:${f}`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { continue; } // not a git checkout
     const now = read(f);
-    for (const id of new Set([...old.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]))) assert.ok(now.includes(`testid="${id}"`), `${f}: ${id}`);
+    for (const id of new Set([...old.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]))) if (!retired.has(id)) assert.ok(now.includes(`testid="${id}"`), `${f}: ${id}`);
   }
 });
 
