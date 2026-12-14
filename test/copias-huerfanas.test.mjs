@@ -28,16 +28,16 @@ async function scene(body) {
     const copy = (name) => { const dir = path.join(ctx.paths.worktrees, name); run(repo, 'worktree', 'add', '-q', '-b', `orb/${name}`, dir); return dir; };
     // git forgets the worktree while its folder stays, as when «worktree remove» meets a locked file.
     const forget = (dir) => fs.rmSync(path.join(repo, '.git', 'worktrees', path.basename(dir)), { recursive: true });
-    const start = () => { const lines = []; new Scheduler(board, {}, { log: (l) => lines.push(l) }); return lines.join('\n'); };
+    const start = async () => { const lines = []; await new Scheduler(board, {}, { log: (l) => lines.push(l) }).swept; return lines.join('\n'); };
     await body({ h, board, repo, copy, forget, start });
   } finally { board.db.close(); h.cleanup(); }
 }
 
-test('empty database: live worktrees stay, clean or with uncommitted work', () => scene(({ board, repo, copy, start }) => {
+test('empty database: live worktrees stay, clean or with uncommitted work', () => scene(async ({ board, repo, copy, start }) => {
   assert.equal(board.projects().length, 0, 'no project is registered');
   const clean = copy('repo-1'); const dirty = copy('repo-2');
   write(dirty, 'x.txt', 'dos\n'); write(dirty, 'nuevo.txt', 'sin commit\n');
-  const log = start();
+  const log = await start();
   assert.ok(fs.existsSync(path.join(clean, 'x.txt')), 'the clean one is kept');
   assert.equal(fs.readFileSync(path.join(dirty, 'x.txt'), 'utf8'), 'dos\n');
   assert.ok(fs.existsSync(path.join(dirty, 'nuevo.txt')), 'the untracked file is kept');
@@ -45,16 +45,16 @@ test('empty database: live worktrees stay, clean or with uncommitted work', () =
   assert.match(log, /conservada: repo-1 /); assert.doesNotMatch(log, /borrada/);
 }));
 
-test('true orphans go: debris without .git, and a forgotten worktree whose files are all in commits', () => scene(({ copy, forget, start }) => {
+test('true orphans go: debris without .git, and a forgotten worktree whose files are all in commits', () => scene(async ({ copy, forget, start }) => {
   const debris = path.join(ctx.paths.worktrees, 'repo-3'); fs.mkdirSync(debris); write(debris, 'a.txt', 'resto\n');
   const forgotten = copy('repo-4'); forget(forgotten);
   fs.mkdirSync(path.join(forgotten, 'build')); write(path.join(forgotten, 'build'), 'out.js', 'ignorado\n');
-  const log = start();
+  const log = await start();
   assert.equal(fs.existsSync(debris), false); assert.equal(fs.existsSync(forgotten), false);
   assert.match(log, /borrada: repo-3/); assert.match(log, /borrada: repo-4/);
 }));
 
-test('a forgotten worktree with modified, new, only staged or ignored work stays', () => scene(({ copy, forget, start }) => {
+test('a forgotten worktree with modified, new, only staged or ignored work stays', () => scene(async ({ copy, forget, start }) => {
   const modified = copy('repo-5'); write(modified, 'x.txt', 'cambiado\n');
   const added = copy('repo-6'); write(added, 'ñandú nuevo.txt', 'sin commit\n');
   const staged = copy('repo-7'); write(staged, 'preparado.txt', 'solo en el índice\n'); run(staged, 'add', '-A');
@@ -68,20 +68,20 @@ test('a forgotten worktree with modified, new, only staged or ignored work stays
   const deep = copy('repo-18'); const long = path.join(deep, ...Array(6).fill('d'.repeat(50))); fs.mkdirSync(long, { recursive: true }); write(long, 'hondo.txt', 'sin commit\n');
   const all = [modified, added, staged, secret, removed, renamed, shot, deep];
   for (const dir of all) forget(dir);
-  start();
+  await start();
   for (const dir of all) assert.ok(fs.existsSync(dir), path.basename(dir));
 }));
 
-test('what cannot be established stays: repository not found, unreadable pointer, a repository of its own', () => scene(({ h, repo, copy, start }) => {
+test('what cannot be established stays: repository not found, unreadable pointer, a repository of its own', () => scene(async ({ h, repo, copy, start }) => {
   const away = copy('repo-8');
   const odd = path.join(ctx.paths.worktrees, 'raro-9'); fs.mkdirSync(odd); write(odd, '.git', 'otra cosa\n');
   const own = path.join(ctx.paths.worktrees, 'propio-10'); fs.mkdirSync(own); run(own, 'init', '-q');
   fs.renameSync(repo, path.join(h.base, 'movido'));
-  start();
+  await start();
   for (const dir of [away, odd, own]) assert.ok(fs.existsSync(dir), path.basename(dir));
 }));
 
-test('deferred removals (orphan_copy) still go, unless a task works in that path again', () => scene(({ board, repo, copy, start }) => {
+test('deferred removals (orphan_copy) still go, unless a task works in that path again', () => scene(async ({ board, repo, copy, start }) => {
   board.run('INSERT INTO projects (name, path, notes, created_at) VALUES (?, ?, ?, ?)', 'repo', repo, '', new Date().toISOString());
   const locked = copy('repo-11'); write(locked, 'x.txt', 'descartado\n');
   const reused = copy('repo-12');
@@ -89,7 +89,7 @@ test('deferred removals (orphan_copy) still go, unless a task works in that path
   board.patch(task.id, { status: 'done', workdir: reused, branch: 'orb/repo-12' }, 'orb', 'task.done');
   board.settingJson('orphan_copy:11', { path: locked }); board.settingJson(`orphan_copy:${task.id}`, { path: reused });
   board.settingJson('orphan_copy:13', { path: path.join(ctx.paths.worktrees, 'ya-no-esta') });
-  start();
+  await start();
   assert.equal(fs.existsSync(locked), false, 'the noted copy is removed');
   assert.ok(fs.existsSync(reused), 'the one in use again is kept');
   assert.equal(board.all("SELECT key FROM settings WHERE key LIKE 'orphan_copy:%' AND value IS NOT NULL AND value <> ''").length, 0, 'no row is left');
@@ -107,4 +107,16 @@ test('a new task whose folder name is taken by a kept copy gets its own folder, 
   assert.equal(prepareWorkdir(known, project, ctx.paths.worktrees).workdir, made.workdir);
   run(made.workdir, 'checkout', '-q', '-b', 'otra');
   assert.throws(() => prepareWorkdir(known, project, ctx.paths.worktrees), /otra/, 'its own folder on another branch is still reported');
+}));
+
+test('the start does not wait for the sweep, and a copy a task went back to meanwhile stays', () => scene(async ({ board, repo, copy, forget }) => {
+  const { Scheduler } = await import('../src/engine/scheduler/index.mjs');
+  board.run('INSERT INTO projects (name, path, notes, created_at) VALUES (?, ?, ?, ?)', 'repo', repo, '', new Date().toISOString());
+  const gone = copy('repo-20'); const back = copy('repo-21'); forget(gone); forget(back);
+  const scheduler = new Scheduler(board, {}, { log: () => {} });
+  assert.ok(fs.existsSync(gone), 'nothing was looked at inside the constructor');
+  const task = board.createTask({ project: 'repo', title: 'otra vez', description: 'x', agent: 'claude' }, 'usuario');
+  board.patch(task.id, { status: 'running', workdir: back, branch: 'orb/repo-21' }, 'orb', 'task.launched');
+  await scheduler.swept;
+  assert.equal(fs.existsSync(gone), false); assert.ok(fs.existsSync(back));
 }));

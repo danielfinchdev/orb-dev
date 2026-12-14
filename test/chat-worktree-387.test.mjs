@@ -199,7 +199,7 @@ test('discarding a chat that has no worktree says so; the startup cleanup of tas
   await assert.rejects(() => call('worktrees.discard', { id: local.id }), /worktree/i);
   const s = await mk();
   const sched = new Scheduler(board, sessions, { orchestrator: new Orchestrator(board, { emit() {} }), emit() {} });
-  sched.pruneCopies();
+  sched.pruneCopies(); await sched.swept;
   assert.ok(fs.existsSync(s.cwd), 'pruneCopies did not take the chat worktree');
   await call('sessions.remove', { id: s.id }); await call('sessions.remove', { id: local.id });
 });

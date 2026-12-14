@@ -37,6 +37,7 @@ export class Scheduler {
     this.permWait = new Map(); // task id -> the «waits for your permission» reason shown for it (permissionHolderNotice)
     this.holds = new Map(); // project -> how many things are working on its folder off the event loop (hold)
     this.finishing = new Map(); // task id -> its close, a promise that never rejects (finish)
+    this.swept = Promise.resolve(); // the startup's look at copies nobody knows (pruneCopies)
     this.joining = new Map(); // task id -> the join of its copy into the folder under way (folders.mjs)
     // Tasks left "running" by a closed app: their process is gone. They continue where they were (the agent resumes its
     // own conversation) when continuity.resumeAfterRestart is on; otherwise they are marked failed for the user to retry.
@@ -103,13 +104,13 @@ export class Scheduler {
   // remove it, or Orb was closed before joining). At startup, folders under core\copias\aisladas that no open task
   // refers to, no repository registers as a worktree and hold nothing uncommitted are removed (inspectCopy asks the copy
   // itself: the database may be new while the copies are not), and git forgets the worktrees it can no longer find.
+  // The copies nobody knows are looked at in the background (sweepCopies), so the start does not wait for them.
   pruneCopies() {
     let dirs = []; try { dirs = fs.readdirSync(ctx.paths.worktrees, { withFileTypes: true }); } catch { return; }
     const projects = this.board.projects();
     // Folders a live task still works in are kept, and the copy of any task that still has its branch (not
     // joined or discarded yet), whatever its state or its project's: «Unir» needs it, even when git cannot be asked.
-    const keep = new Set();
-    for (const t of this.board.all("SELECT workdir FROM tasks WHERE workdir IS NOT NULL AND (status NOT IN ('done', 'failed', 'cancelled') OR branch IS NOT NULL)")) keep.add(path.resolve(t.workdir).toLowerCase());
+    const keep = this.copiesInUse();
     // …and the copies git still lists as worktrees of any project (git is asked only about repositories that have
     // linked worktrees: mayHaveWorktrees).
     const seen = new Map(); const repos = projects.filter((p) => mayHaveWorktrees(p.path, seen));
@@ -120,6 +121,7 @@ export class Scheduler {
       let info = null; try { info = JSON.parse(row.value); } catch { /* broken */ }
       return { key: row.key, path: typeof info?.path === 'string' ? info.path : null };
     });
+    const unknown = [];
     const noted = new Set(deferred.filter((x) => x.path).map((x) => path.resolve(x.path).toLowerCase()));
     for (const d of dirs) {
       // The chats' worktrees live in core\copias\chats, outside this folder. A development build once put them in
@@ -127,9 +129,7 @@ export class Scheduler {
       if (!d.isDirectory() || d.name.toLowerCase() === 'chats') continue;
       const dir = path.join(ctx.paths.worktrees, d.name); const low = path.resolve(dir).toLowerCase();
       if (keep.has(low) || listed.has(low) || noted.has(low)) continue;
-      const { orphan, reason } = inspectCopy(dir);
-      if (!orphan) { this.log(`copia sin tarea conservada: ${d.name} (${reason})`); continue; }
-      try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); this.log(`copia huérfana borrada: ${d.name}`); } catch (error) { this.log(`copia huérfana ${d.name}: ${error.message}`); }
+      unknown.push({ name: d.name, dir, low });
     }
     // Each repository forgets the worktrees it can no longer find.
     const roots = new Set();
@@ -139,6 +139,23 @@ export class Scheduler {
       // A path a task works in again is no longer the copy that was noted.
       if (!row.path || !fs.existsSync(row.path) || keep.has(path.resolve(row.path).toLowerCase())) { this.board.settingJson(row.key, null); continue; }
       try { fs.rmSync(row.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); this.board.settingJson(row.key, null); this.log(`copia huérfana borrada (diferida): ${path.basename(row.path)}`); } catch { /* still locked: next start */ }
+    }
+    this.swept = this.sweepCopies(unknown).catch((error) => this.log(`limpiar copias: ${error.message}`));
+  }
+
+  copiesInUse() {
+    return new Set(this.board.all("SELECT workdir FROM tasks WHERE workdir IS NOT NULL AND (status NOT IN ('done', 'failed', 'cancelled') OR branch IS NOT NULL)").map((t) => path.resolve(t.workdir).toLowerCase()));
+  }
+
+  // One at a time. A new task never takes the name of a folder that exists (prepareWorkdir), but an old one may have gone
+  // back to its copy meanwhile, so the tasks are asked again before removing. With the database closed that question
+  // fails and nothing else is removed.
+  async sweepCopies(copies) {
+    for (const { name, dir, low } of copies) {
+      const { orphan, reason } = await inspectCopy(dir);
+      if (!orphan) { this.log(`copia sin tarea conservada: ${name} (${reason})`); continue; }
+      if (this.copiesInUse().has(low)) continue;
+      try { await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); this.log(`copia huérfana borrada: ${name}`); } catch (error) { this.log(`copia huérfana ${name}: ${error.message}`); }
     }
   }
 

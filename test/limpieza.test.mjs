@@ -25,7 +25,7 @@ test('al arrancar, pruneCopies borra las copias huérfanas y respeta las de una 
     const task = board.createTask({ project: 'proy', title: 'viva', description: 'x', agent: 'claude' }, 'orb');
     board.patch(task.id, { status: 'running', workdir: alive, branch: 'orb/100-x' }, 'orb', 'task.launched');
     // The constructor runs pruneCopies.
-    new Scheduler(board, {}, { log: () => {} });
+    await new Scheduler(board, {}, { log: () => {} }).swept;
     assert.equal(fs.existsSync(orphan), false, 'la copia huérfana se borra');
     assert.equal(fs.existsSync(alive), true, 'la copia de una tarea viva se conserva');
     board.db.close();
