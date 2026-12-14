@@ -44,7 +44,9 @@ The guard no longer judges each of their commands. Two fixed limits stay on top 
 (`src/domain/security/limits.mjs`): Orb's core folder (denied by exact path for file tools, and in a command when it
 names it) and publishing (a card first, unless the user's own message asked). `git push` is stopped by git itself:
 the agent's environment carries settings that make every push fail (`git-barrier.mjs`), also from a script, except in a
-turn whose message asks to publish and in Skip permissions. The other agents (ACP, Cursor) keep the guard; `plan` is
+turn whose message asks to publish and in Skip permissions. In such a turn Codex also gets the network in Accept edits
+and Ask (an approved command keeps the network of its profile, so a push could not connect without it); in exchange
+Accept edits asks before each command there, except plain searches. The other agents (ACP, Cursor) keep the guard; `plan` is
 read-only for them.
 
 - **One process, one mode.** An agent process is started for one permission and one answer to "does the push barrier go

@@ -250,6 +250,7 @@ export default {
   'sys.agents.codexOldWay': 'This version or configuration of Codex does not support Orb’s new permission modes: in this chat Orb’s guard reviews each command, as before.',
   'sys.agents.codexReviewDenied': 'The automatic reviewer of {name} did not allow: {what}. {why}',
   'sys.agents.codexAsks': '{name} asks to leave its sandbox for this.',
+  'sys.agents.codexPublishNetwork': 'You asked to publish, so this turn has internet access: Orb asks before each command.',
   'sys.agents.codexNoSandbox': 'Codex started with no sandbox in a mode that needs one; Orb does not go on.',
   'sys.agents.declinedByUser': 'The user did not allow it.',
   'sys.agents.declinedByReviewer': 'The automatic reviewer did not allow it.',

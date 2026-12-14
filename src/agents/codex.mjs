@@ -287,6 +287,7 @@ export function createLive(o) {
   // profiles and Orb's hook. demoted: the thread was started for a sandboxed mode and went back to the guard.
   let mode = modeSettings(permission); let demoted = false; let barrierOn = false; let hookTrusted = false; let bornAt = 0;
   const settings = () => mode;
+  const publishNetwork = permission === 'editar' && o.pushBarrier === false; // codex-profile.mjs › profileArgs, `publish`
   const guardPermission = () => asOldGuard(permission);
   const said = new Set();
   const say = (key, vars = {}) => { if (!said.has(key)) { said.add(key); onEvent({ type: 'item', role: 'system', kind: 'status', body: tr(key, { name: label, ...vars }) }); } };
@@ -347,7 +348,7 @@ export function createLive(o) {
     if (verdict?.decision === 'deny') return no(refusal(verdict.reason));
     // Codex's own file tools read and write in its own process, past the profile: the closed folders are closed to them here
     if (call.tool !== 'Bash' && call.paths.some((x) => isOrbData(x, o.internalDir, cwd, { read: call.tool === 'Read' }))) return no(refusal(translate(o.lang ?? 'es', 'msg.guard.internal')));
-    // Publishing cannot work inside the sandbox (no network, and the owner's credentials are closed to it), and Codex
+    // Publishing cannot work inside the sandbox (the owner's credentials are closed to it, and most often the network), and Codex
     // leaves it only when the model asks to. A model that did not ask would see the command fail and give up, with no
     // question for the owner: the command is sent back with the way to ask, once a turn and before any card (said to
     // the model alone, since nothing ran). When the rollout does not say whether it asked, it is sent back all the same.
@@ -356,6 +357,18 @@ export function createLive(o) {
       if (!asked) { sentBack.add(call.command); log(`codex: publishing command sent back to ask to leave the sandbox (${asked === null ? 'call not found' : 'not asked'})`); return LEAVE_TO_PUBLISH; }
     }
     if (call.tool === 'Bash' && permission === 'preguntar' && !settings().fallback && askedToLeave(event?.transcript_path, event?.tool_use_id, call.command, event?.turn_id) === false) inSandbox.add(id);
+    // A process started to publish has the network in «Aceptar ediciones» too, so staying inside the sandbox no longer holds
+    // anything back: a script could publish with no question. There every command is the owner's to approve, but for plain
+    // searches and those Codex asks about by itself (the ones that ask to leave).
+    const command = unmark(call.command);
+    if (call.tool === 'Bash' && publishNetwork && settings().kind === 'native' && !settings().fallback && verdict?.decision !== 'ask'
+      && !forSession.has(command) && !searchExempt(call.command) && askedToLeave(event?.transcript_path, event?.tool_use_id, call.command, event?.turn_id) !== true) {
+      const d = await approvals.ask({ id, tool: call.tool, title, raw: call.command, reason: tr('sys.agents.codexPublishNetwork'), input: title });
+      if (d === 'deny') return no(tr('sys.agents.deniedHint', { title: clip(title, 200), reason: '' }));
+      if (d === 'always') forSession.add(command);
+      answeredInHook.add(id);
+      return null;
+    }
     if (verdict?.decision !== 'ask') return null;
     if (settings().denyEscalation) return no(refusal(tr('sys.agents.planReadOnly')));
     const d = await approvals.ask({ id, tool: call.tool, title, raw: call.command, reason: verdict.reason, input: title, once: true });
@@ -590,7 +603,7 @@ export function createLive(o) {
     // does not know them ends before it says hello: it is started again without them and works the old way.
     let profiles = native || permission === 'leer';
     if (profiles) {
-      const args = profileArgs({ denied: o.internalDir ? closedFolders(o.internalDir, { read: true }) : [], git: await gitFolders(o.cwd ?? '.'), win });
+      const args = profileArgs({ denied: o.internalDir ? closedFolders(o.internalDir, { read: true }) : [], git: await gitFolders(o.cwd ?? '.'), publish: o.pushBarrier === false, win });
       if (!fitsCommandLine([...args, ...barrierArgs])) { log('codex sin perfiles de permisos: la lista de carpetas cerradas no cabe en la línea de órdenes'); profiles = false; await boot(barrierArgs, env); }
       else try { await boot([...args, ...barrierArgs], env); } catch (error) {
         if (closing) throw error;

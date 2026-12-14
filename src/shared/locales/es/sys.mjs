@@ -253,6 +253,7 @@ export default {
   'sys.agents.codexOldWay': 'Esta versión o configuración de Codex no admite los modos de permisos nuevos de Orb: en este chat la guardia de Orb revisa cada orden, como antes.',
   'sys.agents.codexReviewDenied': 'El revisor automático de {name} no permitió: {what}. {why}',
   'sys.agents.codexAsks': '{name} pide salir de su caja para esto.',
+  'sys.agents.codexPublishNetwork': 'Has pedido publicar y este turno tiene internet: Orb pregunta antes de cada orden.',
   'sys.agents.codexNoSandbox': 'Codex arrancó sin caja de protección en un modo que la necesita; Orb no sigue.',
   'sys.agents.declinedByUser': 'El usuario no lo permitió.',
   'sys.agents.declinedByReviewer': 'El revisor automático no lo permitió.',

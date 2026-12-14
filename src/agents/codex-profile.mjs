@@ -1,6 +1,7 @@
 // The permissions profiles Orb gives Codex through the command line (nothing is written to the user's config): a
 // profile is a built-in base (workspace or read-only) plus a deny entry for each closed folder, so that no program a
-// command starts can read or change them, and, in «Automático» only, the network. They are named here and chosen per turn.
+// command starts can read or change them, and the network: in «Automático», and in the other modes that write only for a
+// process started to publish. They are named here and chosen per turn.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -28,14 +29,16 @@ export function deniable(dir, exists = fs.existsSync) {
 // made without leaving the sandbox. The two that write get the repository's folder (and a worktree's own one, which the
 // sandbox does not take from its parent) for writing, with its settings and hooks still closed: a hook or an alias left
 // there would later run outside the sandbox, in Orb's own git commands. Checked with the sandbox of Codex 0.166.
-export function profileArgs({ denied = [], git = null, win = process.platform === 'win32', exists = fs.existsSync } = {}) {
+// `publish`: the owner's message asks to publish. A command the owner approves may write outside the folder but keeps the
+// network of its profile, so an approved push would reach nobody without it.
+export function profileArgs({ denied = [], git = null, publish = false, win = process.platform === 'win32', exists = fs.existsSync } = {}) {
   const entries = (list, access) => [...new Set(list.filter((d) => typeof d === 'string' && d).map(profilePath))].map((d) => `${tomlString(d)}=${tomlString(access)}`);
   const deny = entries(denied.filter((d) => typeof d === 'string' && d).map((d) => deniable(d, exists)).filter(Boolean), 'deny');
   const repo = git?.common ? [...entries([git.common, ...(git.own && git.own !== git.common ? [git.own] : [])], 'write'), ...entries([path.join(git.common, 'config'), path.join(git.common, 'hooks')], 'read')] : [];
   const args = win ? ['-c', 'windows.sandbox="mxc"'] : [];
   for (const [id, base, writes] of [['orb_auto', ':workspace', true], ['orb_edit', ':workspace', true], ['orb_read', ':read-only', false]]) {
     args.push('-c', `permissions.${id}.extends=${tomlString(base)}`);
-    if (id === 'orb_auto') args.push('-c', `permissions.${id}.network.enabled=true`);
+    if (id === 'orb_auto' || (publish && id === 'orb_edit')) args.push('-c', `permissions.${id}.network.enabled=true`);
     const table = [...(writes ? repo : []), ...deny];
     if (table.length) args.push('-c', `permissions.${id}.filesystem={${table.join(',')}}`);
   }

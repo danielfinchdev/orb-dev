@@ -41,6 +41,8 @@ test('profile arguments: the three profiles, the deny list and the Windows sandb
   assert.match(text, /permissions\.orb_auto\.extends="\:workspace"/); assert.match(text, /permissions\.orb_edit\.extends="\:workspace"/); assert.match(text, /permissions\.orb_read\.extends="\:read-only"/);
   assert.equal(args.filter((a) => /^permissions\.orb_\w+\.network\.enabled=true$/.test(a)).length, 1, 'only «Automático» has the network');
   assert.ok(text.includes('permissions.orb_auto.network.enabled=true'));
+  const net = (o) => profileArgs({ win: true, ...o }).filter((a) => a.includes('.network.')).sort();
+  assert.deepEqual(net({ publish: true }), ['permissions.orb_auto.network.enabled=true', 'permissions.orb_edit.network.enabled=true'], 'asked to publish: the mode that writes too, never the read-only one');
   const table = args.find((a) => a.startsWith('permissions.orb_read.filesystem='));
   assert.equal(table, 'permissions.orb_read.filesystem={"C:/Orb/core (1)"="deny","D:/Datos \\"x\\"/ñandú"="deny","C:/a/b"="deny"}');
   assert.equal(args.filter((a) => a.includes('.filesystem=')).length, 3);
@@ -91,6 +93,15 @@ test('the modes: what the thread and each turn are told', () => {
   // «Revisar y probar» is what it was
   assert.deepEqual(modeSettings('probar'), { kind: 'guard', thread: policy('probar'), turn: {} });
   assert.deepEqual(policy('probar'), { approvalPolicy: 'untrusted', sandbox: 'workspace-write' });
+});
+
+test('the network reaches «Aceptar ediciones» only in the process started because the owner asked to publish', async () => {
+  for (const [pushBarrier, has] of [[true, false], [undefined, false], [false, true]]) {
+    const h = open({ permission: 'editar', pushBarrier });
+    await h.live.send({ text: 'hola' });
+    assert.equal(/permissions\.orb_edit\.network\.enabled=true/.test(h.sent()[0].argv.join('\n')), has, String(pushBarrier));
+    h.live.close();
+  }
 });
 
 test('start: arguments, thread parameters per mode, per-turn parameters and a resume that keeps the mode', async () => {
@@ -372,7 +383,11 @@ test('a publishing command that did not ask to leave the sandbox is sent back wi
   assert.equal(h.events.length, before, 'nothing ran and nothing was refused: the conversation is not told');
   assert.equal(verdict(await call(h, 'p2', 'git push origin main', { command: 'git push origin main', sandbox_permissions: 'require_escalated' })), 'allow', 'asked as told: it goes on, and Codex asks for the approval');
   assert.equal(verdict(await call(h, 'p3', 'git push origin main')), 'allow', 'a model that does not follow is not sent back for ever');
-  assert.equal(verdict(await call(h, 'p4', 'npm test')), 'allow', 'what does not publish is not touched');
+  // this process has the network, so nothing that stays inside the sandbox runs without the owner's answer
+  assert.equal(a.cards.length, 1, 'the owner is asked by the hook instead');
+  assert.equal(verdict(await call(h, 'p4', 'npm run release')), 'allow'); assert.equal(a.cards.length, 2, 'a script may publish: asked');
+  assert.match(a.cards[1].request.reason, /internet/);
+  assert.equal(verdict(await call(h, 'p4b', 'rg -n hola src')), 'allow'); assert.equal(a.cards.length, 2, 'a search is not');
   assert.ok(sentBack(await hookAsk(h, { tool_name: 'Bash', tool_input: { command: 'git push origin dev' }, tool_use_id: 'p5', cwd: tmp })), 'a call the rollout does not have is sent back too: better once too often than a push that cannot work');
   // a model that writes its calls as a script: the newest script of the turn that names the command says whether it asked
   const script = (turn, text) => fs.appendFileSync(rollout, `${JSON.stringify({ payload: { type: 'custom_tool_call', name: 'exec', call_id: 'outer', input: text, internal_chat_message_metadata_passthrough: { turn_id: turn } } })}\n`);
@@ -382,11 +397,18 @@ test('a publishing command that did not ask to leave the sandbox is sent back wi
   script('t2', 'const r = await tools.exec_command({cmd:"gh release create \\"v1\\"",sandbox_permissions:"require_escalated",justification:"publish"}); text(r.output);');
   assert.equal(verdict(await coded('s2', 'gh release create "v1"')), 'allow', 'asked in the script, with the command quoted as a script quotes it');
   assert.ok(sentBack(await coded('s3', 'gh release create "v1"', 't3')), 'what another turn\'s script asked says nothing of this call');
-  assert.equal(a.cards.length, 0);
+  assert.equal(a.cards.length, 2, 'what asks to leave gets its card from Codex, not a second one');
   // a new turn starts afresh
   await h.live.send({ text: 'otra' });
   assert.ok(sentBack(await call(h, 'p6', 'git push origin main')));
-  a.stop(); h.live.close();
+  a.stop(); const no = answering(h, 'deny');
+  assert.equal(verdict(await call(h, 'p7', 'node deploy.mjs')), 'deny', 'and a no is a no');
+  no.stop(); h.live.close();
+  // without the request to publish there is no network, and what stays inside the sandbox runs as always
+  const q = open({ permission: 'editar' }); const quiet = answering(q, 'allow');
+  await q.live.send({ text: 'hola' });
+  assert.equal(verdict(await call(q, 'q1', 'npm test')), 'allow'); assert.equal(quiet.cards.length, 0);
+  quiet.stop(); q.live.close();
   // the owner did not ask: sent back first, and the hook's card comes with the command that can really publish
   const e = open({ permission: 'editar' });
   const b = answering(e, 'allow');
