@@ -49,10 +49,4 @@ export default {
   // La primera vez
   'greet.first1': 'Hola, {user}. Soy {name}',
   'greet.first2': 'Encantado, {user}. Soy {name}',
-  // Debajo del saludo
-  'greet.sub.1': '¿Qué construimos hoy?',
-  'greet.sub.2': '¿Por dónde empezamos?',
-  'greet.sub.3': 'Dime qué necesitas.',
-  'greet.sub.4': 'Tú pones la idea, yo pongo a los agentes.',
-  'greet.sub.5': '¿Qué toca hoy?'
 };

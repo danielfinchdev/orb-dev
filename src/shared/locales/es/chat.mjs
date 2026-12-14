@@ -52,7 +52,6 @@ export default {
   'chat.helloUser': 'Hola, {user}. Soy {name}.',
   'chat.you': 'Tú',
   'chat.hello': 'Hola. Soy {name}.',
-  'chat.intro': '¿En qué trabajamos hoy?',
   'chat.changesFor': 'Cambios para {ids}: ',
   'chat.thinking': 'Pensando…',
   'chat.queued': '{n} en cola',

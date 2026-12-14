@@ -17,7 +17,6 @@ const TIME = (h, day) => [
 ];
 const BACK = ['greet.backAtIt', 'greet.gladToSee', 'greet.again', 'greet.otherTime', 'greet.missed', 'greet.welcome', 'greet.onTime', 'greet.lookWho', 'greet.hello'];
 const FUN = ['greet.reporting', 'greet.online','greet.rested', 'greet.bits', 'greet.build', 'greet.prod', 'greet.permission', 'greet.circuits'];
-const SUBS = ['chat.intro', 'greet.sub.1', 'greet.sub.2', 'greet.sub.3', 'greet.sub.4', 'greet.sub.5'];
 
 const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 const count = (key, n) => ({ key: `${key}.${n === 1 ? 'one' : 'many'}`, n });
@@ -72,7 +71,7 @@ export function greetingTitle(greeting, { t, locale, userName, name }) {
 // gives way to `plain` (picked at the same time, without a project) when there is none.
 export function greetingFor(g, project) {
   if (g.key !== 'greet.project' || g.project === project) return g;
-  return project ? { ...g, project } : { ...g.plain, sub: g.sub };
+  return project ? { ...g, project } : { ...g.plain };
 }
 
 // the suggestions under the greeting. With a project already chosen, nothing about creating one; without one,
@@ -84,8 +83,3 @@ export const suggestionsFor = (project, { empty = false } = {}) => {
   if (project) return PROJECT_SUGGESTIONS;
   return empty ? SUGGESTIONS.map((s) => (s === 'chat.suggestion4' ? 'chat.suggestionStart' : s)) : SUGGESTIONS;
 };
-
-export function pickSubtitle({ last = null, random = Math.random } = {}) {
-  const pool = SUBS.filter((k) => k !== last);
-  return pool[Math.floor(random() * pool.length)];
-}

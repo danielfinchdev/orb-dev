@@ -62,7 +62,7 @@ test('the greeting is a short title: one phrase, no full stop, centred beside th
   const fill = (s) => s.replace(/\{(\w+)\}/g, (_, k) => sample[k]);
   for (const [lang, texts] of [['es', es], ['en', en]]) {
     for (const [key, text] of Object.entries(texts)) {
-      if (!key.startsWith('greet.') || key.startsWith('greet.sub.')) continue;
+      if (!key.startsWith('greet.')) continue;
       assert.doesNotMatch(text, /\.$/, `${lang} ${key} ends without a full stop`);
       assert.ok(fill(text).length <= TITLE_MAX, `${lang} ${key} fits the line: ${fill(text)}`);
     }
