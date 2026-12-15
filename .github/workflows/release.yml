@@ -56,6 +56,12 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: src-tauri
+      # The same temp folders as pruebas.yml: on the work drive, which is faster, and with a long path (the system drive's
+      # %TEMP% is the 8.3 name C:\Users\RUNNER~1\..., which some path tests do not expect).
+      - shell: pwsh
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - run: npm ci
       - run: npm run check
       - run: npm test
