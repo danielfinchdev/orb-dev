@@ -3,7 +3,8 @@
 // setting off, it draws the screen as it always was. The chat on screen is always the one of the pane that has the focus,
 // so the sidebar, the info pane and every shortcut keep talking about «the chat I am in».
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Columns2, LoaderCircle, MessageSquare, Plus, X } from 'lucide-react';
+import { Columns2, MessageSquare, Plus, X } from 'lucide-react';
+import { WorkMark } from './work-mark.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { IconButton } from '@/components/ui/primitives.jsx';
 import { BubbleTip } from '@/components/ui/overlay.jsx';
@@ -42,7 +43,7 @@ const focused = (s) => (s.split && s.focus === 'right' ? s.right : s.active);
 function Dot({ item, t }) {
   const kind = !item ? null : item.asks || item.asking ? 'needs' : item.busy ? 'working' : item.unread > 0 ? 'unread' : null;
   if (!kind) return null;
-  if (kind === 'working') return <LoaderCircle className="otab-spin size-3.5 shrink-0 animate-spin motion-reduce:animate-none" role="img" aria-label={t('tabs.state.working')} />;
+  if (kind === 'working') return <WorkMark className="otab-spin shrink-0" seed={`${item.key ?? item.id ?? ''}|${item.since ?? ''}`} size={14} label={t('tabs.state.working')} />;
   return <span className={cn('size-2 shrink-0 rounded-full', kind === 'needs' ? 'bg-warning' : 'bg-primary-text')} role="img" aria-label={t(`tabs.state.${kind}`)} />;
 }
 

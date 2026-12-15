@@ -2,7 +2,9 @@
 // style chosen in Ajustes › Agentes. When no model can answer (none installed, a timeout, test agents) the message is
 // guessed from the file names, so the dialog always has something to edit. It never commits: the user does.
 import { ctx } from '../platform/context.mjs';
+import { helperDir } from '../platform/paths.mjs';
 import { account, defaultAccount, accountEnv } from '../domain/usage/accounts.mjs';
+import { checkIdentity } from './identity.mjs';
 import { adapter, executable, installed } from '../agents/index.mjs';
 import { chooseModel } from './usage/catalog.mjs';
 import { redactSecrets } from '../shared/secrets-scan.mjs';
@@ -20,11 +22,12 @@ async function viaAgent(board, prompt) {
   let live = null; let timer = null;
   try {
     live = adapter(agent).createLive({
-      exe: executable(agent), cwd: ctx.paths.runs, model: light.model || (agent === 'claude' ? 'haiku' : null), reasoning: 'low', permission: 'leer',
+      exe: executable(agent), cwd: helperDir(ctx.home), model: light.model || (agent === 'claude' ? 'haiku' : null), reasoning: 'low', permission: 'leer',
       mcpServers: {}, env: accountEnv(acc), internalDir: ctx.paths.internal, lang: ctx.config.language,
       ...(agent === 'claude' ? { tools: { allowed: [], disallowed: ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Skill', 'Read', 'Glob', 'Grep'] } } : {}),
       onEvent: () => {}
     });
+    if ((await checkIdentity({ acc, live })).block) return ''; // another login than the account's: nothing is spent
     const result = await Promise.race([live.send({ text: prompt }), new Promise((resolve) => { timer = setTimeout(() => resolve({ isError: true }), TIMEOUT_MS); })]);
     return result?.isError ? '' : String(result.final || result.text || '');
   } catch { return ''; } finally { clearTimeout(timer); try { live?.close(); } catch { /* gone */ } }

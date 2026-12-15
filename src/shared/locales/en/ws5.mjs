@@ -1,6 +1,10 @@
 // backups and time zones.
 export default {
   'data.backup.restored': 'Backup restored (from {created}).',
+  'msg.restore.undone': 'The restore failed: {error}. Your data is as it was. The copy that was not applied is in {copy}.',
+  'msg.restore.partly': 'The restore failed: {error}. Not everything could be put back as it was either. The copy that was not applied is in {copy}.',
+  'msg.restore.lost': 'What you had in {files} is not back in its place: it is in {folder}. Do not delete that folder.',
+  'msg.restore.extra': 'Files from the copy may have been left in {files}.',
   'data.core.restored': 'The core folder (or part of it) was missing: Orb brought back what was missing from the backup of {created}. Changes made after that backup are not there.',
   'data.core.lost': 'Orb’s core folder is missing. Orb stops to bring it back from the latest backup.',
   'data.core.blocked': 'Orb does not work without its core folder.',
@@ -13,7 +17,7 @@ export default {
   'data.core.restore': 'Restore',
   'data.core.pick': 'Choose another backup…',
   'data.core.fresh': 'Go on without a backup',
-  'data.core.freshConfirm': 'Orb will create its core folder again with the default settings. Your projects stay where they are; earlier conversations and tasks do not come back. Any backups there were are kept aside, not deleted.',
+  'data.core.freshConfirm': 'Orb will create its core folder again with the default settings. Your projects stay where they are. Earlier chats and tasks do not come back. Any backups there were are kept aside, not deleted.',
   'data.core.openFolder': 'Open backups folder',
   'data.core.details': 'Details',
   'data.migrated38': 'Orb 3.8 no longer has bots or users. What was there is saved in {path}.',

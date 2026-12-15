@@ -14,6 +14,8 @@ const WM_ENDSESSION: u32 = 0x0016;
 const WM_POWERBROADCAST: u32 = 0x0218;
 const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
 const PBT_APMSUSPEND: usize = 0x0004;
+const PBT_APMRESUMESUSPEND: usize = 0x0007;
+const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
 const WTS_CONSOLE_DISCONNECT: usize = 0x0002;
 const WTS_REMOTE_DISCONNECT: usize = 0x0004;
 const WTS_SESSION_LOCK: usize = 0x0007;
@@ -28,6 +30,50 @@ pub fn locks(msg: u32, wparam: usize) -> bool {
     WM_ENDSESSION => wparam != 0,
     _ => false,
   }
+}
+
+/// The messages after which WebView2 may have lost its surface (sleep, lock screen): its windows are repainted.
+pub fn needs_repaint(msg: u32, wparam: usize) -> bool {
+  match msg {
+    WM_WTSSESSION_CHANGE => wparam == WTS_SESSION_UNLOCK,
+    WM_POWERBROADCAST => matches!(wparam, PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND),
+    _ => false,
+  }
+}
+
+/// WebView2 can stay black after resume or unlock although its processes are alive: it is told its parent moved,
+/// hidden and shown again (only after a real sleep: `resumed`, as an unlock happens often and the toggle may flicker),
+/// and the window is invalidated. Best effort: a hidden window is never shown, focus is never taken.
+#[cfg(windows)]
+fn repaint_windows(resumed: bool) {
+  use tauri::Manager;
+  let Some(app) = APP.get().cloned() else { return };
+  // Off the window procedure, and a moment later: the display is not always back right at the resume.
+  std::thread::spawn(move || {
+    std::thread::sleep(Duration::from_millis(800));
+    for label in ["main", "pip"] {
+      let Some(window) = app.get_webview_window(label) else { continue };
+      if !window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(false) {
+        continue;
+      }
+      let hwnd = window.hwnd().ok().map(|h| h.0 as isize);
+      let _ = window.with_webview(move |wv| {
+        // SAFETY: runs on the UI thread; the controller belongs to this window and every call may fail harmlessly.
+        unsafe {
+          let c = wv.controller();
+          let _ = c.NotifyParentWindowPositionChanged();
+          if resumed {
+            let _ = c.SetIsVisible(false);
+            let _ = c.SetIsVisible(true);
+          }
+          if let Some(h) = hwnd {
+            use windows::Win32::Graphics::Gdi::{RedrawWindow, RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW};
+            let _ = RedrawWindow(Some(windows::Win32::Foundation::HWND(h as _)), None, None, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_FRAME);
+          }
+        }
+      });
+    }
+  });
 }
 
 static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
@@ -77,8 +123,12 @@ fn lock_master(wait: bool) {
   let call = async move {
     // `wait` is the suspend path (WM_POWERBROADCAST); the other one is Windows' own lock. The lock screen says which.
     let reason = if wait { "sleep" } else { "windows" };
-    if let Err(e) = engine.call("master.lock", serde_json::json!({ "reason": reason }), Duration::from_millis(if wait { 1500 } else { 5000 })).await {
-      engine.log_line(&format!("master.lock al bloquear o suspender: {e}"));
+    let reply = engine.call("master.lock", serde_json::json!({ "reason": reason }), Duration::from_millis(if wait { 1500 } else { 5000 })).await;
+    // Windows ends the engine itself when the session closes: a lock that finds it gone is expected, not a failure.
+    if let Err(e) = reply {
+      if engine.is_running() && !engine.quitting() {
+        engine.log_line(&format!("master.lock al bloquear o suspender: {e}"));
+      }
     }
   };
   if wait {
@@ -144,6 +194,9 @@ unsafe extern "system" fn subclass(
   if locks(msg, wparam.0) {
     lock_master(msg == WM_POWERBROADCAST);
   }
+  if needs_repaint(msg, wparam.0) {
+    repaint_windows(msg == WM_POWERBROADCAST);
+  }
   if msg == WM_NCDESTROY {
     // SAFETY: the window being destroyed is the one registered.
     let _ = unsafe { windows::Win32::System::RemoteDesktop::WTSUnRegisterSessionNotification(hwnd) };
@@ -176,6 +229,16 @@ mod tests {
     assert!(locks(WM_ENDSESSION, 1));
     assert!(!locks(WM_ENDSESSION, 0)); // the shutdown was cancelled
     assert!(!locks(0x0010, 0)); // WM_CLOSE
+  }
+
+  #[test]
+  fn resume_and_unlock_trigger_a_repaint() {
+    assert!(needs_repaint(WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC));
+    assert!(needs_repaint(WM_POWERBROADCAST, PBT_APMRESUMESUSPEND));
+    assert!(!needs_repaint(WM_POWERBROADCAST, PBT_APMSUSPEND));
+    assert!(needs_repaint(WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK));
+    assert!(!needs_repaint(WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK));
+    assert!(!needs_repaint(0x0010, 0));
   }
 
   /// Private until Orb knows; this test session (signed in, unlocked) is read as unlocked.

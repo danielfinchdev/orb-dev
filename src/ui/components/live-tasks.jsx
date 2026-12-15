@@ -36,7 +36,7 @@ export function ProgressBar({ percent, quiet, className }) {
   return (
     <div className={cn('bg-muted relative h-1.5 w-full overflow-hidden rounded-full', className)} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>
       {percent != null
-        ? <div className={cn('h-full rounded-full transition-[width] duration-700', quiet ? 'bg-warning' : 'bg-primary-text')} style={{ width: `${Math.max(3, percent)}%` }} />
+        ? <div className={cn('h-full rounded-full transition-[width] duration-300 ease-out', quiet ? 'bg-warning' : 'bg-primary-text')} style={{ width: `${Math.max(3, percent)}%` }} />
         : <div className={cn('absolute inset-y-0 left-0 w-1/3 rounded-full', quiet ? 'bg-warning/70' : 'bg-primary-text/70 animate-[orb-indeterminate_1.6s_ease-in-out_infinite]')} />}
     </div>
   );
@@ -65,25 +65,6 @@ export function LiveTask({ t: task, compact = false, actions = true }) {
         <span className="min-w-0 truncate">· {quiet ? t('comp.live.quiet', { min: task.quietMin, now }) : t('comp.live.now', { now })}</span>
       </div>
       {!compact && task.percent == null ? <p className="text-muted-foreground text-micro">{t(task.timeoutMin ? 'comp.live.noPercent' : 'comp.live.noPercentNoLimit', { agent: AGENT[task.agent] ?? task.agent, min: task.timeoutMin })}</p> : null}
-    </div>
-  );
-}
-
-// The block above the assistant's message box: what is running now. In a conversation, only its own tasks (a new,
-// empty chat shows none: each conversation has its tasks); without a conversation given, all of them.
-export function LiveTasksStrip({ conversation }) {
-  const t = useT();
-  const all = useLiveTasks();
-  const owner = useStore((s) => (conversation === undefined ? null : Object.fromEntries(s.tasks.filter((x) => x.status === 'running').map((x) => [x.id, x.conversation_id ?? null]))));
-  const live = conversation === undefined ? all : conversation == null ? [] : all.filter((x) => owner?.[x.id] === conversation);
-  if (!live.length) return null;
-  return (
-    <div className="shrink-0 px-5 pb-2">
-      <div className="bg-card mx-auto grid max-w-3xl gap-3 rounded-2xl border px-4 py-3 shadow-xs" data-testid="live-strip">
-        <div className="text-muted-foreground text-micro tracking-wide uppercase">{t('comp.live.running', { n: live.length })}</div>
-        {live.slice(0, 4).map((task) => <LiveTask key={task.id} t={task} compact />)}
-        {live.length > 4 ? <button className="text-muted-foreground cursor-pointer text-left text-xs hover:underline" onClick={() => go('tasks')}>{t('comp.live.more', { n: live.length - 4 })}</button> : null}
-      </div>
     </div>
   );
 }

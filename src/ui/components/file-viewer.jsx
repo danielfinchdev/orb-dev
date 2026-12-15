@@ -61,9 +61,9 @@ export default function FileViewer({ sessionId, path, onClose }) {
         <DialogDescription className="sr-only">{t(playableType(path) ? `viewer.${playableType(path).split('/')[0]}` : 'viewer.pdf')}</DialogDescription>
         {state.status === 'loading' ? <div className="grid h-40 place-items-center"><Spinner /></div> : null}
         {state.status === 'error' ? <p className="text-muted-foreground py-6 text-center text-sm">{t('viewer.unavailable')}</p> : null}
-        {state.media?.kind === 'video' ? <video src={state.media.url} controls className="max-h-[75vh] w-full rounded-xl bg-black" data-testid="viewer-media" /> : null}
+        {state.media?.kind === 'video' ? <video src={state.media.url} controls className="max-h-[75dvh] w-full rounded-xl bg-black" data-testid="viewer-media" /> : null}
         {state.media?.kind === 'audio' ? <audio src={state.media.url} controls className="w-full" data-testid="viewer-media" /> : null}
-        <div ref={box} className="bg-muted/40 grid max-h-[75vh] gap-3 overflow-auto rounded-xl p-2" hidden={state.status !== 'ready' || Boolean(state.media)} />
+        <div ref={box} className="bg-muted/40 grid max-h-[75dvh] gap-3 overflow-auto rounded-xl p-2" hidden={state.status !== 'ready' || Boolean(state.media)} />
         {state.pages > MAX_PAGES ? <p className="text-muted-foreground text-xs">{t('viewer.more', { n: MAX_PAGES, total: state.pages })}</p> : null}
       </DialogContent>
     </Dialog>

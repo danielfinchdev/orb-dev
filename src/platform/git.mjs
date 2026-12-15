@@ -22,11 +22,13 @@ export const gitEnv = (cwd, env, ...args) => {
 // The same git off the event loop. Same answer shape; never throws. A call whose output goes over `max` is killed and says
 // so (`cut: true`, status -1) instead of handing back a silently truncated output; one that ran out of time is status -1
 // with `timedOut: true`. buffer: stdout comes as a Buffer.
-const asyncGit = (cwd, { env = {}, max = 64 * 1024 * 1024, timeout = 300_000, buffer = false, literal = false } = {}, args) => new Promise((resolve) => {
+const asyncGit = (cwd, { env = {}, max = 64 * 1024 * 1024, timeout = 300_000, buffer = false, literal = false, input } = {}, args) => new Promise((resolve) => {
   let child;
   const flags = literal ? ['--literal-pathspecs', '-c', 'core.quotepath=off'] : [];
   try { child = spawn('git', ['-C', cwd, ...SAFE, ...flags, ...args], { windowsHide: true, env: cleanEnv(env) }); }
   catch (error) { resolve({ status: -1, stdout: buffer ? Buffer.alloc(0) : '', stderr: error.message }); return; }
+  // git may end before it has read everything: its answer says what happened, not the broken pipe.
+  if (input !== undefined) { child.stdin.on('error', () => {}); child.stdin.end(input); }
   const out = []; const err = []; let size = 0; let cut = false; let timedOut = false; let finished = false;
   // A grandchild that inherited the pipes (a filter, a hook) can keep them open after git is killed: 'close' would never
   // come and the caller would wait for ever, so a killed or exited git is given the answer anyway after a short margin.
@@ -48,7 +50,7 @@ const asyncGit = (cwd, { env = {}, max = 64 * 1024 * 1024, timeout = 300_000, bu
   child.on('exit', () => { setTimeout(() => { if (!finished) { cut = true; done(-1, 'git exited but its output did not close'); } }, 1000).unref?.(); });
   child.on('close', (code) => done(code ?? -1));
 });
-// opts: { env, max (bytes of output), timeout (ms) }; literal: paths are taken as they are, never as patterns.
+// opts: { env, input (text for the standard input), max (bytes of output), timeout (ms) }; literal: paths are taken as they are, never as patterns.
 export const gitAsyncWith = (cwd, opts, ...args) => asyncGit(cwd, opts ?? {}, args);
 export const gitAsync = (cwd, env, ...args) => asyncGit(cwd, { env }, args);
 export const gitBufferAsync = (cwd, ...args) => asyncGit(cwd, { max: 512 * 1024 * 1024, timeout: 120_000, buffer: true }, args);

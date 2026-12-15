@@ -103,7 +103,7 @@ test('el permiso de una tarea llega con Aprobar y Rechazar; el token vale una ve
 // and the same notification's «Rechazar» is spent with it.
 test('«Aprobar» desde el aviso del móvil aprueba el permiso; después su «Rechazar» ya no vale', async () => {
   const n = pushes(ana.endpoint).length;
-  const task = await A.call('tasks.create', { project: 'web', title: 'Subir aprobado', description: 'PIDE_PERMISO', agent: 'codex' });
+  const task = await A.call('tasks.create', { project: 'web', title: 'Subir aprobado', description: 'PIDE_PERMISO ESCRIBE_NUEVO', agent: 'codex' });
   const p = await until(() => pushes(ana.endpoint).slice(n).find((x) => x.data.kind === 'approval'), 'el permiso', 30_000);
   const r = await noteAction(p.data.acts.allow);
   assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));

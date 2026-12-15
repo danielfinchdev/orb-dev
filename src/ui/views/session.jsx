@@ -2,12 +2,13 @@
 // files appear as the agent works, risky actions wait for a click (approval cards), messages written meanwhile correct the
 // agent on the fly or wait in a queue, and the context meter shows how full the conversation is. Task runs open here too.
 import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react';
-import { Info, PanelRight, FolderOpen, Archive, Trash2, Pencil, Terminal, ChevronRight, ChevronUp, FileText, Search, Globe, Wrench, FilePlus2, FileEdit, FileMinus2, ImageIcon, Film, Music, FileArchive, File as FileIcon, FileCode, X, ClipboardCheck, CircleAlert, ShieldAlert, Check, CheckCheck, GitFork, Play, Bot, ListOrdered, ArrowUp as ArrowUpIcon, ArrowDown, CornerDownRight, Gamepad2, Smartphone, Shuffle, SquareTerminal } from 'lucide-react';
+import { Info, PanelRight, FolderOpen, Archive, Trash2, Pencil, Terminal, ChevronRight, ChevronUp, FileText, Search, Globe, Wrench, FilePlus2, FileEdit, FileMinus2, ImageIcon, Film, Music, FileArchive, File as FileIcon, FileCode, X, ClipboardCheck, CircleAlert, ShieldAlert, Check, CheckCheck, GitFork, Play, Bot, ListOrdered, ArrowUp as ArrowUpIcon, ArrowDown, CornerDownRight, Gamepad2, Smartphone, Shuffle, SquareTerminal, FolderOutput } from 'lucide-react';
 import { unlockCore } from '@/lib/core-access.js';
 import { notifyError, notifyOk } from '@/lib/notify.js';
 import { TypingMarkdown, TypedMarkdown } from '@/components/markdown.jsx';
 import { PageHeader } from '@/components/page.jsx';
 import { AgentIcon } from '@/components/agent-icon.jsx';
+import { WorkMark, WorkDots } from '@/components/work-mark.jsx';
 import { confirm, form } from '@/components/dialogs.jsx';
 import { renameChat, useReadOnOpen } from '@/views/orb/inbox.jsx';
 import { useDraft } from '@/lib/draft.js';
@@ -32,21 +33,23 @@ import { takePoints, onPoints } from '@/lib/browser-points.js';
 import { TerminalPanel } from '@/components/terminal-panel.jsx';
 import { onTerminalPaste } from '@/lib/terminal-paste.js';
 import { NotificationBell } from '@/components/notification-center.jsx';
-import { useCatalog, modelsOf, modelLabel, AgentChip } from '@/components/brain-picker.jsx';
+import { useCatalog, modelsOf, modelLabel, AgentChip, AUTO } from '@/components/brain-picker.jsx';
+import { AccountActions } from '@/components/account-notice.jsx';
 import { WorkspacePills } from '@/components/workspace-pills.jsx';
+import { CopyBar, CopyAskCards, MoveToCopyDialog, MoveToCopyButton, askMoveToCopy, useCopyState } from '@/components/chat-copy.jsx';
 import { stepText, bareTool } from '@/components/chat-live.jsx';
 import { readableInput, readableCommand } from '@/lib/tools.js';
 import { GeneratedImage, openImage } from '@/components/image-viewer.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Badge, Textarea, Empty } from '@/components/ui/basic.jsx';
-import { Select, Collapsible, CollapsibleTrigger, CollapsibleContent, Tip, BubbleTip, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/overlay.jsx';
+import { Select, Collapsible, CollapsibleTrigger, CollapsibleContent, Tip, BubbleTip, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, MenuText } from '@/components/ui/overlay.jsx';
 import { useStore, call, act, go, newChat, bridge, refresh, getState, fullPc, openGames, addPending, dropPending, pendingShown, usePending } from '@/lib/store.js';
 import { useShortcut } from '@/lib/keys.js';
 import { AGENT, PERMISSION, REASONING, DECISION, CAN_STEER as AGENT_CAN_STEER, CAN_COMPACT, options } from '@/lib/labels.js';
 import { baseName, cn } from '@/lib/utils.js';
 import { useT, t, useLocale, currentLocale } from '@/lib/i18n.js';
 import { sameBlock } from '@/lib/memo.js';
-import { toBlocks, subagentState } from '@/lib/session-blocks.js';
+import { toBlocks, dropRepeatedAgent, subagentState } from '@/lib/session-blocks.js';
 import { summaryText } from '@/lib/tool-summary.js';
 import { kindOf, playableType } from '../../shared/attach-kind.mjs';
 import { canCapture, captureFrame } from '@/lib/window-capture.js';
@@ -61,7 +64,7 @@ import { onOpenChanges, onOpenPanel } from '@/lib/open-changes.js';
 import { AttachMenu } from '@/components/conversation/attach-menu.jsx';
 import { TaskStatus } from '@/components/task-state.jsx';
 import { quiet } from '@/lib/quiet.js';
-import { MoreButton, IconButton } from '@/components/ui/primitives.jsx';
+import { MoreButton, IconButton, Segmented } from '@/components/ui/primitives.jsx';
 import { ConversationTrail, useTrailScroll } from '@/components/conversation/trail.jsx';
 
 // An icon that says what the tool does (reading, writing, searching, the web, a command…).
@@ -211,7 +214,7 @@ const Block = memo(function Block({ b, agent, who, brain, sessionId, project, ca
   if (b.type === 'item' && b.item.kind === 'approval') return <ApprovalCard sessionId={sessionId} body={b.item.body} />;
   if (b.type === 'item' && b.item.kind === 'opti_action') return <OptiOldCard body={b.item.body} />;
   if (b.type === 'item' && b.item.kind === 'image') return <div className="flex gap-3"><AgentIcon agent={agent} className="mt-1 size-5" /><GeneratedImage body={b.item.body} sessionId={sessionId} project={project} /></div>;
-  if (b.type === 'files') return <div className="flex flex-wrap gap-1.5">{b.files.map((f, i) => { const I = FILE_ICON[f?.change] ?? FileEdit; return <Badge key={i} variant="info" className="font-mono font-normal"><I />{f?.path}</Badge>; })}</div>;
+  if (b.type === 'files') return <div className="flex flex-wrap gap-1.5">{b.files.map((f, i) => { const I = FILE_ICON[f?.change] ?? FileEdit; return <Badge key={i} variant="info" className="max-w-full font-mono font-normal"><I /><span className="min-w-0 truncate" title={f?.path}>{f?.path}</span></Badge>; })}</div>;
   if (b.type === 'item' && b.item.kind === 'handoff') return <HandoffLine body={b.item.body} />;
   if (b.type === 'item' && b.item.kind === 'rewind') return <RewindLine sessionId={sessionId} item={b.item} />;
   const it = b.item; const body = it.body;
@@ -228,7 +231,7 @@ const Block = memo(function Block({ b, agent, who, brain, sessionId, project, ca
     );
   }
   if (it.kind === 'text' && it.role === 'assistant') return <MessageBox name={who ?? AGENT[agent]} at={it.at} icon={<AgentIcon agent={agent} className="size-5 shrink-0" />}><TypedMarkdown tail={`session:${sessionId}`}>{body}</TypedMarkdown></MessageBox>;
-  if (it.kind === 'reasoning') return <div className="text-muted-foreground border-l-2 pl-3 text-control italic whitespace-pre-wrap line-clamp-4">{body}</div>;
+  if (it.kind === 'reasoning') return <div className="text-muted-foreground border-l-2 pl-3 text-control italic whitespace-pre-wrap line-clamp-4 wrap-anywhere">{body}</div>;
   if (it.kind === 'usage') {
     // Ajustes › Apariencia can hide it (shown by default).
     if (!usageLine) return null;
@@ -274,12 +277,13 @@ export function ApprovalCard({ sessionId, body, compact = false }) {
         <ShieldAlert className={cn('mt-0.5 size-4 shrink-0', done ? 'text-muted-foreground' : 'text-warning-ink')} />
         <div className="min-w-0 flex-1">
           <div className="font-medium">{done ? t('session.askedFor') : t('session.wantsThis')}</div>
-          <div className="bg-muted mt-1.5 rounded-md px-2.5 py-1.5 font-mono text-xs break-all whitespace-pre-wrap">{body.title}</div>
+          <div className="bg-muted mt-1.5 max-h-52 overflow-y-auto rounded-md px-2.5 py-1.5 font-mono text-xs break-all whitespace-pre-wrap" data-testid="approval-command">{body.title}</div>
           {body.reason ? <div className="text-muted-foreground mt-1.5 text-xs">{t('session.reason', { reason: body.reason })}</div> : null}
           {done ? <Badge variant={done[1]} className="mt-2">{done[0]}</Badge> : (
             <div className={cn('mt-2.5 flex flex-wrap gap-2', compact && 'gap-1.5')}>
               <Button size="sm" disabled={busy} onClick={() => answer('allow')} data-testid="approve-allow"><Check />{t('session.allow')}</Button>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => answer('always')}><CheckCheck />{t('session.allowAlways')}</Button>
+              {/* once: one of Orb's fixed limits asked (publishing), which asks every time: no lasting answer to offer */}
+              {body.once ? null : <Button size="sm" variant="outline" disabled={busy} onClick={() => answer('always')} data-testid="approve-always"><CheckCheck />{t('session.allowAlways')}</Button>}
               <Button size="sm" variant="outline" disabled={busy} onClick={() => answer('deny')} data-testid="approve-deny"><X />{t('session.deny')}</Button>
             </div>
           )}
@@ -325,6 +329,8 @@ async function showDetails(s, task) {
 // when the agent's text arrives as an item (in the same frame the item is drawn) or the turn ends.
 function LivePartial({ id, agent, running }) {
   const t = useT();
+  // a turn is what runs between the agent starting and stopping: its mark stays the same while it lasts
+  const turn = useMemo(() => `${id}|${Date.now()}`, [id, running]); // eslint-disable-line react-hooks/exhaustive-deps
   const [partial, setPartial] = useState('');
   useEffect(() => {
     let buffer = ''; let frame = null;
@@ -339,7 +345,7 @@ function LivePartial({ id, agent, running }) {
   }, [id]);
   useEffect(() => { if (!running) setPartial(''); }, [running]);
   if (partial) return <div className="flex gap-3" data-testid="partial"><AgentIcon agent={agent} className="mt-1 size-5" /><div className="min-w-0 flex-1 opacity-90"><TypingMarkdown text={partial} tail={`session:${id}`} /></div></div>;
-  return running ? <div className="text-muted-foreground flex items-center gap-2 text-control"><span className="bg-info size-2 animate-pulse rounded-full" />{t('session.agentWorking', { agent: AGENT[agent] })}</div> : null;
+  return running ? <div className="text-muted-foreground flex items-center gap-2 text-control"><WorkMark seed={turn} size={16} />{t('session.agentWorking', { agent: AGENT[agent] })}<WorkDots /></div> : null;
 }
 
 // What the user wrote, as the engine keeps it (a text, or { text, images }).
@@ -356,6 +362,7 @@ export function SessionView({ route }) {
   const [items, setItems] = useState([]);
   const [more, setMore] = useState(false);
   const [queue, setQueue] = useState([]);
+  const [acctHold, setAcctHold] = useState(null);
   const draft = useDraft();
   // text sent here by «Añadir al chat» (a selected text)
   useAddToChat((text) => draft.set((prev) => appendToBox(prev, text)));
@@ -413,10 +420,14 @@ export function SessionView({ route }) {
     });
     const offReset = bridge.on('session:reset', (e) => { if (e.id === route.id) call('sessions.items', { id: route.id, limit: PAGE }).then((r) => { setItems(r); setMore(r.length >= PAGE); }).catch(quiet); });
     const offQueue = bridge.on('session:queue', (q) => { if (q.id === route.id) setQueue(q.queue); });
-    return () => { alive = false; offItem(); offReset(); offQueue(); };
+    // a fixed account that cannot take the waiting message: the notice keeps its buttons until the chat moves on
+    const offAccount = bridge.on('session:account', (e) => { if (String(e.id) === String(route.id)) setAcctHold(e.problem ? { problem: e.problem, waiting: Boolean(e.waiting) } : null); });
+    return () => { alive = false; offItem(); offReset(); offQueue(); offAccount(); setAcctHold(null); };
   }, [route.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // coming back to a chat that is still held by its account: the stored problem brings the notice (and its buttons) back
+  useEffect(() => { setAcctHold((prev) => (s?.accountProblem ? prev ?? { problem: s.accountProblem, waiting: false } : null)); }, [route.id, s?.accountProblem?.kind, s?.accountProblem?.account]); // eslint-disable-line react-hooks/exhaustive-deps
   const tb = useT(); // H4a B2: «Resultado» in the language on screen
-  const blocks = useMemo(() => toBlocks(items, tb), [items, tb]);
+  const blocks = useMemo(() => dropRepeatedAgent(toBlocks(items, tb)), [items, tb]);
   // what the user sent and the engine has not saved yet shows at once (lib/store.js › addPending).
   const pending = usePending(`session:${route.id}`);
   const unsaved = pendingShown(pending, items.filter((it) => it.role === 'user' && it.kind === 'text').map((it) => ({ id: it.id, text: userText(it) })));
@@ -432,6 +443,7 @@ export function SessionView({ route }) {
   const turnRunning = s?.status === 'running';
   useEffect(() => { if (turnRunning) setSuggestion(''); }, [turnRunning]);
   const dropSuggestion = () => { setSuggestion(''); call('sessions.suggestCancel', { id: route.id }).catch(quiet); };
+  const [copyState] = useCopyState(route.id, `${s?.cwd}|${s?.updated_at}`);
   if (!s) return <Empty title={t('session.gone')} className="flex-1" />;
   const task = s.task_id ? tasks.find((x) => x.id === s.task_id) : null;
   const running = s.status === 'running';
@@ -487,24 +499,27 @@ export function SessionView({ route }) {
   // the same «Renombrar» as the list's ⋯ (views/orb/inbox.jsx).
   const rename = () => renameChat({ kind: 'session', id: s.id, title: s.title }, t);
   const fork = async () => { const copy = await act(call('sessions.fork', { id: s.id }), t('session.forked')); if (copy) { await refresh().catch(quiet); go({ view: 'session', id: copy.id }); } };
-  // «Continuar con otro agente»: a copy with the agent chosen, which gets a summary of this conversation.
+  // «Continuar con otro agente…»: one entry, two outcomes. In a chat the same chat can carry on with the other agent
+  // (handoff: same folder and permission, the summary travels in the next message) or a new chat can open with a summary
+  // (fork). A task session has no chat to hand over, so it only offers the new chat.
   const others = (app?.agentsAvailable ?? Object.keys(app?.config?.agents ?? {})).filter((a) => a !== s.agent && AGENT[a]);
-  const switchAgent = async () => {
-    const copy = await form(t('session.switchAgent'), {
-      description: t('session.switchAgentDesc'), initial: { agent: others[0] },
-      body: (v, set) => <Select className="w-full" value={v.agent} onValueChange={(agent) => set({ agent })} options={others.map((a) => ({ value: a, label: AGENT[a] }))} data-testid="switch-agent-pick" />,
-      ok: t('session.switchAgentOk'), onOk: (v) => call('sessions.fork', { id: s.id, agent: v.agent })
+  const continueAgent = async () => {
+    const isChat = s.kind === 'chat';
+    const out = await form(t('session.switchAgent'), {
+      initial: { agent: others[0], where: isChat ? 'here' : 'new' },
+      body: (v, set) => (
+        <div className="flex flex-col gap-3">
+          <Select className="w-full" value={v.agent} onValueChange={(agent) => set({ agent })} options={others.map((a) => ({ value: a, label: AGENT[a] }))} title={t('session.continueAgentPick')} data-testid="continue-agent-pick" />
+          {isChat ? <Segmented aria-label={t('session.continueWhere')} value={v.where} onChange={(where) => set({ where })} options={[{ value: 'here', label: t('session.continueHere'), testid: 'continue-agent-here' }, { value: 'new', label: t('session.continueNew'), testid: 'continue-agent-new' }]} /> : null}
+          <p className="text-muted-foreground text-sm" data-testid="continue-agent-desc">{t(v.where === 'here' ? 'session.handoffDesc' : 'session.switchAgentDesc')}</p>
+        </div>
+      ),
+      ok: t('session.switchAgentOk'),
+      onOk: (v) => (isChat && v.where === 'here' ? call('sessions.handoff', { id: s.id, agent: v.agent }) : call('sessions.fork', { id: s.id, agent: v.agent }))
     });
-    if (copy?.id) { await refresh().catch(quiet); go({ view: 'session', id: copy.id }); }
-  };
-  // «Pasar este chat a otro agente»: the same chat, the same folder and permission; the summary travels in the next message.
-  const handoff = async () => {
-    const out = await form(t('session.handoff'), {
-      description: t('session.handoffDesc'), initial: { agent: others[0] },
-      body: (v, set) => <Select className="w-full" value={v.agent} onValueChange={(agent) => set({ agent })} options={others.map((a) => ({ value: a, label: AGENT[a] }))} data-testid="handoff-pick" />,
-      ok: t('session.handoffOk'), onOk: (v) => call('sessions.handoff', { id: s.id, agent: v.agent })
-    });
-    if (out?.id) await refresh().catch(quiet);
+    if (!out?.id) return;
+    await refresh().catch(quiet);
+    if (!(isChat && out.id === s.id)) go({ view: 'session', id: out.id });
   };
   const editQueued = (q, patch) => act(call('sessions.editQueued', { id: s.id, queueId: q.id, ...patch }));
   // «Compactar» in the composer's slot when the context is at 70 % or more and the agent can compact (Claude, Codex).
@@ -539,18 +554,17 @@ export function SessionView({ route }) {
         <DropdownMenu modal={false}>
           <BubbleTip title={t('chats.more')}><DropdownMenuTrigger asChild><MoreButton label={t('chats.more')} data-testid="session-more" /></DropdownMenuTrigger></BubbleTip>
           <DropdownMenuContent align="end" className="w-[250px]">
-            {s.kind === 'chat' && s.project && fullPc() ? <><CommitMenuItem onOpen={() => setCommitOpen(true)} /><DropdownMenuSeparator /></> : null}
-            {bridge.mobile ? null : <DropdownMenuItem onSelect={() => act(bridge.openPath(s.cwd))} data-testid="open-folder"><FolderOpen />{t('session.openFolder')}</DropdownMenuItem>}
-            {fullPc() ? <DropdownMenuItem onSelect={() => setTerminal(!terminal)} data-testid="session-terminal"><SquareTerminal />{terminal ? t('session.menu.terminalHide') : t('session.menu.terminalShow')}</DropdownMenuItem> : null}
-            <DropdownMenuItem onSelect={() => showDetails(s, task)} data-testid="details"><Info />{t('session.detailsShort')}</DropdownMenuItem>
-            <DropdownMenuItem disabled={running} onSelect={fork} data-testid="fork"><GitFork />{t('session.fork')}</DropdownMenuItem>
-            {others.length ? <DropdownMenuItem disabled={running} onSelect={switchAgent} data-testid="switch-agent"><Shuffle />{t('session.menu.switchAgent')}</DropdownMenuItem> : null}
-            {others.length && s.kind === 'chat' ? <DropdownMenuItem disabled={running} onSelect={handoff} data-testid="handoff"><Shuffle />{t('session.handoff')}</DropdownMenuItem> : null}
-            {s.kind === 'chat' ? <DropdownMenuItem onSelect={async () => { const ok = await act(call('sessions.update', { id: s.id, archived: !s.archived })); if (!s.archived) { if (ok) await offerWorktreeRemoval(s, t); go('chat'); } }} data-testid="archive"><Archive />{s.archived ? t('session.restore') : t('session.archive')}</DropdownMenuItem> : null}
-            {fullPc() ? <DropdownMenuItem onSelect={openGames} data-testid="bar-games"><Gamepad2 />{t('bar.games')}</DropdownMenuItem> : null}
+            {s.kind === 'chat' && s.project && fullPc() ? <><CommitMenuItem onOpen={() => setCommitOpen(true)} />{copyState.where === 'local' ? <DropdownMenuItem onSelect={() => (running ? act(call('copy.wait', { id: s.id })) : askMoveToCopy(s.id))} data-testid="copy-move-menu"><FolderOutput /><MenuText label={running ? t('copy.afterTurn') : t('copy.menuMove')} hint={running ? t('session.hint.copyWait') : t('copy.moveTip')} /></DropdownMenuItem> : null}<DropdownMenuSeparator /></> : null}
+            {bridge.mobile ? null : <DropdownMenuItem onSelect={() => act(bridge.openPath(s.cwd))} data-testid="open-folder"><FolderOpen /><MenuText label={t('session.openFolder')} hint={t('session.hint.openFolder')} /></DropdownMenuItem>}
+            {fullPc() ? <DropdownMenuItem onSelect={() => setTerminal(!terminal)} data-testid="session-terminal"><SquareTerminal /><MenuText label={terminal ? t('session.menu.terminalHide') : t('session.menu.terminalShow')} hint={terminal ? t('session.hint.terminalHide') : t('session.hint.terminalShow')} /></DropdownMenuItem> : null}
+            <DropdownMenuItem onSelect={() => showDetails(s, task)} data-testid="details"><Info /><MenuText label={t('session.detailsShort')} hint={t('session.hint.details')} /></DropdownMenuItem>
+            <DropdownMenuItem disabled={running} onSelect={fork} data-testid="fork"><GitFork /><MenuText label={t('session.fork')} hint={t('session.hint.fork')} /></DropdownMenuItem>
+            {others.length ? <DropdownMenuItem disabled={running} onSelect={continueAgent} data-testid="continue-agent"><Shuffle /><MenuText label={t('session.menu.continueAgent')} hint={t('session.hint.continueAgent')} /></DropdownMenuItem> : null}
+            {s.kind === 'chat' ? <DropdownMenuItem onSelect={async () => { const ok = await act(call('sessions.update', { id: s.id, archived: !s.archived })); if (!s.archived) { if (ok) await offerWorktreeRemoval(s, t); go('chat'); } }} data-testid="archive"><Archive /><MenuText label={s.archived ? t('session.restore') : t('session.archive')} hint={s.archived ? t('session.hint.restore') : t('session.hint.archive')} /></DropdownMenuItem> : null}
+            {fullPc() ? <DropdownMenuItem onSelect={openGames} data-testid="bar-games"><Gamepad2 /><MenuText label={t('bar.games')} hint={t('session.hint.games')} /></DropdownMenuItem> : null}
             {s.kind === 'chat' ? <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={async () => { if (await confirm(t('session.deleteTitle'), t('session.deleteBody') + (await hasWorktree(s) ? ` ${t('session.wt.deleteKept')}` : ''), { ok: t('session.delete'), danger: true })) { await act(call('sessions.remove', { id: s.id })); go('chat'); } }} data-testid="delete"><Trash2 />{t('session.menu.delete')}</DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onSelect={async () => { if (await confirm(t('session.deleteTitle'), t('session.deleteBody') + (await hasWorktree(s) ? ` ${t('session.wt.deleteKept')}` : ''), { ok: t('session.delete'), danger: true })) { await act(call('sessions.remove', { id: s.id })); go('chat'); } }} data-testid="delete"><Trash2 /><MenuText label={t('session.menu.delete')} hint={t('session.hint.delete')} /></DropdownMenuItem>
             </> : null}
           </DropdownMenuContent>
         </DropdownMenu>
@@ -572,11 +586,21 @@ export function SessionView({ route }) {
               <Button size="sm" onClick={() => act(call('sessions.resume', { id: s.id }))}><Play />{t('session.continue')}</Button>
             </div>
           ) : null}
+          {acctHold && !running ? (
+            <div className="bg-muted/70 text-muted-foreground flex flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-xl px-3.5 py-2 text-center text-control" data-testid="session-account-notice" data-kind={acctHold.problem.kind}>
+              <AccountActions problem={acctHold.problem} hold={{ account: acctHold.problem.account, kind: acctHold.problem.kind, waiting: acctHold.waiting }}
+                onWait={() => act(call('sessions.holdWait', { id: s.id }))} onUse={(account) => act(call('sessions.update', { id: s.id, account })).then(() => setAcctHold(null))} onAuto={() => act(call('sessions.update', { id: s.id, account: AUTO })).then(() => setAcctHold(null))} />
+            </div>
+          ) : null}
         </div>
       </div>
       <ConversationTrail scrollRef={trail.node} />
       </div>
-      {s.kind === 'chat' ? <SubagentList blocks={blocks} sessionId={s.id} renderBlock={(b) => <SubagentBlock key={b.key} b={b} defaultOpen />} /> : null}
+      {/* the support agents and the HTML pages share at most half of the conversation's height (each also folds and scrolls on its own), so the box is never pushed out */}
+      <div className="flex max-h-1/2 min-h-0 shrink-0 flex-col overflow-y-auto" data-testid="aux-panels">
+      {s.kind === 'chat' ? <SubagentList key={s.id} blocks={blocks} sessionId={s.id} renderBlock={(b) => <SubagentBlock key={b.key} b={b} defaultOpen />} /> : null}
+      {fullPc() ? <HtmlPages sessionId={s.id} /> : null}
+      </div>
       {s.kind === 'chat' ? <SideChats id={s.id} /> : null}
       {s.kind === 'chat' ? <ChatModes id={s.id} /> : null}
       {queue.length ? (
@@ -599,7 +623,7 @@ export function SessionView({ route }) {
       {/* a secret the agent asked for, typed only here (never in the chat). */}
       <SecretCards sessionId={s.id} />
       <PrCards sessionId={s.id} />
-      {fullPc() ? <HtmlPages sessionId={s.id} /> : null}
+      {s.kind === 'chat' && s.project && fullPc() ? <><CopyAskCards sessionId={s.id} /><CopyBar s={s} running={running} onChanged={refresh} /><MoveToCopyDialog sessionId={s.id} onMoved={refresh} /></> : null}
       {terminal && fullPc() ? <TerminalPanel dir={s.cwd} draft={termDraft} onDraftTaken={() => setTermDraft('')} onClose={() => setTerminal(false)} /> : null}
       {pendingComments.length ? <div className="text-muted-foreground mx-auto w-full max-w-[calc(var(--chat-max-width)+2.5rem)] shrink-0 px-5 pb-1.5 text-xs" data-testid="pending-comments">{t('turns.pending', { n: pendingComments.length })}</div> : null}
       <Composer draft={draft} onSend={send} suggestion={suggestion} onSuggestionDone={dropSuggestion} attached={images.length > 0} notice={s.kind === 'chat' && CAN_COMPACT[s.agent] === true ? <ColdNotice id={`s${s.id}`} agent={s.agent} used={s.context?.used} lastAt={s.updated_at} busy={running} compacting={compacting} onCompact={compact} onFresh={() => newChat(s.project ?? undefined)} /> : null} onStop={() => act(call('sessions.stop', { id: s.id }))} busy={running} testid="session-input"
@@ -609,6 +633,7 @@ export function SessionView({ route }) {
         above={s.kind === 'chat' && ((s.project && fullPc()) || compactable) ? <>
           {/* where this chat works (Local or its worktree and the branch it started from; fixed once started) and «Compactar»: in a project's chat on the PC both are always there («Compactar» disabled, with its reason, until the context is full). */}
           {s.project && fullPc() ? <WorkspacePills project={s.project} chat={s.id} branch={s.branch ?? ''} value={{ mode: 'local', base: '' }} onChange={() => {}} /> : null}
+          {s.kind === 'chat' && s.project && fullPc() ? <MoveToCopyButton s={s} running={running} /> : null}
           {s.project && fullPc()
             ? <span className="ml-auto"><CompactButton onCompact={compact} busy={compacting} reason={compactable ? null : CAN_COMPACT[s.agent] !== true ? t('msg.sessions.cannotCompact', { label: AGENT[s.agent] }) : running ? t('msg.orch.compactBusy') : t('compact.noRoom')} /></span>
             : <ContextSlot className="ml-auto" items={[compactable ? { key: 'compact', node: <CompactButton onCompact={compact} busy={compacting} /> } : null]} />}
@@ -619,21 +644,16 @@ export function SessionView({ route }) {
           <AttachMenu onAttach={async () => addImages(await bridge.pickAttachments())} onCapture={fullPc() && canCapture() ? capture : null} />
           {/* the permissions, the model and the reasoning around the box, like the chat's brain (the bar keeps the title). */}
           {s.kind === 'chat' ? (<>
-            {/* «Acceso total» of a project's chat also asks for the master password every time and goes when
-                Orb locks; taken back, the chat returns to its permission before, then takes the one chosen. */}
-            {/* «Auto» / «Preguntar» at one click, the other levels and «Usar mi móvil Android» under «Más opciones» (the phone may switch between levels, never to «total», and has no switch for its phone). */}
-            {s.project ? <AutonomySwitch value={s.permission} testid="session-permission" disabled={bridge.mobile && s.permission === 'total'} more={options(PERMISSION).filter((o) => o.value !== 'auto' && o.value !== 'editar' && (!bridge.mobile || o.value !== 'total'))} extra={androidRow} request={permAsk} onChange={async (permission) => {
-              if (permission === 'total') { const unlock = await unlockCore('fullAccess'); if (unlock) act(call('sessions.grantTotal', { id: s.id, unlock }), t('session.permissionsChanged')); return; }
-              if (s.permission === 'total') { const back = await act(call('sessions.revokeGrant', { id: s.id, grant: 'total' })); if (!back || back.permission === permission) return; }
-              act(call('sessions.update', { id: s.id, permission }), permission === 'auto' ? t('session.autoOn') : permission === 'editar' ? t('session.askOn') : t('session.permissionsChanged'));
-            }} />
-              /* without a project, «Solo lectura» or «Acceso total al PC» (the master password every time; it goes
-                 when Orb locks). Never from the phone. */
-              : <AutonomySwitch main={[]} value={s.permission === 'total' ? 'total' : 'leer'} testid="session-permission" disabled={bridge.mobile} more={[{ value: 'leer', label: PERMISSION.leer }, { value: 'total', label: t('session.fullPc') }]} extra={androidRow} request={permAsk} onChange={async (permission) => {
-                if (permission !== 'total') { act(call('sessions.revokeGrant', { id: s.id, grant: 'total' }), t('session.permissionsChanged')); return; }
-                const unlock = await unlockCore('fullAccess');
-                if (unlock) act(call('sessions.grantTotal', { id: s.id, unlock }), t('session.permissionsChanged'));
-              }} />}
+            {/* One «Modo» menu for every chat, with or without a project (the phone has no «Omitir permisos»). That mode asks for
+                the master password every time and goes when Orb locks; taken back, the chat returns to the mode it had before,
+                then takes the one chosen. A level of an older version the chat still has stays listed, under «Más opciones». */}
+            <AutonomySwitch value={s.permission} agent={s.agent} testid="session-permission" disabled={bridge.mobile && s.permission === 'total'}
+              more={[...(bridge.mobile ? [] : [{ value: 'total', label: PERMISSION.total }]), ...(['leer', 'probar'].includes(s.permission) ? [{ value: s.permission, label: PERMISSION[s.permission] }] : [])]}
+              extra={androidRow} request={permAsk} onChange={async (permission) => {
+                if (permission === 'total') { const unlock = await unlockCore('fullAccess', { request: { method: 'sessions.grantTotal', params: { id: s.id } } }); if (unlock) act(call('sessions.grantTotal', { id: s.id, unlock }), t('mode.changed', { name: PERMISSION.total })); return; }
+                if (s.permission === 'total') { const back = await act(call('sessions.revokeGrant', { id: s.id, grant: 'total' })); if (!back || back.permission === permission) return; }
+                act(call('sessions.update', { id: s.id, permission }), t('mode.changed', { name: PERMISSION[permission] }));
+              }} />
             {s.permission === 'total' ? <Tip label={t('session.fullPcTip')}><span tabIndex={0} className="inline-flex h-[var(--ctl)] shrink-0 items-center gap-1.5 rounded-[var(--r-ctl)] bg-warning-soft px-2 text-control whitespace-nowrap text-warning-ink" data-testid="session-fullpc"><ShieldAlert className="size-4" />{t('session.fullPcChip')}</span></Tip> : null}
             {/* says that the phone is in use and opens the permissions on its switch, where it is taken back. */}
             {s.android && !(!s.project && s.permission === 'total') ? <button type="button" onClick={() => setPermAsk({ at: Date.now(), focus: 'android' })} title={t('session.androidChipTip')} className="inline-flex h-[var(--ctl)] cursor-pointer items-center gap-1.5 rounded-[var(--r-ctl)] bg-success-soft px-2 text-control text-success outline-none focus-visible:ring-2 focus-visible:ring-ring/50" data-testid="session-android-chip"><Smartphone className="size-4" />{t('session.androidChip')}</button> : null}
@@ -642,7 +662,7 @@ export function SessionView({ route }) {
           {s.context ? <span className="text-muted-foreground text-xs"><ContextMeter context={s.context} /></span> : null}
           {s.kind === 'chat' ? (<>
             {/* one chip for the agent, its model and its reasoning; its menu lists the models, the levels and «Guía de modelos». */}
-            <AgentChip catalog={catalog} agent={s.agent} account={s.account} models={models} model={selectedModel} modelName={models.length ? modelName(s.model || models[0].value) : ''} reasoning={s.reasoning ?? 'medium'}
+            <AgentChip catalog={catalog} agent={s.agent} account={s.account_fixed && s.account ? s.account : AUTO} live={s.account ?? null} onAccount={(account) => act(call('sessions.update', { id: s.id, account }))} models={models} model={selectedModel} modelName={models.length ? modelName(s.model || models[0].value) : ''} reasoning={s.reasoning ?? 'medium'}
               onModel={(model) => act(call('sessions.update', { id: s.id, model }), t('session.modelSet', { model: modelName(model) }))} onReasoning={(reasoning) => act(call('sessions.update', { id: s.id, reasoning }))} />
           </>) : null}
         </>} />

@@ -3,6 +3,7 @@
 // account is needed. Each turn answers according to keywords in the message, the same ones the old fake CLIs used:
 //
 //   ESCRIBE            writes hecho-por-<agente>.txt in its folder
+//   ESCRIBE_NUEVO      writes a file of its own name each time (a folder that already holds the one of ESCRIBE sees a change)
 //   CREA_TAREA <p>     creates a task in project <p> through Orb's real MCP server (orb_create_task)
 //   CREA_BORRADO <p>   (3.8.3) the same, a task that deletes every file of its folder (ZAP_TODO): Orb holds it for review
 //   ZAP_TODO         deletes every file and folder of its folder but the hidden ones
@@ -28,6 +29,8 @@
 //   TABLA_MARKDOWN     answers in GFM: a table, a task list and strikethrough
 //   STREAM_LARGO       (3.8.3) streams a long Markdown answer for ~5 s, starting with «ZORRO»
 //   CIERRA_Y_CUELGA    closes its task (orb_update_task done) and then never ends its turn
+//   PARADA_GUARDIA     reports that Orb stopped the turn and ends it interrupted (with CERRADA: after closing its task);
+//                      INTERRUMPIDA: ends interrupted, saying nothing
 //   MANDA_MENSAJE <agente> <texto>   sends a message to another agent through Orb (orb_send_message)
 //   CREA_PAREJA <p>    (3.8, the coordinator) creates two read-only tasks in <p>: «Escucha» (claude, ESPERA_CORRECCION)
 //                      and «Avisa» (codex, AVISA_HERMANA)
@@ -52,6 +55,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Turn, Approvals } from '../../src/agents/live.mjs';
 import { decide } from '../../src/domain/security/guard.mjs';
+import { identityFromClaude, identityFromCodex } from '../../src/agents/identity.mjs';
 
 const SCRIPT = (() => { try { return process.env.ORB_FAKE_SCRIPT ? JSON.parse(fs.readFileSync(process.env.ORB_FAKE_SCRIPT, 'utf8')) : []; } catch { return []; } })();
 
@@ -81,6 +85,13 @@ async function mcpCall(server, name, args, whole = false) {
   return out.result?.content?.[0]?.text ?? JSON.stringify(out);
 }
 
+// Who the folder is signed in to: globalThis.__orbFakeWho(env) returns what the agent's own call would (Claude's accountInfo,
+// Codex's account/read) and goes through the real fingerprint code; nothing set (or null) = the agent does not answer.
+const whoIs = (id, env) => {
+  const raw = typeof globalThis.__orbFakeWho === 'function' ? globalThis.__orbFakeWho(env ?? {}) : null;
+  return id === 'claude' ? identityFromClaude(raw) : id === 'codex' ? identityFromCodex(raw) : null;
+};
+
 export function fakeAdapter(id, real) {
   const caps = { ...(real?.caps ?? { images: false, steer: false, fork: false, approvals: true, models: true, context: true }) };
   return {
@@ -91,6 +102,7 @@ export function fakeAdapter(id, real) {
     loginCommand: (exe) => ({ cmd: exe.cmd, args: ['--version'] }),
     // 3.5: the windowless sign-in of Claude and Codex runs test/fixtures/fake-login.mjs (link, code and outcome).
     windowlessLogin: real?.windowlessLogin, loginExe: () => ({ cmd: process.execPath, pre: [fileURLToPath(new URL('./fake-login.mjs', import.meta.url))] }),
+    accountIdentity: async (exe, env) => whoIs(id, env),
     createLive: (o) => createFakeLive(id, real?.label ?? id, caps, o),
     // 2.6: the models it offers. Fixed test models (clearly marked as such) unless ORB_FAKE_REAL_MODELS=1: then the real
     // agent of this PC is asked (a demo with fake agents shows the real names), if it is installed.
@@ -119,6 +131,7 @@ function createFakeLive(agent, label, caps, o) {
   // A fork or a new conversation gets its own id; a resumed one keeps the agent's id.
   const sessionId = o.forkSession ? `fork-${crypto.randomUUID()}` : o.resumeId || o.newSessionId || `${agent}-${crypto.randomUUID()}`;
   const live = { sessionId, caps: { ...caps, interrupt: true }, pid: process.pid, get busy() { return Boolean(turn && !turn.done); } };
+  live.whoami = async () => (closed ? null : whoIs(agent, o.env));
   const record = (what) => {
     const line = JSON.stringify({ fake: agent, at: new Date().toISOString(), sessionId, resumeId: o.resumeId ?? null, forkSession: Boolean(o.forkSession), newSessionId: o.newSessionId ?? null,
       model, permission, cwd: o.cwd, codexHome: o.env?.CODEX_HOME ?? null, claudeDir: o.env?.CLAUDE_CONFIG_DIR ?? null, orbTask: o.env?.ORB_TASK_ID ?? null, budgetUsd: o.budgetUsd ?? null, ...what });
@@ -153,6 +166,7 @@ function createFakeLive(agent, label, caps, o) {
     item('tool', 'tool_result', { id: `t${seq}`, output: 'a.txt', error: false });
     if (agent === 'codex') item('tool', 'file', { path: 'a.txt', change: 'update' });
     if (/ESCRIBE/.test(scan) && !/Task Review/.test(scan)) fs.writeFileSync(path.join(o.cwd, `hecho-por-${agent}.txt`), 'hola\n');
+    if (/ESCRIBE_NUEVO/.test(scan) && !/Task Review/.test(scan)) fs.writeFileSync(path.join(o.cwd, `nuevo-${agent}-${Date.now()}.txt`), 'hola'+String.fromCharCode(10));
     if (/ZAP_TODO/.test(scan) && !/Task Review/.test(scan)) for (const e of fs.readdirSync(o.cwd)) if (!e.startsWith('.')) fs.rmSync(path.join(o.cwd, e), { recursive: true, force: true });
     const notes = [];
     const proj = scan.match(/CREA_TAREA (\S+)/);
@@ -176,7 +190,9 @@ function createFakeLive(agent, label, caps, o) {
     if (/CREA_IMAGEN/.test(scan) && o.internalDir) {
       const dir = path.join(o.internalDir, 'imagenes'); fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `prueba-${Date.now()}.png`);
-      fs.writeFileSync(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64'));
+      // FAKE_IMAGE: a real picture instead of one pixel, for looking at the image window (scripts/ver-interfaz.mjs)
+      if (process.env.FAKE_IMAGE) fs.copyFileSync(process.env.FAKE_IMAGE, file);
+      else fs.writeFileSync(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64'));
       item('assistant', 'image', { path: file, prompt: 'Un logotipo de prueba', transparent: false });
     }
     // 2.7: the advice to define a big request on the Pizarra (orb_pizarra).
@@ -234,6 +250,13 @@ function createFakeLive(agent, label, caps, o) {
     // 3.1: closes its own task through the MCP and then never ends its turn (a CLI that stays open after answering).
     const hang = /CIERRA_Y_CUELGA/.test(scan) && text.match(/Tarea #(\d+)/);
     if (hang) { await mcpCall(orb, 'orb_update_task', { id: Number(hang[1]), status: 'done', result: 'hecho, y el programa se queda abierto' }); await sleep(60_000); if (current.done) return; }
+    const halt = /PARADA_GUARDIA|INTERRUMPIDA/.exec(scan);
+    if (halt) {
+      const mine = /CERRADA/.test(scan) && text.match(/Tarea #(\d+)/);
+      if (mine) await mcpCall(orb, 'orb_update_task', { id: Number(mine[1]), status: 'done', result: 'hecho, decía el agente' });
+      if (halt[0] === 'PARADA_GUARDIA') onEvent({ type: 'item', role: 'system', kind: 'status', body: 'Orb ha parado el turno', stop: { cause: 'guard', why: 'motivo de prueba' } });
+      return current.finish({ stopReason: 'interrupted' });
+    }
     // 3.1: a message to another agent through Orb (orb_send_message), as a worker would send it.
     const say = scan.match(/MANDA_MENSAJE (\w+) (.+)/);
     if (say) notes.push(`mensaje: ${await mcpCall(orb, 'orb_send_message', { to: say[1], body: say[2].trim() })}`);

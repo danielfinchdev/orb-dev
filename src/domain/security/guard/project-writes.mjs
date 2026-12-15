@@ -2,27 +2,39 @@
 import os from 'node:os';
 import path from 'node:path';
 import { STAGING_DIR } from '../../../platform/paths.mjs';
-import { bare, expandEnv, lastName, pathWords, unq, unwrapShell, winPath, workDirs } from './shell-text.mjs';
+import { gitReadsOnly, parseGit } from './git-elsewhere.mjs';
+import { bare, expandEnv, lastName, pathWords, rootedNoDrive, unq, unwrapShell, winPath, workDirs } from './shell-text.mjs';
 import { localPath, norm, realOf, rootsOf } from './roots.mjs';
 import { GLOB, globRe } from './core-access.mjs';
 
-// whether a shell command writes a file of the project (for the read-only guard). A redirection (`>`, `>>`, not
-// `2>`/`>&`), or a cmdlet that writes a file (Out-File, Set-Content, Add-Content, New-Item -ItemType File, tee), to a
+// whether a shell command writes a file of the project (for the read-only guard). A redirection (`>`, `>>`, with or without an fd,
+// not a stream copy), or a cmdlet that writes a file (Out-File, Set-Content, Add-Content, New-Item -ItemType File, tee), to a
 // target that is not the null device and not inside a build folder (dist, build, out, coverage, .vite, .next, node_modules).
 const BUILD_DIR = /(^|[\\/])(dist|build|out|coverage|\.vite|\.next|\.turbo|\.cache|node_modules|tmp|temp)([\\/]|$)/i;
-const NULLISH = /^(\$null|\/dev\/null|nul|con|\/dev\/stdout|\/dev\/stderr|&\d)$/i;
-export function writesProjectFile(command) {
+const NULLISH = /^(\$null|\/dev\/null|nul|con|\/dev\/tty|\/dev\/stdout|\/dev\/stderr|&\d)$/i;
+// Every `>` is a file redirection whatever precedes it (`2>f`, `&>f`, `*>f`, `a1>f`, `>|f`, `>&f`), so none is skipped by
+// what comes before. Only a stream copy (`>&1`, `>&-`) names no file: `&` followed by a digit or `-` never starts a target.
+const REDIRECT = />>?(?:\||&(?![\d-]))?\s*("[^"]+"|'[^']+'|[^\s|&;<>]+)/g;
+// The target may carry what closes the construct around it (`$(ls 2>/dev/null)`, `'npm test 2>/dev/null'`): those are
+// cut before comparing, and what is left must be exactly a null device.
+const isNullTarget = (t) => NULLISH.test(String(t).replace(/[)"'`}\],]+$/, ''));
+// The targets of the redirections of a text: every `>` is one, whatever precedes it and whether it is quoted (a quoted
+// `bash -c "echo a1>f"` writes f). Only a lone search command is read differently, by its caller (guard.mjs).
+const redirectsOf = (text) => [...text.matchAll(REDIRECT)].map((m) => ({ raw: m[1], at: m.index }));
+const redirectTargets = (text) => redirectsOf(text).map((r) => r.raw);
+// `redirectText`: the command as the redirections are read from (a quoted heredoc's body dropped); every other rule reads the whole command.
+export function writesProjectFile(command, redirectText = command) {
   const c = String(command ?? '');
   const to = [];
-  // A redirection `>`/`>>` into a file (not `2>` or `>&`, which redirect a stream, not a file the task means to keep).
-  for (const m of c.matchAll(/(?<![0-9&])>>?\s*("[^"]+"|'[^']+'|[^\s|&;<>]+)/g)) to.push(m[1]);
+  // A redirection into a file, whatever fd or prefix it has; stream copies (`2>&1`) and null devices are not files.
+  for (const t of redirectTargets(String(redirectText ?? ''))) to.push(t);
   // A cmdlet that writes a file: its -Path, or the first positional argument that looks like a file name.
   if (/\b(?:Out-File|Set-Content|Add-Content|tee|tee-object)\b/i.test(c) || /\bNew-Item\b[^|;&\n]*-ItemType\s+File\b/i.test(c)) {
     const named = c.match(/-(?:File)?Path\s+("[^"]+"|'[^']+'|[^\s|&;<>]+)/i);
     if (named) to.push(named[1]);
     else { const cand = (c.match(/"[^"]+"|'[^']+'|[^\s|&;<>]+/g) ?? []).map(unq).reverse().find((t) => !t.startsWith('-') && /[.\\/]/.test(t) && !/^(Out-File|Set-Content|Add-Content|tee|tee-object|New-Item)$/i.test(t)); if (cand) to.push(cand); }
   }
-  return to.map(unq).some((t) => t && !NULLISH.test(t) && !BUILD_DIR.test(t));
+  return to.map(unq).some((t) => t && !isNullTarget(t) && !BUILD_DIR.test(t));
 }
 // ---- inside or outside the project («Auto» and «Preguntar»).
 // The project: the folder of the chat or the task (or its isolated copy), core\preparacion (what an agent makes for the
@@ -44,6 +56,9 @@ export function resolveTarget(word, dir) {
   if (local) p = local;
   else if (p.startsWith('\\\\') || p.startsWith('//')) return null;
   if (/[$%]/.test(p)) return null; // a variable the shell would expand
+  if (/^[A-Za-z]:$/.test(p)) p += '\\'; // /c is the root of C:, not the folder this drive was last left in
+  // `\x` may land on any drive (see readings) and Git Bash's `/x` under its own install folder: neither can be placed.
+  if (rootedNoDrive(p)) return null;
   if (!path.isAbsolute(p) && !path.win32.isAbsolute(p)) { if (!dir) return null; p = path.resolve(dir, p); }
   return norm(realOf(p));
 }
@@ -57,15 +72,16 @@ const WRITERS = /^(rm|rmdir|rd|del|erase|remove-item|ri|mv|move|move-item|mi|cp|
 const COPY_DEST = /^(cp|copy|copy-item|cpi|xcopy)$/i;
 // Programs that only look: a part of a command that runs in a folder outside the project with one of these is fine.
 const LOOKERS = /^(ls|dir|cat|type|more|less|head|tail|wc|get-childitem|gci|get-content|gc|get-item|gi|select-string|sls|rg|grep|findstr|find|tree|pwd|echo|write-output|write-host|test-path|resolve-path|get-location|where|which|stat|file|du|cd|chdir|pushd|popd|set-location|sl|push-location|pop-location)$/i;
-const GIT_LOOK = /^(status|log|diff|show|branch|rev-parse|ls-files|remote|describe|blame|config|fetch)$/i;
 const WIN_TOOLS = /^(xcopy|robocopy|copy|move|del|erase|rd|rmdir|md|mkdir|ren|rename|attrib|icacls|takeown|mklink)$/i;
-const targetsOf = (exe, ws) => {
+// shell: where `bash` is the tool, a word like /tmp or /c given to rm, rmdir, mv or cp is a path, not a switch.
+const targetsOf = (exe, ws, shell = null) => {
   const args = []; let dest = null;
+  const slashIsPath = shell === 'bash' && /^(rm|rmdir|mv|cp)$/i.test(exe);
   for (let i = 0; i < ws.length; i++) {
     if (/^-(destination|d|t|target-directory)$/i.test(ws[i]) && COPY_DEST.test(exe)) { dest = ws[i + 1] ?? null; i++; continue; }
     if (/^-(value|encoding|itemtype|type|filter|include|exclude|erroraction|ea|newname)$/i.test(ws[i])) { i++; continue; }
     // cmd tools take /X and /X:value (`xcopy /EXCLUDE:list`) as switches, never as a destination
-    if (/^-/.test(ws[i]) || /^\/[a-z0-9:]{1,8}$/i.test(ws[i]) || (WIN_TOOLS.test(exe) && /^\/[a-z]+(:.*)?$/i.test(ws[i]))) continue;
+    if (/^-/.test(ws[i]) || (!slashIsPath && /^\/[a-z0-9:]{1,8}$/i.test(ws[i])) || (!slashIsPath && WIN_TOOLS.test(exe) && /^\/[a-z]+(:.*)?$/i.test(ws[i]))) continue;
     args.push(ws[i]);
   }
   if (COPY_DEST.test(exe)) return dest ? [dest] : args.length > 1 ? args.slice(-1) : [];
@@ -74,23 +90,59 @@ const targetsOf = (exe, ws) => {
 };
 // The first thing a command writes, or a part of it runs, outside the project: { what } or null. Hardening, not a
 // boundary (a script can write anywhere): what it names and where each of its parts runs.
-export function writesOutside(command, cwd, roots) {
+// A relative target is judged from the folder the command runs in AND from each folder a cd may have left it in (a cd can
+// fail); one that follows a cd that cannot be placed ($VAR, cd -, a substitution) counts as outside. An absolute one does not depend on it.
+const isAbsTarget = (t) => { const p = winPath(String(t).trim()); return /^~(?=[\\/]|$)/.test(p) || path.isAbsolute(p) || path.win32.isAbsolute(p) || p.startsWith('//'); };
+function insideFrom(t, part, roots, cwd) {
+  if (isAbsTarget(t) || /[$%]/.test(t)) return insideProject(t, part?.dir ?? cwd, roots);
+  if (part?.unknown) return false;
+  const dirs = part?.alts?.length ? part.alts : [part?.dir ?? cwd];
+  return dirs.every((d) => insideProject(t, d, roots));
+}
+const unglue = (w) => String(w).replace(/["'`]/g, '').replace(/^[,;]+|[,;]+$/g, '');
+// The part of the text a redirection sits in (with the folders it may run in); when none is found, all of them together.
+export function partAt(parts, at) {
+  const own = parts.find((p) => p.words.length && p.at <= at && at < p.end);
+  if (own) return own;
+  const all = parts.filter((p) => p.words.length);
+  return { dir: null, alts: [...new Set(all.flatMap((p) => p.alts))], unknown: all.some((p) => p.unknown) };
+}
+// What git is pointed at (-C, --git-dir, --work-tree, GIT_DIR, GIT_WORK_TREE) when that is outside the project: { what } or null.
+function gitPointsElsewhere(g, dir, roots) {
+  let base = dir;
+  for (const c of g.dirs.C) { if (!insideProject(c, base, roots)) return { what: c }; base = resolveTarget(c, base) ?? base; }
+  for (const d of [g.dirs.gitDir, g.dirs.workTree]) if (d !== null && !insideProject(d, base, roots)) return { what: d };
+  return null;
+}
+// gitOnly: a read-only task writes nothing else outside (build folders are judged by writesBuildOutside); only git in another repository is.
+export function writesOutside(command, cwd, roots, redirectText = command, gitOnly = false, shell = null) {
   if (!roots) return null;
   const c = expandEnv(unwrapShell(command));
-  for (const m of c.matchAll(/(?<![0-9&])>>?\s*("[^"]+"|'[^']+'|[^\s|&;<>]+)/g)) {
-    const t = unq(m[1]);
-    if (t && !NULLISH.test(t) && !insideProject(t, cwd, roots)) return { what: t };
+  const rt = expandEnv(unwrapShell(redirectText));
+  const redirects = gitOnly ? [] : redirectsOf(rt);
+  const cparts = workDirs(c, cwd);
+  const rparts = redirects.length ? (rt === c ? cparts : workDirs(rt, cwd)) : [];
+  for (const { raw, at } of redirects) {
+    const t = unq(raw);
+    if (t && !isNullTarget(t) && !insideFrom(t, partAt(rparts, at), roots, cwd)) return { what: t };
   }
-  for (const part of workDirs(c, cwd)) {
+  for (const part of cparts) {
     if (!part.words.length) continue;
     const exe = String(part.words[0]).replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
-    const here = Boolean(part.dir) && insideProject(part.dir, null, roots);
-    const sub = part.words.find((w, i) => i > 0 && !w.startsWith('-')) ?? '';
-    if (!here && !LOOKERS.test(exe) && !(exe === 'git' && GIT_LOOK.test(sub))) return { what: part.dir ?? exe };
-    if (exe === 'git') {
-      const at = part.words.indexOf('-C');
-      if (at > 0 && !insideProject(part.words[at + 1] ?? '', part.dir, roots) && !GIT_LOOK.test(part.words[at + 2] ?? '')) return { what: part.words[at + 1] ?? 'git -C' };
+    // Inside the project only when no cd may have left it elsewhere: a cd that cannot be placed (command cd, $VAR) or that
+    // may fail leaves other folders in alts, and any of them outside counts.
+    const here = Boolean(part.dir) && insideProject(part.dir, null, roots) && !part.unknown && (part.alts ?? []).every((d) => insideProject(d, null, roots));
+    // the words as the shell reads them: quotes, backticks and commas glued to the program or its options do not change what runs
+    const g = parseGit(part.rawWords.map(unglue));
+    if (!g && exe === 'git') return { what: part.dir ?? exe }; // git that cannot be read: it asks
+    if (g) {
+      // git in another repository (a folder outside the project by cd, -C, --git-dir, GIT_DIR…): only forms known to read
+      const pointed = gitPointsElsewhere(g, part.dir, roots);
+      if ((!here || pointed) && !gitReadsOnly(g, c)) return { what: !here ? (part.dir ?? exe) : pointed.what };
+      continue;
     }
+    if (gitOnly) continue;
+    if (!here && !LOOKERS.test(exe)) return { what: part.dir ?? exe };
     if (!WRITERS.test(exe)) continue;
     // a target that is a shell variable (`Set-Content $f`, `Out-File -FilePath $out`) cannot be placed; in a
     // part that runs inside the project it is taken as unknown, not as outside (the user could not act on «$f»). Not for
@@ -98,11 +150,27 @@ export function writesOutside(command, cwd, roots) {
     // only a variable of the command's own ($f, $_.FullName), never the shell's folders ($PROFILE,
     // $env:X, [Environment]::GetFolderPath…), and only when every path the command names is inside the project
     // (`$f = "C:\Users\…\.gitconfig"; Add-Content $f` or `gci ~ | % { Add-Content $_.FullName }` still ask).
-    for (const t of targetsOf(exe, part.words.slice(1))) { if (here && !DELETERS.test(exe) && ownVariable(t, c, part.dir, roots)) continue; if (!insideProject(t, part.dir, roots)) return { what: t }; }
+    for (const t of targetsOf(exe, part.words.slice(1), shell)) { if (here && !DELETERS.test(exe) && ownVariable(t, c, part.dir, roots)) continue; if (!insideFrom(t, part, roots, cwd)) return { what: t }; }
   }
   return null;
 }
-const SHELL_PLACES = /\$(?:profile|home|pshome|pwd|env:|\{|executioncontext|myinvocation|psscriptroot)|%[\w~]|\[(?:system\.)?(?:environment|io\.path|io\.directory)\]|getfolderpath|psdrive|join-path|split-path|resolve-path|convert-path|get-location|\.\.(?:[\\/]|$)/i;
+// Read-only tasks let a build folder be written (writesProjectFile): not one that, from any folder the command may run in, is outside the project.
+export function writesBuildOutside(command, cwd, roots, redirectText = command) {
+  if (!roots) return false;
+  const c = expandEnv(unwrapShell(command));
+  const rt = expandEnv(unwrapShell(redirectText));
+  const redirects = redirectsOf(rt);
+  const rparts = redirects.length ? workDirs(rt, cwd) : [];
+  for (const { raw, at } of redirects) {
+    const t = unq(raw);
+    if (t && !isNullTarget(t) && !isAbsTarget(t) && BUILD_DIR.test(t) && !insideFrom(t, partAt(rparts, at), roots, cwd)) return true;
+  }
+  return workDirs(c, cwd).some((part) => {
+    const exe = String(part.words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
+    return WRITERS.test(exe) && targetsOf(exe, part.words.slice(1)).some((t) => !isAbsTarget(t) && BUILD_DIR.test(t) && !insideFrom(t, part, roots, cwd));
+  });
+}
+const SHELL_PLACES =/\$(?:profile|home|pshome|pwd|env:|\{|executioncontext|myinvocation|psscriptroot)|%[\w~]|\[(?:system\.)?(?:environment|io\.path|io\.directory)\]|getfolderpath|psdrive|join-path|split-path|resolve-path|convert-path|get-location|\.\.(?:[\\/]|$)/i;
 const ownVariable = (t, command, dir, roots) => /^["']?\$[\w:.]+["']?$/.test(t) && !SHELL_PLACES.test(command) && pathWords(command).every((w) => insideProject(w, dir, roots));
 // git's own settings and hooks of the project (.git/config, .git/hooks/…, .git/info/attributes).
 // Written by hand they do what `git config filter.x.clean …` does (gitRuns): Orb's snapshots run git in the project
@@ -110,9 +178,15 @@ const ownVariable = (t, command, dir, roots) => /^["']?\$[\w:.]+["']?$/.test(t) 
 // a worktree's root `.git` is a FILE that says where its git folder is: rewriting it points git at a config of the agent's own.
 const GIT_RUNS_FILE = /(^|[\\/])\.git$|(^|[\\/])\.git[\\/]+(?:(?:worktrees|modules)[\\/]+.+[\\/]+)?(?:config(?:\.worktree)?|commondir|gitdir|hooks(?:[\\/].*)?|info[\\/]+attributes)$/i;
 export const isGitRunsFile = (p, dir) => { const f = resolveTarget(p, dir); return GIT_RUNS_FILE.test(lastName(p)) || Boolean(f && GIT_RUNS_FILE.test(f)); };
-export function writesGitRunsFile(command, cwd) {
+export function writesGitRunsFile(command, cwd, redirectText = command) {
   const c = expandEnv(unwrapShell(command));
-  for (const m of c.matchAll(/(?<![0-9&])>>?\s*("[^"]+"|'[^']+'|[^\s|&;<>]+)/g)) if (isGitRunsFile(unq(m[1]), cwd)) return true;
+  const rt = expandEnv(unwrapShell(redirectText));
+  const redirects = redirectsOf(rt);
+  const rparts = redirects.length ? workDirs(rt, cwd) : [];
+  for (const { raw, at } of redirects) {
+    const t = unq(raw); const alts = partAt(rparts, at).alts;
+    if ([cwd, ...(isAbsTarget(t) ? [] : alts)].some((d) => isGitRunsFile(t, d))) return true;
+  }
   const exeOf = (part) => String(part.words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
   // Writers and redirections are judged on the full command; only the text scan of the other programs drops `--exclude .git`.
   if (workDirs(c, cwd).some((part) => WRITERS.test(exeOf(part)) && !DELETERS.test(exeOf(part)) && targetsOf(exeOf(part), part.words.slice(1)).some((t) => isGitRunsFile(bare(t), part.dir)))) return true;

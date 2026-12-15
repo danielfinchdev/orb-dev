@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { winPath } from './shell-text.mjs';
+import { readings, rootedNoDrive, winPath } from './shell-text.mjs';
+import { kitDirs } from '../../../shared/voice-kit.mjs';
 
 // Orb's data folder (core, src/platform/paths.mjs › paths().internal) is never an agent's business: what a tool
 // names or a command mentions is resolved (against the agent's folder) and refused when it falls inside it. The isolated
@@ -25,14 +26,33 @@ const READ_INTERNAL = [['bitacora'], ['skills']];
 // a path is compared without them. A drive (`C:`) stays as it is.
 const winClean = (p) => (process.platform !== 'win32' ? p : String(p).split('\\').map((s, i) => (i === 0 || /^\.\.?$/.test(s) || /^[a-z]:$/i.test(s) ? s : (s.replace(/:.*$/, '').replace(/[. ]+$/, '') || s))).join('\\'));
 export const norm = (p) => winClean(path.resolve(p).replace(/\//g, '\\')).replace(/\\+$/, '').toLowerCase();
+// Within one guard decision (decide is synchronous, so nothing changes the disk under it) each path is asked of the
+// disk once. Outside a decision nothing is kept: a later call sees the disk as it is then.
+let fsCache = null;
+export function withFsCache(fn) {
+  if (fsCache) return fn();
+  fsCache = { real: new Map(), id: new Map() };
+  try { return fn(); } finally { fsCache = null; }
+}
+const cached = (kind, key, compute) => {
+  if (!fsCache) return compute(key);
+  const m = fsCache[kind];
+  if (!m.has(key)) m.set(key, compute(key));
+  return m.get(key);
+};
 // where a path really is: links and junctions followed, also for a file not made yet (its nearest existing parent
 // is resolved), so a junction made earlier (in a project or in core\preparacion) cannot send a write into core.
-export const realOf = (p) => {
+export const realOf = (p) => cached('real', p, realOfNow);
+const realOfNow = (p) => {
   let at = winClean(path.resolve(p)); const rest = [];
   for (let i = 0; i < 64; i++) {
-    try { return path.join(fs.realpathSync.native(at), ...rest.reverse()); } catch { /* not there: its parent */ }
-    // A link whose target is not there (yet): where it points.
-    try { if (fs.lstatSync(at).isSymbolicLink()) { at = path.resolve(path.dirname(at), fs.readlinkSync(at)); continue; } } catch { /* not a link */ }
+    // asked without throwing: a command naming hundreds of paths that do not exist must not pay an exception for each level
+    let seen = null; try { seen = fs.lstatSync(at, { throwIfNoEntry: false }); } catch { /* unreadable: tried below */ }
+    if (seen !== undefined) {
+      try { return path.join(fs.realpathSync.native(at), ...rest.reverse()); } catch { /* not there: its parent */ }
+      // A link whose target is not there (yet): where it points.
+      try { if (seen?.isSymbolicLink() ?? fs.lstatSync(at).isSymbolicLink()) { at = path.resolve(path.dirname(at), fs.readlinkSync(at)); continue; } } catch { /* not a link */ }
+    }
     const up = path.dirname(at); if (up === at) break;
     rest.push(path.basename(at)); at = up;
   }
@@ -76,11 +96,12 @@ export function localPath(p) {
 // an existing path is also compared by what it is (volume and file id), so no other name of a closed
 // folder (a share, a mount point, a drive letter made by subst) reaches it.
 const ids = new Map();
-const idOf = (p) => { try { const s = fs.statSync(p, { bigint: true }); return s.ino ? `${s.dev}:${s.ino}` : null; } catch { return null; } };
+const idOf = (p) => cached('id', p, idOfNow);
+const idOfNow = (p) => { try { const s = fs.statSync(p, { bigint: true, throwIfNoEntry: false }); return s?.ino ? `${s.dev}:${s.ino}` : null; } catch { return null; } };
 const rootId = (r) => { if (!ids.has(r)) { const id = idOf(r); if (!id) return null; ids.set(r, id); } return ids.get(r); };
-function closedById(full, internalDir, read) {
+function closedById(full, internalDir, read, coreOnly) {
   const core = rootId(path.resolve(internalDir));
-  const others = [...guardedAsGiven, ...personalAsGiven, ...(read === true ? [] : appAsGiven)].map(rootId).filter(Boolean);
+  const others = [...guardedAsGiven, ...(coreOnly ? [] : [...personalAsGiven, ...(read === true ? [] : appAsGiven)])].map(rootId).filter(Boolean);
   if (!core && !others.length) return false;
   let at = full; const rest = [];
   for (let i = 0; i < 64; i++) {
@@ -124,7 +145,9 @@ export function defaultPersonalRoots(env = process.env, home = os.homedir()) {
     path.join(local, 'Google', 'Chrome', 'User Data'), path.join(local, 'Microsoft', 'Edge', 'User Data'), path.join(local, 'BraveSoftware', 'Brave-Browser', 'User Data'),
     path.join(local, 'Vivaldi', 'User Data'), path.join(roaming, 'Opera Software'), path.join(roaming, 'Mozilla', 'Firefox'),
     path.join(roaming, 'Microsoft', 'Credentials'), path.join(local, 'Microsoft', 'Credentials'), path.join(roaming, 'Microsoft', 'Protect'), path.join(local, 'Microsoft', 'Vault'),
-    path.join(roaming, 'dev.orb.app'), path.join(local, 'dev.orb.app'), path.join(roaming, 'Orb.dev'), path.join(local, 'Orb.dev')
+    path.join(roaming, 'dev.orb.app'), path.join(local, 'dev.orb.app'), path.join(roaming, 'Orb.dev'), path.join(local, 'Orb.dev'),
+    // the greeting voice kit: a program Orb runs, so no agent may change it (src/engine/host/voice.mjs)
+    ...kitDirs({ env, home })
   ];
 }
 export let personalRoots = []; let personalAsGiven = [];
@@ -134,18 +157,21 @@ export function setPersonalRoots(list) {
 }
 export const personalRootsNow = () => [...personalAsGiven];
 setPersonalRoots(defaultPersonalRoots());
-export function isOrbData(target, internalDir, cwd, { read = false } = {}) {
+// coreOnly: only core and the guarded copies count (the personal and install folders are left to the agent's own rules).
+export function isOrbData(target, internalDir, cwd, { read = false, coreOnly = false } = {}) {
   if (!internalDir || !target) return false;
   let p = winPath(String(target).trim()).replace(/^~(?=[\\/]|$)/, os.homedir());
   const local = localPath(p);
   if (local === false) return true;
   if (local) p = local;
+  const placed = rootedNoDrive(p) ? readings(cwd, p, [internalDir, ...guardedRoots, ...appRoots, ...personalRoots]).filter((r) => r !== p) : [];
+  if (placed.length) return placed.some((r) => isOrbData(r, internalDir, cwd, { read, coreOnly }));
   if (!path.isAbsolute(p) && !path.win32.isAbsolute(p)) { if (!cwd) return false; p = path.resolve(cwd, p); }
   const full = norm(realOf(p));
   const within = (root) => full === root || full.startsWith(`${root}\\`);
   const root = rootsOf(internalDir).find(within);
   if (root) return !openInCore(full.slice(root.length + 1).split('\\'), read);
-  if (read !== true && appRoots.some(within)) return true;
-  if (guardedRoots.some(within) || personalRoots.some(within)) return true;
-  return closedById(realOf(p), internalDir, read);
+  if (!coreOnly && read !== true && appRoots.some(within)) return true;
+  if (guardedRoots.some(within) || (!coreOnly && personalRoots.some(within))) return true;
+  return closedById(realOf(p), internalDir, read, coreOnly);
 }

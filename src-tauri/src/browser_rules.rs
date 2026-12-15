@@ -23,8 +23,8 @@ fn orb_host(host: &str) -> bool {
   ORB_HOSTS.iter().any(|o| h == *o || h.ends_with(&format!(".{o}")))
 }
 
-/// The ports of the engine's own servers (the phone's access, dev-control), as the engine said at the last page it opened:
-/// an agent's page never reaches them on this PC's loopback.
+/// The ports of the engine's own servers (the phone's access, dev-control, the MCP and HTML pages servers), as the engine
+/// said at its last page or DevTools call: an agent's page never reaches them on this PC's loopback.
 static OWN_PORTS: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
 pub fn set_own_ports(params: &Value) {
   let ports: Vec<u16> = params.get("blockPorts").and_then(Value::as_array).map(|a| a.iter().filter_map(|p| p.as_u64().and_then(|p| u16::try_from(p).ok())).take(16).collect()).unwrap_or_default();
@@ -49,13 +49,91 @@ fn resolves_here(host: &str, port: u16) -> bool {
   (h, port).to_socket_addrs().is_ok_and(|mut a| a.any(|s| { let ip = s.ip().to_canonical(); ip.is_loopback() || ip.is_unspecified() }))
 }
 
+// ---- DNS rebinding: a name is looked up again for each connection, so what it resolved to when it was checked says
+// nothing about where an answer came from. The address actually connected to is checked on every response (browser.rs).
+// A rebinding needs the name to answer from a public address first (that serves the attacker's page) and from a local
+// one later. Names that only ever answer locally (a router's, an intranet's, *.nip.io in development) are left alone.
+
+/// Names that only mean this PC or this network: they may answer from a private address, as an IP written in the
+/// address may. Single-label names too.
+const LOCAL_SUFFIXES: [&str; 9] = [".localhost", ".local", ".localdomain", ".lan", ".home", ".home.arpa", ".internal", ".test", ".ts.net"];
+fn local_name(name: &str) -> bool {
+  !name.contains('.') || LOCAL_SUFFIXES.iter().any(|s| name.ends_with(s))
+}
+fn local_address(ip: std::net::IpAddr) -> bool {
+  match ip.to_canonical() {
+    // 100.64.0.0/10: carrier-grade NAT, which Tailscale uses.
+    std::net::IpAddr::V4(a) => a.is_loopback() || a.is_private() || a.is_link_local() || a.octets()[0] == 0 || (a.octets()[0] == 100 && a.octets()[1] & 0xc0 == 64),
+    std::net::IpAddr::V6(a) => a.is_loopback() || a.is_unspecified() || a.segments()[0] & 0xfe00 == 0xfc00 || a.segments()[0] & 0xffc0 == 0xfe80,
+  }
+}
+/// Whether the user's own hosts file names it (a local development name, which no remote DNS can move).
+fn in_hosts_file(content: &str, name: &str) -> bool {
+  content.lines().any(|l| l.split('#').next().unwrap_or("").split_whitespace().skip(1).any(|n| n.trim_end_matches('.').eq_ignore_ascii_case(name)))
+}
+/// Names that have answered from a public address since Orb started. Once full, every name counts as one of them: a
+/// page cannot make room for its own rebinding.
+static SEEN_PUBLIC: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+const MAX_SEEN: usize = 20_000;
+/// A Network.responseReceived whose name answered from a private, loopback or link-local address after having answered
+/// from a public one: (address, name). Remembers the public answers.
+/// Only when the port connected to is the address's own: through a proxy (often on this PC) the remote end is the
+/// proxy's, while a rebound name cannot change the port. `hosts` reads the hosts file, only when needed.
+pub fn rebound(params: &str, hosts: impl FnOnce() -> String) -> Option<(String, String)> {
+  let v: Value = serde_json::from_str(params).ok()?;
+  let r = v.get("response")?;
+  let url = r.get("url")?.as_str()?;
+  let u = tauri::Url::parse(url).ok()?;
+  if !matches!(u.scheme(), "http" | "https") {
+    return None;
+  }
+  let name = u.domain()?.trim_end_matches('.').to_ascii_lowercase();
+  let ip = r.get("remoteIPAddress")?.as_str()?.trim_start_matches('[').trim_end_matches(']');
+  let ip: std::net::IpAddr = ip.split('%').next()?.parse().ok()?;
+  let port = r.get("remotePort")?.as_u64()?;
+  if local_name(&name) || u.port_or_known_default().map(u64::from) != Some(port) {
+    return None;
+  }
+  {
+    let mut seen = SEEN_PUBLIC.lock().unwrap();
+    if !local_address(ip) {
+      if seen.len() < MAX_SEEN {
+        seen.insert(name);
+      }
+      return None;
+    }
+    if !seen.contains(&name) && seen.len() < MAX_SEEN {
+      return None;
+    }
+  }
+  if in_hosts_file(&hosts(), &name) {
+    return None;
+  }
+  Some((url.to_string(), name))
+}
+/// Names caught that way: refused from then on, before anything is sent to them, until Orb closes.
+static REBOUND: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+pub fn mark_rebound(name: &str) {
+  let mut list = REBOUND.lock().unwrap();
+  if list.len() < 64 && !list.iter().any(|n| n == name) {
+    list.push(name.to_string());
+  }
+}
+pub fn rebound_names() -> Vec<String> {
+  REBOUND.lock().unwrap().clone()
+}
+fn rebound_name(host: &str) -> bool {
+  let h = host.trim_end_matches('.').to_ascii_lowercase();
+  REBOUND.lock().unwrap().iter().any(|n| *n == h)
+}
+
 /// An address the page itself may go to. The main frame: http(s) pages (a local preview included) and the empty page;
 /// a frame inside it may also be about:srcdoc, data: or blob: (Chromium keeps those in the page's origin rules). Never
 /// file:, another app's protocol (mailto:, ms-settings:, steam:…), the browser's own pages, or Orb's own hosts.
 pub fn url_allowed(url: &str, main_frame: bool) -> bool {
   let Ok(u) = tauri::Url::parse(url) else { return false };
   match u.scheme() {
-    "http" | "https" => !u.host_str().map(orb_host).unwrap_or(true) && !own_port(&u),
+    "http" | "https" => !u.host_str().map(|h| orb_host(h) || rebound_name(h)).unwrap_or(true) && !own_port(&u),
     "about" => main_frame && url == "about:blank" || !main_frame && matches!(u.path(), "blank" | "srcdoc"),
     "data" | "blob" | "javascript" => !main_frame,
     _ => false,
@@ -327,10 +405,20 @@ fn check_params(method: &str, p: &Value) -> Result<(), String> {
   }
 }
 
+/// How much of a page runs (the engine decides: src/engine/browser/browser-rest.mjs). Shown: drawn; Hidden: not drawn,
+/// its scripts still run; Asleep: suspended.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Rest {
+  Shown,
+  Hidden,
+  Asleep,
+}
+
 #[derive(Debug, PartialEq)]
 pub enum BrowserRequest {
   Open,
   Close(u32),
+  Rest { page: u32, state: Rest },
   Cdp { page: u32, method: String, params: String },
   PipShow(String),
   PipHide,
@@ -351,8 +439,21 @@ pub fn check_browser(method: &str, params: &Value) -> Option<Result<BrowserReque
       Ok(BrowserRequest::Open)
     }
     "host.browser.close" => page(params).map(BrowserRequest::Close),
+    "host.browser.rest" => page(params).and_then(|page| {
+      let state = match params.get("state").and_then(Value::as_str) {
+        Some("shown") => Rest::Shown,
+        Some("hidden") => Rest::Hidden,
+        Some("asleep") => Rest::Asleep,
+        _ => return Err("estado no válido".into()),
+      };
+      Ok(BrowserRequest::Rest { page, state })
+    }),
     "host.browser.cdp" => (|| {
       let page = page(params)?;
+      // A server of the engine's started after the page opened.
+      if params.get("blockPorts").is_some() {
+        set_own_ports(params);
+      }
       let m = params.get("method").and_then(Value::as_str).unwrap_or("");
       if !CDP_METHODS.contains(&m) {
         return Err(format!("método no permitido: {}", m.chars().take(60).collect::<String>()));
@@ -434,10 +535,66 @@ mod tests {
       assert!(!url_allowed(url, true), "{url}");
     }
     assert!(url_allowed("http://127.0.0.1:8766/", true) && url_allowed("https://ejemplo.com:8765/", true));
+    // A DevTools call brings the ports of servers started since the page opened.
+    let call = json!({ "page": 1, "method": "Page.enable", "params": {}, "blockPorts": [8767] });
+    assert!(check_browser("host.browser.cdp", &call).unwrap().is_ok());
+    assert!(!url_allowed("http://127.0.0.1:8767/mcp", true) && url_allowed("http://127.0.0.1:8765/", true));
     set_own_ports(&serde_json::json!({}));
     for url in ["file:///C:/x.html", "ms-settings:", "http://tauri.localhost/", "edge://flags"] {
       assert!(!url_allowed(url, false), "{url}");
     }
+  }
+
+  #[test]
+  fn a_public_name_that_moves_to_this_network_is_caught() {
+    let event = |url: &str, ip: &str, port: u16| json!({ "response": { "url": url, "remoteIPAddress": ip, "remotePort": port } }).to_string();
+    let hosts = || "# 10.0.0.1 comentado.example.com\n127.0.0.1  miweb.example.com otra.example.com # nota\n".to_string();
+    let caught = |url: &str, ip: &str, port: u16| rebound(&event(url, ip, port), hosts);
+    assert_eq!(caught("https://evil.example.com/", "93.184.216.34", 443), None);
+    for ip in ["127.0.0.1", "[::1]", "::ffff:127.0.0.1", "10.1.2.3", "172.16.0.9", "192.168.1.1", "169.254.169.254", "0.0.0.0", "100.64.0.1", "100.127.255.254", "[fe80::1%4]", "fd00::5"] {
+      assert_eq!(caught("https://Evil.Example.com./x", ip, 443), Some(("https://Evil.Example.com./x".to_string(), "evil.example.com".to_string())), "{ip}");
+    }
+    assert_eq!(caught("http://comentado.example.com:3000/", "93.184.216.34", 3000), None);
+    assert!(caught("http://comentado.example.com:3000/", "127.0.0.1", 3000).is_some());
+    // Public answers, and every local address written or named as such.
+    for ip in ["93.184.216.34", "[2606:2800:220:1::1]", "100.63.255.254", "100.128.0.1", "172.32.0.1", ""] {
+      assert_eq!(caught("https://evil.example.com/", ip, 443), None, "{ip}");
+    }
+    for host in ["localhost", "app.localhost", "127.0.0.1", "[::1]", "192.168.1.20", "nas", "equipo.local", "web.test", "api.internal", "router.lan", "casa.home.arpa", "equipo.tail1234.ts.net", "miweb.example.com", "otra.example.com"] {
+      let ip = if host == "[::1]" { "[::1]" } else { "127.0.0.1" };
+      assert_eq!(caught(&format!("http://{host}:5173/"), "93.184.216.34", 5173), None, "{host}");
+      assert_eq!(caught(&format!("http://{host}:5173/"), ip, 5173), None, "{host}");
+    }
+    // Through a proxy the other end is the proxy's port: neither caught nor counted as a public answer.
+    assert_eq!(caught("https://evil.example.com/", "127.0.0.1", 8888), None);
+    assert_eq!(caught("https://proxy.example.com/", "93.184.216.34", 8888), None);
+    assert_eq!(caught("https://proxy.example.com/", "127.0.0.1", 443), None);
+    assert_eq!(rebound("no es json", hosts), None);
+  }
+
+  #[test]
+  fn a_name_that_only_answers_locally_is_left_alone() {
+    let event = |url: &str, ip: &str| json!({ "response": { "url": url, "remoteIPAddress": ip, "remotePort": 80 } }).to_string();
+    for (host, ip) in [("fritz.box", "192.168.178.1"), ("localtest.me", "127.0.0.1"), ("app.192.168.1.5.nip.io", "192.168.1.5"), ("10.0.0.7.sslip.io", "10.0.0.7"), ("nas.abc123.plex.direct", "192.168.1.9"), ("intranet.empresa.com", "10.20.30.40")] {
+      for _ in 0..2 {
+        assert_eq!(rebound(&event(&format!("http://{host}/"), ip), String::new), None, "{host}");
+      }
+    }
+    // Another name's public answer says nothing about these.
+    assert_eq!(rebound(&event("http://publico.example.net/", "93.184.216.34"), String::new), None);
+    assert_eq!(rebound(&event("http://fritz.box/", "192.168.178.1"), String::new), None);
+    assert!(rebound(&event("http://publico.example.net/", "192.168.178.1"), String::new).is_some());
+  }
+
+  #[test]
+  fn a_caught_name_is_refused_afterwards() {
+    assert!(url_allowed("https://rebote.example.org/", true));
+    mark_rebound("rebote.example.org");
+    assert_eq!(rebound_names().iter().filter(|n| *n == "rebote.example.org").count(), 1);
+    for url in ["https://rebote.example.org/", "http://REBOTE.example.org.:8080/x"] {
+      assert!(!url_allowed(url, true) && !url_allowed(url, false), "{url}");
+    }
+    assert!(url_allowed("https://otro.example.org/", true));
   }
 
   #[test]
@@ -470,6 +627,17 @@ mod tests {
     assert!(check_browser("host.browser.cdp", &json!({ "method": "Page.enable" })).unwrap().is_err());
     assert_eq!(check_browser("host.browser.close", &json!({ "page": 3 })), Some(Ok(BrowserRequest::Close(3))));
     assert_eq!(check_browser("host.openUrl", &json!({})), None);
+  }
+
+  #[test]
+  fn a_page_rests_only_in_known_states() {
+    let rest = |p: Value| check_browser("host.browser.rest", &p).unwrap();
+    for (name, state) in [("shown", Rest::Shown), ("hidden", Rest::Hidden), ("asleep", Rest::Asleep)] {
+      assert_eq!(rest(json!({ "page": 2, "state": name })), Ok(BrowserRequest::Rest { page: 2, state }));
+    }
+    for bad in [json!({ "page": 2 }), json!({ "page": 2, "state": "closed" }), json!({ "page": 0, "state": "shown" }), json!({ "state": "shown" })] {
+      assert!(rest(bad.clone()).is_err(), "{bad}");
+    }
   }
 
   #[test]

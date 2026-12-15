@@ -1,0 +1,89 @@
+/* The «Orb is working» mark (components/work-mark.jsx): four original marks in three states. Only transform and opacity move,
+   so the compositor runs them without layout or paint. Nothing animates unless motion is allowed: the poses below are the
+   still ones, and the states keep a different shape in them (a second dot, a line, a tool) so they read without movement. */
+.wm { display: inline-flex; align-items: center; gap: 0.45em; flex: none; color: var(--primary-text, currentColor); vertical-align: middle; }
+.wm-svg { display: block; width: var(--wm-size, 18px); height: var(--wm-size, 18px); overflow: visible; flex: none; }
+.wm-svg * { transform-box: fill-box; }
+.wm-svg .full { transform-box: view-box; transform-origin: 24px 24px; }
+.wm-dots { display: inline-flex; gap: 2px; align-items: center; }
+.wm-dots i { width: 3px; height: 3px; border-radius: 999px; background: currentColor; opacity: 0.55; }
+
+/* ---- still poses */
+.wm [data-part="tool"], .wm [data-part="second"], .wm [data-part="ripple"], .wm [data-part="sat"], .wm [data-part="line"] { opacity: 0; }
+/* Órbita */
+.wm[data-mark="orbit"] [data-part="o1"] { transform: rotate(40deg); }
+.wm[data-mark="orbit"][data-s="writing"] [data-part="second"] { opacity: 1; transform: rotate(220deg); }
+.wm[data-mark="orbit"][data-s="tool"] [data-part="core"] { opacity: 0; }
+.wm[data-mark="orbit"][data-s="tool"] [data-part="tool"] { opacity: 1; }
+/* Trazo de tinta */
+.wm[data-mark="ink"] .ln { opacity: 0.25; }
+.wm[data-mark="ink"][data-s="thinking"] .l2 { opacity: 0.9; }
+.wm[data-mark="ink"][data-s="writing"] .ln { opacity: 0.9; }
+.wm[data-mark="ink"][data-s="tool"] .l1, .wm[data-mark="ink"][data-s="tool"] .l2 { opacity: 0.9; }
+.wm[data-mark="ink"][data-s="tool"] [data-part="tool"] { opacity: 1; }
+/* Orbe que respira */
+.wm[data-mark="breath"] [data-part="halo"] { opacity: 0.35; }
+.wm[data-mark="breath"][data-s="writing"] [data-part="ripple"] { opacity: 0.6; transform: scale(1.15); }
+.wm[data-mark="breath"][data-s="tool"] [data-part="sat"] { opacity: 1; transform: rotate(45deg); }
+/* Pluma */
+.wm[data-mark="quill"] [data-part="pen"] { transform: rotate(-6deg); }
+.wm[data-mark="quill"][data-s="writing"] [data-part="line"] { opacity: 0.9; }
+.wm[data-mark="quill"][data-s="tool"] [data-part="tool"] { opacity: 1; }
+
+/* ---- moving poses: only when the system and Orb's own setting both allow motion */
+@keyframes wm-orbit { to { transform: rotate(360deg); } }
+@keyframes wm-pulse { 0%, 100% { opacity: 0.45; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.05); } }
+@keyframes wm-dot { 0%, 100% { opacity: 0.3; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-2px); } }
+@keyframes wm-draw { 0% { transform: scaleX(0); opacity: 1; } 55% { transform: scaleX(1); opacity: 1; } 85% { transform: scaleX(1); opacity: 0; } 100% { transform: scaleX(0); opacity: 0; } }
+@keyframes wm-breathe { 0%, 100% { transform: scale(0.88); } 50% { transform: scale(1.08); } }
+@keyframes wm-halo { 0%, 100% { transform: scale(0.95); opacity: 0.25; } 50% { transform: scale(1.12); opacity: 0.55; } }
+@keyframes wm-ripple { 0% { transform: scale(0.6); opacity: 0.7; } 100% { transform: scale(1.35); opacity: 0; } }
+@keyframes wm-hop { to { transform: translateX(18px); } }
+@keyframes wm-sway { 0%, 100% { transform: rotate(-9deg); } 50% { transform: rotate(5deg); } }
+@keyframes wm-write { 0%, 100% { transform: translate(-2px, 1px) rotate(-9deg); } 50% { transform: translate(5px, -1px) rotate(2deg); } }
+@keyframes wm-tap { 0%, 100% { transform: rotate(-9deg); } 50% { transform: rotate(0deg); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="minima"]) .wm {
+    /* Órbita */
+    &[data-mark="orbit"][data-s="thinking"] [data-part="o1"] { animation: wm-orbit 3.2s linear infinite; }
+    &[data-mark="orbit"][data-s="thinking"] [data-part="core"] { animation: wm-pulse 2.4s ease-in-out infinite; }
+    &[data-mark="orbit"][data-s="writing"] [data-part="o1"] { animation: wm-orbit 1.3s linear infinite; }
+    &[data-mark="orbit"][data-s="writing"] [data-part="second"] { animation: wm-orbit 1.3s linear infinite reverse; }
+    &[data-mark="orbit"][data-s="tool"] [data-part="o1"] { animation: wm-orbit 1.6s steps(8) infinite; }
+    &[data-mark="orbit"][data-s="tool"] [data-part="tool"] { animation: wm-orbit 1.2s steps(4) infinite; }
+    /* Trazo de tinta */
+    &[data-mark="ink"][data-s="thinking"] .l2 { animation: wm-draw 3.2s ease-in-out infinite; }
+    &[data-mark="ink"][data-s="writing"] .l1 { animation: wm-draw 2.4s ease-in-out infinite; }
+    &[data-mark="ink"][data-s="writing"] .l2 { animation: wm-draw 2.4s ease-in-out 0.35s infinite; }
+    &[data-mark="ink"][data-s="writing"] .l3 { animation: wm-draw 2.4s ease-in-out 0.7s infinite; }
+    &[data-mark="ink"][data-s="tool"] [data-part="tool"] { animation: wm-hop 0.8s steps(4) infinite alternate; }
+    /* Orbe que respira */
+    &[data-mark="breath"][data-s="thinking"] [data-part="body"] { animation: wm-breathe 3s ease-in-out infinite; }
+    &[data-mark="breath"][data-s="thinking"] [data-part="halo"] { animation: wm-halo 3s ease-in-out infinite; }
+    &[data-mark="breath"][data-s="writing"] [data-part="body"] { animation: wm-breathe 1.2s ease-in-out infinite; }
+    &[data-mark="breath"][data-s="writing"] [data-part="halo"] { animation: wm-halo 1.2s ease-in-out infinite; }
+    &[data-mark="breath"][data-s="writing"] [data-part="ripple"] { animation: wm-ripple 1.2s ease-out infinite; }
+    &[data-mark="breath"][data-s="tool"] [data-part="body"] { animation: wm-breathe 3s ease-in-out infinite; }
+    &[data-mark="breath"][data-s="tool"] [data-part="sat"] { animation: wm-orbit 1.6s steps(6) infinite; }
+    /* Pluma */
+    &[data-mark="quill"][data-s="thinking"] [data-part="pen"] { animation: wm-sway 2.8s ease-in-out infinite; }
+    &[data-mark="quill"][data-s="writing"] [data-part="pen"] { animation: wm-write 1.1s ease-in-out infinite; }
+    &[data-mark="quill"][data-s="writing"] [data-part="line"] { animation: wm-draw 2.2s ease-in-out infinite; }
+    &[data-mark="quill"][data-s="tool"] [data-part="pen"] { animation: wm-tap 0.9s steps(3) infinite; }
+    /* the three dots, at the pace of each state */
+    &[data-s="thinking"] .wm-dots i { animation: wm-dot 1.6s ease-in-out infinite; }
+    &[data-s="writing"] .wm-dots i { animation: wm-dot 0.8s ease-in-out infinite; }
+    &[data-s="tool"] .wm-dots i { animation: wm-dot 1.2s steps(3) infinite; }
+    & .wm-dots i:nth-child(2) { animation-delay: 0.15s; }
+    & .wm-dots i:nth-child(3) { animation-delay: 0.3s; }
+    /* out of sight (another tab, a hidden window, scrolled away): nothing runs */
+    &[data-paused="true"] *, &[data-paused="true"] .wm-dots i { animation-play-state: paused; }
+  }
+}
+.wm[data-mark="quill"] [data-part="pen"] { transform-box: view-box; transform-origin: 10px 42px; }
+.wm[data-mark="quill"] [data-part="line"] { transform-origin: left center; }
+.wm[data-mark="ink"] .ln { transform-origin: left center; }
+.wm[data-mark="orbit"] [data-part="o1"], .wm[data-mark="orbit"] [data-part="second"], .wm[data-mark="orbit"] [data-part="tool"], .wm[data-mark="breath"] [data-part="sat"] { transform-box: view-box; transform-origin: 24px 24px; }
+.wm[data-mark="breath"] [data-part="body"], .wm[data-mark="breath"] [data-part="halo"], .wm[data-mark="breath"] [data-part="ripple"] { transform-box: view-box; transform-origin: 24px 24px; }
+.wm[data-mark="orbit"] [data-part="core"] { transform-origin: center; }

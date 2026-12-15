@@ -1,9 +1,10 @@
 // the recording of the agents' browser. The JPEG pictures of the page's screencast (host-browser.mjs)
 // at a steady rate, written as a Motion-JPEG AVI that Windows' own player opens; no encoder or extra program needed.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { ctx, tr } from '../../platform/context.mjs';
-import { placeAttachments } from '../host/attachments.mjs';
+import { placeAttachments, registerOwnImage } from '../host/attachments.mjs';
 
 export const RECORD_FPS = 5;
 export const RECORD_MAX_MS = 3 * 60_000;
@@ -73,20 +74,22 @@ export function browserSink({ sessions, toWindow, log = () => {}, now = () => Da
   return {
     async pointed(p) {
       const dir = path.join(ctx.paths.internal, 'imagenes'); fs.mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, `elemento-${now()}.png`); fs.writeFileSync(file, p.png);
+      const file = path.join(dir, `elemento-${now()}.png`); fs.writeFileSync(file, p.png); registerOwnImage(file);
       toWindow('browser:pointed', { session: p.session, path: file, selector: p.selector, text: p.text, url: p.url });
     },
     async saveRecording(session, avi) {
       const s = sessions.get(session); if (!s) return null;
-      const tmp = path.join(ctx.paths.internal, 'imagenes', `navegador-${now()}.avi`);
-      fs.mkdirSync(path.dirname(tmp), { recursive: true }); fs.writeFileSync(tmp, avi);
+      // outside core: a file of Orb's own folder is never taken as an attachment (attachments.mjs)
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-grabacion-'));
+      const tmp = path.join(dir, `navegador-${now()}.avi`);
+      fs.writeFileSync(tmp, avi);
       try {
         const [placed] = placeAttachments([tmp], s.cwd, { now: now() });
         log(`navegador del agente: grabación guardada · chat ${s.id}`);
         try { sessions.addItem(s.id, 'system', 'status', tr('msg.browser.recorded', { name: placed.name })); } catch { /* the chat went */ }
         toWindow('browser:recorded', { session: s.id, path: placed.path });
         return placed.path;
-      } finally { fs.rmSync(tmp, { force: true }); }
+      } finally { fs.rmSync(dir, { recursive: true, force: true }); }
     }
   };
 }

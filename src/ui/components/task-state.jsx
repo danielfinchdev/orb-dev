@@ -12,7 +12,8 @@ import { Button } from './ui/button.jsx';
 import { Badge } from './ui/basic.jsx';
 import { STATUS } from '@/lib/labels.js';
 import { needsApproval } from '@/lib/task-approval.js';
-import { confirm } from './dialogs.jsx';
+import { confirm, form } from './dialogs.jsx';
+import { UndoPreview } from './undo-preview.jsx';
 import { call, act, go, setState } from '@/lib/store.js';
 import { cn, shortPath } from '@/lib/utils.js';
 import { useT, currentLocale } from '@/lib/i18n.js';
@@ -43,6 +44,8 @@ export function waitText(t, task) {
   if (w?.kind === 'deps' && w.on?.length) {
     const ids = w.on.map((d) => `#${d.id}`).join(', ');
     const held = w.on.find((d) => d.held); const stuck = w.on.find((d) => ['failed', 'blocked', 'cancelled'].includes(d.status));
+    const verdict = w.on.find((d) => d.verdict);
+    if (verdict && !held && !stuck) return t(verdict.verdict === 'failed' ? 'tasks.wait.depsVerdictFailed' : 'tasks.wait.depsVerdictNone', { id: verdict.id });
     return held ? t('tasks.wait.depsHeld', { ids, id: held.id }) : stuck ? t('tasks.wait.depsStuck', { ids, id: stuck.id }) : t('tasks.wait.deps', { ids });
   }
   if (w?.kind === 'notice' && w.text) return t('tasks.wait.notice');
@@ -109,8 +112,15 @@ export async function undoTask(t, task, during = (fn) => fn()) {
   try {
     // a row of a list does not carry whether the end photo exists: ask the detail, and fall back to the plain text if it fails
     if (task.finalPhoto === undefined) { try { task = { ...task, finalPhoto: (await call('tasks.get', { id: task.id }))?.finalPhoto }; } catch { /* the dialog keeps its usual text */ } }
-    if (await confirm(t('tasks.undo.title'), undoBody(t, task), { ok: t('tasks.undo.ok'), danger: true, tone: 'primary' })) return await during(() => act(call('tasks.undo', { id: task.id })));
-    return undefined;
+    // The dialog shows how every file will end up (tasks.undoPreview) and the undo carries that preview's fingerprint; an error
+    // (a changed plan, a guard) stays in the dialog. Without a preview the undo goes ahead as before, on the text alone.
+    const done = await form(t('tasks.undo.title'), {
+      description: undoBody(t, task), wide: true, ok: t('tasks.undo.ok'), initial: { loading: true, hash: undefined },
+      body: (_values, set) => <UndoPreview taskId={task.id} set={set} />,
+      okDisabled: (v) => v.loading,
+      onOk: (v) => during(() => call('tasks.undo', { id: task.id, ...(v.hash ? { hash: v.hash } : {}) }))
+    });
+    return done ? done : undefined;
   } finally { undoing.delete(task.id); }
 }
 export const undoHeld = undoTask;

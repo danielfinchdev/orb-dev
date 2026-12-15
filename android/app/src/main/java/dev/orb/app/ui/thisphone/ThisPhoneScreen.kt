@@ -65,6 +65,8 @@ import dev.orb.app.ui.theme.ThemePrefs
 @Composable
 fun ThisPhoneScreen(
     vm: ThisPhoneViewModel, theme: ThemePrefs, onBack: () -> Unit, onLinkTest: () -> Unit, onUnlinked: () -> Unit, modifier: Modifier = Modifier,
+    /** The optional Orb account; null hides its card entirely. */
+    account: dev.orb.app.account.AccountService? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val look by theme.settings.collectAsStateWithLifecycle()
@@ -109,6 +111,7 @@ fun ThisPhoneScreen(
                             )
                         }
                         SwitchRow(ThisPhoneTexts.KEEP, ThisPhoneTexts.KEEP_HINT, state.keepConnected, vm::setKeepConnected)
+                        SwitchRow(ThisPhoneTexts.wake(), ThisPhoneTexts.wakeHint(), state.wakeScreen, vm::setWakeScreen)
                         OrbSettingRow(
                             ThisPhoneTexts.LOCK_SCREEN, onClick = { lockScreenSheet = true },
                             subtitle = if (state.appLock) ThisPhoneTexts.LOCK_SCREEN_WITH_LOCK else ThisPhoneTexts.lockScreenChoice(state.lockScreen),
@@ -129,6 +132,12 @@ fun ThisPhoneScreen(
 
                 Group(ThisPhoneTexts.SECTION_LOOK)
                 Padded { AppearanceCard(look, theme::setPalette, theme::setDark) }
+
+                if (account != null) {
+                    Group(dev.orb.app.ui.settings.AccountTexts.SECTION)
+                    Padded { dev.orb.app.ui.settings.AccountCard(account) }
+                    OrbNote(dev.orb.app.ui.settings.AccountTexts.NOTE, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                }
 
                 Group(ThisPhoneTexts.SECTION_SECURITY)
                 Padded {
@@ -162,6 +171,8 @@ fun ThisPhoneScreen(
                             ThisPhoneTexts.LINK_TEST, subtitle = ThisPhoneTexts.LINK_TEST_HINT, onClick = onLinkTest,
                             trailing = { Chevron() },
                         )
+                        // Only the PC allows a phone to approve; here it is just said whether this one may.
+                        OrbSettingRow(ThisPhoneTexts.approveTitle(), subtitle = ThisPhoneTexts.approveLine(state.approve))
                         // What the person can change about Orb in Android, shown as the system has it right now.
                         OrbSettingRow(
                             ThisPhoneTexts.CAMERA, subtitle = when (state.camera) {
@@ -265,6 +276,8 @@ private fun LinkCard(s: ThisPhoneState) {
                     Kv(OrbIcons.Monitor, ThisPhoneTexts.LINK_PC, s.pcName?.takeIf { it.isNotBlank() } ?: ThisPhoneTexts.NO_NAME)
                     Kv(OrbIcons.Fingerprint, ThisPhoneTexts.LINK_FINGERPRINT, s.fingerprint ?: ThisPhoneTexts.NO_FINGERPRINT, mono = true)
                     Kv(OrbIcons.Route, ThisPhoneTexts.LINK_ROUTE, ThisPhoneTexts.route(s))
+                    // Every way to the PC with the last time it worked, so a failure can be told apart (home Wi-Fi or Tailscale).
+                    s.paths.forEach { Kv(OrbIcons.Route, it.label, it.text) }
                 }
             }
         }

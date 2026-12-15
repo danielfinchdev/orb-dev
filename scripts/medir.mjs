@@ -8,7 +8,8 @@
 //
 // Tauri: measures a build with the `e2e` cargo feature (npm run tauri:build:e2e), the only one that opens the window's
 // DevTools port (ORB_E2E_CDP_PORT; a normal build ignores it and every WEBVIEW2_* variable). --hidden keeps its window
-// hidden the whole time (ORB_HIDDEN_WINDOW=1: nobody at the PC; the numbers are then of a window never shown).
+// hidden the whole time (ORB_HIDDEN_WINDOW=1: nobody at the PC; the numbers are then of a window never shown). Otherwise it
+// opens on the smallest of several screens without taking the focus; --main-screen opens it on the main one.
 // Electron honours ORB_HIDDEN_WINDOW too (an offscreen window that still draws 60 frames a second; its frames are copied
 // to the main process, whose memory is then not comparable with a shown window's). --profile: on the last start, a CPU
 // profile of the start, a trace and a CPU profile of the long conversation's scrolling, the compositor's layers and
@@ -201,7 +202,7 @@ async function launch() {
   fs.rmSync(portFile(), { force: true });
   // The window's occlusion tracking could pause the frames of a window behind another one: off, the same for every shell.
   const args = shell === 'electron' ? ['--remote-debugging-port=0', '--disable-features=CalculateNativeWinOcclusion'] : [];
-  const env = { ...process.env, ...SANDBOX, ...(shell === 'tauri' ? { ORB_E2E_CDP_PORT: '0' } : {}), ...(hidden ? { ORB_HIDDEN_WINDOW: '1' } : {}) };
+  const env = { ...process.env, ...SANDBOX, ...(shell === 'tauri' ? { ORB_E2E_CDP_PORT: '0' } : {}), ...(hidden ? { ORB_HIDDEN_WINDOW: '1' } : process.argv.includes('--main-screen') ? {} : { ORB_SECOND_SCREEN: '1' }) };
   const t0 = Date.now();
   const app = spawn(exe, args, { env, stdio: 'ignore' });
   current = app;

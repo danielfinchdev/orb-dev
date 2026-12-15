@@ -31,11 +31,29 @@ export function mcpEnvByRef(servers, ref) {
   return { servers: out, env };
 }
 
+// The CLI's own words when it has no signed-in account (Cursor: «Authentication required. Please run 'agent login'»).
+// Matched loosely so a wording change in the CLI keeps working; only the stderr text is looked at, never a credential.
+export const isAuthFailure = (text) => /authentication required|not (?:logged|signed) in|(?:agent|cursor-agent) login/i.test(String(text ?? ''));
+
+// A text cut to `max` characters in all, the end of it saying how many were left out (es/en by `lang`). The count is never cut off
+// by a later slice to the same length: what comes out is never longer than `max`.
+export function clipCounted(text, max, lang = 'es') {
+  const s = String(text ?? '');
+  if (s.length <= max) return s;
+  const mark = (n) => `\n… [${lang === 'en' ? `${n} more characters not shown` : `faltan ${n} caracteres`}]`;
+  const head = max - mark(s.length).length;
+  return s.slice(0, head) + mark(s.length - head);
+}
 // Bounded text for the UI (tool inputs and outputs can be huge).
 export const clip = (value, max = 4000) => {
   const s = typeof value === 'string' ? value : JSON.stringify(value ?? '');
   return s.length > max ? `${s.slice(0, max)}… (${s.length - max} caracteres más)` : s;
 };
+
+// The paths a tool call names, under whatever key its tool uses (file_path, notebook_path, LSP's filePath, directory…):
+// what Orb's limits judge for a tool they do not know.
+const PATH_KEY = /(?:path|file|dir|directory|folder)$/i;
+export const pathValues = (input) => Object.entries(input && typeof input === 'object' ? input : {}).filter(([k, v]) => PATH_KEY.test(k) && typeof v === 'string' && v).map(([, v]) => v);
 
 // Tool inputs shown as one line: the most telling field first.
 export function describeInput(input) {

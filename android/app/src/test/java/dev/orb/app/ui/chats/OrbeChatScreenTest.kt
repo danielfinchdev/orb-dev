@@ -131,7 +131,7 @@ class OrbeChatScreenTest {
         rule.waitForIdle()
         rule.onNodeWithText("Respondiendo a Orbe").assertIsDisplayed()
         rule.onNode(hasSetTextAction()).performTextInput("En SQLite")
-        rule.onNodeWithContentDescription("Enviar").performClick()
+        rule.onNodeWithContentDescription("Enviar mensaje").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.toString(), b.calls.contains("answer 3  En SQLite false"))
         assertTrue(b.calls.toString(), b.calls.none { it.startsWith("send ") })
@@ -146,9 +146,20 @@ class OrbeChatScreenTest {
         rule.waitForIdle()
         assertEquals(0, rule.onAllNodesWithText("Respondiendo a Orbe").fetchSemanticsNodes().size)
         rule.onNode(hasSetTextAction()).performTextInput("Otra cosa")
-        rule.onNodeWithContentDescription("Enviar").performClick()
+        rule.onNodeWithContentDescription("Enviar mensaje").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.toString(), b.calls.contains("send Otra cosa"))
+    }
+
+    @Test fun aSingleChoiceQuestionShowsEveryDescriptionBeforeTheTap() {
+        val b = FakeOrbeChatBackend(thread + raw(3, "orb", "¿Dónde guardo el carrito?", questionMeta()))
+        screen(b)
+        rule.onNodeWithText("IndexedDB: Guarda más datos").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("localStorage: Más sencillo").assertIsDisplayed()
+        // The chips still answer with one tap.
+        rule.onNodeWithText("IndexedDB").performClick()
+        rule.waitForIdle()
+        assertTrue(b.calls.toString(), b.calls.any { it.startsWith("answer 3 IndexedDB") })
     }
 
     @Test fun aQuestionThatTakesSeveralIsAnsweredFromTheBoxWithTheChipsPicked() {
@@ -159,7 +170,7 @@ class OrbeChatScreenTest {
         rule.waitForIdle()
         // Nothing left yet; the box sends the picked options even with no text.
         assertTrue(b.calls.none { it.startsWith("answer") })
-        rule.onNodeWithContentDescription("Enviar").performClick()
+        rule.onNodeWithContentDescription("Enviar mensaje").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.toString(), b.calls.contains("answer 3 IndexedDB|localStorage - false"))
     }
@@ -178,7 +189,7 @@ class OrbeChatScreenTest {
     @Test fun reportHasAnAcceptButton() {
         val b = FakeOrbeChatBackend(thread + raw(8, "orb", "Informe listo", """{"kind":"report","tasks":[42],"accepted":false}"""))
         screen(b)
-        rule.onNodeWithText("Aceptar").performClick()
+        rule.onNodeWithText("Aceptar informe").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.contains("accept 8"))
         rule.onNodeWithText("Aceptado · tareas #42").assertIsDisplayed()
@@ -189,7 +200,7 @@ class OrbeChatScreenTest {
         val vm = screen(b)
         // Idle with nothing typed: there is no stop, and the arrow is off.
         assertEquals(0, rule.onAllNodesWithContentDescription("Parar").fetchSemanticsNodes().size)
-        rule.onNodeWithContentDescription("Enviar").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Enviar mensaje").assertIsNotEnabled()
         b.events.tryEmit(stateEvent(7, busy = true))
         rule.waitForIdle()
         rule.onNodeWithContentDescription("Parar").performClick()
@@ -198,7 +209,7 @@ class OrbeChatScreenTest {
         // Typing turns it back into Enviar, which queues the message behind the turn.
         rule.onNode(hasSetTextAction()).performTextInput("Otra cosa")
         rule.waitForIdle()
-        rule.onNodeWithContentDescription("Enviar").performClick()
+        rule.onNodeWithContentDescription("Enviar mensaje").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.contains("send Otra cosa"))
         rule.onNodeWithText("Otra cosa").assertIsDisplayed()
@@ -210,10 +221,10 @@ class OrbeChatScreenTest {
         b.brainOnPc = BrainInfo("Claude Code", "Opus", "high")
         screen(b)
         // The label of the box says the current mode; the selector itself is under the header only where an OK is asked.
-        assertEquals(0, rule.onAllNodesWithText("Preguntar").fetchSemanticsNodes().size)
-        rule.onNodeWithContentDescription("Permisos de las tareas: Preguntar").assertIsDisplayed()
-        assertEquals(0, rule.onAllNodesWithText("Preguntar: te pido el OK antes de cada cambio.").fetchSemanticsNodes().size)
-        rule.onNodeWithContentDescription("Cerebro de este chat: Opus · alto").assertIsDisplayed()
+        assertEquals(0, rule.onAllNodesWithText("Aceptar ediciones").fetchSemanticsNodes().size)
+        rule.onNodeWithContentDescription("Permisos de las tareas: Aceptar ediciones").assertIsDisplayed()
+        assertEquals(0, rule.onAllNodesWithText("Aceptar ediciones: los agentes cambian archivos solos y te piden el OK para lo demás.").fetchSemanticsNodes().size)
+        rule.onNodeWithContentDescription("Agente de este chat: Opus · alto").assertIsDisplayed()
         rule.onNodeWithContentDescription("Este móvil no tiene dictado por voz").assertIsNotEnabled()
         assertTrue(b.brainReads > 0)
     }
@@ -222,8 +233,8 @@ class OrbeChatScreenTest {
         val b = FakeOrbeChatBackend(thread + attention)
         b.taskDetail = waiting42
         screen(b)
-        rule.onNodeWithText("Preguntar: te pido el OK antes de cada cambio.").assertIsDisplayed()
-        rule.onNodeWithText("Auto").performClick()
+        rule.onNodeWithText("Aceptar ediciones: los agentes cambian archivos solos y te piden el OK para lo demás.").assertIsDisplayed()
+        rule.onNodeWithText("Automático").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.toString(), b.calls.contains("mode auto"))
     }
@@ -233,15 +244,15 @@ class OrbeChatScreenTest {
         screen(b)
         rule.onNodeWithContentDescription("Más opciones").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Preguntar: te pido el OK antes de cada cambio.").assertIsDisplayed()
-        rule.onNodeWithText("Auto").performClick()
+        rule.onNodeWithText("Aceptar ediciones: los agentes cambian archivos solos y te piden el OK para lo demás.").assertIsDisplayed()
+        rule.onNodeWithText("Automático").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.toString(), b.calls.contains("mode auto"))
     }
 
     @Test fun withoutWhatThePcSaysTheBrainIsNotInvented() {
         screen(FakeOrbeChatBackend(thread))
-        rule.onNodeWithContentDescription("Cerebro de este chat: El del PC").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Agente de este chat: El del PC").assertIsDisplayed()
     }
 
     @Test fun offlineSaysSoAndStillAcceptsText() {
@@ -252,7 +263,7 @@ class OrbeChatScreenTest {
         rule.onNodeWithText("Sin conexión con tu PC. Reintentando…").assertIsDisplayed()
         rule.onNodeWithText("Reconectando…").assertIsDisplayed()
         rule.onNode(hasSetTextAction()).performTextInput("Hazlo")
-        rule.onNodeWithContentDescription("Enviar").performClick()
+        rule.onNodeWithContentDescription("Enviar mensaje").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Se enviará al volver").assertIsDisplayed()
     }
@@ -287,11 +298,11 @@ class OrbeChatScreenTest {
         b.connectionState.value = ConnectionState.UpdatePc
         rule.waitForIdle()
         rule.onNode(hasSetTextAction()).performTextInput("Hazlo")
-        rule.onNodeWithContentDescription("Enviar").performClick()
+        rule.onNodeWithContentDescription("Enviar mensaje").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("No saldrá hasta actualizar Orb en el PC").assertIsDisplayed()
         assertEquals(0, rule.onAllNodesWithText("Se enviará al volver").fetchSemanticsNodes().size)
-        rule.onNodeWithText("Hay que actualizar Orb en tu PC. Lo que escribas se queda en este móvil y no sale hasta entonces.").assertIsDisplayed()
+        rule.onNodeWithText("Actualiza Orb en tu PC. Lo que escribas se queda en este móvil hasta entonces.").assertIsDisplayed()
     }
 
     @Test fun theRunningTaskHasALiveCard() {
@@ -361,7 +372,7 @@ class OrbeChatScreenTest {
         b.taskDetail = waiting42
         screen(b)
         rule.onNodeWithText("Delicado: pide tu OK").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Auto: Orb aprueba lo normal y te pregunta lo delicado.").assertIsDisplayed()
+        rule.onNodeWithText("Automático: los agentes trabajan solos; Orb protege su carpeta y pregunta antes de publicar.").assertIsDisplayed()
     }
 
     @Test fun aTaskAutoLetThroughSaysSoOnlyWhenThePcRecordsIt() {
@@ -398,7 +409,7 @@ class OrbeChatScreenTest {
         rule.onNodeWithText("3 archivos · +42 −7 · revisada por Claude").assertIsDisplayed()
         rule.onNodeWithText("Cambios").performClick()
         assertEquals(listOf(42L), openedChanges)
-        rule.onNodeWithText("Aceptar").performClick()
+        rule.onNodeWithText("Aceptar cambios").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.contains("taskaccept 42"))
     }
@@ -446,15 +457,15 @@ class OrbeChatScreenTest {
         b.taskDetail = doneTask.copy(undone = true, actions = emptySet())
         screen(b)
         rule.onNodeWithText("Deshecha").assertIsDisplayed()
-        assertEquals(0, rule.onAllNodesWithText("Aceptar").fetchSemanticsNodes().size)
+        assertEquals(0, rule.onAllNodesWithText("Aceptar cambios").fetchSemanticsNodes().size)
     }
 
 
     @Test fun theLabelOfTheBoxOnlyShowsTheMode() {
         val b = FakeOrbeChatBackend(thread)
         screen(b)
-        rule.onNodeWithContentDescription("Permisos de las tareas: Preguntar").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Permisos de las tareas: Preguntar").performClick()
+        rule.onNodeWithContentDescription("Permisos de las tareas: Aceptar ediciones").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Permisos de las tareas: Aceptar ediciones").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.none { it.startsWith("mode") })
     }

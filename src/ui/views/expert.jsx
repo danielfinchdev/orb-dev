@@ -5,6 +5,7 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, FilePlus2, Copy, File, FileCode2, FileJson, FileText, FlaskConical, Lock, Folder, FolderOpen, FolderTree, GitBranch, GitCompare, History, LoaderCircle, RefreshCw, X, LayoutPanelLeft, Cpu, Activity, Gauge, SquareTerminal, MessageSquare, FileDiff, Monitor, ImageIcon, Settings, LogOut, CircleCheck, ChevronUp } from 'lucide-react';
 import { ChatView } from './chat.jsx';
+import { WorkMark } from '@/components/work-mark.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Badge, Input, Spinner } from '@/components/ui/basic.jsx';
 import { NotificationBell } from '@/components/notification-center.jsx';
@@ -197,7 +198,7 @@ function ImagePreview({ file, name }) {
   useEffect(() => { let alive = true; setSrc(null); call('images.read', { path: file }).then((r) => alive && setSrc(r.dataUrl)).catch(() => alive && setSrc(false)); return () => { alive = false; }; }, [file]);
   if (src === false) return <Notice icon={ImageIcon} title={t('expert.cannotShow')}>{t('img.unavailable')}</Notice>;
   if (!src) return <div className="p-4"><Spinner /></div>;
-  return <div className="grid min-h-full place-items-center p-4" data-testid="expert-image"><img src={src} alt={name} className="img-checker rounded-ctl max-h-[calc(100vh-10rem)] max-w-full border object-contain" /></div>;
+  return <div className="grid min-h-full place-items-center p-4" data-testid="expert-image"><img src={src} alt={name} className="img-checker rounded-ctl max-h-[calc(100dvh-10rem)] max-w-full border object-contain" /></div>;
 }
 function Viewer({ project, root, tab, version, onInfo }) {
   if (tab.kind !== 'diff' && root && IMAGE.test(tab.path)) return <ImagePreview file={`${root.replace(/[\\/]+$/, '')}/${tab.path}`} name={tab.path.split('/').pop()} />;
@@ -252,7 +253,7 @@ function RunningPanel() {
   return (
     <Sec label={t('expert.panel.running')} testid="panel-running">
       {!tasks.length && !sessions.length && !chat?.busy ? <Note>{t('expert.nothingRunning')}</Note> : null}
-      {chat?.busy ? <Row><span className="bg-primary-text size-1.5 animate-pulse rounded-full" />{t(chat.partial ? 'expert.writing' : 'expert.thinking', { name })}{chat.step ? <span className="text-muted-foreground truncate">· {chat.step}</span> : null}</Row> : null}
+      {chat?.busy ? <Row><WorkMark seed="expert-panel" state={chat.partial ? 'writing' : 'thinking'} size={14} />{t(chat.partial ? 'expert.writing' : 'expert.thinking', { name })}{chat.step ? <span className="text-muted-foreground truncate">· {chat.step}</span> : null}</Row> : null}
       {tasks.map((t) => <button key={t.id} type="button" onClick={() => go({ view: 'tasks', id: t.id })} className="hover:bg-accent/60 flex min-h-7 w-full cursor-pointer items-center gap-2 rounded-ctl px-1 text-left text-control"><AgentIcon agent={t.assigned_to ?? t.agent} className="size-3.5" /><span className="min-w-0 flex-1 truncate">#{t.id} {t.title}</span><span className="text-faint-foreground text-micro">{t.project}</span></button>)}
       {sessions.map((s) => <button key={s.id} type="button" onClick={() => go({ view: 'session', id: s.id })} className="hover:bg-accent/60 flex min-h-7 w-full cursor-pointer items-center gap-2 rounded-ctl px-1 text-left text-control"><AgentIcon agent={s.agent} className="size-3.5" /><span className="min-w-0 flex-1 truncate">{s.title}</span><span className="text-faint-foreground text-micro">{AGENT[s.agent]}</span></button>)}
     </Sec>
@@ -263,7 +264,7 @@ function Bar({ label, value, max, detail }) {
   return (
     <div className="flex flex-col gap-1 text-caption">
       <div className="text-muted-foreground flex items-center justify-between gap-2"><span className="min-w-0 truncate">{label}</span><span className="shrink-0">{detail ?? `${pct}%`}</span></div>
-      <div className="bg-muted h-1.5 overflow-hidden rounded-full"><div className={cn('h-full rounded-full transition-all', pct > 85 ? 'bg-destructive' : pct > 65 ? 'bg-warning' : 'bg-primary-text')} style={{ width: `${pct}%` }} /></div>
+      <div className="bg-muted h-1.5 overflow-hidden rounded-full"><div className={cn('h-full rounded-full transition-[width,background-color] duration-300 ease-out', pct > 85 ? 'bg-destructive' : pct > 65 ? 'bg-warning' : 'bg-primary-text')} style={{ width: `${pct}%` }} /></div>
     </div>
   );
 }

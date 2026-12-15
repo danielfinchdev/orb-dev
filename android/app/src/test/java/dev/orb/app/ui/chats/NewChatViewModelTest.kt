@@ -296,9 +296,10 @@ class NewChatViewModelTest {
         assertFalse("conversation" in full)
     }
 
-    @Test fun sessionWithoutProjectIsReadOnlyAndWithOneAsksForNoPermission() {
+    @Test fun aNewSessionAsksForNoPermissionWithOrWithoutAProject() {
+        // the PC starts it in its own mode for new chats (3.8.18: a chat without a project is no longer read-only)
         val none = NewChatParams.session("codex", null, null, null)
-        assertEquals("\"leer\"", none["permission"].toString())
+        assertFalse("permission" in none)
         assertFalse("project" in none)
         val withProject = NewChatParams.session("claude", "api", "opus", "high")
         assertFalse("permission" in withProject)

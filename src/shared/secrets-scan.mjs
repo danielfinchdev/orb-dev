@@ -18,6 +18,21 @@ export function redactSecrets(text) {
   return SECRET_PATTERNS.reduce((out, re) => out.replace(re, '[secreto oculto]'), String(text ?? ''));
 }
 
+// For a card the owner reads before allowing a command: the text is shown whole, so code can never hide behind a fake key
+// block. Only a recognised single token is replaced, and a token has no separators or spaces, so it cannot hold a command.
+// It is not a token when it is part of a path: nothing may touch a `/`, `\` or `.` before it, and none follows a `/` or `\`.
+const TOKEN_START = '(?<![/\\\\.])';
+const TOKEN_END = '(?![\\w/\\\\-])'; // word characters too, so the match cannot be cut short before a `/`
+const CARD_TOKENS = [
+  // a Bearer token on the same line, with no `/`: it can be neither the next line's command nor a path
+  /\bBearer[ \t]+(?![.~])[A-Za-z0-9._~+=-]{8,}(?![\w/\\.~+=-])/gi,
+  ...SECRET_PATTERNS.slice(2).map((re) => new RegExp(`${TOKEN_START}${re.source}${TOKEN_END}`, re.flags))
+];
+export function redactSecretsForCard(text, lang = 'es') {
+  const word = lang === 'en' ? '[secret hidden]' : '[secreto oculto]';
+  return CARD_TOKENS.reduce((s, re) => s.replace(re, word), String(text ?? ''));
+}
+
 // Files that must never be committed automatically (a task may create them; the user decides what to do).
 // BITACORA.md is private: it must never travel in a task branch.
 const SECRET_FILES = [/(^|\/)BITACORA\.md$/i, /(^|\/)\.env(\..+)?$/i, /\.env$/i, /\.(pem|key|pfx|p12|jks|keystore|db|sqlite3?|kdbx|ppk|asc|gpg)$/i,

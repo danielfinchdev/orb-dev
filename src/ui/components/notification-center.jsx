@@ -41,7 +41,7 @@ export function NotificationBell() {
           {notices.length ? <button type="button" className="orb-cal-today" onClick={clearNotices} data-testid="notice-clear">{t('bar.noticesClear')}</button> : null}
         </div>
         {!notices.length ? <p className="orb-tip-text px-1 py-3 text-center text-control">{t('bar.noticesEmpty')}</p> : (
-          <ul className="-mx-1 grid max-h-[min(24rem,60vh)] gap-0.5 overflow-y-auto">
+          <ul className="-mx-1 grid max-h-[min(24rem,60dvh)] gap-0.5 overflow-y-auto">
             {notices.map((n) => {
               const [Icon, tone] = ICON[n.tone] ?? ICON.info;
               const body = (

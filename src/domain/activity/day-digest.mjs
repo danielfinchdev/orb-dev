@@ -49,7 +49,7 @@ export function dayDigest(board, { day, now = new Date(), hidePaths = false } = 
   const agentOf = new Map(accounts().map((a) => [a.id, a.agent]));
   const usage = new Map();
   for (const r of board.all(`SELECT u.account_id AS account, u.turns, u.usd, COALESCE(s.agent, t.assigned_to, t.agent, c.agent) AS agent
-      FROM usage_ledger u LEFT JOIN sessions s ON s.id = u.session_id LEFT JOIN tasks t ON t.id = u.task_id LEFT JOIN conversations c ON c.id = u.conversation_id
+      FROM usage_spend u LEFT JOIN sessions s ON s.id = u.session_id LEFT JOIN tasks t ON t.id = u.task_id LEFT JOIN conversations c ON c.id = u.conversation_id
       WHERE u.day = ?`, d)) {
     const agent = agentOf.get(r.account) ?? r.agent ?? 'claude';
     const u = usage.get(agent) ?? usage.set(agent, { agent, usd: 0, turns: 0 }).get(agent);

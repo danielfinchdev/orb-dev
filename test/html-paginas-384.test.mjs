@@ -358,3 +358,92 @@ test('step 7F: one list for several sessions keeps a page without internet away 
   assert.deepEqual([...mountable([{ id: 'p1', session: 'a', internet: false }, { id: 'p2', session: 'b', internet: true }])], ['p2']);
   assert.match(read('src/ui/components/html-page.jsx'), /sandbox="allow-scripts"/);
 });
+
+test('a page lasts as long as its chat: it comes back after a lock or a new start, with internet off, and leaves the store when closed', async () => {
+  const kept = new Map();
+  const store = { all: () => [...kept.values()].map((p) => JSON.parse(p)), put: (p) => kept.set(p.id, JSON.stringify(p)), drop: (id) => kept.delete(id) };
+  const start = () => { const events = []; return { events, pages: createHtmlPages({ sessions, emit: (e, p) => events.push([e, p]), log: () => {}, now: () => clock, store }) }; };
+  const first = start();
+  const a = await first.pages.show({ id: 's1' }, { title: 'uno', html: HTML, choices: ['Sí', 'No'] });
+  const b = await first.pages.show({ id: 's2' }, { title: 'dos', html: HTML });
+  first.pages.setInternet({ id: a.id, session: 's1' }, true);
+  assert.equal(kept.size, 2);
+  // Orb locks: nothing in memory, nothing served, and the pages are still stored
+  first.pages.wipe();
+  assert.deepEqual(first.pages.list(), []); assert.equal(first.pages.address(), null); assert.equal(kept.size, 2);
+  assert.equal(await first.pages.restore(), 2);
+  const back = first.pages.list();
+  assert.deepEqual(back.map((p) => [p.id, p.title, p.internet, p.choices]), [[a.id, 'uno', false, ['Sí', 'No']], [b.id, 'dos', false, []]], 'in the order they were shown, and never with internet');
+  assert.equal((await req(back[0].url)).body, HTML);
+  assert.equal(await first.pages.restore(), 0, 'what is already there is not doubled');
+  // the user closes one: it is gone for good
+  first.pages.close({ id: a.id, session: 's1' });
+  assert.deepEqual([...kept.keys()], [b.id]);
+  first.pages.wipe();
+  // a new start of Orb reads the same store; a page whose chat is gone, or that cannot be read, is dropped from it
+  kept.set('x'.repeat(32), JSON.stringify({ id: 'x'.repeat(32), session: 's2', html: HTML }));
+  kept.set('0'.repeat(32), JSON.stringify({ id: '0'.repeat(32), session: 'gone', title: 't', html: HTML, createdAt: 1 }));
+  const second = start();
+  try {
+    assert.equal(await second.pages.restore(), 1);
+    assert.deepEqual(second.pages.list().map((p) => p.id), [b.id]);
+    assert.deepEqual([...kept.keys()], [b.id]);
+    assert.deepEqual(second.events.filter(([e]) => e === 'html:page').map(([, p]) => p.id), [b.id], 'the window is told');
+    // a chat that is deleted takes its page out of the store too
+    second.pages.dropSession('s2');
+    assert.equal(kept.size, 0);
+  } finally { second.pages.wipe(); }
+  // without a store (as before) pages live in memory only
+  const plain = make();
+  try { await plain.pages.show({ id: 's1' }, { title: 'a', html: HTML }); plain.pages.wipe(); assert.equal(await plain.pages.restore(), 0); } finally { plain.pages.wipe(); }
+});
+
+test('3.8.18 two callers restoring at once bring a page back once; a lock during a restore does not stop the next one', async () => {
+  const kept = new Map();
+  const store = { all: () => [...kept.values()].map((p) => JSON.parse(p)), put: (p) => kept.set(p.id, JSON.stringify(p)), drop: (id) => kept.delete(id) };
+  const events = [];
+  const pages = createHtmlPages({ sessions, emit: (e, p) => events.push([e, p]), log: () => {}, now: () => clock, store });
+  try {
+    clock += 61_000;
+    await pages.show({ id: 's1' }, { title: 'uno', html: HTML });
+    pages.wipe(); events.length = 0;
+    const [x, y] = await Promise.all([pages.restore(), pages.restore()]);
+    assert.deepEqual([x, y], [1, 1], 'one run, shared');
+    assert.equal(pages.list().length, 1);
+    assert.equal(events.filter(([e]) => e === 'html:page').length, 1, 'the window is told once');
+    // locked again while a restore is under way: that one gives up, the restore after the unlock runs anew
+    pages.wipe();
+    const stale = pages.restore(); pages.wipe();
+    const fresh = pages.restore();
+    assert.notEqual(fresh, stale);
+    assert.equal(await stale, 0); assert.equal(await fresh, 1);
+    assert.equal(pages.list().length, 1);
+  } finally { pages.wipe(); }
+});
+
+test('3.8.18 the pages come back when the lock screen goes away, also when the secrets stayed open under it', () => {
+  const src = read('src/engine/api/index.mjs');
+  assert.match(src, /onUnlocked: \(\) => \{ restorePages\(\);/);
+  // and at a plain start: the first word about the screen says «not locked» while the secrets are open
+  assert.match(src, /onScreen: \(v\) => \{ const atStart = !screenKnown; screenKnown = true; terminals\.setLocked\(v\); if \(v\) screenWasUp = true; else if \(screenWasUp \|\| \(atStart && ctx\.master\?\.unlocked\(\)\)\) \{ screenWasUp = false; restorePages\(\); \} \}/);
+  const master = read('src/engine/api/master.mjs');
+  assert.match(master, /const screenOff = \(\) => \{ if \(screen\) \{[^\n]*screenTold\(false\)/);
+  assert.match(master, /let screen = ctx\.screenAtStart === true;[^\n]*\n[^\n]*\n\s*screenTold\(screen\);/, 'the screen is told once at the start');
+});
+
+test('3.8.18 a restore keeps the limits of show(): the newest pages of each chat, and the rest leave the store', async () => {
+  const kept = new Map();
+  const store = { all: () => [...kept.values()].map((p) => JSON.parse(p)), put: (p) => kept.set(p.id, JSON.stringify(p)), drop: (id) => kept.delete(id) };
+  const id = (n) => n.toString(16).padStart(32, '0');
+  for (let n = 1; n <= PER_SESSION + 5; n++) kept.set(id(n), JSON.stringify({ id: id(n), session: 's1', title: `p${n}`, html: HTML, createdAt: n }));
+  kept.set(id(900), JSON.stringify({ id: id(900), session: 's2', title: 'otra', html: HTML, createdAt: 2 }));
+  const pages = createHtmlPages({ sessions, emit: () => {}, log: () => {}, now: () => clock, store });
+  try {
+    assert.equal(await pages.restore(), PER_SESSION + 1);
+    const mine = pages.list().filter((p) => p.session === 's1').map((p) => p.title);
+    assert.equal(mine.length, PER_SESSION);
+    assert.deepEqual([mine[0], mine.at(-1)], ['p6', `p${PER_SESSION + 5}`], 'the oldest ones are the ones left out');
+    assert.equal(kept.size, PER_SESSION + 1, 'and they are gone from the store');
+    assert.equal(kept.has(id(900)), true);
+  } finally { pages.wipe(); }
+});

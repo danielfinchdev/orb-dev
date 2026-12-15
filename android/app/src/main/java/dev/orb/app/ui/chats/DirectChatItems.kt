@@ -77,7 +77,7 @@ class DirectActions(
 )
 
 /**
- * The gesture that offers «Bifurcar desde aquí» on a line of text: a long press, and the same as an accessibility action
+ * The gesture that offers «Duplicar chat desde aquí» on a line of text: a long press, and the same as an accessibility action
  * for whoever cannot long-press. Off where the PC cannot copy from a line.
  */
 @Composable
@@ -127,7 +127,7 @@ private fun UserLine(m: DItem.User, state: DirectChatState, now: Long, actions: 
     }
 }
 
-/** The agent's text under its mark and name; the long press offers «Bifurcar desde aquí». */
+/** The agent's text under its mark and name; the long press offers «Duplicar chat desde aquí». */
 @Composable
 private fun AssistantLine(m: DItem.Assistant, state: DirectChatState, now: Long, actions: DirectActions, modifier: Modifier) {
     val blocks = remember(m.id, m.text) { LightMarkdown.parse(m.text) }
@@ -208,10 +208,11 @@ private fun StepLine(s: ToolStep) {
 }
 
 @Composable
-internal fun MonoBlock(text: String, modifier: Modifier = Modifier) {
+/** [full] draws every line (what the person approves is never cut); otherwise a long output stops at 14 lines. */
+internal fun MonoBlock(text: String, modifier: Modifier = Modifier, full: Boolean = false) {
     Text(
         text, modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(OrbKit.secondary).padding(8.dp),
-        color = OrbKit.foreground, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 14, overflow = TextOverflow.Ellipsis,
+        color = OrbKit.foreground, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp, maxLines = if (full) Int.MAX_VALUE else 14, overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -238,7 +239,7 @@ private fun FailureLine(text: String, modifier: Modifier) {
 }
 
 /**
- * A run that stopped (`Sesión parada`): the reason, «Reanudar» to go on where it was and «Bifurcar desde aquí» to copy the
+ * A run that stopped (`Sesión parada`): the reason, «Reanudar» to go on where it was and «Duplicar chat desde aquí» to copy the
  * chat. The second one only offers what the PC can do: from a line, the line is chosen with a long press.
  */
 @Composable
@@ -313,7 +314,7 @@ fun AgentApprovalCard(
                 }
                 if (a.reason != null) Text(a.reason, color = OrbKit.mutedForeground, fontSize = 13.sp, lineHeight = 18.sp)
                 if (a.summary != null) Text(a.summary, color = OrbKit.mutedForeground, fontSize = 13.sp, lineHeight = 18.sp)
-                if (a.title.isNotBlank()) MonoBlock(a.title)
+                if (a.title.isNotBlank()) MonoBlock(a.title, full = true)
                 if (!a.input.isNullOrBlank() && a.input != a.title) {
                     Box(Modifier.heightIn(min = 48.dp).clickable { details = !details }, contentAlignment = Alignment.CenterStart) {
                         Text(
@@ -322,17 +323,17 @@ fun AgentApprovalCard(
                         )
                     }
                     AnimatedVisibility(details, enter = expandVertically(OrbMotion.standard()) + fadeIn(), exit = shrinkVertically(OrbMotion.standard()) + fadeOut()) {
-                        MonoBlock(a.input)
+                        MonoBlock(a.input, full = true)
                     }
                 }
                 if (pending) {
                     if (!online) Text(ChatTexts.NEEDS_PC_TO_ANSWER, color = OrbKit.mutedForeground, fontSize = 12.sp, lineHeight = 16.sp)
-                    Text(DirectTexts.PERMIT_ALWAYS_SCOPE, color = OrbKit.faintForeground, fontSize = 12.sp, lineHeight = 16.sp)
+                    if (!a.once) Text(DirectTexts.PERMIT_ALWAYS_SCOPE, color = OrbKit.faintForeground, fontSize = 12.sp, lineHeight = 16.sp)
                 }
             },
             footer = if (!pending) null else ({
                 OrbButton(ChatTexts.DENY, { onDecide("deny") }, small = true, enabled = enabled)
-                OrbButton(
+                if (!a.once) OrbButton(
                     DirectTexts.PERMIT_ALWAYS_SHORT, { onDecide("always") }, Modifier.semantics { contentDescription = ChatTexts.PERMIT_ALWAYS }, small = true, enabled = enabled,
                 )
                 OrbButton(ChatTexts.PERMIT, { onDecide("allow") }, kind = OrbButtonKind.Primary, small = true, enabled = enabled)

@@ -15,7 +15,10 @@ import { createRequire } from 'node:module';
 const { PNG } = createRequire(import.meta.url)('pngjs');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(ROOT, 'build', 'icon-src');
-const SMALL_MAX = 32; // up to this size, the short version
+// Up to this size, the short version. The taskbar and the Start menu ask Windows for 40 to 64 px on screens scaled to
+// 125 % and more, and the whole word cannot be read there either.
+const SMALL_MAX = 64;
+const BETA_TEXT_MIN = 40; // the «beta» tag of the test build carries its word from this size; below, it is a plain green pill
 const PNG_SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256, 512, 1024];
 const ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256];
 
@@ -144,6 +147,38 @@ fs.writeFileSync(path.join(ROOT, 'src', 'ui', 'public', 'icon.png'), pngs.get(51
 fs.writeFileSync(path.join(ROOT, 'src', 'ui', 'public', 'icon-o.png'), render(small, 128));
 fs.writeFileSync(path.join(ROOT, 'build', 'icon.ico'), ico(ICO_SIZES.map((size) => ({ size, png: pngs.get(size) }))));
 console.log(`✔ build/icons (${PNG_SIZES.join(', ')} px), build/icon.png, build/icon.ico, src/ui/public/icon.png e icon-o.png`);
+
+// ---- The test build's icon (build/icon-beta.ico; scripts/tauri-check-release.mjs --build-e2e): the same drawing with a
+// green «beta» tag in the bottom right corner, so a test window is told apart from the installed Orb in the taskbar.
+// The letters are built from rings and bars (the renderer has no font): each ring is two circles wound opposite ways.
+{
+  const GREEN = [22, 163, 74], WHITE = [255, 255, 255];
+  const flat = (c) => () => c;
+  const ring = (cx, cy, r, turn = 1) => Array.from({ length: 180 }, (_, i) => [cx + r * Math.cos((turn * i * Math.PI) / 90), cy + r * Math.sin((turn * i * Math.PI) / 90)]);
+  const box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const pill = (x0, y0, x1, y1) => { const r = (y1 - y0) / 2; return [...ring(x1 - r, y0 + r, r).slice(135), ...ring(x1 - r, y0 + r, r).slice(0, 46), ...ring(x0 + r, y0 + r, r).slice(45, 136)]; };
+  const layer = (polys, c) => ({ tag: 'beta', polys, paint: flat(c) });
+  const bowl = (cx) => [ring(cx, 884, 60), ring(cx, 884, 28, -1)];
+  const tag = (word) => {
+    const x0 = word ? 318 : 560;
+    const layers = [layer([pill(x0 - 24, 676, 1024, 1024)], WHITE), layer([pill(x0, 700, 1000, 1000)], GREEN)];
+    if (!word) return layers;
+    return [...layers,
+      layer([box(404, 758, 436, 944), ...bowl(464)], WHITE), // b
+      layer([...bowl(608), box(560, 870, 656, 898)], WHITE), layer([box(626, 899, 672, 925)], GREEN), // e, and its opening
+      layer([box(716, 770, 748, 944), box(692, 820, 772, 850)], WHITE), // t
+      layer([...bowl(856), box(884, 824, 916, 944)], WHITE) // a
+    ];
+  };
+  // from 96 px the word is read at 60 % of the tag, shrunk towards its corner, so it stays a small tag on a big icon
+  const towardsCorner = (l, k) => ({ ...l, polys: l.polys.map((poly) => poly.map(([x, y]) => [1012 + (x - 1012) * k, 1012 + (y - 1012) * k])) });
+  const beta = (size) => {
+    const base = size <= SMALL_MAX ? small : big;
+    return render({ size: base.size, layers: [...base.layers, ...tag(size >= BETA_TEXT_MIN).map((l) => towardsCorner(l, size >= 96 ? 0.6 : 1))] }, size);
+  };
+  fs.writeFileSync(path.join(ROOT, 'build', 'icon-beta.ico'), ico(ICO_SIZES.map((size) => ({ size, png: beta(size) }))));
+  console.log('✔ build/icon-beta.ico (la compilación de pruebas: con la etiqueta «beta»)');
+}
 // The PWA's «maskable» icon (the phone's browser crops it to its own shape): the tile's gradient edge to edge and the word
 // at 80 %, inside the safe circle of 80 % of the side that every mask keeps.
 {

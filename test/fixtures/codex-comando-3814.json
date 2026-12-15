@@ -1,0 +1,4 @@
+{
+  "command": "\"C:\\\\WINDOWS\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe\" -Command '$null=$null; $env:CARGO_HOME='\"'C:\\\\orb-project\\\\herramientas\\\\cargo'; \"'$env:RUSTUP_HOME='\"'C:\\\\orb-project\\\\herramientas\\\\rustup'; \"'$env:CARGO_BUILD_JOBS='\"'4'; Get-Command cargo; git status --short; Get-Content protocol/src/ws.rs,protocol/src/config.rs,protocol/src/brain.rs; rg -n 'name = \\\"(axum-server|argon2|chacha20poly1305|rusqlite|reqwest|windows-service|rcgen|rustls|toml|ed25519-dalek)\\\"' Cargo.lock\"",
+  "script": "$null=$null; $env:CARGO_HOME='C:\\orb-project\\herramientas\\cargo'; $env:RUSTUP_HOME='C:\\orb-project\\herramientas\\rustup'; $env:CARGO_BUILD_JOBS='4'; Get-Command cargo; git status --short; Get-Content protocol/src/ws.rs,protocol/src/config.rs,protocol/src/brain.rs; rg -n 'name = \"(axum-server|argon2|chacha20poly1305|rusqlite|reqwest|windows-service|rcgen|rustls|toml|ed25519-dalek)\"' Cargo.lock"
+}

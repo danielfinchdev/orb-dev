@@ -15,8 +15,27 @@ import path from 'node:path';
 import { guardedCore } from '../desktop-home.mjs';
 import { checkUnlock } from './master.mjs';
 import { sendFeedback, moreApps } from '../host/feedback.mjs';
+import { detectEngines, transcribeWav } from '../host/dictation.mjs';
+import { checkWav } from '../../shared/wav.mjs';
+import { createVoice } from '../host/voice.mjs';
+import os from 'node:os';
 
 const absolute = localPath;
+
+// The clips of the greeting voice (src/engine/host/voice.mjs) live with the app's own data, outside the workspace: they
+// are made again from nothing, so they are no part of a backup. One for the whole engine: one phrase at a time. The
+// kit it may run is the one the person turned on in Ajustes (ui.voiceKit, its id).
+let voice = null;
+function greetingVoice() {
+  if (!voice) {
+    voice = createVoice({ dir: () => path.join(ctx.userData ?? os.tmpdir(), ctx.userData ? 'voz' : 'orb-voz'), trusted: () => ctx.config?.ui?.voiceKit ?? null });
+    process.once('exit', () => voice.stop());
+  }
+  return voice;
+}
+
+// Closing Orb: the phrase in the making is cut and no new one starts.
+export const stopGreetingVoice = () => { try { voice?.stop(); } catch { /* closing anyway */ } };
 
 // The same folder however it is written (case on Windows, trailing separators, links).
 const folderKey = (p) => { let r = path.resolve(p); try { r = fs.realpathSync.native(r); } catch { /* not there: as written */ } return process.platform === 'win32' ? r.toLowerCase() : r; };
@@ -26,6 +45,7 @@ const folderKey = (p) => { let r = path.resolve(p); try { r = fs.realpathSync.na
 export function appMethods({ home, version, folders = () => [] }) {
   const language = () => (ctx.config?.language === 'en' ? 'en' : 'es');
   const choice = () => ctx.config?.ui?.terminal ?? 'auto';
+  let busy = false; // one transcription at a time
   const openUrl = (url) => hostCall('host.openUrl', { url });
   return {
     // Ctrl+J: a terminal (Warp, Windows Terminal, PowerShell…) in the folder the window shows, or the workspace.
@@ -82,6 +102,27 @@ export function appMethods({ home, version, folders = () => [] }) {
     },
     // Ajustes › Contribuye and Más aplicaciones (src/engine/host/feedback.mjs).
     'app.feedbackSend': (data = {}) => sendFeedback(data, { version, language: language() }),
-    'app.moreApps': () => moreApps(version)
+    'app.moreApps': () => moreApps(version),
+    // Ajustes › dictation: which local speech-to-text engines are installed (read-only, no network).
+    'app.dictationEngines': () => detectEngines(),
+    // The microphone button's recording (mono 16 kHz WAV, base64, at most 2 minutes) → the text, from this PC's Whisper.
+    // This PC's window only: it is not in the methods a phone or an agent may call (src/domain/security/permissions.mjs).
+    'dictation.transcribe': async ({ wav } = {}) => {
+      if (typeof wav !== 'string' || wav.length > 6_000_000) fail(tr('msg.dictation.tooBig'));
+      const bytes = Buffer.from(wav, 'base64');
+      if (!checkWav(bytes)) fail(tr('msg.dictation.badAudio'));
+      if (busy) fail(tr('msg.dictation.busy'));
+      busy = true;
+      try { return { text: await transcribeWav(bytes) }; } catch (error) {
+        if (error.userFacing) throw error;
+        fail(tr(`msg.dictation.${['noEngine', 'noModel', 'timeout', 'empty'].includes(error.code) ? error.code : 'failed'}`));
+      } finally { busy = false; }
+    },
+    // Ajustes › Sonido: whether this PC has the greeting voice, its id and whether it is turned on (read-only, nothing
+    // is run).
+    'app.voiceEngine': () => greetingVoice().status(),
+    // The home greeting in Piper's voice: the clip of `text`, made now if it is not kept yet (a second or two). This
+    // PC's window only.
+    'voice.greeting': ({ text, lang } = {}) => greetingVoice().greeting({ text, lang })
   };
 }

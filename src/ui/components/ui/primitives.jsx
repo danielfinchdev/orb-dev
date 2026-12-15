@@ -59,7 +59,7 @@ export function Segmented({ value, onChange, options, className, itemTestId, ...
     <div data-slot="segmented" className={cn('segm bg-secondary inline-flex gap-0.5 rounded-ctl p-0.5', className)} role="tablist" {...props}>
       {options.map((o) => (
         <button key={o.value} type="button" role="tab" aria-selected={value === o.value} data-testid={o.testid ?? itemTestId?.(o.value)} onClick={() => onChange(o.value)}
-          className={cn('inline-flex h-(--ctl-sm) cursor-pointer items-center gap-1.5 rounded-[calc(var(--r-ctl)-2px)] px-2.5 text-control whitespace-nowrap transition-[color,background-color,box-shadow] duration-150 outline-none focus-visible:outline-2 focus-visible:outline-ring', value === o.value ? 'bg-card text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+          className={cn('inline-flex h-(--ctl-sm) cursor-pointer items-center gap-1.5 rounded-[calc(var(--r-ctl)-2px)] px-2.5 text-control whitespace-nowrap transition-[color,background-color,box-shadow,transform] duration-150 ease-(--ease-out) outline-none focus-visible:outline-2 focus-visible:outline-ring', value === o.value ? 'bg-card text-foreground' : 'text-muted-foreground hover:text-foreground')}>
           {o.label}{o.count != null ? <span className="n text-micro text-faint-foreground tabular-nums">{o.count}</span> : null}
         </button>
       ))}
@@ -82,7 +82,7 @@ export function SearchInput({ value, onChange, placeholder, shortPlaceholder, la
   return (
     <div data-slot="search" className={cn('field bg-card text-muted-foreground border-border focus-within:border-input flex h-(--ctl) w-64 max-w-full items-center gap-2 rounded-ctl border pr-1 pl-2.5 transition-[border-color]', className)}>
       <Search className="pointer-events-none size-4 shrink-0" />
-      <input ref={ref} className={cn('text-foreground placeholder:text-faint-foreground min-w-0 flex-1 border-0 bg-transparent text-control text-ellipsis outline-none placeholder:text-ellipsis', inputClassName)} value={value} onChange={(e) => onChange(e.target.value)} placeholder={narrow ? shortPlaceholder : placeholder} aria-label={label ?? placeholder} {...props} />
+      <input ref={ref} enterKeyHint="search" className={cn('text-foreground placeholder:text-faint-foreground min-w-0 flex-1 border-0 bg-transparent text-control text-ellipsis outline-none placeholder:text-ellipsis', inputClassName)} value={value} onChange={(e) => onChange(e.target.value)} placeholder={narrow ? shortPlaceholder : placeholder} aria-label={label ?? placeholder} {...props} />
     </div>
   );
 }
@@ -94,7 +94,7 @@ const rowState = (active) => (active ? 'bg-accent text-foreground' : 'text-muted
 export function NavRow({ icon: Icon, iconEl, label, active, onClick, children, testid, className }) {
   return (
     <button type="button" data-testid={testid} onClick={onClick} aria-current={active ? 'page' : undefined} data-active={active ? 'true' : undefined}
-      className={cn('group flex h-(--ctl) w-full cursor-pointer items-center gap-2.5 rounded-ctl px-2.5 text-left text-control transition-colors outline-none focus-visible:outline-2 focus-visible:outline-ring', rowState(active), className)}>
+      className={cn('group flex h-(--ctl) w-full cursor-pointer items-center gap-2.5 rounded-ctl px-2.5 text-left text-control transition-[color,background-color] outline-none focus-visible:outline-2 focus-visible:outline-ring', rowState(active), className)}>
       {iconEl ?? (Icon ? <Icon className="size-4 shrink-0" /> : null)}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {children}
@@ -107,11 +107,11 @@ export function ListRow({ title, meta, leading, trailing, selected, onClick, cla
   const body = (
     <>
       {leading}
-      <span className="main flex min-w-0 flex-1 flex-col gap-0.5"><b className="block truncate text-body font-medium">{title}</b>{meta ? <span className="meta2 text-muted-foreground block truncate text-caption">{meta}</span> : null}</span>
+      <span className="main flex min-w-0 flex-1 flex-col gap-0.5"><b className="block truncate text-body font-medium" title={typeof title === 'string' ? title : undefined}>{title}</b>{meta ? <span className="meta2 text-muted-foreground block truncate text-caption" title={typeof meta === 'string' ? meta : undefined}>{meta}</span> : null}</span>
       {trailing}
     </>
   );
-  const cls = cn('lrow flex w-full min-w-0 items-center gap-3 rounded-ctl px-3.5 py-3 text-left transition-colors', onClick && 'cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-ring', selected ? 'bg-accent text-foreground' : 'hover:bg-accent/60', className);
+  const cls = cn('lrow flex w-full min-w-0 items-center gap-3 rounded-ctl px-3.5 py-3 text-left transition-[color,background-color]', onClick && 'cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-ring', selected ? 'bg-accent text-foreground' : 'hover:bg-accent/60', className);
   return onClick
     ? <button type="button" onClick={onClick} aria-selected={selected ? true : undefined} data-active={selected ? 'true' : undefined} className={cls} {...props}>{body}</button>
     : <div aria-selected={selected ? true : undefined} data-active={selected ? 'true' : undefined} className={cls} {...props}>{body}</div>;

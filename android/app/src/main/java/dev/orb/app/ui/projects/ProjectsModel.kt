@@ -8,9 +8,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-/** The folders Orb sorts projects into; `multi` is a project with a folder per platform. */
-val ProjectCategories = listOf("windows", "linux", "ios", "android", "web", "multi")
-
 /** The order the new-project sheet offers them in: the mockup's own two first, then the rest. */
 val NewProjectCategories = listOf("web", "android", "windows", "linux", "ios", "multi")
 

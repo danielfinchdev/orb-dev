@@ -78,7 +78,7 @@ test('the lists carry the reasons; a held task is accepted from its card and the
   assert.equal((await api.call('tasks.get', { id: a.id }, DESKTOP)).held.reasons, 'ha eliminado 12 archivos');
   // «Iniciar de todos modos»: one that waits for others says which; the other one goes even paused.
   await assert.rejects(api.call('tasks.launchAnyway', { id: b.id }, DESKTOP), new RegExp(`#${a.id}`));
-  assert.deepEqual(await api.call('tasks.launchAnyway', { id: c.id }, DESKTOP), { paused: true });
+  assert.deepEqual(await api.call('tasks.launchAnyway', { id: c.id }, DESKTOP), { outcome: 'started', paused: true });
   assert.equal(board.setting(`budget_ok:${c.id}`), '1');
   // «Aceptar» on the held one: done and accepted; the one after it no longer waits for it.
   assert.deepEqual(await api.call('tasks.accept', { id: a.id }, DESKTOP), [a.id]);
@@ -121,12 +121,12 @@ test('motor: con la cola en pausa, «Iniciar de todos modos» inicia esa tarea y
   const { call } = engine;
   await call('projects.create', { name: 'web' });
   await call('control.pause');
-  const one = await call('tasks.create', { project: 'web', title: 'Esta sí', description: 'algo', agent: 'claude' });
-  const two = await call('tasks.create', { project: 'web', title: 'Esta espera', description: 'algo', agent: 'claude' });
+  const one = await call('tasks.create', { project: 'web', title: 'Esta sí', description: 'algo ESCRIBE_NUEVO', agent: 'claude' });
+  const two = await call('tasks.create', { project: 'web', title: 'Esta espera', description: 'algo ESCRIBE_NUEVO', agent: 'claude' });
   await new Promise((r) => setTimeout(r, 2000));
   assert.equal((await call('tasks.get', { id: one.id })).status, 'queued', 'paused: nothing starts by itself');
   assert.equal((await call('tasks.get', { id: two.id })).waiting.kind, 'paused');
-  assert.deepEqual(await call('tasks.launchAnyway', { id: one.id }), { paused: true });
+  assert.deepEqual(await call('tasks.launchAnyway', { id: one.id }), { outcome: 'started', paused: true });
   await until(async () => (await call('tasks.get', { id: one.id })).status === 'done', 'la tarea iniciada termina', 20000);
   await new Promise((r) => setTimeout(r, 2000));
   assert.equal((await call('tasks.get', { id: two.id })).status, 'queued', 'the rest of the queue stays paused');

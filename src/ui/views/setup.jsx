@@ -8,14 +8,15 @@
 // stopped (resume: { step, plan, name }, lib/startup.js), never with the words of an Orb updated from 3.7.
 // maximised, and the steps' column scrolls only for what does not fit (components/wizard.jsx).
 // Until the user picks a theme the welcome wears the default one: nothing applies the saved appearance before the app opens.
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Bot, Candy, CircleCheck, Download, Folder, Gem, LayoutDashboard, LoaderCircle, RefreshCw, Sparkles, Terminal, TriangleAlert, Waves } from 'lucide-react';
-import { InstallRows, InstallCard, useInstaller, useFunPhrase } from '@/components/installer.jsx';
+import { InstallRows, InstallCard, CheckFailed, useInstaller, useFunPhrase } from '@/components/installer.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Input, Field, Spinner } from '@/components/ui/basic.jsx';
 import { WizardPage, WizardCard, WizardFoot, WizardText, WizardTitle, StartMark } from '@/components/wizard.jsx';
 import { bridge, call, getState, setState, useStore, applyTheme, applyAppearance } from '@/lib/store.js';
 import { useT } from '@/lib/i18n.js';
+import { pathPieces } from '../../shared/text.mjs';
 import { notifyError } from '@/lib/notify.js';
 import { cn } from '@/lib/utils.js';
 import { PRODUCT } from '../../shared/product.mjs';
@@ -33,6 +34,8 @@ const PALETTE_SWATCH = { grafito: 'oklch(0.6 0.18 40)', oceano: 'oklch(0.6 0.17 
 
 export function Setup({ onDone, resume = null }) {
   const t = useT();
+  // after a reset or «Empezar de cero» the folder is already there (and its projects): the welcome only asks the names
+  const fresh = resume?.fresh === true;
   const [name, setName] = useState(resume?.name || PRODUCT.assistant);
   const [user, setUser] = useState('');
   // C:\Orb already chosen (app:info › defaultBase); «Cambiar ubicación…» picks another place.
@@ -47,15 +50,18 @@ export function Setup({ onDone, resume = null }) {
   const shown = name.trim() || PRODUCT.assistant;
   const sep = base?.includes('\\') ? '\\' : '/';
   // The same rule the app uses (homeFor): always <base>/Orb, whatever the assistant is called, unless the base already is it.
-  const target = base ? (/^orb$/i.test(base.split(/[\\/]/).filter(Boolean).pop() ?? '') ? base : `${base}${base.endsWith(sep) ? '' : sep}${PRODUCT.folder}`) : null;
+  const target = fresh ? resume.home : base ? (/^orb$/i.test(base.split(/[\\/]/).filter(Boolean).pop() ?? '') ? base : `${base}${base.endsWith(sep) ? '' : sep}${PRODUCT.folder}`) : null;
   const create = async (e) => {
     e.preventDefault();
     setBusy(true); setMood('thinking');
     try {
       const language = hereLanguage();
-      await bridge.setup({ base, assistantName: shown, userName: user.trim(), language });
-      // The engine runs in the new folder now: it gets this PC's language and time zone.
-      await call('config.save', { patch: { language, tz: hereTz(), setupPending: true } }).catch((e) => notifyError(e));
+      if (fresh) await call('config.save', { patch: { assistantName: shown, userName: user.trim(), language, tz: hereTz(), setupPending: true } }).catch((e) => notifyError(e));
+      else {
+        await bridge.setup({ base, assistantName: shown, userName: user.trim(), language });
+        // The engine runs in the new folder now: it gets this PC's language and time zone.
+        await call('config.save', { patch: { language, tz: hereTz(), setupPending: true } }).catch((e) => notifyError(e));
+      }
       setMood('happy');
       const lp = await call('app.layoutPlan').catch(() => null);
       setBusy(false);
@@ -85,18 +91,18 @@ export function Setup({ onDone, resume = null }) {
           </div>
         </div>
         <WizardText>{t('setup.intro')}</WizardText>
-        <Field label={t('setup.nameLabel')}><Input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus data-testid="setup-assistant" /></Field>
+        <Field label={t('setup.nameLabel')} hint={name.trim() ? null : t('setup.nameHint', { name: PRODUCT.assistant })}><Input value={name} onChange={(e) => setName(e.target.value)} placeholder={PRODUCT.assistant} maxLength={40} autoFocus data-testid="setup-assistant" /></Field>
         <Field label={t('setup.userLabel')}><Input value={user} onChange={(e) => setUser(e.target.value)} placeholder={t('setup.userPlaceholder')} maxLength={40} data-testid="setup-user" /></Field>
         <div className="grid gap-1.5">
           <span className="text-control font-medium">{t('setup.whereFolder')}</span>
           <div className="bg-card border-border rounded-ctl flex items-center gap-2 border px-3 py-2.5 text-control">
             <Folder className="size-4 flex-none" aria-hidden="true" />
-            <code className="min-w-0 flex-1 font-mono break-all" data-testid="setup-target">{target ?? t('setup.example', { name: PRODUCT.folder })}</code>
-            <Button type="button" variant="outline" data-testid="setup-folder" onClick={async () => { const f = await bridge.pickFolder(t('setup.whereFolder')); if (f) setBase(f); }}>{base ? t('setup.changeLocation') : t('setup.pickLocation')}</Button>
+            <code className="min-w-0 flex-1 font-mono break-words" data-testid="setup-target">{target ? pathPieces(target).map((piece, i) => <Fragment key={i}>{piece}<wbr /></Fragment>) : t('setup.example', { name: PRODUCT.folder })}</code>
+            {fresh ? null : <Button type="button" variant="outline" data-testid="setup-folder" onClick={async () => { const f = await bridge.pickFolder(t('setup.whereFolder')); if (f) setBase(f); }}>{base ? t('setup.changeLocation') : t('setup.pickLocation')}</Button>}
           </div>
           <WizardText>{t('setup.folderNote')}</WizardText>
         </div>
-        <WizardFoot><Button type="submit" disabled={!base || busy} data-testid="setup-create">{busy ? <Spinner className="border-primary-foreground/40 border-t-primary-foreground" /> : null}{t('setup.create')}</Button></WizardFoot>
+        <WizardFoot><Button type="submit" disabled={(!fresh && !base) || busy} data-testid="setup-create">{busy ? <Spinner className="border-primary-foreground/40 border-t-primary-foreground" /> : null}{t('setup.create')}</Button></WizardFoot>
       </WizardCard>
     </WizardPage>
   );
@@ -170,11 +176,12 @@ export function Prepare({ name, onDone, onAgents = null }) {
       <WizardCard kick={t('setup.kick', { n: 5 })}>
         <div className="flex items-center gap-4">
           <StartMark icon={icon} mood={running ? 'thinking' : finished ? 'happy' : progress?.interrupted ? 'worried' : 'hello'} title={name} />
-          <WizardTitle key={running ? n : title} className="animate-in fade-in slide-in-from-bottom-1 duration-500" aria-live="polite" data-testid="prepare-title">{title}</WizardTitle>
+          <WizardTitle key={running ? n : title} className="animate-in fade-in slide-in-from-bottom-1 duration-300" aria-live="polite" data-testid="prepare-title">{title}</WizardTitle>
         </div>
         <WizardText>{t(desc)}</WizardText>
         {progress?.steps.length && (running || (finished && failed)) ? <InstallCard progress={progress} /> : null}
-        {inst.items
+        {inst.error ? <CheckFailed error={inst.error} onRetry={inst.load} /> : null}
+        {inst.error && !inst.items ? null : inst.items
           ? <InstallRows items={inst.items} chosen={inst.chosen} setChosen={inst.setChosen} progress={progress} />
           : <div className="text-muted-foreground flex items-center gap-2 text-control"><Spinner />{t('comp.installer.checking')}</div>}
         <WizardFoot>

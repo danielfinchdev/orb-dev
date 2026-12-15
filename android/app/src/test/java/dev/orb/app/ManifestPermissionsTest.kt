@@ -28,6 +28,7 @@ class ManifestPermissionsTest {
             "android.permission.INTERNET",
             // Knowing a network came back, to retry the PC at once.
             "android.permission.ACCESS_NETWORK_STATE",
+            "android.permission.ACCESS_LOCAL_NETWORK",
             // Notices (asked on Android 13 and later, after a plain sentence).
             "android.permission.POST_NOTIFICATIONS",
             // «Mantener conectado»: a foreground service of type remote messaging.
@@ -35,6 +36,8 @@ class ManifestPermissionsTest {
             "android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING",
             // Bringing that service back after a restart of the phone or an update of the app.
             "android.permission.RECEIVE_BOOT_COMPLETED",
+            // A chat or approval notice lights the screen for a few seconds: a timed wake lock, never held longer.
+            "android.permission.WAKE_LOCK",
             // The QR scanner only; the short code works without it.
             "android.permission.CAMERA",
             // The app lock (androidx.biometric: the second one is for Android 8 and 9).
@@ -60,6 +63,15 @@ class ManifestPermissionsTest {
     }
 
     // An empty affinity keeps another app's activity from being slipped into Orb's task (task hijacking on Android 7-10).
+    /** Pan or no mode at all would lift the whole window while `imePadding` also lifts the box: a gap above the keyboard. */
+    @Test fun theEntryActivityResizesForTheKeyboardSoOnlyTheInsetsMoveTheBox() {
+        val info = context.packageManager.getActivityInfo(android.content.ComponentName(context, "dev.orb.app.MainActivity"), 0)
+        assertEquals(
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+            info.softInputMode and android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST,
+        )
+    }
+
     @Test fun theEntryActivityHasAnEmptyTaskAffinity() {
         // Robolectric reports an empty affinity as null, so the manifest source is what is checked.
         val xml = java.io.File("src/main/AndroidManifest.xml").readText()
@@ -83,7 +95,7 @@ class ManifestPermissionsTest {
         val forbidden = listOf(
             "RECORD_AUDIO", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "MANAGE_EXTERNAL_STORAGE", "READ_MEDIA_IMAGES",
             "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "READ_CONTACTS", "REQUEST_INSTALL_PACKAGES",
-            "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "QUERY_ALL_PACKAGES", "SYSTEM_ALERT_WINDOW", "VIBRATE", "WAKE_LOCK",
+            "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "QUERY_ALL_PACKAGES", "SYSTEM_ALERT_WINDOW", "VIBRATE",
         ).map { "android.permission.$it" }
         assertEquals(emptyList<String>(), requested().filter { it in forbidden })
     }

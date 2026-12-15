@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { useHome, ctx, tr } from '../platform/context.mjs';
-import { approvalWaitMinutes } from '../domain/rules/rails.mjs';
+import { approvalWaitMinutes, approvalWaitAction } from '../domain/rules/rails.mjs';
+import { inlineCommand } from '../shared/notes.mjs';
 import { ensureLayout } from '../domain/workspace/home.mjs';
 import { paths } from '../platform/paths.mjs';
 import { keysOf, machineKeys } from '../platform/keys.mjs';
@@ -24,6 +25,7 @@ import { appMethods } from './api/app.mjs';
 import { locateHome, setupHome, switchHome, secretCopy, secretsCopy, adoptOldKeyNames, secretDir } from './desktop-home.mjs';
 import { loadConfig } from '../platform/config-file.mjs';
 import { homeKey } from '../platform/paths.mjs';
+import { clipCounted } from '../agents/common.mjs';
 import es from '../shared/locales/es.mjs';
 import en from '../shared/locales/en.mjs';
 
@@ -49,6 +51,12 @@ const toWindow = (event, payload) => { try { transport.send({ type: 'event', eve
 const emit = (event, payload) => {
   // the agents' browser lives here: a task that ended closes its pages.
   if (event === 'agentBrowser:closeTask' && hostBrowser) { try { hostBrowser.closeTask(payload?.task); } catch { /* going away */ } return; }
+  // The agents' browser suspends the page of a conversation while it waits for a permission and once its turn is over.
+  try {
+    if (event === 'approval:changed') hostBrowser?.attention();
+    if (event === 'session:removed') hostBrowser?.turn(payload.id, false);
+    if (event === 'session:update' && payload?.status) hostBrowser?.turn(payload.id, payload.status === 'running');
+  } catch (error) { log(`navegador del agente: ${error.message}`); }
   toWindow(event, payload);
   try { remote?.broadcast(event, payload); } catch (error) { log(`móvil: ${event}: ${error.message}`); }
   try { devControl?.broadcast(event, payload); } catch (error) { log(`control: ${event}: ${error.message}`); }
@@ -139,6 +147,7 @@ async function start(home, version, secret, browser, keep = null, userData = nul
   // This workspace's keys only (a switch of workspace starts again in the same process).
   let keys = null; ctx.keys = null; ctx.secret = null;
   if (typeof userData === 'string' && path.isAbsolute(userData)) {
+    ctx.userData = userData;
     adoptOldKeyNames(userData, home);
     keep ??= secretsCopy(userData, home);
     if (!validSecret(secret) && hostSecret === true) keys = await secretFromApp(home, userData, newSecret);
@@ -165,6 +174,7 @@ async function start(home, version, secret, browser, keep = null, userData = nul
       log: (line) => log(line), language: () => ctx.config?.language ?? 'es', skin: () => ctx.config?.ui?.skin ?? 'predeterminado',
       pipEnabled: () => ctx.config?.ui?.pip !== false && ctx.config?.browser?.enabled !== false,
       project: (session) => { try { return sessionsOpen?.get(session)?.project || null; } catch { return null; } },
+      waiting: (session) => { try { return Boolean(sessionsOpen?.pendingApprovals(session).length); } catch { return false; } },
       label: (agent) => (agent === 'orb' ? ctx.config?.assistantName ?? PRODUCT.assistant : AGENTS[agent] ?? agent),
       onPointed: (p) => { browserFiles?.pointed(p).catch((error) => log(`navegador del agente: señalar: ${error.message}`)); },
       saveRecording: (session, avi) => browserFiles?.saveRecording(session, avi) ?? null
@@ -180,8 +190,24 @@ async function start(home, version, secret, browser, keep = null, userData = nul
   // and what can be done (coreBlocked). All of it before the database opens.
   // a workspace on a drive that is waking up or coming back (a USB or network disk) is waited for
   // a little before saying it is not there.
-  for (let i = 0; !fs.existsSync(home) && i < HOME_WAIT_TRIES; i++) await new Promise((r) => setTimeout(r, 1000));
-  if (!fs.existsSync(home)) throw new Error(tr('sys.engine.notHome', { home }));
+  // A delete that is not over (journal on disk) decides the start: nothing may be brought back from a replica or a backup.
+  const U = await import('../domain/data/uninstall.mjs');
+  const journalFile = () => !!ctx.userData && fs.existsSync(U.journalPath(ctx.userData));
+  // only a journal signed by this PC suppresses the repairs: one that cannot be checked deletes nothing, so a normal start runs
+  const journalLeft = () => journalFile() && ['stopped', 'running'].includes(U.pendingJournal(ctx.userData, ctx.keys?.approval ?? null).state);
+  for (let i = 0; !fs.existsSync(home) && !journalLeft() && i < HOME_WAIT_TRIES; i++) await new Promise((r) => setTimeout(r, 1000));
+  if (!fs.existsSync(home) && !journalLeft()) throw new Error(tr('sys.engine.notHome', { home }));
+  // A «Desinstalar» / «Restablecer» that was cut: its journal finishes what it can before anything below could bring data back.
+  let resumed = null;
+  if (ctx.userData) { try { resumed = await U.resumeAndReport(ctx.userData, ctx.keys?.approval ?? null); if (resumed) log(`desinstalar: diario retomado (${resumed.ok ? 'terminado' : 'incompleto'})`); } catch (error) { log(`desinstalar: ${error.message}`); } }
+  // «Borrar todo» finished by this start: the window goes on to the uninstaller with a new code (nothing is left to open).
+  if (resumed?.resumed && resumed.ok && resumed.mode === 'uninstall') return uninstallFinished(resumed.plan);
+  if (journalLeft()) {
+    // stopped, or one this PC cannot check: the window offers «Seguir borrando» / «Dejarlo así» on what is there
+    fs.mkdirSync(home, { recursive: true });
+    mirror = null; // openMaster would bring the vault back from its replica
+    return open({ home, version, repair: null });
+  }
   const { migrateWorkspace } = await import('../domain/workspace/core-folder.mjs');
   migrateWorkspace(home); // a folder some program is using: nothing moves and the start fails with a clear message
   // The first 3.8 builds named this workspace's backups' folder after its whole path: taken over once.
@@ -189,13 +215,33 @@ async function start(home, version, secret, browser, keep = null, userData = nul
   // the master password's files come back first from their copy outside core (newer than any backup).
   { const { restoreMissing } = await import('../domain/security/master.mjs'); try { restoreMissing(paths(home).secrets, mirror); } catch (error) { console.error(`secretos: ${error.message}`); } }
   const { repairCore } = await import('../domain/data/backup.mjs');
-  const repair = await repairCore(home, { secret: secretOf(home) });
+  const repair = await repairCore(home, { secret: secretOf(home), adopt: adopter(home) });
   if (!repair.ok) return coreBlocked({ home, version, repair });
   return open({ home, version, repair });
+}
+// After «Borrar todo» was finished by a restart: only the window's way to the uninstaller (app.coreState tells it to go on).
+async function uninstallFinished(plan) {
+  const code = (await import('node:crypto')).randomBytes(16).toString('hex');
+  const { markText } = await import('./api/uninstall.mjs');
+  fs.mkdirSync(ctx.userData, { recursive: true });
+  fs.writeFileSync(path.join(ctx.userData, (await import('../domain/data/uninstall.mjs')).MARK_FILE), markText({ plan, code }));
+  api = {
+    async call(method, params, principal) {
+      authorize(principal, method);
+      if (method === 'app.coreState') return { missing: false, uninstalled: true, code };
+      // the uninstaller did not start: its mark goes too, or the next start asks the reinstall question
+      if (method === 'uninstall.restart') { try { fs.rmSync(path.join(ctx.userData, (await import('../domain/data/uninstall.mjs')).MARK_FILE), { force: true }); } catch { /* it expires */ } setTimeout(() => process.exit(75), 700).unref?.(); return { ok: true }; }
+      throw Object.assign(new Error(tr('data.core.blocked')), { userFacing: true });
+    },
+    shutdown() {}
+  };
+  return { home: ctx.home ?? null, name: PRODUCT.assistant, core: null };
 }
 // The secret the backups are sealed with: the app's, or the plain one of a run without the app (never made here).
 // This PC's backup key: from the vault (the app), or from the plain clave.bin of a run without it (never made here).
 const secretOf = (home) => machineKeys({ create: false, home })?.backup ?? null;
+// What settles a restored copy's code wrap in the vault (master.mjs › adoptStaged); none without a secret to open it with.
+const adopter = (home) => { const s = masterSecret(home); return s ? async (dir, code, copy) => (await import('../domain/security/master.mjs')).adoptStaged(dir, code, s, copy) : null; };
 // What opens core\secretos for this PC: the vault's own secret (the app), a given one, or the plain clave.bin.
 const masterSecret = (home) => (ctx.keys?.inVault ? IN_VAULT : ctx.secret ?? (() => { try { const k = fs.readFileSync(paths(home).key); return k.length >= 32 ? k : null; } catch { return null; } })());
 
@@ -209,8 +255,8 @@ async function open({ home, version, repair = null }) {
   // a backup restored from Ajustes › Datos replaces the data now, before the database
   // opens (what was there goes to core/antes-de-restaurar-<fecha>). This PC's secret stays (never in a backup).
   const { applyPendingRestore } = await import('../domain/data/backup.mjs');
-  let restored = null;
-  try { restored = applyPendingRestore(home); } catch (error) { console.error(`restaurar: ${error.message}`); }
+  let restored = null; let restoreFailed = null;
+  try { restored = applyPendingRestore(home); } catch (error) { restoreFailed = error.message; console.error(`restaurar: ${error.message}`); }
   if (restored) useHome(home);
   logFile = path.join(ctx.paths.runs, 'motor.log');
   fs.mkdirSync(ctx.paths.runs, { recursive: true });
@@ -230,8 +276,8 @@ async function open({ home, version, repair = null }) {
   const board = new Board();
   const { unfinished } = await import('../domain/data/legacy/migrate-38.mjs');
   if (repair?.restored) log(`core: faltaba ${repair.missing.join(', ')}; restaurado de la copia ${repair.restored.from} (${repair.restored.units.join(', ')})`);
-  if (unfinished(board.db)) return blocked(board, { home, version, restored, repair });
-  return run(board, { home, version, restored, repair });
+  if (unfinished(board.db)) return blocked(board, { home, version, restored, restoreFailed, repair });
+  return run(board, { home, version, restored, restoreFailed, repair });
 }
 
 // core is gone (or its settings) and Orb could not put it back by itself: only the window's calls about it.
@@ -257,7 +303,7 @@ function coreBlocked({ home, version, repair }) {
       if (!fs.existsSync(cfg)) writeJson(cfg, merge(DEFAULT_CONFIG, { language: language === 'en' ? 'en' : 'es' }));
     } else {
       const { repairCore } = await import('../domain/data/backup.mjs');
-      next = await repairCore(home, { secret: secretOf(home), passphrase: typeof passphrase === 'string' && passphrase ? passphrase.slice(0, 200) : null,
+      next = await repairCore(home, { secret: secretOf(home), adopt: adopter(home), passphrase: typeof passphrase === 'string' && passphrase ? passphrase.slice(0, 200) : null,
         file: typeof file === 'string' && /\.orbbak$/i.test(file) && path.isAbsolute(file) && fs.existsSync(file) ? file : null });
       if (!next.ok) { core = { ...core, reason: next.reason, backup: next.backup ?? core.backup, error: next.error ?? null }; return core; }
     }
@@ -281,6 +327,9 @@ function coreBlocked({ home, version, repair }) {
   return { home, name: PRODUCT.assistant, core };
 }
 
+// A blocked start may have published it already, in the same database.
+const noticeOnce = (board, text) => { if (!board.one("SELECT 1 FROM chat WHERE role = 'notice' AND body = ?", text)) board.notice(text, 'warning'); };
+
 // While the data could not be updated: only the window's calls about it (and core is whole). → what start() returns.
 let migration = null; // { failed: true, reason, backup, data, committed }
 // meanwhile a linked phone is told the PC needs attention (remote.mjs › startAttention) instead
@@ -291,8 +340,11 @@ const stopAttention = async () => { const a = attention; attention = null; await
 async function blocked(board, info) {
   const { migrationFailure, unfinished, isLegacy } = await import('../domain/data/legacy/migrate-38.mjs');
   const f = migrationFailure();
-  migration = { failed: true, reason: f?.reason ?? tr('data.migration38.blocked'), backup: f?.backup ?? null, data: ctx.paths.db, committed: f?.committed ?? !isLegacy(board.db) };
+  // a restore that failed is said now too: on the window's screen and as the same notice run() publishes
+  const reason = [f?.reason ?? tr('data.migration38.blocked'), info.restoreFailed].filter(Boolean).join(' ');
+  migration = { failed: true, reason, backup: f?.backup ?? null, data: ctx.paths.db, committed: f?.committed ?? !isLegacy(board.db) };
   log(`3.8: la migración no se pudo hacer; Orb no arranca sobre los datos de 3.7: ${migration.reason}`);
+  if (info.restoreFailed) { try { noticeOnce(board, info.restoreFailed); } catch (error) { log(`restaurar: aviso: ${error.message}`); } }
   attention ??= import('./transport/remote.mjs').then(({ startAttention }) => startAttention({ log })).catch((error) => { log(`móvil (atención): ${error.message}`); return null; });
   let retrying = null;
   const retry = async () => {
@@ -320,7 +372,7 @@ async function blocked(board, info) {
   return { home: info.home, name: ctx.config.assistantName, migration };
 }
 
-async function run(board, { home, version, restored, repair }) {
+async function run(board, { home, version, restored, restoreFailed = null, repair }) {
   const { Sessions, adoptAuto } = await import('./sessions.mjs');
   const { Orchestrator } = await import('./orchestrator.mjs');
   const { Scheduler } = await import('./scheduler/index.mjs');
@@ -346,14 +398,17 @@ async function run(board, { home, version, restored, repair }) {
     const wait = approvalWaitMinutes();
     // What it does comes from the command itself; what the agent says it is for is shown as its words, not as a fact.
     const what = plainAction(item.body?.title ?? '', { lang: ctx.config.language });
+    // A short one-line command is shown whole between « »: the note on the phone offers «Allow» only for a command it shows in full.
+    const rawCommand = String(item.body?.title ?? '');
+    const inline = inlineCommand(rawCommand);
     // cut at a word, and not quoted when it is in English and the app is not (Claude describes its commands in
     // English: «Start Vite dev server»).
     const summary = String(item.body?.summary ?? '').trim();
     const shown = summary && !(ctx.config.language !== 'en' && looksEnglish(summary)) ? (summary.length > 160 ? `${summary.slice(0, 160).replace(/\s+\S*$/, '')}…` : summary) : '';
     const says = shown ? tr('msg.engine.agentSays', { text: shown }) : '';
     let agent = s.agent; try { agent = adapter(s.agent).label; } catch { /* id */ }
-    board.addChat('system', tr(wait > 0 ? 'msg.engine.taskNeedsPermissionWait' : 'msg.engine.taskNeedsPermission', { id: s.task_id, agent, what, reason: item.body?.reason ?? '', min: wait }) + says,
-      { kind: 'task-approval', session: s.id, task: s.task_id, request: item.body?.id, detail: String(item.body?.title ?? '').slice(0, 2000) });
+    board.addChat('system', tr(wait > 0 ? (approvalWaitAction() === 'deny' ? 'msg.engine.taskNeedsPermissionWait' : 'msg.engine.taskNeedsPermissionRemind') : 'msg.engine.taskNeedsPermission', { id: s.task_id, agent, what: what + inline, reason: item.body?.reason ?? '', min: wait }) + says,
+      { kind: 'task-approval', session: s.id, task: s.task_id, request: item.body?.id, detail: clipCounted(item.body?.title ?? '', 4000, ctx.config.language), ...(item.body?.once ? { once: true } : {}) });
   };
   // the chat line of a task's permission shows how it ended (answered here or in the task, nobody answered, the task
   // stopped), instead of staying «pending» with buttons that no longer work.
@@ -367,6 +422,14 @@ async function run(board, { home, version, restored, repair }) {
   sessions.onApprovalExpired = (s, item) => {
     if (s?.kind !== 'task') return;
     board.notice(tr('msg.engine.permissionTimedOut', { id: s.task_id, title: plainAction(item.body?.title ?? '', { lang: ctx.config.language }), min: Number(ctx.config.approvalWaitMinutes ?? 10) }), 'warning');
+  };
+  // A permission nobody answered in time while the task keeps waiting (or Orb closes the wait of a Codex hook about to
+  // end): a line in the assistant's chat, which the phone receives like the permission's own line. No buttons here:
+  // the permission's own card, on the PC and on the phone, stays the place to answer.
+  sessions.onApprovalOverdue = (s, item, { gaveUp = false } = {}) => {
+    if (s?.kind !== 'task') return;
+    const title = plainAction(item.body?.title ?? '', { lang: ctx.config.language });
+    board.addChat('system', tr(gaveUp ? 'msg.engine.permissionGaveUp' : 'msg.engine.permissionStillWaiting', { id: s.task_id, title }), { kind: 'task-permission-wait', session: s.id, task: s.task_id });
   };
   // a new conversation gets its title from Orb (the lightest model of its agent), once; the quick one stays if not.
   const { autoTitle } = await import('./titles.mjs');
@@ -394,7 +457,9 @@ async function run(board, { home, version, restored, repair }) {
   if (ctx.master.unlocked()) settleWaitingKeys(board, log);
   // Orb locked: the agents' browser stops recording (host-browser.mjs › lock).
   const onLocked = () => { hostBrowser?.lock().catch?.((error) => log(`navegador del agente: grabación: ${error.message}`)); };
-  api = buildApi({ board, sessions, orchestrator, scheduler, emit, log, version, remoteRef, onUnlocked, onLocked });
+  api = buildApi({ board, sessions, orchestrator, scheduler, emit, log, version, remoteRef, onUnlocked, onLocked,
+    // what only this file holds: the agents' browser, the developer's control line and the phone access
+    onQuiesce: async () => { try { hostBrowser?.shutdown(); } catch { /* stopping anyway */ } try { devControl?.stop(); } catch { /* stopping anyway */ } await Promise.resolve(remote?.stop()).catch(() => {}); } });
   remote = remoteRef.current = createRemote({ board, api, log, emit, version });
   // only an unpacked Orb.dev started with ORB_DEV_CONTROL=1 (the app decides: src-tauri/src/lib.rs; never an installed Orb).
   if (process.env.ORB_DEV_CONTROL === '1') {
@@ -420,6 +485,8 @@ async function run(board, { home, version, restored, repair }) {
   const { syncProjects } = await import('../domain/projects/projects.mjs');
   // a project delete the app left half-way (closed between the check and the end) is finished or undone.
   try { (await import('../domain/projects/project-close.mjs')).settleDeleting(board, home, { all: true }); } catch (error) { log(`eliminar proyecto: ${error.message}`); }
+  // after «Empezar de cero»: the projects Orb made come back with their mark, before the folders are looked at
+  try { (await import('../domain/data/uninstall.mjs')).importKeptProjects(home, board); } catch (error) { log(`proyectos conservados: ${error.message}`); }
   syncProjects(board);
   // the skills of core that are on, ready for the agents (core\skills\.activas).
   try { (await import('./api/extensions.mjs')).refreshSkills(); } catch (error) { log(`skills: ${error.message}`); }
@@ -428,7 +495,8 @@ async function run(board, { home, version, restored, repair }) {
   const limitWatch = createLimitWatch({ board, announce: (fact) => remote?.announce(fact) });
   let ticking = false; let lastSync = Date.now();
   const loop = () => {
-    if (ticking) return; ticking = true;
+    // «Desinstalar» / «Restablecer» is deleting core: the loop must not take that for a core lost (it would restore it).
+    if (ticking || ctx.uninstalling) return; ticking = true;
     try {
       // Folders created or deleted by hand in the assistant's folder show up in the app within a few seconds.
       if (Date.now() - lastSync > 5000) {
@@ -454,6 +522,10 @@ async function run(board, { home, version, restored, repair }) {
   if (repair?.restored) board.notice(tr('data.core.restored', { created: String(repair.restored.created ?? '').slice(0, 16).replace('T', ' ') }), 'warning');
   // «two keys» is said once for each clave.enc of Orb 3.8.0, not at every start.
   for (const key of keyNotices.splice(0)) board.notice(tr(key, { name: PRODUCT.name }), 'warning');
+  // what a run of «Desinstalar» / «Restablecer» that was cut could not finish (domain/data/uninstall.mjs › resumeAndReport)
+  if (ctx.userData) { try { const r = (await import('../domain/data/uninstall.mjs')).takeReport(ctx.userData); if (r && !r.untrusted && !r.stopped) board.notice(tr('uninstall.cut', { done: r.done, left: r.failed + r.skipped }), 'warning'); } catch (error) { log(`desinstalar: ${error.message}`); } }
+  // a restore that failed is told to the person: it says whether anything is left to be put back by hand
+  if (restoreFailed) { log(restoreFailed); noticeOnce(board, restoreFailed); }
   if (restored) { log(`copia restaurada: ${restored.from} (lo anterior está en ${restored.aside})`); board.notice(tr('data.backup.restored', { created: String(restored.header?.created ?? '').slice(0, 16).replace('T', ' ') }), 'success'); }
   // a data folder of 3.5–3.7 was moved to 3.8 when its database opened (src/domain/data/legacy/migrate-38.mjs): said once.
   {
@@ -479,6 +551,18 @@ async function run(board, { home, version, restored, repair }) {
   // once every 12 h), so the brain selector names them before any conversation.
   const { refreshAllModels } = await import('./usage/catalog.mjs');
   setTimeout(() => { refreshAllModels(board, { log }).catch(() => {}); }, Number(process.env.ORB_MODELS_DELAY_MS ?? 3000)).unref?.();
+  // the agents' programs kept up to date (a new model needs a new program): the list of models is asked again after each one.
+  if (!process.env.ORB_FAKE_AGENTS && !process.env.ORB_NO_UPDATE) {
+    const [{ startAutoUpdates }, { installAgent }, { refreshModels }, agents] = await Promise.all([import('./usage/auto-update.mjs'), import('./host/installer.mjs'), import('./usage/catalog.mjs'), import('../agents/index.mjs')]);
+    const fresh = async (a) => { agents.forgetInstalled(); return (await agents.status(a, { refresh: true })).version; };
+    startAutoUpdates(board, {
+      list: () => agents.statusAll({ refresh: false }), fresh, exe: agents.executable, log,
+      install: (a, command) => installAgent(a, emit, { command, version: () => fresh(a), onDone: (st) => {
+        log(`agentes: ${a}: ${st.state}${st.version ? ` (${st.version})` : ''}${st.state === 'error' ? ` ${st.message}` : ''}`);
+        if (st.state === 'hecho') { refreshModels(board, a, { force: true, log }); emit('config:changed', ctx.config); }
+      } })
+    });
+  }
   // the plan of every account (Claude Pro, ChatGPT Plus, Cursor Pro…), so the usage limits fit what is paid for.
   // Not with the test agents: a fake engine must not start the real CLIs.
   if (!process.env.ORB_FAKE_AGENTS) {
@@ -523,8 +607,15 @@ function shutdown() {
 // (sys.main.*, sys.dialog.* and sys.terminal.*: the terminals and editors it opens) in the language of the settings.
 // Not API methods: the window cannot send them.
 const SHELL_TEXTS = /^sys\.(main|dialog|terminal)\./;
+const locateOptions = (m) => ({ userData: String(m.userData ?? ''), packaged: m.packaged === true, separateData: m.separateData === true, documents: m.documents ?? null, profile: m.profile ?? null });
 const APP_MESSAGES = {
-  locate: (m) => ({ home: locateHome({ userData: String(m.userData ?? ''), packaged: m.packaged === true, separateData: m.separateData === true, documents: m.documents ?? null, profile: m.profile ?? null }) }),
+  // A workspace left by an earlier install is never adopted in silence: previous says so and the window asks (src/engine/previous.mjs).
+  locate: async (m) => {
+    const where = locateOptions(m);
+    const previous = (await import('./previous.mjs')).previousData(where);
+    return { home: previous ? null : locateHome(where), previous };
+  },
+  previousChoice: async (m) => (await import('./previous.mjs')).answerPrevious({ ...locateOptions(m), language: m.language === 'en' ? 'en' : 'es' }, String(m.choice ?? '')),
   setup: (m) => ({ home: setupHome({ userData: String(m.userData ?? ''), base: m.base, assistantName: m.assistantName, userName: m.userName, language: m.language }) }),
   switchHome: (m) => ({ ok: switchHome({ userData: String(m.userData ?? ''), target: m.target }) }),
   // The little window of the agents' browser: its buttons and Ajustes › «Ver el navegador» (src/engine/browser/host-browser.mjs).

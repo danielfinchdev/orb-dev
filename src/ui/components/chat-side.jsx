@@ -8,6 +8,7 @@ import { useT } from '@/lib/i18n.js';
 import { Button } from '@/components/ui/button.jsx';
 import { Tip } from '@/components/ui/overlay.jsx';
 import { Markdown } from '@/components/markdown.jsx';
+import { WorkMark, WorkDots } from '@/components/work-mark.jsx';
 
 // the open side chats of a conversation: the engine pushes each change (session:side), and says when one is gone
 function useSides(id) {
@@ -42,7 +43,7 @@ function Side({ id, side }) {
         {side.turns.map((turn, i) => (
           <div key={i} className="grid gap-1">
             <div className="text-muted-foreground text-xs">{turn.q}</div>
-            {turn.a ? <Markdown>{turn.a}</Markdown> : i === side.turns.length - 1 && running ? <div className="text-muted-foreground text-xs">{t('session.side.thinking')}</div> : null}
+            {turn.a ? <Markdown>{turn.a}</Markdown> : i === side.turns.length - 1 && running ? <div className="text-muted-foreground flex items-center gap-1.5 text-xs"><WorkMark seed={`${side.id}|${i}`} size={14} />{t('session.side.thinking')}<WorkDots /></div> : null}
           </div>
         ))}
         {side.error ? <div className="text-destructive text-xs">{side.error}</div> : null}

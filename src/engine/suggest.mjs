@@ -2,7 +2,9 @@
 // the cheapest model of the chat's own agent proposes what the user may want to say next. It goes to the box as grey text; the user
 // takes it with Tab and it is never sent by itself. One request per turn, cancelled as soon as the user starts typing or sends.
 import { ctx } from '../platform/context.mjs';
+import { helperDir } from '../platform/paths.mjs';
 import { account as findAccount, defaultAccount, accountEnv } from '../domain/usage/accounts.mjs';
+import { checkIdentity } from './identity.mjs';
 import { adapter, executable, installed } from '../agents/index.mjs';
 import { UNGUARDED_AGENTS } from '../agents/unguarded.mjs';
 import { recordSpend } from '../domain/usage/budget.mjs';
@@ -59,12 +61,13 @@ export class Suggester {
     const prompt = `Eres el autocompletado del siguiente mensaje de un usuario a su agente de programación. Escribe SOLO el mensaje corto (como máximo 12 palabras, en ${lang}, sin comillas) que el usuario probablemente enviará ahora, o la palabra NINGUNO si no hay una continuación clara. No lo expliques.\n\nÚltimo mensaje del usuario:\n${oneLine(request, 600)}\n\nRespuesta del agente:\n${answer.slice(-1500)}`;
     try {
       p.live = this.make(s.agent, {
-        exe: executable(s.agent), cwd: ctx.paths.runs, model: light.model || (s.agent === 'claude' ? 'haiku' : null), reasoning: 'low', permission: 'leer',
-        mcpServers: {}, env: { ...accountEnv(acc), ...agentKeyEnv(ctx.master, s.agent) }, internalDir: ctx.paths.internal, lang: ctx.config.language,
+        exe: executable(s.agent), cwd: helperDir(ctx.home), model: light.model || (s.agent === 'claude' ? 'haiku' : null), reasoning: 'low', permission: 'leer',
+        mcpServers: {}, env: { ...accountEnv(acc), ...agentKeyEnv(ctx.master, s.agent, acc) }, internalDir: ctx.paths.internal, lang: ctx.config.language,
         ...(s.agent === 'claude' ? { tools: { allowed: [], disallowed: ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'Skill', 'Read', 'Glob', 'Grep'] } } : {}),
         log: () => {}, onEvent: () => {}
       });
       let timer = null;
+      if ((await checkIdentity({ acc, live: p.live })).block) return; // another login than the account's: nothing is spent
       const result = await Promise.race([p.live.send({ text: prompt }), new Promise((resolve) => { timer = setTimeout(() => resolve({ isError: true }), TIMEOUT_MS); })]).finally(() => clearTimeout(timer));
       try { recordSpend(this.sessions.board, { account: acc.id, session: id, task: null, usage: result?.usage ?? {} }); } catch { /* only a count */ }
       if (p.cancelled || result?.isError) return;

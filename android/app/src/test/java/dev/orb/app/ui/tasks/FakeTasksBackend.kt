@@ -27,11 +27,11 @@ fun detail(
     row: TaskRow, description: String = "Hace algo", accepted: Boolean = false, hasCheckpoint: Boolean = false, previewHash: String? = null,
     events: List<TaskEvent> = emptyList(), dependencies: List<TaskLink> = emptyList(), children: List<TaskLink> = emptyList(),
     facts: dev.orb.app.ui.chats.TaskDetail? = null, checkpointId: String? = null, review: TaskReview? = null,
-    createdBy: String? = "orbe", reasoning: String? = "medium", mode: String? = "carpeta",
+    createdBy: String? = "orbe", reasoning: String? = "medium", mode: String? = "carpeta", partialJoin: PartialJoin? = null,
 ) = TaskDetail(
     row = row, description = description, reasoning = reasoning, mode = mode, branch = null, folder = "C:/p", createdBy = createdBy,
     modelLabel = null, accountLabel = null, accepted = accepted, hasCheckpoint = hasCheckpoint, previewHash = previewHash,
-    dependencies = dependencies, children = children, events = events, facts = facts, checkpointId = checkpointId, review = review,
+    dependencies = dependencies, children = children, events = events, facts = facts, checkpointId = checkpointId, review = review, partialJoin = partialJoin,
 )
 
 class FakeTasksBackend(initial: List<TaskRow> = emptyList(), paused: Boolean = false) : TasksBackend {
@@ -45,9 +45,10 @@ class FakeTasksBackend(initial: List<TaskRow> = emptyList(), paused: Boolean = f
     var unavailable: Set<String> = emptySet()
     val calls = ArrayList<String>()
     val undoCheckpoints = ArrayList<String?>()
+    val joinCheckpoints = ArrayList<String?>()
     val acceptCheckpoints = ArrayList<String?>()
     var actionResult: Result<Unit> = Result.success(Unit)
-    var launchResult: Result<Boolean> = Result.success(false)
+    var launchResult: Result<LaunchAnswer> = Result.success(LaunchAnswer(false))
     var searchResult: Result<List<SearchTask>> = Result.success(emptyList())
     val searches = ArrayList<String>()
     var projectList: Result<List<String>> = Result.success(listOf("api-pagos", "app-movil"))
@@ -87,10 +88,12 @@ class FakeTasksBackend(initial: List<TaskRow> = emptyList(), paused: Boolean = f
     override suspend fun get(id: Long): Result<TaskDetail> { reads += "get"; return details[id] ?: Result.failure(LinkException(LinkError.Offline)) }
     override suspend fun diff(id: Long): Result<TaskDiff> { reads += "diff"; diffGate?.await(); return diffs[id] ?: Result.failure(LinkException(LinkError.Offline)) }
     override suspend fun agents() = agentList
-    override suspend fun launchAnyway(id: Long): Result<Boolean> { calls += "launch $id"; gate?.await(); return launchResult }
+    override suspend fun launchAnyway(id: Long): Result<LaunchAnswer> { calls += "launch $id"; gate?.await(); return launchResult }
     override suspend fun reassign(id: Long, agent: String, reasoning: String) = act("reassign $id $agent $reasoning")
     override suspend fun followup(id: Long, text: String) = act("followup $id $text")
     override suspend fun retry(id: Long) = act("retry $id")
+    override suspend fun undoJoin(id: Long, checkpoint: String?) = act("undoJoin $id").also { joinCheckpoints += checkpoint }
+    override suspend fun retryJoin(id: Long, checkpoint: String?) = act("retryJoin $id").also { joinCheckpoints += checkpoint }
     override suspend fun cancel(id: Long) = act("cancel $id")
     override suspend fun review(id: Long) = act("review $id")
     override suspend fun securityReview(project: String): Result<Long?> { calls += "security $project"; gate?.await(); return securityResult }

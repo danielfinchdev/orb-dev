@@ -10,6 +10,7 @@ import { notify, popupClosed } from '@/lib/notify.js';
 import { cn } from '@/lib/utils.js';
 import { cutWords } from '@/lib/text.js';
 import { useT } from '@/lib/i18n.js';
+import { useNoticePlace, TOAST_W } from '@/lib/notice-place.js';
 
 // Which chat messages are notices: { level: 'ok' | 'attention', go } or null.
 export function noticeOf(payload) {
@@ -63,20 +64,22 @@ export function Notices() {
   useEffect(() => () => clearTimeout(later.current), []);
   // while this robot is on screen, the one of the corner (companion.jsx) steps aside: never two robots at once.
   useEffect(() => { setState({ noticeShown: Boolean(notice && !quiet) }); }, [notice, quiet]);
+  // In the window's corner, as every other notice: the bubble and the robot side by side are as wide as one and do not shrink.
+  const { bottom, right } = useNoticePlace({ min: TOAST_W });
   if (!notice || quiet) return null;
   const ok = notice.level === 'ok';
   return (
-    <div key={notice.key} className="pointer-events-none fixed right-4 bottom-32 z-50 flex items-end gap-1" data-testid="robot-notice">
-      <div className={cn('bg-card text-card-foreground animate-in fade-in-0 slide-in-from-right-4 pointer-events-auto relative mb-10 max-w-64 rounded-2xl border px-3.5 py-2.5 shadow-xl duration-500', ok ? 'border-success/40' : 'border-warning/50')}>
+    <div key={notice.key} className="pointer-events-none fixed z-50 flex items-end gap-1" style={{ bottom, right }} data-testid="robot-notice">
+      <div className={cn('bg-card text-card-foreground animate-in fade-in-0 slide-in-from-right-4 pointer-events-auto relative mb-10 max-w-64 rounded-2xl border px-3.5 py-2.5 shadow-xl duration-300', ok ? 'border-success/40' : 'border-warning/50')}>
         <button className="text-muted-foreground hover:text-foreground absolute top-2 right-2 cursor-pointer rounded p-0.5" onClick={close} aria-label={t('brain.close')}><X className="size-3.5" /></button>
         <div className="flex items-center gap-2 pr-5 text-body font-medium">
           {ok ? <CircleCheck className="text-success size-4.5" /> : <TriangleAlert className="text-warning-ink size-4.5" />}{notice.title}
         </div>
-        <p className="text-muted-foreground mt-1 text-control leading-snug">{notice.text}</p>
+        <p className="text-muted-foreground mt-1 text-control leading-snug wrap-anywhere">{notice.text}</p>
         <Button size="xs" variant={ok ? 'soft' : 'default'} className="mt-2" onClick={() => { go(notice.go); close(); }}>{t('notice.open')}</Button>
         <span className="bg-card absolute -right-1.5 bottom-6 size-3 rotate-45 border-t border-r" aria-hidden="true" />
       </div>
-      <div className="animate-in fade-in-0 slide-in-from-bottom-8 pointer-events-auto duration-700">
+      <div className="animate-in fade-in-0 slide-in-from-bottom-8 pointer-events-auto duration-[400ms]">
         <button className="cursor-pointer drop-shadow-xl" onClick={() => { go(notice.go); close(); }} aria-label={notice.title}>
           <Robot size={92} mood={ok ? 'happy' : 'worried'} gesture={ok ? 'hop' : undefined} live />
         </button>

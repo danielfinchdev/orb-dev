@@ -3,16 +3,18 @@
 // it, the brain (agent and model), the reasoning (brain button) and, for a new conversation, the orchestrator (icon and a
 // small switch: on = with the assistant, who coordinates the agents; off = directly with the agent chosen).
 // each conversation is its own (route.id), several at once.
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { orbTurnTails } from '@/lib/turn-cards.js';
 import { onTerminalPaste } from '@/lib/terminal-paste.js';
 import { TerminalPanel } from '@/components/terminal-panel.jsx';
+import { WorkMark } from '@/components/work-mark.jsx';
 import { SecretCards } from '@/components/secret-card.jsx';
 import { HtmlPages } from '@/components/html-page.jsx';
 import { sideSessionIds } from '@/lib/html-mount.js';
 import { useDraft } from '@/lib/draft.js';
-import { PanelRight, FolderPlus, NotebookPen, Gauge, ShieldQuestion, LoaderCircle, Square, Pause, Play, Gamepad2, Check, CheckCheck, PencilLine, ShieldAlert, X, ExternalLink, ChevronRight, Presentation, History, FlaskConical, Folder, ListChecks, Info, BellOff, MessageSquare, SquareTerminal } from 'lucide-react';
+import { PanelRight, FolderPlus, NotebookPen, Gauge, ShieldQuestion, Square, Pause, Play, Gamepad2, Check, CheckCheck, PencilLine, ShieldAlert, X, ExternalLink, ChevronRight, Presentation, History, FlaskConical, Folder, ListChecks, Info, BellOff, MessageSquare, SquareTerminal, Smartphone, Lightbulb } from 'lucide-react';
 import { Robot } from '@/components/robot.jsx';
+import { Orb } from '@/components/orb.jsx';
 import { Markdown, TypingMarkdown, TypedMarkdown } from '@/components/markdown.jsx';
 import { ExtensionRequestCard } from './extensions.jsx';
 import { ProjectPicker } from '@/components/project-actions.jsx';
@@ -24,6 +26,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { useOrbInbox, useOrbActions } from '@/views/orb/inbox.jsx';
 import { NotificationBell } from '@/components/notification-center.jsx';
 import { confirm } from '@/components/dialogs.jsx';
+import { confirmTest } from '@/components/health-test-confirm.js';
 import { ProjectIcon } from '@/components/project-icon.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { TaskStatus, WaitLabel, HeldCard, resumeQueue, setQueuePaused } from '@/components/task-state.jsx';
@@ -36,9 +39,12 @@ import { AttachIcon, AttachedFiles } from '@/components/conversation/attach-chip
 import { StoppedCard } from '@/components/conversation/stopped-card.jsx';
 import { canCapture, captureFrame } from '@/lib/window-capture.js';
 import { approveTask, rejectTask } from '@/components/task-approval.jsx';
-import { pickGreeting, pickSubtitle, suggestionsFor, greetingFor } from '@/lib/greeting.js';
+import { pickGreeting, suggestionsFor, greetingFor, greetingTitle } from '@/lib/greeting.js';
+import { OrbBall } from '@/components/orb-ball.jsx';
+import { speak, hush, greeted, markGreeted } from '@/lib/voice.js';
 import { LiveActivity, QuestionCard } from '@/components/chat-live.jsx';
-import { BrainPicker, BrainChip, ReasoningMenu, UsageBubble, useCatalog, useUsageBubble, favoriteLabel, modelLabel } from '@/components/brain-picker.jsx';
+import { AccountActions } from '@/components/account-notice.jsx';
+import { BrainPicker, BrainChip, ReasoningMenu, UsageBubble, useCatalog, useUsageBubble, favoriteLabel, modelLabel, AUTO } from '@/components/brain-picker.jsx';
 import { favoriteBrains } from '@/lib/favorite-brains.js';
 import { stepFavorite } from '../../shared/favorite-brains.mjs';
 import { useShortcut } from '@/lib/keys.js';
@@ -46,9 +52,11 @@ import { useAddToChat, appendToBox } from '@/lib/add-to-chat.js';
 import { ContextSlot } from '@/components/context-slot.jsx';
 import { WorkspacePills } from '@/components/workspace-pills.jsx';
 import { baseName, cn } from '@/lib/utils.js';
-import { DECISION, AGENT } from '@/lib/labels.js';
-import { useT } from '@/lib/i18n.js';
-import { AutonomySwitch } from '@/components/autonomy-switch.jsx';
+import { DECISION, AGENT, PERMISSION, options } from '@/lib/labels.js';
+import { unlockCore } from '@/lib/core-access.js';
+import { useT, useLocale } from '@/lib/i18n.js';
+import { AutonomySwitch, globalMode } from '@/components/autonomy-switch.jsx';
+import { OrchestratorIcon } from '@/components/orchestrator-icon.jsx';
 import { keepSame } from '@/lib/memo.js';
 import { useAutoScroll, Composer } from '@/components/conversation/composer.jsx';
 import { MessageBox, TurnActions } from '@/components/conversation/message-box.jsx';
@@ -70,9 +78,8 @@ function useGreeting(project) {
     let last = {}; try { last = JSON.parse(localStorage.getItem('orb.greet') || '{}'); } catch { /* none */ }
     const ask = { tasks, first: !tasks.length && !projects.length, serious: plainSkin(app.config.ui?.skin), last: last.key };
     const pick = pickGreeting({ ...ask, project: app.activeProject?.name ?? null });
-    const sub = pickSubtitle({ last: last.sub });
-    try { localStorage.setItem('orb.greet', JSON.stringify({ key: pick.key, sub })); } catch { /* storage unavailable */ }
-    return { ...pick, sub, plain: pick.key === 'greet.project' ? pickGreeting({ ...ask, project: null }) : null };
+    try { localStorage.setItem('orb.greet', JSON.stringify({ key: pick.key })); } catch { /* storage unavailable */ }
+    return { ...pick, plain: pick.key === 'greet.project' ? pickGreeting({ ...ask, project: null }) : null };
   });
   return greetingFor(g, project);
 }
@@ -116,16 +123,17 @@ const Message = memo(function Message({ m, name, user, onChanges, tail, onPin })
   );
   // the tasks of this chat wait because the queue is paused: «Reanudar» right there (while it still is).
   if (m.meta?.kind === 'paused') return <PausedLine body={m.body} />;
+  if (m.meta?.kind === 'account') return <AccountLine m={m} />;
   // Orb ended a turn itself (the guard, a time limit): the reason, and the task's own «Ver tarea» / «Deshacer».
   if (m.meta?.kind === 'turn-stopped') return <StoppedCard m={m} name={name} />;
   // a finished task says it in one line; what the agent reported (technical) unfolds on request.
   if (m.meta?.kind === 'task-end' && m.meta.result) return (
     <div className="bg-muted/70 text-muted-foreground mx-auto max-w-[88%] rounded-xl px-3.5 py-2 text-center text-control">
-      <div className="whitespace-pre-wrap">{m.body}</div>
+      <div className="whitespace-pre-wrap wrap-anywhere">{m.body}</div>
       <Details label={t('chat.seeResult')} className="text-left"><div className="mt-1.5 max-h-60 overflow-auto text-xs whitespace-pre-wrap break-words">{m.meta.result}</div></Details>
     </div>
   );
-  return <div className="bg-muted/70 text-muted-foreground mx-auto max-w-[88%] rounded-xl px-3.5 py-2 text-center text-control whitespace-pre-wrap">{m.body}</div>;
+  return <div className="bg-muted/70 text-muted-foreground mx-auto max-w-[88%] rounded-xl px-3.5 py-2 text-center text-control whitespace-pre-wrap wrap-anywhere">{m.body}</div>;
 });
 
 // A fold: a small link that shows what is inside (details the user may want, not by default).
@@ -163,7 +171,7 @@ function ChatApproval({ m }) {
       <div className="chat-actions mt-2 flex flex-wrap items-center gap-2 pl-6">
         {done ? <Badge variant={badge[1]}>{badge[0]}</Badge> : (<>
           <Button size="xs" className="px-2.5" onClick={() => answer('allow')}><Check />{t('chat.allow')}</Button>
-          <Button size="xs" className="px-2.5" variant="outline" onClick={() => answer('always')}><CheckCheck />{t('chat.always')}</Button>
+          {m.meta.once ? null : <Button size="xs" className="px-2.5" variant="outline" onClick={() => answer('always')} data-testid="chat-approve-always"><CheckCheck />{t('chat.always')}</Button>}
           <Button size="xs" className="px-2.5" variant="outline" onClick={() => answer('deny')}><X />{t('chat.deny')}</Button>
         </>)}
         {task ? <Button size="xs" className="px-2.5" variant="ghost" onClick={() => go({ view: 'session', id: m.meta.session })}><ExternalLink />{t('chat.viewTask')}</Button> : null}
@@ -216,7 +224,7 @@ function TaskSideCards({ conversation }) {
   if (!ids || !fullPc()) return null;
   const list = ids.split(',');
   // one list of pages for all the sessions: the internet rule (html-mount.js) must see the whole set at once
-  return <>{list.map((sid) => <SecretCards key={sid} sessionId={sid} />)}<HtmlPages sessionIds={list} choices={false} /></>;
+  return <>{list.map((sid) => <SecretCards key={sid} sessionId={sid} />)}<HtmlPages sessionIds={list} choices={false} capped /></>;
 }
 
 // the tasks of this conversation that are running or waiting their turn, each as one live line in the
@@ -252,6 +260,21 @@ function TaskLine({ task, live }) {
 
 // The title of a conversation in the middle of a bar, and under it, small, its project with its icon (direct
 // conversations, views/session.jsx).
+// The chat's account notice (the engine writes the text): «Sigue con STAMINA…» or why a fixed account cannot take the message,
+// with what can be done while the message waits. The buttons live only while the wait does.
+function AccountLine({ m }) {
+  const id = useStore((s) => s.route?.id ?? null);
+  const hold = useStore((s) => chatOf(s, id)?.hold ?? null);
+  const run = (promise) => act(promise).then(() => refreshSoon());
+  return (
+    <div className="chat-actions bg-muted/70 text-muted-foreground mx-auto flex max-w-[88%] flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-xl px-3.5 py-2 text-center text-control" data-testid="chat-account-line" data-kind={m.meta.problem?.kind ?? 'switched'}>
+      <div className="min-w-0 [&_p]:m-0"><Markdown>{m.body}</Markdown></div>
+      <AccountActions problem={m.meta.problem} hold={hold} onWait={() => run(call('chat.holdWait', { conversation: id }))}
+        onUse={(account) => run(call('chat.settings', { conversation: id, account }))} onAuto={() => run(call('chat.settings', { conversation: id, account: AUTO }))} />
+    </div>
+  );
+}
+
 function PausedLine({ body }) {
   const t = useT();
   const paused = useStore((s) => Boolean(s.app?.paused));
@@ -269,7 +292,7 @@ function OrchestratorSwitch({ on, onChange, name, cursor, locked = false }) {
   return (
     <BubbleTip title={t('chat.orchestratorTip', { name })} text={locked ? t('chat.orchestratorLocked', { name }) : cursor ? t('chat.orchestratorCursor', { name }) : on ? t('chat.orchestratorOn') : t('chat.orchestratorOff')} side="top">
       <label className={cn('flex h-[var(--ctl)] shrink-0 items-center gap-1.5 rounded-[var(--r-ctl)] px-2 text-control', locked ? 'cursor-default' : 'hover:bg-accent/60 cursor-pointer')} data-testid="orchestrator">
-        <span className={cn('max-sm:hidden', on ? 'text-foreground' : 'text-muted-foreground')}>{t('chat.orchestrator')}</span>
+        <OrchestratorIcon className={cn('size-4', on ? 'text-primary-text' : 'text-muted-foreground')} />
         {/* locked is a fixed fact of the conversation, not a switched-off control: it keeps the full accent (no dimming) */}
         <Switch size="sm" className="disabled:opacity-100" checked={on} disabled={locked} onCheckedChange={(v) => onChange(v === true)} aria-label={t('chat.orchestrator')} data-testid="orchestrator-check" />
       </label>
@@ -301,7 +324,7 @@ function OrbeMark({ size = 16 }) {
   if (robotSkin(useStore((s) => s.app?.config?.ui?.skin))) return <Robot size={size} head still className="shrink-0" />;
   return <span className="text-info shrink-0 leading-none" style={{ fontSize: Math.round(size * 0.9) }} aria-hidden="true">●</span>;
 }
-const SUGGESTION_ICON = { 'chat.suggestion1': FolderPlus, 'chat.suggestion2': ListChecks, 'chat.suggestion4': NotebookPen, 'chat.suggestion5': Gauge };
+const SUGGESTION_ICON = { 'chat.suggestion1': FolderPlus, 'chat.suggestion2': ListChecks, 'chat.suggestion4': NotebookPen, 'chat.suggestion5': Gauge, 'chat.suggestionStart': Lightbulb };
 // «2 tareas en curso · 1 espera tu aprobación» under the greeting: what is going on, and the link to the tasks.
 function HeroStatus() {
   const t = useT();
@@ -310,10 +333,90 @@ function HeroStatus() {
   if (!running && !waiting) return null;
   return (
     <div className="text-muted-foreground text-control flex flex-wrap items-center justify-center gap-1.5" data-testid="chat-status">
-      {running ? <span className="inline-flex items-center gap-1.5"><LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />{t(`chat.statusRunning.${running === 1 ? 'one' : 'many'}`, { n: running })}</span> : null}
+      {running ? <span className="inline-flex items-center gap-1.5"><WorkMark seed="hero" size={14} />{t(`chat.statusRunning.${running === 1 ? 'one' : 'many'}`, { n: running })}</span> : null}
       {running && waiting ? <span className="text-faint-foreground" aria-hidden="true">·</span> : null}
       {waiting ? <span className="inline-flex items-center gap-1.5"><ShieldQuestion className="text-warning-ink size-3.5" aria-hidden="true" /><button type="button" className="text-primary-text cursor-pointer hover:underline" onClick={() => go('tasks')}>{t(`chat.statusWaiting.${waiting === 1 ? 'one' : 'many'}`, { n: waiting })}</button></span> : null}
     </div>
+  );
+}
+
+// The centred home needs room beside the sidebar; narrower windows keep the box docked at the bottom.
+const WIDE = '(min-width: 768px)';
+const watchWide = (fn) => { const m = window.matchMedia(WIDE); m.addEventListener('change', fn); return () => m.removeEventListener('change', fn); };
+const useWide = () => useSyncExternalStore(watchWide, () => window.matchMedia(WIDE).matches);
+
+// The mark over the greeting: the painted ball, the big sibling of the project dots, in every theme but «orb», the
+// animated one, which keeps its live robot head. Decorative: the greeting under it already says everything.
+function HomeHead({ small, speaking }) {
+  const alive = robotSkin(useStore((s) => s.app?.config?.ui?.skin));
+  return <span className="home-head shrink-0" aria-hidden="true">{alive ? <Orb pose="head" size={small ? 52 : 60} live title="" /> : <OrbBall size={small ? 72 : 88} speaking={speaking} />}</span>;
+}
+
+// The title of the home: the greeting picked for this visit, as one short line.
+function useHomeTitle(greeting, userName, name) {
+  const t = useT();
+  const locale = useLocale();
+  return greetingTitle(greeting, { t, locale, userName, name });
+}
+
+// The greeting is read aloud each time Orb is opened, the first time its home shows (Settings › Appearance › Sound): in
+// the PC window, with the home in view, with sounds on, the greeting voice turned on (ui.voiceKit) and the interface
+// in Spanish, the only language it speaks. Leaving the home hushes it. A webview that will not speak before the person
+// has touched the page gets one more try, at the first touch while the greeting is still fresh; there are never more
+// than two tries, so a voice that cannot speak does not keep asking. Returns whether it is speaking; the ball follows
+// the voice by itself (lib/voice.js › onVoiceBeat).
+const VOICE_DELAY = 700;
+const VOICE_FRESH = 20000;
+const VOICE_TRIES = 2;
+function useGreetingVoice(title, on) {
+  const [speaking, setSpeaking] = useState(false);
+  const locale = useLocale();
+  // «Sonidos» off silences the voice too: it is Orb's own switch for everything it plays
+  const enabled = useStore((s) => s.app?.config?.ui?.sounds !== false && Boolean(s.app?.config?.ui?.voiceKit)) && on && String(locale).startsWith('es');
+  const volume = useStore((s) => s.app?.config?.ui?.volume ?? 0.5);
+  const now = useRef(null); now.current = { title, locale, volume };
+  useEffect(() => {
+    if (!enabled || greeted()) return undefined;
+    let live = true;
+    let asked = false;
+    let tries = 0;
+    const since = Date.now();
+    const start = () => {
+      if (!live || asked || tries >= VOICE_TRIES || document.visibilityState !== 'visible' || greeted()) return;
+      asked = true; tries += 1;
+      const { title: text, locale: lang, volume: v } = now.current;
+      speak(text, { locale: lang, volume: Math.min(1, v + 0.3), current: () => live && now.current.title === text, onStart: () => { markGreeted(); if (live) setSpeaking(true); }, onEnd: () => { if (live) setSpeaking(false); } })
+        .then((ok) => { if (!ok) asked = false; });
+    };
+    const touched = () => { if (Date.now() - since < VOICE_FRESH) start(); };
+    const timer = setTimeout(start, VOICE_DELAY);
+    document.addEventListener('visibilitychange', start);
+    window.addEventListener('pointerdown', touched, { capture: true, passive: true });
+    window.addEventListener('keydown', touched, { capture: true, passive: true });
+    return () => {
+      // only a greeting this visit started is cut: another voice (the sample in Ajustes) is not this hook's to stop
+      live = false; clearTimeout(timer); if (asked) hush(); setSpeaking(false);
+      document.removeEventListener('visibilitychange', start);
+      window.removeEventListener('pointerdown', touched, { capture: true });
+      window.removeEventListener('keydown', touched, { capture: true });
+    };
+  }, [enabled]);
+  return speaking;
+}
+
+function HomeGreeting({ title, small, speaking }) {
+  return (
+    <div className={cn('chat-glass chat-hero flex flex-col items-center justify-center', small ? 'gap-4' : 'gap-5')} data-home-greeting>
+      <HomeHead small={small} speaking={speaking} />
+      <h2 className="hero-title text-balance text-center text-2xl sm:text-[2.125rem] sm:leading-[1.15]" data-testid="chat-greeting">{title}</h2>
+    </div>
+  );
+}
+
+function HomePills({ project, empty, onPick }) {
+  const t = useT();
+  return (
+    <div className="flex max-w-2xl flex-wrap justify-center gap-2" role="group" aria-label={t('chat.suggestions')}>{suggestionsFor(project, { empty }).map((s) => { const Icon = SUGGESTION_ICON[s]; return <Button key={s} variant="outline" size="sm" className="h-auto max-w-full shrink rounded-full py-1.5 whitespace-normal" onClick={() => onPick(t(s))}>{Icon ? <Icon /> : null}{t(s)}</Button>; })}</div>
   );
 }
 
@@ -352,7 +455,7 @@ export function ChatView({ route, onConversation, project: inProject }) {
   const name = app.config.assistantName;
   // only what this view draws from the conversation's live state (the streamed text is LiveAnswer's): a streamed
   // piece does not redraw the whole view.
-  const chat = useStore((s) => { const c = chatOf(s, id); return { busy: Boolean(c?.busy), waiting: Boolean(c?.waiting), used: c?.context?.used ?? null, size: c?.context?.size ?? null }; });
+  const chat = useStore((s) => { const c = chatOf(s, id); return { busy: Boolean(c?.busy), waiting: Boolean(c?.waiting), used: c?.context?.used ?? null, size: c?.context?.size ?? null, pendingAccount: c?.pending?.account ?? null, pendingFixed: Boolean(c?.pending?.fixed), pendingOn: Boolean(c?.pending), holdKind: c?.hold?.kind ?? null }; });
   // on a phone, the brain and «Orquestador» of a NEW conversation are chosen for that conversation alone (the ones
   // new conversations start with are a setting of the PC).
   const [draft, setDraft] = useState(null);
@@ -414,8 +517,9 @@ export function ChatView({ route, onConversation, project: inProject }) {
   const trail = useTrailScroll(scroll);
   const catalog = useCatalog();
   const brain = conv
-    ? { agent: conv.agent ?? 'claude', model: conv.model ?? '', account: conv.account ?? conv.agent, reasoning: conv.reasoning ?? 'medium' }
-    : { agent: defaults.agent ?? 'claude', model: defaults.model ?? '', account: defaults.account, reasoning: defaults.reasoning ?? 'medium' };
+    ? { agent: conv.agent ?? 'claude', model: conv.model ?? '', account: conv.account_fixed && conv.account ? conv.account : AUTO, live: conv.account ?? null, reasoning: conv.reasoning ?? 'medium', pending: chat.pendingOn ? { account: chat.pendingAccount, fixed: chat.pendingFixed } : null }
+    // a new chat: the account chosen for it (a phone's draft) or the one new chats start with; automatic unless it is fixed
+    : { agent: defaults.agent ?? 'claude', model: defaults.model ?? '', account: local && draft && 'account' in draft ? draft.account : defaults.accountFixed ? defaults.account : AUTO, live: null, reasoning: defaults.reasoning ?? 'medium' };
   const orchestrate = conv ? true : defaults.orchestrate !== false;
   const bubble = useUsageBubble(catalog, brain);
   const userName = useStore((st) => st.app?.config?.userName?.trim() || '');
@@ -435,6 +539,9 @@ export function ChatView({ route, onConversation, project: inProject }) {
   const projectNow = useRef(inProject); projectNow.current = inProject;
   // a NEW direct chat works in the project's folder («Local») or in a worktree of its own (a branch to start from)
   const [where, setWhere] = useState({ mode: 'local', base: '' });
+  // What the user picked in the permissions menu before the first message: a level beyond «Auto»/«Preguntar» and the phone.
+  // It belongs to the direct chat the first message creates; «Acceso total» and the phone ask for the master password then.
+  const [access, setAccess] = useState({ permission: null, android: false });
   // The user went elsewhere while the first message was on its way: they stay where they are, and a notice says where
   // the message is (one click away).
   const leftBehind = (target, title) => notify({ title: t('chat.startedIn', { title }), body: t('chat.startedInBody'), tone: 'info', go: target, action: { label: t('notice.open'), onClick: () => go(target) } });
@@ -471,9 +578,27 @@ export function ChatView({ route, onConversation, project: inProject }) {
         // «Orquestador» off: the user hands out the work, and the conversation is directly with the agent chosen below
         // (in God mode, in the project chosen there).
         const project = inProject ?? app.activeProject?.name ?? null;
-        const s = await act(call('sessions.create', { agent: brain.agent, account: brain.account && brain.account !== brain.agent ? brain.account : undefined, model: brain.model || undefined, reasoning: brain.reasoning, project, ...(project ? {} : { permission: 'leer' }), ...(project && where.mode === 'worktree' ? { workspace: 'worktree', ...(where.base ? { base: where.base } : {}) } : {}) }));
+        // «Acceso total» is never sent at creation: it is granted below, with the master password.
+        const level = access.permission;
+        const s = await act(call('sessions.create', { agent: brain.agent, account: brain.account && brain.account !== brain.agent && brain.account !== AUTO ? brain.account : undefined, model: brain.model || undefined, reasoning: brain.reasoning, project, ...(level && level !== 'total' ? { permission: level } : {}), ...(project && where.mode === 'worktree' ? { workspace: 'worktree', ...(where.base ? { base: where.base } : {}) } : {}) }));
         if (!s) { dropPending(mine); if (!moved()) giveBack(); return; }
         movePending(mine, `session:${s.id}`);
+        // One unlock (5 minutes) covers both grants. If a grant the user asked for is not given, the message is not sent: it
+        // goes back to the box and the chat already made stays at the lower level.
+        const grants = [];
+        if (level === 'total') grants.push(['fullAccess', 'sessions.grantTotal']);
+        if (access.android && !(!project && level === 'total')) grants.push(['android', 'sessions.grantAndroid']);
+        for (const [action, method] of grants) {
+          const unlock = await unlockCore(action, method === 'sessions.grantTotal' ? { request: { method, params: { id: s.id } } } : {});
+          if (!unlock || (await act(call(method, { id: s.id, unlock }))) === undefined) {
+            dropPending(mine); setAccess({ permission: null, android: false });
+            notify({ title: t('chat.accessNotGiven'), tone: 'warning' });
+            if (!moved()) giveBack();
+            await refresh().catch(quiet);
+            return;
+          }
+        }
+        setAccess({ permission: null, android: false });
         if ((await act(call('sessions.send', { id: s.id, text: msg, ...files }))) === undefined) dropPending(mine);
         await refresh().catch(quiet);
         if (!stillHere(ticket)) { leftBehind({ view: 'session', id: s.id }, s.title); return; }
@@ -488,6 +613,24 @@ export function ChatView({ route, onConversation, project: inProject }) {
   // the assistant cannot coordinate with Cursor as its brain (Cursor takes no tools of Orb's): turning the
   // «Orquestador» on moves the brain to Claude (or Codex) and says so, instead of doing nothing.
   const coordinator = ['claude', 'codex'].find((a) => catalog?.some((x) => x.id === a)) ?? null;
+  const setGlobalMode = (p) => act(call('permissions.setMode', { chatMode: p }), t('mode.changed', { name: PERMISSION[p] })).then(() => refresh());
+  const globalLevel = globalMode(app?.config);
+  const newProject = inProject ?? app?.activeProject?.name ?? null;
+  const fullHere = access.permission === 'total';
+  // The «Modo» menu of a new chat is the one of a started chat (session.jsx). With the assistant it sets the mode of new
+  // chats and of the tasks it creates (the global one); in a direct chat, the mode that chat starts in. «Omitir permisos»
+  // and the phone only exist in a direct chat, so choosing one turns the «Orquestador» off.
+  const newChatAccess = {
+    value: orchestrate ? globalLevel : access.permission || globalLevel,
+    agent: orchestrate ? null : brain.agent,
+    more: bridge.mobile ? [] : [{ value: 'total', label: PERMISSION.total }],
+    extra: bridge.mobile || fullHere ? [] : [{ key: 'android', testid: 'session-android', Icon: Smartphone, label: t('session.android'), tip: access.android ? t('session.androidOn') : t('session.androidOff'), checked: access.android, onToggle: () => { setAccess((a) => ({ ...a, android: !a.android })); if (orchestrate) goDirect(); } }],
+    onChange: (p) => {
+      if (orchestrate && p !== 'total') { setAccess((a) => ({ ...a, permission: null })); setGlobalMode(p); return; }
+      setAccess((a) => ({ ...a, permission: p })); if (orchestrate) goDirect();
+    }
+  };
+  const goDirect = async () => { if (await settings({ orchestrate: false })) notify({ title: t('chat.accessDirect'), tone: 'info' }); else setAccess({ permission: null, android: false }); };
   const toggleOrchestrator = async (checked) => {
     if (!checked && !(await confirm(t('chat.freeMode'), t('chat.freeModeBody', { name }), { ok: t('chat.freeModeOk'), danger: true }))) return;
     if (checked && brain.agent === 'cursor') {
@@ -542,10 +685,24 @@ export function ChatView({ route, onConversation, project: inProject }) {
   };
 
   const embedded = Boolean(onConversation);
+  const wide = useWide();
+  const noTasks = useStore((s) => s.tasks.length === 0);
+  // The focus goes to the message box, so Enter sends what the suggestion wrote (once it is drawn there).
+  const suggest = (text) => {
+    box.set(text);
+    requestAnimationFrame(() => { const el = document.querySelector('[data-testid="chat-input"]'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+  };
   const slim = phoneLayout() && Boolean(conv);
   const infoOpen = useStore((s) => s.orbInfo?.type === 'chat') && !embedded;
   const headProject = conv ? conv.project ?? null : workProject?.name ?? null;
   const terminalDir = projects.find((p) => p.name === headProject)?.path ?? app?.home ?? '';
+  // home: the empty chat. On a wide window it is one centred group (greeting, box, suggestions); elsewhere the box stays docked.
+  const home = id == null && !sending;
+  const centred = home && wide && !embedded && !(terminal && fullPc());
+  const firstTime = noTasks && !projects.length;
+  const title = useHomeTitle(greeting, userName, name);
+  const speaking = useGreetingVoice(title, home && !embedded && fullPc());
+  const hint = firstTime ? <p className="text-faint-foreground max-w-[520px] text-center text-xs" data-testid="chat-hint">{t('chat.heroHint', { name })}</p> : null;
   const brainName = modelLabel(catalog, brain.agent, brain.model);
   const waitingTask = useStore((s) => (id != null ? s.tasks.find((x) => x.conversation_id === id && needsApproval(x)) : undefined));
   const waitingYou = Boolean(waitingTask);
@@ -560,9 +717,9 @@ export function ChatView({ route, onConversation, project: inProject }) {
         <button type="button" disabled={!conv || embedded} onClick={() => (infoOpen ? closeOrbInfo() : openOrbInfo({ type: 'chat' }))}
           className={cn('press flex max-w-full min-w-0 items-center gap-2.5 rounded-xl py-1 pr-3 pl-1.5 text-left', conv && !embedded && 'cursor-pointer', infoOpen ? 'bg-accent' : conv && !embedded ? 'hover:bg-accent/60' : '')}
           aria-expanded={conv ? infoOpen : undefined} aria-label={conv ? t('chats.openInfo', { name: conv.title }) : undefined} data-testid="orb-chat-head">
-          <span className="min-w-0">
-            <span className="flex items-center gap-1.5"><span className="truncate font-(family-name:--title) text-card-title font-semibold" data-testid="bar-title-text">{conv?.title ?? t('orbchats.newChatTitle')}</span>{item?.muted ? <BellOff className="text-muted-foreground size-3.5 shrink-0" aria-label={t('chats.muted')} /> : null}</span>
-            <span className={cn('flex min-w-0 items-center gap-1 text-caption', chat.busy ? 'text-primary-text' : waitingYou ? 'text-warning-ink' : 'text-muted-foreground')} data-testid="orb-chat-status">
+          <span className="flex min-w-0 flex-col items-center text-center">
+            <span className="flex max-w-full items-center justify-center gap-1.5"><span className="truncate font-(family-name:--title) text-card-title font-semibold" data-testid="bar-title-text">{conv?.title ?? t('orbchats.newChatTitle')}</span>{item?.muted ? <BellOff className="text-muted-foreground size-3.5 shrink-0" aria-label={t('chats.muted')} /> : null}</span>
+            <span className={cn('flex max-w-full min-w-0 items-center justify-center gap-1 text-caption', chat.busy ? 'text-primary-text' : waitingYou ? 'text-warning-ink' : 'text-muted-foreground')} data-testid="orb-chat-status">
               {headProject ? <ProjectIcon name={headProject} size={14} /> : <Folder className="size-3 shrink-0" aria-hidden="true" />}
               <span className="truncate">{headProject ?? t('orbchats.noProject')}</span>
               <span aria-hidden="true">·</span>
@@ -593,21 +750,17 @@ export function ChatView({ route, onConversation, project: inProject }) {
           </DropdownMenu>
         ) : null}
       </ChatBar>
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className={cn('relative flex min-h-0 flex-1 flex-col', centred && 'hidden')}>
       <div ref={trail.ref} onScroll={scroll.onScroll} className="chat-fade min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         {/* the column is as wide as the text box (its 20 px sides are the padding); the bar's room is taken from the right padding and from the max width, so the text, the bubbles and the box share their edges */}
         <div className="lazy-lines mx-auto flex min-h-full max-w-[calc(var(--chat-max-width)+2.5rem-var(--sb-w))] flex-col gap-5 py-6 pr-[calc(1.25rem-var(--sb-w))] pl-5" data-testid="chat-lines" data-paste-chat={String(id ?? 'new')}>
           {more ? <Button variant="ghost" size="sm" className="text-muted-foreground mx-auto" onClick={loadOlder} disabled={loading} data-testid="chat-older"><History />{t('chat.older')}</Button> : null}
-          {id == null && !sending ? (
+          {home && !centred ? (
             <div className="flex min-h-full flex-1 flex-col items-center justify-center gap-3 py-6 text-center" data-testid="empty-chat">
-              {robotSkin(app.config.ui?.skin) ? <Robot size={130} mood="hello" live /> : <span className="bg-secondary grid size-12 place-items-center rounded-full"><OrbeMark size={20} /></span>}
-              <div className="chat-glass chat-hero flex flex-col items-center gap-3">
-                <h2 className="hero-title mt-2 text-2xl" data-testid="chat-greeting">{userName ? t(greeting.key, { ...greeting, user: userName, name }) : t('chat.hello', { name })}</h2>
-                <p className="text-muted-foreground max-w-md">{t(greeting.sub)}</p>
-              </div>
+              <HomeGreeting title={title} speaking={speaking} small />
               <HeroStatus />
-              <div className="mt-1 flex max-w-xl flex-wrap justify-center gap-2" role="group" aria-label={t('chat.suggestions')}>{suggestionsFor(workProject?.name).map((s) => { const Icon = SUGGESTION_ICON[s]; return <Button key={s} variant="outline" size="sm" className="h-auto max-w-full shrink rounded-full py-1.5 whitespace-normal" onClick={() => box.set(t(s))}>{Icon ? <Icon /> : null}{t(s)}</Button>; })}</div>
-              <p className="text-faint-foreground max-w-[520px] text-xs">{t('chat.heroHint', { name })}</p>
+              <HomePills project={workProject?.name} empty={firstTime} onPick={suggest} />
+              {hint}
             </div>
           ) : lines.map((m) => (
             <Fragment key={m.id}>
@@ -625,6 +778,8 @@ export function ChatView({ route, onConversation, project: inProject }) {
       </div>
       <TaskSideCards conversation={id} />
       {terminal && fullPc() && !embedded ? <TerminalPanel dir={terminalDir} draft={termDraft} onDraftTaken={() => setTermDraft('')} onClose={() => setTerminal(false)} /> : null}
+      <div className={centred ? 'home-group' : 'contents'} data-testid={centred ? 'empty-chat' : undefined}>
+      {centred ? <div className="home-top"><HomeGreeting title={title} speaking={speaking} /><HeroStatus /></div> : null}
       <Composer draft={box} onSend={send} onStop={id != null ? () => act(call('chat.stop', { conversation: id })) : undefined} busy={chat.busy} disabled={sending} testid="chat-input"
         attached={images.length > 0}
         onPaste={(e) => { fromTransfer(e.clipboardData).then((f) => { if (f.length) addImages(f); }); }}
@@ -639,7 +794,7 @@ export function ChatView({ route, onConversation, project: inProject }) {
             // the context is filling up: compact it (the history stays; the assistant goes on from a summary).
             compactable && !fullPc() ? { key: 'compact', node: <CompactButton onCompact={compact} busy={compacting} percent={percent} /> } : null,
             // the test of the day (first opening of the day, until the user writes; always in Ajustes › Agentes y uso).
-            showTest ? { key: 'test', node: <BubbleTip title={t('test.button')} text={t('test.tip')} side="top"><Button size="xs" variant="soft" onClick={() => runTest(t('test.prompt'))} data-testid="chat-test"><FlaskConical />{t('test.button')}</Button></BubbleTip> } : null
+            showTest ? { key: 'test', node: <BubbleTip title={t('test.button')} text={t('test.tip')} side="top"><Button size="xs" variant="soft" onClick={() => runTest(t('test.prompt'), confirmTest)} data-testid="chat-test"><FlaskConical />{t('test.button')}</Button></BubbleTip> } : null
           ]} />
           {fullPc() ? <CompactButton onCompact={compact} busy={compacting} percent={percent} reason={compactable ? null : id == null ? t('compact.noChat') : chat.busy || chat.waiting ? t('msg.orch.compactBusy') : t('compact.noRoom')} /> : null}
         </>}
@@ -650,8 +805,8 @@ export function ChatView({ route, onConversation, project: inProject }) {
           <div role="group" aria-label={t('session.permissions')} className="flex shrink-0 items-center gap-1.5" data-testid="composer-group-access">
           {/* «+»: attach a file and, on the PC, capture a window (the system's picker) as a picture, as in an agent's chat. */}
           <AttachMenu onAttach={async () => addImages(await bridge.pickAttachments())} onCapture={fullPc() && canCapture() ? capture : null} />
-          {/* «Auto» / «Preguntar» for the tasks the assistant creates and the new chats (the global level, also from the phone). */}
-          <AutonomySwitch value={app?.config?.permissions?.mode === 'preguntar' ? 'editar' : 'auto'} testid="chat-autonomy" onChange={(p) => act(call('permissions.setMode', { mode: p === 'auto' ? 'auto' : 'preguntar' }), p === 'auto' ? t('session.autoOn') : t('session.askOn')).then(() => refresh())} />
+          {/* «Auto» / «Preguntar» for the tasks the assistant creates and the new chats (the global level, also from the phone); the other levels and the phone, under «Más opciones», go to the direct chat the first message creates. */}
+          {id == null ? <AutonomySwitch {...newChatAccess} testid="chat-autonomy" /> : <AutonomySwitch value={globalLevel} testid="chat-autonomy" onChange={setGlobalMode} />}
           {/* whether a NEW conversation is with the assistant or directly with the agent chosen; a conversation keeps
               the way it started. an icon and a small switch; the tooltip explains it. */}
           <OrchestratorSwitch on={orchestrate} onChange={toggleOrchestrator} name={name} cursor={brain.agent === 'cursor'} locked={id != null} />
@@ -667,6 +822,8 @@ export function ChatView({ route, onConversation, project: inProject }) {
             </>}
           </div>
         </>} />
+      {centred ? <div className="home-bottom"><HomePills project={workProject?.name} empty={firstTime} onPick={suggest} />{hint}</div> : null}
+      </div>
     </>
   );
 }

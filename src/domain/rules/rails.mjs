@@ -32,6 +32,9 @@ export const riskRailOn = (category) => !RISK_RAIL[category] || isRailOn(RISK_RA
 
 // Minutes a task's permission waits for an answer (0 = for ever, which is what a paused rail means).
 export const approvalWaitMinutes = () => (isRailOn('permiso-sin-respuesta') ? Number(ctx.config?.approvalWaitMinutes ?? 10) : 0);
+// What a task's permission nobody answered in that time does: 'wait' (default; the task waits for the owner, who is reminded)
+// or 'deny'.
+export const approvalWaitAction = () => (ctx.config?.approvalWaitAction === 'deny' ? 'deny' : 'wait');
 // Minutes of working time before a task is stopped (0 = no limit).
 export const taskTimeoutMinutes = () => (isRailOn('tiempo-maximo') ? Number(ctx.config?.timeoutMinutes ?? 60) : 0);
 // The scheduler's limits; a paused rail removes them (Infinity / false).

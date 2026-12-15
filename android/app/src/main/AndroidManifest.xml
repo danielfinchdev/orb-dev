@@ -4,11 +4,17 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Reaching the PC on the home Wi-Fi is local-network traffic. Android 16 only lets an app opt in to checking it; the
+         restriction becomes mandatory for apps targeting a later release, which then need this permission at run time.
+         Declared now so the user can already grant it in Settings, and no prompt is shown while the platform does not ask. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Asked only when the QR scanner opens. Not required: a phone without a camera still links with the short code. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- A short timed wake lock so a chat or approval notice lights the screen for a few seconds (a setting, on by default). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
@@ -16,6 +22,15 @@
     <queries>
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <!-- The Orb account opens its sign-in in a Custom Tab: which browsers offer them, and which one is the default. -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
         </intent>
     </queries>
 
@@ -39,6 +54,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
             android:taskAffinity="">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -46,6 +62,13 @@
             </intent-filter>
 
             <!-- «Compartir con Orb»: text, links, pictures and the files the PC reads. */* is not offered: the sheet would list Orb for everything. -->
+            <!-- The Orb account sign-in comes back here as a verified App Link; the path is exact on purpose. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="meet-orb.app" android:path="/app/orb/callback" />
+            </intent-filter>
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

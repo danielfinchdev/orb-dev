@@ -32,6 +32,7 @@ import { ChatNotes, PinnedList } from '@/components/conversation/chat-notes.jsx'
 import { quiet } from '@/lib/quiet.js';
 import { approveTask, rejectTask } from '@/components/task-approval.jsx';
 import { lastEntry } from '@/lib/logbook.js';
+import { completeChat } from '@/lib/chat-done.js';
 
 const OPEN = ['queued', 'running', 'awaiting_approval', 'limited'];
 // On the phone the info covers the screen: going somewhere from it closes it.
@@ -144,7 +145,7 @@ function ChatInfo({ conv }) {
           : <Row icon={Pin} label={t('chats.pin')} onClick={() => orbAct('inbox.pin', ref)} testid="info-pin"><span /></Row>}
         {conv.status === 'done'
           ? <Row icon={Undo2} label={t('orbchats.reopen')} onClick={() => act(call('conversations.update', { id: conv.id, done: false })).then(refreshSoon)} testid="info-reopen"><span /></Row>
-          : <Row icon={CircleCheck} label={t('orbchats.complete')} onClick={() => act(call('conversations.update', { id: conv.id, done: true })).then(refreshSoon)} testid="info-complete"><span /></Row>}
+          : <Row icon={CircleCheck} label={t('orbchats.complete')} onClick={() => completeChat({ kind: 'conversation', id: conv.id })} testid="info-complete"><span /></Row>}
         <Row icon={Trash2} label={t('orbchats.delete')} onClick={() => deleteChat({ id: conv.id, title: conv.title }, t)} danger testid="info-delete" />
       </List>
     </InfoFrame>

@@ -102,6 +102,10 @@ class DirectParserTest {
         assertEquals("npm run db:migrate -- --env=dev", pending.title)
         assertEquals("allowed", (display(row, decided = mapOf(5L to "allowed"))[0] as DItem.Approval).status)
         assertEquals("denied", (display(sitem(5, "system", "approval", approvalBody(status = "denied")))[0] as DItem.Approval).status)
+        assertFalse(pending.once)
+        // a fixed limit of Orb asked (publishing): it asks every time, so the card offers no «always»
+        val once = approvalBody().removeSuffix("}") + ""","once":true}"""
+        assertTrue((display(sitem(6, "system", "approval", once))[0] as DItem.Approval).once)
     }
 
     @Test fun sessionRowAndQueue() {

@@ -41,11 +41,11 @@ const CASES = [
 ];
 
 test('el guardia: tabla de casos en los seis modos de permiso', () => {
-  assert.deepEqual(PERMISSIONS, ['leer', 'probar', 'editar', 'preguntar', 'auto', 'total']);
+  assert.deepEqual(PERMISSIONS, ['leer', 'plan', 'probar', 'editar', 'preguntar', 'auto', 'total']);
   for (const [what, action, expected] of CASES) {
     for (const permission of PERMISSIONS) {
       const out = decide({ permission, internalDir: internal, ...action });
-      assert.equal(out.decision, expected[permission], `${what} con permiso «${permission}»: ${out.reason}`);
+      assert.equal(out.decision, expected[permission === 'plan' ? 'leer' : permission], `${what} con permiso «${permission}»: ${out.reason}`);
       assert.ok(out.reason, `${what}: siempre explica el motivo`);
     }
   }
@@ -108,7 +108,7 @@ test('qué quiere hacer un comando, en palabras normales y sacado del propio com
 test('3.2.1 (hallazgo 40): parar por su número un proceso con el PID guardado en una variable', () => {
   assert.deepEqual(pidKills('$p = 11188; Stop-Process -Id $p'), [11188]);
   assert.deepEqual(pidKills('$pidToStop = 11188; Stop-Process -Id $pidToStop; Start-Sleep 1'), [11188]);
-  assert.deepEqual(pidKills('Stop-Process -Id 24976; Start-Process node server.js'), [24976]);
+  assert.equal(pidKills('Stop-Process -Id 24976; Start-Process node server.js'), null, 'starting a program is not stopping one: it asks');
   assert.equal(pidKills('Get-Process python | Where-Object { $_.Id -eq 8767 } | Stop-Process'), null, 'por nombre y tubería: pide permiso');
 });
 
@@ -118,7 +118,9 @@ test('3.2.1 (hallazgo 25): una tarea de solo lectura no escribe archivos del pro
   assert.equal(writesProjectFile('"x" | Set-Content notas.md'), true);
   assert.equal(writesProjectFile('New-Item -ItemType File nuevo.txt'), true);
   assert.equal(writesProjectFile('npm run build'), false, 'compilar no redirige a un archivo');
-  assert.equal(writesProjectFile('cat a.js 2> errores.log'), false, 'redirigir stderr a un log no cuenta');
+  assert.equal(writesProjectFile('cat a.js 2> errores.log'), true, 'una redirección con descriptor escribe un archivo igual que >');
+  assert.equal(writesProjectFile('cat a.js 2> build/errores.log'), false, 'una carpeta de compilación no cuenta');
+  assert.equal(writesProjectFile('cat a.js 2>/dev/null 2>&1'), false, 'el dispositivo nulo y la copia de flujo no son archivos');
   assert.equal(writesProjectFile('vite build > dist/out.txt'), false, 'una carpeta de compilación no cuenta');
   // En una tarea de solo lectura (permiso «probar»), una escritura por el shell pide permiso (y sin nadie que responda, se deniega).
   assert.equal(decide({ permission: 'probar', tool: 'Bash', kind: 'execute', command: 'echo x >> BITACORA.md' }).decision, 'ask');

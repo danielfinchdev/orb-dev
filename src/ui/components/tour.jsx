@@ -22,7 +22,7 @@ const TOUR_STEPS = [
   { id: 'reasoning', target: 'reasoning-picker', view: 'chat' },
   { id: 'orchestrator', target: 'orchestrator-check', view: 'chat', wrap: 'label' },
   { id: 'context', target: 'context-meter', view: 'chat', optional: true },
-  // the whole bar (its text speaks of the title, the project, the notifications, pause and ⋯ with the games), not the last button.
+  // the whole bar (its text speaks of the title, the project, the notifications and ⋯ with the games), not the last button.
   { id: 'bar', target: 'orb-chat-bar', view: 'chat' },
   { id: 'newchat', target: 'chats-new', sidebar: true },
   { id: 'search', target: 'sidebar-search', sidebar: true },
@@ -175,7 +175,7 @@ export function Tour() {
           <span className="tour-tail" aria-hidden="true" />
           <div className="text-muted-foreground text-micro tracking-wide uppercase" data-testid="tour-counter">{t('help.tour.counter', { n: position, total: stepsLeft.length })}</div>
           <h2 id={`tour-title-${step.id}`} className="tour-title mt-0.5 text-title leading-snug font-medium">{t(`help.tour.${step.id}.title`, { name })}</h2>
-          <p id={`tour-text-${step.id}`} className="text-muted-foreground mt-1.5 text-control leading-relaxed">{t(`help.tour.${step.id}.text`, { name })}</p>
+          <p id={`tour-text-${step.id}`} className="text-muted-foreground mt-1.5 text-control leading-relaxed">{t(`help.tour.${step.id}.text`, { name, total: stepsLeft.length })}</p>
           <div className="mt-3.5 flex flex-wrap items-center gap-2">
             <Button size="sm" variant="ghost" className="text-muted-foreground mr-auto" onClick={finish} data-testid="tour-skip">{t('help.tour.skip')}</Button>
             {first ? null : <Button size="sm" variant="outline" onClick={() => move(-1)} data-testid="tour-back"><ChevronLeft />{t('help.tour.back')}</Button>}

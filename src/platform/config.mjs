@@ -3,17 +3,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ctx, tr } from './context.mjs';
 import { paths, writeJson } from './paths.mjs';
-import { merge, AGENT_IDS, DEFAULT_CONFIG } from './config-file.mjs';
+import { merge, AGENT_IDS, DEFAULT_CONFIG, storedConfig } from './config-file.mjs';
 import { switchableIds } from '../shared/rails-registry.mjs';
 import { relabelEmptyLogs } from './journal-files.mjs';
 import { inside as insideOf } from './fsx.mjs';
 import { SKINS, FONTS, CODE_FONTS, CODE_THEMES, PALETTES, ACCENTS, CONTRASTS, migrateAppearance } from '../shared/appearance.mjs';
 import { ADAPTIVE_THEMES } from '../shared/music.mjs';
+import { REASONING_LEVELS } from '../shared/reasoning-levels.mjs';
+import { DICTATION_ENGINES } from '../shared/dictation.mjs';
+import { ACCOUNT_COLORS, TAG_RE } from '../shared/account-marks.mjs';
 
 // Settings saved from the app. Only known top-level keys are accepted.
 // A connector's name as it goes into environment variable names (case does not count on Windows).
 export const connectorKey = (name) => String(name ?? '').toLowerCase().replace(/[^a-z0-9_]/g, '_');
-const EDITABLE = ['assistantName', 'userName', 'language', 'orchestrator', 'autoRun', 'maxParallel', 'perAgent', 'timeoutMinutes', 'agentOrder', 'agents', 'budget', 'policy', 'review', 'mcpServers', 'skills', 'projectRoots', 'ui', 'accounts', 'mobile', 'expert', 'browser', 'continuity', 'delegation', 'oneAtATime', 'approvalWaitMinutes', 'permissions', 'rails', 'protected', 'backup', 'tz', 'setupPending', 'git', 'suggestNext'];
+const EDITABLE = ['assistantName', 'userName', 'language', 'orchestrator', 'autoRun', 'maxParallel', 'perAgent', 'timeoutMinutes', 'agentOrder', 'agents', 'budget', 'policy', 'review', 'mcpServers', 'skills', 'projectRoots', 'ui', 'accounts', 'mobile', 'expert', 'browser', 'continuity', 'delegation', 'oneAtATime', 'approvalWaitMinutes', 'approvalWaitAction', 'permissions', 'rails', 'protected', 'backup', 'tz', 'setupPending', 'git', 'suggestNext', 'updates'];
 // A `projects` scope written by hand that is not a list of texts: the texts are kept; with none left (or not a list at all)
 // the entry reaches nobody, so it is turned off instead (an empty list would mean every project).
 function tidyScope(entry) {
@@ -49,7 +52,7 @@ export function saveConfig(patch) {
   // (an out-of-range round limit, a malformed rails entry) are repaired first so they cannot block saving something else.
   const next = merge(tidyStored(ctx.config), patch);
   validateConfig(next);
-  writeJson(ctx.paths.config, next);
+  writeJson(ctx.paths.config, storedConfig(next));
   if (next.language !== ctx.config.language) relabelEmptyLogs(ctx.home, ctx.config, next);
   ctx.config = next;
   return next;
@@ -71,6 +74,7 @@ export function validateConfig(c) {
   const int = (v, min, max, name) => { if (!Number.isInteger(v) || v < min || v > max) throw new Error(tr('msg.ctx.numRange', { name, min, max })); };
   int(c.maxParallel, 1, 10, 'maxParallel'); int(c.perAgent, 1, 5, 'perAgent'); int(c.timeoutMinutes, 5, 600, 'timeoutMinutes');
   if (c.budget?.windowHours !== undefined) int(c.budget.windowHours, 1, 24, 'budget.windowHours');
+  if (c.ui?.dictation !== undefined && !DICTATION_ENGINES.includes(c.ui.dictation)) throw new Error(tr('msg.ctx.badDictation'));
   if (c.ui?.lockMinutes !== undefined) int(c.ui.lockMinutes, 1, 240, 'ui.lockMinutes');
   if (!String(c.assistantName ?? '').trim()) throw new Error(tr('msg.ctx.needName'));
   if (!['es', 'en'].includes(c.language)) throw new Error(tr('msg.ctx.badLanguage'));
@@ -95,7 +99,7 @@ export function validateConfig(c) {
   if (!AGENT_IDS.includes(brain)) throw new Error(tr('msg.ctx.missingAgentCfg', { id: brain }));
   if (brain === 'claude' && !o.models.some((m) => m.id === o.model) && !/^(sonnet|opus|haiku)$/.test(o.model ?? '')) throw new Error(tr('msg.ctx.assistantModelOneOf', { labels: o.models.map((m) => m.label).join(', ') }));
   if (brain !== 'claude' && o.model && !/^[A-Za-z0-9][\w.:\-/[\]=,@]{0,79}$/.test(o.model)) throw new Error(tr('msg.ctx.badModels', { id: brain }));
-  if (!['low', 'medium', 'high', 'xhigh'].includes(o.reasoning)) throw new Error(tr('msg.ctx.badReasoning'));
+  if (!REASONING_LEVELS.includes(o.reasoning)) throw new Error(tr('msg.ctx.badReasoning'));
   if (typeof o.orchestrate !== 'boolean') throw new Error(tr('msg.ctx.orchestrateBool'));
   int(o.maxTurns, 2, 200, 'maxTurns');
   if (o.parallel !== undefined) int(o.parallel, 1, 6, 'parallel'); // conversations answered at the same time
@@ -112,6 +116,7 @@ export function validateConfig(c) {
     ids.add(a.id);
     if (!AGENT_IDS.includes(a.agent)) throw new Error(tr('msg.ctx.accountAgent', { id: a.id }));
     if (typeof a.label !== 'string' || !a.label.trim() || a.label.length > 60) throw new Error(tr('msg.ctx.accountName', { id: a.id }));
+    if ((a.tag !== undefined && !(typeof a.tag === 'string' && TAG_RE.test(a.tag))) || (a.color !== undefined && !ACCOUNT_COLORS.includes(a.color))) throw new Error(tr('msg.ctx.accountMark', { id: a.id }));
     if (a.home && (typeof a.home !== 'string' || !path.isAbsolute(a.home))) throw new Error(tr('msg.ctx.accountHomeAbs', { label: a.label }));
     if (a.home) checkAccountHome(a.home, c);
     if (a.agent === 'cursor' && a.home) throw new Error(tr('msg.ctx.cursorFixed'));
@@ -146,6 +151,7 @@ export function validateConfig(c) {
   const bool = (v, name) => { if (v !== undefined && typeof v !== 'boolean') throw new Error(tr('msg.ctx.boolean', { name })); };
   bool(c.continuity?.resumeAfterRestart, 'continuity.resumeAfterRestart'); bool(c.continuity?.resumeAtReset, 'continuity.resumeAtReset'); bool(c.continuity?.switchAccount, 'continuity.switchAccount');
   bool(c.suggestNext, 'suggestNext');
+  bool(c.updates?.agents, 'updates.agents'); // Orb keeps the agents' programs up to date (true / missing)
   bool(c.delegation?.enabled, 'delegation.enabled'); bool(c.delegation?.trusted, 'delegation.trusted');
   // the background music (Windows; src/ui/lib/music.js; any other key, such as the source an earlier version saved, is ignored) and the games' own music (gameMusic: false = muted).
   const music = c.ui?.music;
@@ -157,6 +163,7 @@ export function validateConfig(c) {
   bool(c.ui?.gameMusic, 'ui.gameMusic');
   bool(c.setupPending, 'setupPending'); // the welcome is not over yet (src/ui/views/setup.jsx)
   bool(c.budget?.autoModel, 'budget.autoModel'); // Orb chooses each task's model (true / missing) or the agents' defaults
+  bool(c.ui?.hideModelHelp, 'ui.hideModelHelp'); // «Recomendados» and «Guía de modelos» hidden from the selector
   bool(c.ui?.tourDone, 'ui.tourDone');
   bool(c.ui?.autoNoticed, 'ui.autoNoticed'); // the one notice about «Auto» was shown
   bool(c.ui?.recoveryNoticed, 'ui.recoveryNoticed'); // the one notice about the recovery code was shown // the guided tour was seen (or skipped) in this assistant folder
@@ -178,10 +185,12 @@ export function validateConfig(c) {
   }
   if (c.tz !== undefined && c.tz !== '' && !(typeof c.tz === 'string' && c.tz.length <= 64 && (() => { try { new Intl.DateTimeFormat('en', { timeZone: c.tz }); return true; } catch { return false; } })())) throw new Error(tr('msg.ctx.badAppearance', { name: 'tz' }));
   if (c.approvalWaitMinutes !== undefined) int(c.approvalWaitMinutes, 0, 240, 'approvalWaitMinutes');
+  if (c.approvalWaitAction !== undefined && !['wait', 'deny'].includes(c.approvalWaitAction)) throw new Error(tr('msg.ctx.badAppearance', { name: 'approvalWaitAction' }));
   if (c.git?.commitStyle !== undefined && !['conventional', 'repo', 'custom'].includes(c.git.commitStyle)) throw new Error(tr('msg.ctx.badCommitStyle'));
   if (c.git?.commitInstructions !== undefined && (typeof c.git.commitInstructions !== 'string' || c.git.commitInstructions.length > 2000)) throw new Error(tr('msg.ctx.badCommitStyle'));
-  // «Auto» or «Preguntar» for the agents (src/domain/security/guard.mjs › globalAutonomy).
-  if (c.permissions !== undefined && (!c.permissions || typeof c.permissions !== 'object' || Array.isArray(c.permissions) || !['auto', 'preguntar'].includes(c.permissions.mode))) throw new Error(tr('msg.ctx.badAppearance', { name: 'permissions' }));
+  // «Auto» or «Preguntar» for tasks (src/domain/security/guard.mjs › globalAutonomy) and, apart so an older Orb still accepts the
+// file, the mode new chats start in, «total» excluded (chatMode, › globalPermission).
+  if (c.permissions !== undefined && (!c.permissions || typeof c.permissions !== 'object' || Array.isArray(c.permissions) || !['auto', 'preguntar'].includes(c.permissions.mode) || (c.permissions.chatMode !== undefined && !['auto', 'editar', 'preguntar', 'plan'].includes(c.permissions.chatMode)))) throw new Error(tr('msg.ctx.badAppearance', { name: 'permissions' }));
   if (c.budget?.stopAt != null && !(Number(c.budget.stopAt) >= 0.5 && Number(c.budget.stopAt) <= 1)) throw new Error(tr('msg.ctx.stopAt'));
   if (c.budget?.weeklyStopAt != null && !(Number(c.budget.weeklyStopAt) >= 0.5 && Number(c.budget.weeklyStopAt) <= 1)) throw new Error(tr('msg.ctx.weeklyStopAt'));
   // The heads-up level (0 = none): not a rail value, since it only tells and never stops or loosens anything.

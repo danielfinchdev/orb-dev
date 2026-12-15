@@ -3,9 +3,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, outputName, dependsOnVcRuntime } from '../scripts/installer-build.mjs';
+import { pruneInstall, OWNED, SHIPPED_LIST } from '../src/platform/install-prune.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
@@ -145,4 +148,75 @@ test('English texts use English quotes and Spanish ones keep the guillemets', ()
   const strings = (o) => Object.values(o).flatMap((v) => (typeof v === 'string' ? [v] : Array.isArray(v) ? v : typeof v === 'object' ? strings(v) : []));
   for (const s of strings(en)) assert.doesNotMatch(s, /[«»]/, `English text with guillemets: ${s}`);
   assert.ok(strings(es).some((s) => /«.+»/.test(s)));
+});
+
+// A fake installation in a temporary folder: what this version ships, plus whatever `extra` adds.
+const SHIPPED = ['package.json', 'src/engine/engine.mjs', 'src/mcp/server.mjs', 'src/platform/install-prune.mjs', 'node_modules/zod/index.js'];
+function fakeInstall(t, extra = [], listed = SHIPPED) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-prune-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const app = path.join(root, 'app');
+  const put = (rel) => { const f = path.join(app, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, rel); };
+  for (const rel of [...SHIPPED, ...extra]) put(rel);
+  fs.writeFileSync(path.join(app, SHIPPED_LIST), JSON.stringify({ v: 1, files: listed }));
+  return { root, app, put, has: (rel) => fs.existsSync(path.join(app, rel)) };
+}
+
+test('an update removes the code an older version left, and nothing outside the folders Orb owns', (t) => {
+  const stale = ['src/mcp/secret-run.mjs', 'src/renderer/assets/old-1a2b.js', 'src/domain/gone/deep/x.mjs', 'node_modules/zod/old.js'];
+  const others = ['notes.txt', 'src/mine.txt', 'src/other/x.mjs', 'node_modules/other/index.js', '../core/orb.json'];
+  const i = fakeInstall(t, [...stale, ...others]);
+  assert.deepEqual(pruneInstall(i.app).sort(), [...stale].sort());
+  for (const rel of stale) assert.ok(!i.has(rel), rel);
+  assert.ok(!i.has('src/domain/gone'), 'emptied folders go');
+  for (const rel of [...SHIPPED, ...others, SHIPPED_LIST]) assert.ok(i.has(rel), rel);
+  assert.ok(OWNED.every((rel) => /^(src|node_modules)\/./.test(rel)));
+});
+
+test('nothing is removed when the list does not describe the installation', (t) => {
+  const stale = 'src/mcp/secret-run.mjs';
+  for (const listed of [[...SHIPPED, 'src/mcp/missing.mjs'], SHIPPED.filter((f) => f !== 'src/engine/engine.mjs'), []]) {
+    const i = fakeInstall(t, [stale], listed);
+    assert.deepEqual(pruneInstall(i.app), []);
+    assert.ok(i.has(stale));
+  }
+  const i = fakeInstall(t, [stale]);
+  fs.writeFileSync(path.join(i.app, SHIPPED_LIST), '{');
+  assert.deepEqual(pruneInstall(i.app), []);
+  fs.rmSync(path.join(i.app, SHIPPED_LIST));
+  assert.deepEqual(pruneInstall(i.app), []);
+  assert.deepEqual(pruneInstall(''), []);
+  assert.deepEqual(pruneInstall(i.root), [], 'only a folder named app');
+  assert.ok(i.has(stale));
+});
+
+test('links and junctions are never followed', (t) => {
+  const i = fakeInstall(t);
+  const outside = path.join(i.root, 'project');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'keep.txt'), 'x');
+  const type = process.platform === 'win32' ? 'junction' : 'dir';
+  fs.symlinkSync(outside, path.join(i.app, 'src', 'mcp', 'inner'), type);
+  fs.symlinkSync(outside, path.join(i.app, 'src', 'shared'), type);
+  assert.deepEqual(pruneInstall(i.app), []);
+  assert.ok(fs.existsSync(path.join(outside, 'keep.txt')));
+});
+
+test('the installer prunes with the shipped node, never over an unrelated package, and before opening it', (t) => {
+  const hooks = read('src-tauri', 'nsis', 'hooks.nsh').replace(/\r\n/g, '\n');
+  const macro = (name) => new RegExp(`!macro ${name}\\n([\\s\\S]*?)\\n!macroend`).exec(hooks)[1];
+  // also after «uninstall before installing», which removes Orb.exe and app\package.json before this setup's PREINSTALL
+  assert.match(macro('NSIS_HOOK_PREINSTALL'), /FileExists\} "\$INSTDIR\\\$\{MAINBINARYNAME\}\.exe"\n\s+\$\{OrIfNot\} \$\{FileExists\} "\$INSTDIR\\app\\package\.json"\n\s+StrCpy \$OrbHadApp 1/);
+  const post = macro('NSIS_HOOK_POSTINSTALL');
+  assert.match(post, /\$\{If\} \$OrbHadApp == 1/);
+  assert.match(post, /nsExec::Exec \/TIMEOUT=\d+ '"\$INSTDIR\\node\\node\.exe" "\$INSTDIR\\app\\src\\platform\\install-prune\.mjs" "\$INSTDIR\\app"'/);
+  assert.ok(post.indexOf('install-prune') < post.indexOf('RunAsUser'));
+  assert.doesNotMatch(hooks, /RMDir \/r[^\n]*\$INSTDIR/);
+  assert.match(read('scripts', 'tauri-resources.mjs'), /writeFileSync\(path\.join\(dest, SHIPPED_LIST\)/);
+  // run as the installer runs it
+  const i = fakeInstall(t, ['src/mcp/secret-run.mjs']);
+  fs.copyFileSync(path.join(ROOT, 'src', 'platform', 'install-prune.mjs'), path.join(i.app, 'src', 'platform', 'install-prune.mjs'));
+  const out = execFileSync(process.execPath, [path.join(i.app, 'src', 'platform', 'install-prune.mjs'), i.app], { encoding: 'utf8' });
+  assert.match(out, /^1 old files removed/);
+  assert.ok(!i.has('src/mcp/secret-run.mjs'));
 });

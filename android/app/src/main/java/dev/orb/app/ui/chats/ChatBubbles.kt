@@ -26,6 +26,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -189,6 +194,39 @@ fun MarkdownBody(blocks: List<MdBlock>, modifier: Modifier = Modifier, caret: Bo
                 IslandBlock(b.rich, b.text, dark = scheme.background.luminance() < 0.5f) { CodeBlock(b) }
             } else CodeBlock(b)
             MdBlock.Rule -> Box(Modifier.fillMaxWidth().size(1.dp).background(scheme.outlineVariant))
+            is MdBlock.Table -> TableBlock(b, body)
+        }
+    }
+}
+
+/** A table scrolls sideways as a whole; each column has a fixed width so cells line up and long text wraps inside its cell. */
+@Composable
+private fun TableBlock(b: MdBlock.Table, body: TextStyle) {
+    val scheme = MaterialTheme.colorScheme
+    val widths = remember(b) { b.columnWidthsDp() }
+    val cell = body.copy(fontSize = 13.5.sp, lineHeight = 19.sp)
+    @Composable
+    fun RowOf(cells: List<List<Span>>, head: Boolean) {
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            for ((c, spans) in cells.withIndex()) {
+                Text(
+                    spansToText(spans),
+                    Modifier.width(widths[c].dp).fillMaxHeight().padding(horizontal = 10.dp, vertical = 6.dp),
+                    style = cell, fontWeight = if (head) FontWeight.SemiBold else null,
+                    textAlign = when (b.align[c]) { ColAlign.Start -> TextAlign.Start; ColAlign.Center -> TextAlign.Center; ColAlign.End -> TextAlign.End },
+                )
+            }
+        }
+    }
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(BorderStroke(1.dp, scheme.outlineVariant), RoundedCornerShape(10.dp)),
+    ) {
+        Column(Modifier.horizontalScroll(rememberScrollState())) {
+            Box(Modifier.background(scheme.surfaceContainerHigh)) { RowOf(b.header, true) }
+            for (r in b.rows) {
+                Box(Modifier.size(widths.sum().dp, 1.dp).background(scheme.outlineVariant))
+                RowOf(r, false)
+            }
         }
     }
 }
@@ -472,9 +510,13 @@ private fun OpenQuestion(m: ChatMessage, q: MsgCard.Question, online: Boolean, s
                 if (draft.typing) draft.picked.clear()
             })
         }
-        // What an option means, for the ones the person has chosen: the chips keep to a word.
-        if (mine) for (o in q.options) if (o.label in draft.picked && !o.description.isNullOrBlank()) {
-            Text(o.description, color = OrbKit.mutedForeground, fontSize = 12.sp, lineHeight = 16.sp)
+        // What an option means: the chips keep to a word. A question that is answered with one tap shows every description
+        // before the tap (nobody should answer without reading them); one with several shows the ones that are picked.
+        for (o in q.options) if (!o.description.isNullOrBlank() && (!q.multi || (mine && o.label in draft.picked))) {
+            Text(
+                if (q.multi) o.description else "${o.label}: ${o.description}",
+                color = OrbKit.mutedForeground, fontSize = 12.sp, lineHeight = 16.sp,
+            )
         }
         if (q.multi && !mine) Text(ChatTexts.ANSWER_MANY_HINT, color = OrbKit.faintForeground, fontSize = 12.sp, lineHeight = 16.sp)
         if (!online) Text(ChatTexts.NEEDS_PC_TO_ANSWER, color = OrbKit.mutedForeground, fontSize = 12.sp, lineHeight = 16.sp)
@@ -545,7 +587,7 @@ private fun PermissionCard(m: ChatMessage, p: MsgCard.Permission, online: Boolea
                 OrbButton(ChatTexts.DENY, { actions.decideRequest(m, "deny") }, Modifier.weight(1f), big = true, block = true, enabled = enabled)
                 OrbButton(ChatTexts.PERMIT, { actions.decideRequest(m, "allow") }, Modifier.weight(1f), kind = OrbButtonKind.Primary, big = true, block = true, enabled = enabled)
             }
-            OrbButton(ChatTexts.PERMIT_ALWAYS, { actions.decideRequest(m, "always") }, kind = OrbButtonKind.Ghost, big = true, block = true, enabled = enabled)
+            if (!p.once) OrbButton(ChatTexts.PERMIT_ALWAYS, { actions.decideRequest(m, "always") }, kind = OrbButtonKind.Ghost, big = true, block = true, enabled = enabled)
         } else {
             Text(
                 when (p.status) {

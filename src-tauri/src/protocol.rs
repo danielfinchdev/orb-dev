@@ -114,13 +114,18 @@ pub fn read_zoom(text: &str) -> f64 {
 /// TCP/TLS is not closed by this flag.
 const WEBRTC_POLICY: &str = "--force-webrtc-ip-handling-policy=disable_non_proxied_udp";
 
+/// Orb's own window may sound without a click first: the home greeting is read aloud as soon as Orb opens, and a webview
+/// otherwise stays silent until the person has touched the page. This reaches Orb's own pages only (the main window and
+/// the little browser window share these arguments); the agents' browser has its own (browser.rs).
+const AUTOPLAY: &str = "--autoplay-policy=no-user-gesture-required";
+
 /// Arguments of Orb's WebView2: Tauri's own (no Edge-only extras in the window), no direct WebRTC/STUN, and, only in a
 /// build with the `e2e` feature (tests and measurements), the DevTools port and no pausing of frames when the window is
 /// covered.
 pub fn browser_args(cdp_port: Option<u16>) -> String {
   match cdp_port {
-    Some(port) => format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion {WEBRTC_POLICY} --remote-debugging-port={port}"),
-    None => format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {WEBRTC_POLICY}"),
+    Some(port) => format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion {WEBRTC_POLICY} {AUTOPLAY} --remote-debugging-port={port}"),
+    None => format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {WEBRTC_POLICY} {AUTOPLAY}"),
   }
 }
 
@@ -178,6 +183,10 @@ pub enum HostRequest {
   OpenTerminal { dir: PathBuf, choice: String },
   OpenEditor { which: String, dir: PathBuf, file: Option<PathBuf>, line: Option<u32> },
   RunAction { command: String, dir: PathBuf, choice: String },
+  /// «Desinstalar» / «Restablecer»: a project folder Orb made, to the Recycle Bin (uninstall.rs checks it again).
+  TrashFolder { path: PathBuf, token: String, forever: bool },
+  /// Whether the program's own uninstaller is beside Orb.exe.
+  UninstallCheck,
 }
 
 const LOOPBACK: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
@@ -268,6 +277,15 @@ pub fn check_host(method: &str, params: &Value, is_dir: impl Fn(&Path) -> bool) 
       Ok(HostRequest::OpenUrl(u.to_string()))
     }
     "host.openPath" => Ok(HostRequest::OpenPath(folder("path", "solo carpetas")?)),
+    "host.trashFolder" => {
+      let token = text("token");
+      if !crate::uninstall::valid_code(&token) {
+        return Err("marca no válida".into());
+      }
+      let forever = params.get("forever").and_then(Value::as_bool) == Some(true);
+      Ok(HostRequest::TrashFolder { path: folder("path", "solo carpetas")?, token, forever })
+    }
+    "host.uninstallCheck" => Ok(HostRequest::UninstallCheck),
     "host.screenshot" => Ok(HostRequest::Screenshot(screenshot_path(&text("path"), &is_dir)?)),
     "host.openTerminal" => Ok(HostRequest::OpenTerminal { dir: folder("dir", "carpeta no válida")?, choice: choice(params) }),
     "host.openEditor" => {
@@ -372,6 +390,7 @@ mod tests {
     assert!(!browser_args(None).contains("remote-debugging"));
     for a in [browser_args(None), browser_args(Some(9400))] {
       assert!(a.contains("--force-webrtc-ip-handling-policy=disable_non_proxied_udp"));
+      assert!(a.contains("--autoplay-policy=no-user-gesture-required"));
     }
     assert!(browser_args(Some(9400)).ends_with("--remote-debugging-port=9400"));
     assert!(!browser_args(Some(9400)).contains("allow-origins"));
@@ -405,6 +424,14 @@ mod tests {
     }
     assert_eq!(ok("host.openPath", json!({"path": dir})), Ok(HostRequest::OpenPath(dir.clone())));
     assert!(ok("host.openPath", json!({"path": "relativa"})).is_err());
+    // the Recycle Bin for a created folder: an existing local folder and a token of 32 hex characters
+    let token = "0123456789abcdef0123456789abcdef";
+    assert_eq!(ok("host.trashFolder", json!({"path": dir, "token": token})), Ok(HostRequest::TrashFolder { path: dir.clone(), token: token.into(), forever: false }));
+    assert!(ok("host.trashFolder", json!({"path": dir})).is_err(), "no token");
+    assert!(ok("host.trashFolder", json!({"path": dir, "token": "../.."})).is_err());
+    assert!(ok("host.trashFolder", json!({"path": "C:\\otra", "token": token})).is_err(), "not an existing folder");
+    assert_eq!(ok("host.trashFolder", json!({"path": dir, "token": token, "forever": true})), Ok(HostRequest::TrashFolder { path: dir.clone(), token: token.into(), forever: true }));
+    assert_eq!(ok("host.uninstallCheck", json!({})), Ok(HostRequest::UninstallCheck));
     assert!(ok("host.openPath", json!({"path": "C:\\otra\\archivo.exe"})).is_err());
     // Network and device paths are refused before anything looks at them.
     let anything = |_: &Path| true;

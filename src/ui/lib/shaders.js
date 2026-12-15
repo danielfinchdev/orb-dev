@@ -104,12 +104,13 @@ const FRAG = {
     gl_FragColor=vec4(vec3(.15,1.,.35)*g*(1.+.04*sin(T*60.)),1.);}`
 };
 
-export const SHADER_SKINS = Object.keys(FRAG);
 export const hasShader = (skin) => Object.hasOwn(FRAG, skin);
 
 const SCALE = 0.5; // half resolution: the backdrop is soft and the GPU cost drops to a quarter
 const FRAME_MS = 33; // 30 frames a second at most
+const NAP_MS = FRAME_MS - 4; // asleep between two frames: wakes just before the screen's refresh that draws the next one
 const STILL_AT = 12; // the second a still frame is drawn at (a pleasant moment of every shader)
+const POLL_MS = 40; // how often a shader being prepared is asked about
 const VERT = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
 
 // Starts the shader of `skin` on `canvas`. Returns { stop, redraw }; without WebGL it does nothing and still returns both.
@@ -122,41 +123,52 @@ export function startShader(canvas, skin) {
   if (!gl) return noop;
 
   let prog = null, buf = null, shaders = [], uR = null, uT = null, uD = null;
-  let raf = 0, last = 0, lost = false, alive = true, drawn = false;
-  const t0 = performance.now();
+  let pending = null, poll = 0; // the program the GPU is still preparing
+  let raf = 0, nap = 0, last = 0, time = STILL_AT * 1000, lost = false, alive = true, drawn = false;
   const reduce = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   const still = () => Boolean(reduce?.matches) || root.dataset.motion === 'minima';
+  const behind = () => root.classList.contains('window-idle'); // nobody is looking at it (lib/window-idle.js)
 
+  // Preparing a shader takes the GPU's driver up to a quarter of a second the first time, and asking for its result (COMPILE_STATUS,
+  // LINK_STATUS, a uniform) stops the page until it has finished. So it is only started here; ready() asks whether it is
+  // done, which does not wait, and the theme's plain colour stays on screen meanwhile.
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
   function build() {
     gl.getExtension('OES_standard_derivatives'); // vaporwave's grid lines use fwidth()
     const src = (skin === 'vaporwave' ? '#extension GL_OES_standard_derivatives : enable\n' : '') + FRAG[skin];
-    const compile = (type, text) => {
-      const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); shaders.push(s);
-      return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
-    };
-    const vs = compile(gl.VERTEX_SHADER, VERT), fs = compile(gl.FRAGMENT_SHADER, src);
-    if (!vs || !fs) return false;
-    prog = gl.createProgram(); gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+    pending = gl.createProgram();
+    for (const [type, text] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, src]]) {
+      const sh = gl.createShader(type); gl.shaderSource(sh, text); gl.compileShader(sh); gl.attachShader(pending, sh); shaders.push(sh);
+    }
+    gl.linkProgram(pending);
+    ready();
+  }
+  function ready() {
+    poll = 0;
+    if (!alive || lost || !pending) return;
+    if (parallel && !gl.getProgramParameter(pending, parallel.COMPLETION_STATUS_KHR)) { poll = setTimeout(ready, POLL_MS); return; }
+    if (!gl.getProgramParameter(pending, gl.LINK_STATUS)) return; // a shader that does not compile leaves the theme's colour
+    prog = pending; pending = null;
     gl.useProgram(prog);
     buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); // one triangle covers the screen
     const loc = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     uR = gl.getUniformLocation(prog, 'R'); uT = gl.getUniformLocation(prog, 'T'); uD = gl.getUniformLocation(prog, 'D');
-    return true;
+    update();
   }
+  function forget() { clearTimeout(poll); poll = 0; prog = pending = buf = null; shaders = []; }
   function release() {
-    if (!gl || gl.isContextLost()) { prog = buf = null; shaders = []; return; }
-    if (prog) gl.deleteProgram(prog);
+    if (!gl || gl.isContextLost()) { forget(); return; }
+    for (const p of [prog, pending]) if (p) gl.deleteProgram(p);
     if (buf) gl.deleteBuffer(buf);
     for (const s of shaders) gl.deleteShader(s);
-    prog = buf = null; shaders = [];
+    forget();
   }
 
-  function draw(now) {
+  function draw() {
     if (lost || !prog || canvas.width < 2) return;
     gl.uniform2f(uR, canvas.width, canvas.height);
-    gl.uniform1f(uT, still() ? STILL_AT : (now - t0) / 1000);
+    gl.uniform1f(uT, still() ? STILL_AT : time / 1000);
     gl.uniform1f(uD, root.classList.contains('dark') || skin === 'retro' ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     drawn = true;
@@ -165,17 +177,20 @@ export function startShader(canvas, skin) {
     raf = 0;
     // no frame requested: the loop is really off. A canvas taken out of the page has nothing to show either.
     if (!alive || lost || document.hidden || still() || !canvas.isConnected) return;
-    raf = requestAnimationFrame(frame);
-    if (now - last < FRAME_MS) return;
+    time += Math.min(now - last, 2 * FRAME_MS); // the scene goes on from where it was paused instead of jumping
     last = now;
-    draw(now);
+    draw();
+    // Asking for every refresh and skipping most made the page restyle 144 times a second on a 144 Hz screen.
+    nap = setTimeout(() => { nap = 0; raf = requestAnimationFrame(frame); }, NAP_MS);
   }
-  // One place decides what runs: a loop while moving and visible, a single frame when still, nothing when hidden or lost.
+  function rest() { if (raf) cancelAnimationFrame(raf); clearTimeout(nap); raf = nap = 0; }
+  // One place decides what runs: a loop while moving and in use, a single frame when still or when nobody is
+  // looking (its picture stays on screen), nothing when hidden or lost.
   function update() {
-    if (!alive || lost) return;
-    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    if (!alive || lost || !prog) return;
+    rest();
     if (document.hidden) return;
-    if (still()) { draw(performance.now()); return; }
+    if (still() || behind()) { draw(); return; }
     raf = requestAnimationFrame(frame);
   }
   // The size comes from the observer, never from layout reads in the frame; resizing clears the buffer, so draw at once.
@@ -185,20 +200,19 @@ export function startShader(canvas, skin) {
     canvas.width = cw; canvas.height = ch;
     if (!lost) gl.viewport(0, 0, cw, ch);
     drawn = false;
-    if (!document.hidden) draw(performance.now());
+    if (!document.hidden) draw();
   }
 
-  const onLost = (e) => { e.preventDefault(); lost = true; if (raf) { cancelAnimationFrame(raf); raf = 0; } prog = buf = null; shaders = []; };
+  const onLost = (e) => { e.preventDefault(); lost = true; rest(); forget(); };
   const onRestored = () => {
     lost = false; drawn = false;
-    if (!build()) return; // the theme's colour stays
     gl.viewport(0, 0, canvas.width, canvas.height);
-    update();
+    build();
   };
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver((es) => { const r = es[0].contentRect; size(r.width, r.height); }) : null;
   const onResize = () => size(canvas.clientWidth, canvas.clientHeight);
-  // dark mode and the «animations off» setting live on <html>; changing either only needs a new frame
-  const look = () => `${root.classList.contains('dark')}|${root.dataset.motion}`;
+  // dark mode, the «animations off» setting and nobody looking live on <html>
+  const look = () => `${root.classList.contains('dark')}|${root.dataset.motion}|${behind()}`;
   let seen = look();
   const mo = new MutationObserver(() => { const now = look(); if (now !== seen) { seen = now; update(); } });
   const onPlay = () => update();
@@ -209,15 +223,13 @@ export function startShader(canvas, skin) {
   reduce?.addEventListener?.('change', onPlay);
   mo.observe(root, { attributes: true, attributeFilter: ['class', 'data-motion'] });
   if (ro) ro.observe(canvas); else { window.addEventListener('resize', onResize); onResize(); }
-  if (!build()) { /* a shader that does not compile leaves the theme's colour */ }
-  update();
+  build();
 
   return {
     stop() {
       if (!alive) return;
       alive = false;
-      if (raf) cancelAnimationFrame(raf);
-      raf = 0;
+      rest();
       ro?.disconnect(); mo.disconnect();
       window.removeEventListener('resize', onResize);
       document.removeEventListener('visibilitychange', onPlay);

@@ -9,7 +9,7 @@ import { checkDevTools, devToolsBrief, needsDevTools } from '../../platform/dev-
 import { git } from '../../platform/git.mjs';
 import { prepareWorkdir } from '../../domain/tasks/checkpoints.mjs';
 import { taskBudgetUsd } from '../../domain/usage/budget.mjs';
-import { account as findAccount } from '../../domain/usage/accounts.mjs';
+import { account as findAccount, fixedAccountOf } from '../../domain/usage/accounts.mjs';
 import { oneLine, MAX_DEP_RESULT } from '../../shared/text.mjs';
 import { redactSecrets } from '../../shared/secrets-scan.mjs';
 import { browserOn } from '../sessions.mjs';
@@ -17,7 +17,7 @@ import { adapter } from '../../agents/index.mjs';
 import { liveSkills } from '../api/extensions.mjs';
 import { skillsBrief } from '../../domain/extensions/extensions.mjs';
 import { autonomyOf, permissionOfAutonomy } from '../../domain/security/guard.mjs';
-import { askedByUser } from '../../domain/security/approval.mjs';
+import { askedByUser, approvalGrantsPublish } from '../../domain/security/approval.mjs';
 import { groupNote, contractNote, label, mainStatus } from './common.mjs';
 import { ruleSet } from '../../domain/rules/rules.mjs';
 
@@ -73,11 +73,19 @@ ${deps ? `\n## Hecho antes (ya está en ${folder ? 'la carpeta' : 'tu copia'})\n
   }
 
   launch(task, agent, accountId = agent, { isolate = false, inCopyOf = null } = {}) {
-    const acc = findAccount(accountId);
     const { board } = this;
+    // the chat's fixed account is the one its task runs on, even if the open choice (agent: any) was settled on another one
+    const fixed = fixedAccountOf(board, task.conversation_id);
+    if (fixed && fixed.agent === agent) accountId = fixed.id;
+    const acc = findAccount(accountId);
     const fresh = board.task(task.id);
     // nor one of a project being deleted (its pending tasks were cancelled; this is the last guard).
     if (!fresh || fresh.status !== 'queued' || this.running.has(task.id) || !board.approvalOk(fresh) || board.isDeleting(fresh.project)) return;
+    // The approval was just verified on `fresh`: the push grant is decided here, because the automatic model choice below rewrites
+    // model and reasoning (which the signature covers) and the same check would then fail on the rewritten row.
+    const grantKey = (t) => JSON.stringify([t.title, t.description, t.agent, t.project_path ?? null, [...(t.sensitivity ?? [])].sort(), Boolean(t.publish_tagged), t.autonomy ?? null, t.user_asked ?? [], t.mode ?? null, Boolean(t.readonly)]);
+    const grantedAt = grantKey(fresh);
+    const publishGranted = approvalGrantsPublish(fresh, true);
     // «Orb elige el modelo»: a task without a model gets, on the agent and account it runs on, the most efficient
     // model (and, when the assistant said how hard it is, reasoning) for it (catalog.chooseModel); kept on the task, so a
     // retry or a follow-up uses the same one, and explained in its history.
@@ -142,7 +150,7 @@ ${deps ? `\n## Hecho antes (ya está en ${folder ? 'la carpeta' : 'tu copia'})\n
     // or the user's own follow-up message.
     const autonomy = autonomyOf(task);
     const permission = task.readonly ? 'probar' : permissionOfAutonomy(autonomy);
-    const asked = autonomy === 'auto' && !task.readonly ? [...new Set([...(task.user_asked ?? []), ...(task.sensitivity.includes('publish') && task.sensitivity.length && board.approvalOk(task) ? ['publish'] : []),
+    const asked = autonomy === 'auto' && !task.readonly ? [...new Set([...(task.user_asked ?? []), ...((publishGranted && grantKey(task) === grantedAt && approvalGrantsPublish(task, true)) ? ['publish'] : []),
       ...(followup && !followup.implicit ? askedByUser(followup.text) : [])])] : [];
     if (!session || session.agent !== agent || (session.account ?? session.agent) !== accountId) {
       session = this.sessions.create({ kind: 'task', agent, account: accountId, model: task.model, reasoning: task.reasoning, permission, project: project.name, cwd: workspace.cwd, title: `#${task.id} ${task.title}`, taskId: task.id });
@@ -167,7 +175,7 @@ ${deps ? `\n## Hecho antes (ya está en ${folder ? 'la carpeta' : 'tu copia'})\n
       // with no process behind it. The conversation still winding down from a stop goes back to the queue (next tick).
       const now = board.task(task.id);
       if (now?.status === 'running' && !this.running.has(task.id)) {
-        if (this.sessions.isRunning(session.id)) board.patch(task.id, { status: 'queued', pid: null, assigned_to: task.agent === 'any' ? null : agent }, 'orb', 'task.requeued');
+        if (this.sessions.isRunning(session.id)) { board.patch(task.id, { status: 'queued', pid: null, assigned_to: task.agent === 'any' ? null : agent }, 'orb', 'task.requeued'); board.restartManual(task.id); }
         else board.patch(task.id, { status: 'blocked', result: tr('sys.scheduler.launchFailed', { name: label(agent), error: error.message }), pid: null }, 'orb', 'task.blocked');
       } else if (now?.status === 'queued') board.patch(task.id, { status: 'blocked', result: tr('sys.scheduler.launchFailed', { name: label(agent), error: error.message }), pid: null }, 'orb', 'task.blocked');
       return;

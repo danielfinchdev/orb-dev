@@ -51,7 +51,7 @@
   --tip-radius: var(--r-big); --tip-shadow: 0 14px 34px -12px color-mix(in oklch, var(--primary) 38%, transparent), 0 3px 10px -4px color-mix(in oklch, var(--primary) 22%, transparent);
 }
 .dark { --tip-shadow: 0 14px 34px -10px rgb(0 0 0 / 0.6), 0 0 0 1px color-mix(in oklch, var(--primary) 12%, transparent); }
-.orb-tip { background: var(--tip-bg); color: var(--tip-title); border: 1px solid var(--tip-border); border-radius: var(--tip-radius); padding: 10px 14px 11px; box-shadow: var(--tip-shadow); transform-origin: var(--radix-tooltip-content-transform-origin); animation: orb-tip-in 0.16s cubic-bezier(0.2, 0.8, 0.3, 1.1); }
+.orb-tip { background: var(--tip-bg); color: var(--tip-title); border: 1px solid var(--tip-border); border-radius: var(--tip-radius); padding: 10px 14px 11px; box-shadow: var(--tip-shadow); transform-origin: var(--radix-tooltip-content-transform-origin); animation: orb-tip-in 160ms var(--ease-out); }
 /* a help bubble lets clicks through, its positioning box too (it covered the project picker next to the brain's). */
 [data-radix-popper-content-wrapper]:has(> [data-testid="bubble-tip"]) { pointer-events: none; }
 .orb-tip-title { color: var(--tip-title); }
@@ -61,6 +61,11 @@
 .orb-tip-tail::before { content: ""; position: absolute; left: 50%; top: 0; box-sizing: border-box; width: 11px; height: 11px; background: var(--tip-bg); border: 1px solid var(--tip-border); transform: translate(-50%, -50%) rotate(45deg); }
 @keyframes orb-tip-in { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: scale(1); } }
 html[data-motion="minima"] .orb-tip { animation: none; }
+/* Radix reports a tooltip opened inside the provider's skip delay as instant-open: it must not replay the pop. */
+.orb-tip[data-state="instant-open"] { animation: none; }
+/* Nor on its way out: going from no animation back to orb-tip-in made Radix take it for an exit animation, so the old
+   bubble stayed (and popped again) under the next one while the pointer moved along a row of buttons. */
+.orb-tip[data-state="closed"] { animation: none; }
 @media (prefers-reduced-motion: reduce) { .orb-tip { animation: none; } }
 
 /* Progress of a task that does not report its percentage: a sliding bar (a third of the track wide). It
@@ -86,6 +91,8 @@ html[data-capturing] :is([data-slot="dialog-overlay"], [data-testid="settings-di
 .lazy-lines { --spacing: calc(0.25rem * var(--app-density)); }
 .lazy-lines > :nth-last-child(n+13) { content-visibility: auto; contain-intrinsic-size: auto 120px; overflow-clip-margin: 16px; }
 .lazy-row { content-visibility: auto; contain-intrinsic-size: auto 56px; overflow-clip-margin: 8px; }
+/* A phone row is the 46 px avatar row (66 px), so the groups do not resize as rows are drawn the first time. */
+@media (max-width: 767px) { .lazy-row { contain-intrinsic-size: auto 66px; } }
 /* A screen whose file is still on its way (main.jsx › Loading): the spinner only after a moment, never a flash. */
 .screen-loading { animation: screen-loading-in var(--dur-base) ease .4s both; }
 @keyframes screen-loading-in { from { opacity: 0; } to { opacity: 1; } }
@@ -228,18 +235,25 @@ html[data-skin="retro"] .wordmark-dot { border-radius: 0; }
 
 /* The header of every view (components/page.jsx › AppBar): clock · title and a useful line · actions, 56 px. The window's
    own buttons sit in its last 120 px (the tab strip takes that job when it is on screen). */
-.bar { position: relative; height: 56px; flex: none; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(150px, 1fr); align-items: center; gap: 8px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--border); container: bar / inline-size; }
-html.has-win-controls .bar { padding-right: 120px; }
-html.has-win-controls:has(.tabs-strip) .bar { padding-right: 10px; }
+.bar { --bar-pl: 14px; --bar-pr: 10px; position: relative; height: 56px; flex: none; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(150px, 1fr); align-items: center; gap: 8px; padding: 0 var(--bar-pr) 0 var(--bar-pl); border-bottom: 1px solid var(--border); container: bar / inline-size; }
+html.has-win-controls .bar { --bar-pr: 120px; }
+html.has-win-controls:has(.tabs-strip) .bar { --bar-pr: 10px; }
 .bar-left { justify-self: start; display: flex; align-items: center; gap: 4px; min-width: 0; }
 .bar-center { display: flex; flex-direction: column; align-items: center; min-width: 0; max-width: 100%; }
 .bar-center .name { margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: var(--r-ctl); font-family: var(--font-title); font-weight: 600; font-size: 15px; line-height: 1.3; letter-spacing: normal; }
-button.name:hover { background: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  button.name:hover { background: var(--accent); }
+}
 .bar .sub { max-width: 100%; overflow: hidden; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 12px; color: var(--muted-foreground); }
+/* The room the window's buttons take on the right is not the title's: shifting it by half the difference of the paddings keeps the title in the middle of the panel, not of what is left of it. */
+@container bar (min-width: 700px) { .bar-center { transform: translateX(calc((var(--bar-pr) - var(--bar-pl)) / 2)); } }
 .bar-right { justify-self: end; display: flex; align-items: center; gap: 4px; }
 /* the clock: time in the theme's title type and the date under it; a button, the calendar opens on click. */
 .bar-clock { display: flex; flex-direction: column; align-items: flex-start; margin-left: -6px; padding: 3px 6px; border-radius: var(--r-ctl); line-height: 1.15; text-align: left; cursor: pointer; transition: background-color 0.15s; }
-.bar-clock:hover, .bar-clock[aria-expanded="true"] { background: var(--accent); }
+.bar-clock[aria-expanded="true"] { background: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .bar-clock:hover { background: var(--accent); }
+}
 .bar-clock:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .bar-clock-time { font-family: var(--font-title); font-weight: 600; font-size: 18px; letter-spacing: 0.01em; font-variant-numeric: tabular-nums; color: var(--foreground); }
 .bar-clock-date { font-family: var(--font-sans); font-size: 12px; font-weight: 400; color: var(--muted-foreground); white-space: nowrap; }
@@ -258,7 +272,9 @@ html .bar-clock, html .bar-clock * { -webkit-text-stroke: 0 !important; text-tra
 .bar-title { display: flex; flex-direction: column; align-items: center; min-width: 0; max-width: 100%; text-align: center; }
 .bar-title-main { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border: 0; background: none; color: var(--foreground); font-family: var(--font-title); font-size: 15px; font-weight: 600; line-height: 1.3; }
 button.bar-title-main { cursor: pointer; border-radius: var(--r-ctl); }
-button.bar-title-main:hover { background: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  button.bar-title-main:hover { background: var(--accent); }
+}
 button.bar-title-main:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .bar-title-sub { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; color: var(--muted-foreground); font-size: 12px; }
 .bar-title-agent { display: inline-flex; align-items: center; gap: 4px; flex: none; }
@@ -281,10 +297,12 @@ html.glass .orb-avatar-badge { background: var(--glass-solid); box-shadow: 0 0 0
 .side-search-box { background: color-mix(in oklch, var(--card) 70%, transparent); transition: border-color 0.15s, box-shadow 0.15s; }
 .side-search-box:focus-within { border-color: color-mix(in oklch, var(--ring) 70%, var(--border)); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 18%, transparent); }
 html[data-skin="retro"] .side-search-box, html[data-skin="retro"] .side-search button { border-radius: 0; border-width: 2px; border-style: dashed; }
-.orb-card { padding: 12px 14px 12px; }
 /* the foot of the sidebar: only icons (the mock-up's .fi), each with its bubble; the version sits at the right end. */
-.side-foot-icon { position: relative; display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: var(--r-ctl); color: var(--muted-foreground); cursor: pointer; transition: background-color 0.15s, color 0.15s; }
-.side-foot-icon:hover, .side-foot-icon:focus-visible, .side-foot-icon[aria-current="page"] { color: var(--foreground); background: var(--accent); }
+.side-foot-icon { position: relative; display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: var(--r-ctl); color: var(--muted-foreground); cursor: pointer; transition: background-color 0.15s, color 0.15s, transform 100ms var(--ease-out); }
+.side-foot-icon:focus-visible, .side-foot-icon[aria-current="page"] { color: var(--foreground); background: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .side-foot-icon:hover { color: var(--foreground); background: var(--accent); }
+}
 .side-foot-icon:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .side-foot-icon.is-active { color: var(--primary-text); }
 .side-foot-version { padding: 0 4px 0 6px; color: var(--muted-foreground); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -295,7 +313,9 @@ html[data-skin="retro"] .side-foot-version { font-family: var(--font-sans); font
 .notice-center { width: min(22rem, calc(100vw - 24px)); padding: 10px 10px 8px; }
 .notice-row { display: flex; gap: 10px; width: 100%; padding: 7px 8px; border-radius: 10px; text-align: left; color: var(--tip-title); }
 button.notice-row { cursor: pointer; transition: background-color 0.15s; }
-button.notice-row:hover { background: color-mix(in oklch, var(--primary) 9%, transparent); }
+@media (hover: hover) and (pointer: fine) {
+  button.notice-row:hover { background: color-mix(in oklch, var(--primary) 9%, transparent); }
+}
 button.notice-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .notice-time { font-variant-numeric: tabular-nums; }
 html[data-skin="retro"] .notice-row { border-radius: 0; }
@@ -325,7 +345,9 @@ html[data-skin="retro"] .notice-dot { border-radius: 0; }
 .wb-pc .excalidraw .layer-ui__wrapper__footer-left { --lg-button-size: var(--ctl-sm); --lg-icon-size: 16px; left: 14px; bottom: 14px; }
 .wb-pc .excalidraw .zoom-actions, .wb-pc .excalidraw .undo-redo-buttons { padding: 4px; gap: 2px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--background); box-shadow: none; }
 .wb-pc .excalidraw .zoom-actions button, .wb-pc .excalidraw .undo-redo-buttons button { height: var(--ctl-sm); min-width: var(--ctl-sm); border-radius: var(--r-ctl) !important; border: 0 !important; background: transparent !important; color: var(--foreground); box-shadow: none; }
-.wb-pc .excalidraw .zoom-actions button:hover:not(:disabled), .wb-pc .excalidraw .undo-redo-buttons button:hover:not(:disabled) { background: var(--accent) !important; }
+@media (hover: hover) and (pointer: fine) {
+  .wb-pc .excalidraw .zoom-actions button:hover:not(:disabled), .wb-pc .excalidraw .undo-redo-buttons button:hover:not(:disabled) { background: var(--accent) !important; }
+}
 .wb-pc .excalidraw .zoom-actions button:disabled, .wb-pc .excalidraw .undo-redo-buttons button:disabled { opacity: 0.45; }
 .wb-pc .excalidraw .reset-zoom-button { font-size: 12px; color: var(--muted-foreground); width: 72px !important; }
 /* One pill, as the mock-up draws it: the section that holds both islands carries the frame and the islands lose theirs; a 1 px
@@ -351,16 +373,16 @@ html[data-skin="retro"] .notice-dot { border-radius: 0; }
 .orb.still { cursor: default; }
 /* the time of each message, bottom right, as in a messaging app. */
 .msg-time { float: right; margin: 0.35rem 0 -0.25rem 0.75rem; font-size: 0.68rem; line-height: 1.4; font-variant-numeric: tabular-nums; opacity: 0.6; white-space: nowrap; }
-/* in an agent's conversation the time shows while the pointer is over the message (always on touch screens). */
+/* in the message's header (message-box.jsx shows it on hover there) */
 .msg-time-inline { float: none; margin: 0; }
-.msg-time-hover { opacity: 0; transition: opacity 0.15s ease; }
-.msg-hover:hover .msg-time-hover, .msg-hover:focus-within .msg-time-hover { opacity: 0.6; }
-@media (hover: none) { .msg-time-hover { opacity: 0.6; } }
 
 /* the sidebar's edge, dragged to make it wider or narrower. */
 .sidebar-resize { position: absolute; top: 0; right: -3px; bottom: 0; width: 6px; cursor: col-resize; z-index: 5; -webkit-app-region: no-drag; app-region: no-drag; }
 .sidebar-resize::after { content: ""; position: absolute; inset: 0 2px; border-radius: 2px; background: var(--primary); opacity: 0; transition: opacity 0.15s; }
-.sidebar-resize:hover::after, .sidebar-resize[data-dragging]::after { opacity: 0.45; }
+.sidebar-resize[data-dragging]::after { opacity: 0.45; }
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-resize:hover::after { opacity: 0.45; }
+}
 /* The preview card of the transcript's rail (trail.jsx) is a frosted pane like the menus on the glass skin. */
 html[data-skin="cristal"] [data-slot="trail-card"] { background-color: var(--g-fill-strong); background-image: linear-gradient(170deg, oklch(1 0 0 / 0.86), oklch(1 0 0 / 0.68)); backdrop-filter: blur(28px) saturate(1.8); border-color: var(--g-line); }
 html[data-skin="retro"] [data-slot="trail-card"] { box-shadow: none; border-color: var(--input); }
@@ -368,17 +390,21 @@ html[data-skin="retro"] [data-slot="trail-card"] { box-shadow: none; border-colo
 /* the chat's right panel (components/chat-panel.jsx): it slides in and fades with transform and opacity only; its edge is
    dragged between 320 and 640 px. The window's buttons live in its tab strip while it is open (the chat's bar gives
    their room back). */
-.chat-panel[data-state="open"] { animation: chat-panel-in 0.22s ease-out; }
-.chat-panel[data-state="closed"] { animation: chat-panel-out 0.16s ease-in forwards; pointer-events: none; }
+.chat-panel[data-state="open"] { animation: chat-panel-in 200ms var(--ease-out); }
+.chat-panel[data-state="closed"] { animation: chat-panel-out 160ms var(--ease-out) forwards; pointer-events: none; }
 @keyframes chat-panel-in { from { opacity: 0; transform: translateX(24px); } }
 @keyframes chat-panel-out { to { opacity: 0; transform: translateX(24px); } }
 @media (prefers-reduced-motion: reduce) { .chat-panel[data-state] { animation: none; } }
+html[data-motion="minima"] .chat-panel[data-state] { animation: none; }
 .chat-panel-resize { position: absolute; top: 0; bottom: 0; left: -3px; width: 6px; cursor: col-resize; z-index: 5; outline: none; -webkit-app-region: no-drag; app-region: no-drag; }
 .chat-panel-resize::after { content: ""; position: absolute; inset: 0 2px; border-radius: 2px; background: var(--primary); opacity: 0; transition: opacity 0.15s; }
-.chat-panel-resize:hover::after, .chat-panel-resize:focus-visible::after, .chat-panel-resize[data-dragging]::after { opacity: 0.45; }
+.chat-panel-resize:focus-visible::after, .chat-panel-resize[data-dragging]::after { opacity: 0.45; }
+@media (hover: hover) and (pointer: fine) {
+  .chat-panel-resize:hover::after { opacity: 0.45; }
+}
 html.has-win-controls .chat-panel-tabs { padding-right: 118px; }
 html.has-win-controls:has(.tabs-strip) .chat-panel-tabs { padding-right: 10px; }
-html.has-win-controls:has(.chat-panel) .bar { padding-right: 10px; }
+html.has-win-controls:has(.chat-panel) .bar { --bar-pr: 10px; }
 
 /* the window has no Windows title bar nor Windows buttons: minimise, maximise and close are the app's own
    (components/window-controls.jsx), 32 px like every icon button, inside the 56 px header (or the tab strip, which takes
@@ -394,12 +420,16 @@ html.has-win-controls { --wco-inset: 7.5rem; }
 .win-controls.in-bar { position: absolute; z-index: 5; }
 /* the lock card (views/master.jsx) draws a veil at z 46 over the whole window: the buttons stay clickable (the veil lets the pointer through) but go under it, as in the mock-up */
 html:has([data-testid="master-locked"]) .win-controls { z-index: 45; }
-.win-control { display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: var(--r-ctl); color: var(--muted-foreground); cursor: pointer; transition: background-color 0.15s, color 0.15s, transform 0.1s; }
+.win-control { display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: var(--r-ctl); color: var(--muted-foreground); cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease, transform 100ms var(--ease-out); }
 .win-control svg { width: 16px; height: 16px; stroke-width: 1.75; }
-.win-control:hover { background-color: var(--accent); color: var(--foreground); }
+@media (hover: hover) and (pointer: fine) {
+  .win-control:hover { background-color: var(--accent); color: var(--foreground); }
+}
 .win-control:active { transform: scale(0.94); }
 .win-control:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.win-control.win-close:hover { background-color: var(--destructive); color: oklch(0.99 0 0); }
+@media (hover: hover) and (pointer: fine) {
+  .win-control.win-close:hover { background-color: var(--destructive); color: oklch(0.99 0 0); }
+}
 @media (prefers-reduced-motion: reduce) { .win-control { transition: none; } }
 html[data-motion="minima"] .win-control { transition: none; }
 .app-titlebar { -webkit-app-region: drag; app-region: drag; }
@@ -414,7 +444,7 @@ html[data-motion="minima"] .win-control { transition: none; }
    transform, and no region of its own: the head keeps taking the button's. */
 .side-brand .orb { transform-origin: 50% 90%; }
 @keyframes brand-hop { 0% { transform: translateY(0); } 35% { transform: translateY(-5px) rotate(4deg); } 70% { transform: translateY(0) rotate(-2deg); } 100% { transform: none; } }
-@media (prefers-reduced-motion: no-preference) { html:not([data-motion="minima"]) .side-brand:hover .orb { animation: brand-hop 0.6s ease-out; } }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) { html:not([data-motion="minima"]) .side-brand:hover .orb { animation: brand-hop 0.6s ease-out; } }
 .wco-pad { padding-inline-end: calc(var(--wco-inset) + 0.75rem) !important; }
 
 /* open chats (components/chat-tabs.jsx): one 56 px strip over the chat and its panel, so both headers keep their line.
@@ -423,7 +453,9 @@ html[data-motion="minima"] .win-control { transition: none; }
 html:not(.has-win-controls) .tabs-strip { padding-right: 10px; }
 .tabs-list { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .otab { height: var(--ctl); flex: 0 1 auto; min-width: 0; max-width: 220px; display: flex; align-items: center; border-radius: var(--r-ctl); color: var(--muted-foreground); font-size: 13px; transition: background-color 0.15s, color 0.15s; }
-.otab:hover { color: var(--foreground); background: color-mix(in oklab, var(--accent) 60%, transparent); }
+@media (hover: hover) and (pointer: fine) {
+  .otab:hover { color: var(--foreground); background: color-mix(in oklab, var(--accent) 60%, transparent); }
+}
 .otab[data-shown="true"] { color: var(--foreground); }
 .otab[data-on="true"] { background: var(--accent); color: var(--foreground); }
 .otab-main { min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 0 0 10px; border-radius: var(--r-ctl); cursor: pointer; }
@@ -431,8 +463,13 @@ html:not(.has-win-controls) .tabs-strip { padding-right: 10px; }
 .otab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .otab-spin { color: var(--muted-foreground); }
 .otab-x { margin-right: 4px; opacity: 0; }
-.otab:hover .otab-x, .otab:focus-within .otab-x, .otab[data-on="true"] .otab-x { opacity: 1; }
-.otab-x:hover { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
+.otab:focus-within .otab-x, .otab[data-on="true"] .otab-x { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .otab:hover .otab-x { opacity: 1; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .otab-x:hover { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
+}
 
 /* ---------- the guided tour (components/tour.jsx) ----------
    A ring around the control of each step, the rest of the window dimmed by the ring's own shadow (which takes no clicks:
@@ -475,19 +512,32 @@ html.dark[data-skin="orb"] aside.bg-sidebar { border-right-color: color-mix(in o
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 @layer base {
-  html { -webkit-tap-highlight-color: transparent; }
+  html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   html, body { overscroll-behavior: none; }
   :is(button, [role="button"], [role="tab"], a) { touch-action: manipulation; }
-  :is(button, [role="tab"]) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  :is(button, [role="button"], [role="tab"]) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   /* tw-animate-css enters and leaves with plain «ease»: a stronger ease-out unless a component asks for another. */
   .animate-in, .animate-out { --tw-ease: var(--ease-out); }
 }
 /* On a phone, a field under 16 px makes the page zoom in when it gets the focus (and it stays zoomed). */
 @media (pointer: coarse) {
   :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select) { font-size: max(16px, 1em); }
+  /* Raw buttons have no pressed state of their own; with the tap highlight off a tap would give no feedback at all. */
+  :is(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):not(:disabled, [aria-disabled="true"], [data-slot="button"], .press, .mobile-tab):active { opacity: 0.7; transition: opacity 60ms linear; }
+  /* Scrolling to the end of a dialog, drawer or menu must not drag the page behind it. Small nested scrollers keep chaining. */
+  :is([data-slot="dialog-content"], [data-slot="dialog-body"], [data-slot="drawer-content"], [data-slot="select-content"], [data-slot="menu-content"]) { overscroll-behavior-y: contain; }
+  /* The conversation takes the whole screen (no tab bar), so the composer clears the home indicator itself (14px = pb-3.5). */
+  .mobile-shell .composer-dock { padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+  /* The 32px icon buttons of the phone top bar get a 44px hit area without changing how they look. */
+  .mobile-shell .topbar [data-slot="button"][class*="size-(--ctl)"]:not(.absolute, .fixed, .sticky, .relative) { position: relative; }
+  .mobile-shell .topbar [data-slot="button"][class*="size-(--ctl)"]::after { content: ""; position: absolute; inset: -6px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-motion="minima"]) :is([data-slot="button"], .press):not(:disabled):active { transform: scale(0.97); }
+  /* Small controls press like a Button; wide rows (nav, lists) deliberately do not scale. */
+  html:not([data-motion="minima"]) :is([data-slot="tabs-trigger"], [data-slot="segmented"] > button, [data-slot="select-trigger"], .side-foot-icon):not(:disabled):active { transform: scale(0.96); }
+  /* Unlayered, so it beats the layered transition utilities: the colour properties are repeated to keep their hover fade. */
+  .press { transition-property: transform, color, background-color, border-color, opacity, box-shadow; transition-duration: 160ms; transition-timing-function: var(--ease-out); }
   .mobile-tab-icon { transition: background-color 150ms ease, color 150ms ease, transform var(--dur-fast) var(--ease-out); }
   html:not([data-motion="minima"]) .mobile-tab:active .mobile-tab-icon { transform: scale(0.94); }
 }
@@ -534,7 +584,7 @@ html[data-motion="minima"] .context-slot-item { animation-name: slot-fade; }
 @keyframes type-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-motion="minima"]) .prose-chat.typing > :last-child,
-  html:not([data-motion="minima"]) .prose-chat.typing > :is(ul, ol):last-child > li:last-child { animation: type-in 240ms ease-out; }
+  html:not([data-motion="minima"]) .prose-chat.typing > :is(ul, ol):last-child > li:last-child { animation: type-in 200ms var(--ease-out); }
 }
 
 /* the chat never scrolls sideways: a long line wraps and wide code scrolls inside its own block */
@@ -599,3 +649,56 @@ html[data-motion="minima"] .context-slot-item { animation-name: slot-fade; }
 
 /* Edge/WebView2 draw their own eye and clear button inside inputs; the app has its own «Mostrar» and clear controls. */
 input::-ms-reveal, input::-ms-clear { display: none; }
+
+/* The chosen row of every pick-one menu (selects, radio menus, the autonomy list) carries a soft fill of the theme accent plus its check, never a circle.
+   The fill is a tint of --primary-text so it follows each palette in light and dark; the hover/keyboard highlight stays the neutral --accent fill,
+   so «chosen» (tinted) and «highlighted» (grey) differ, and chosen+highlighted gets a stronger tint and a thin accent edge. Doubled class beats focus:bg-accent. */
+.pick.pick:is([data-state="checked"], [data-picked="true"]) { background-color: color-mix(in oklab, var(--primary-text) 14%, transparent); }
+.pick.pick:is([data-state="checked"], [data-picked="true"]):is([data-highlighted], :focus-visible) { background-color: color-mix(in oklab, var(--primary-text) 24%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary-text) 40%, transparent); }
+@media (hover: hover) and (pointer: fine) {
+  .pick.pick:is([data-state="checked"], [data-picked="true"]):hover { background-color: color-mix(in oklab, var(--primary-text) 24%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary-text) 40%, transparent); }
+}
+
+/* The mark of an account (AccountTag): a tint of one of six hues, in light and dark, readable on any surface. */
+.acct-tag { --h: 40; display: inline-flex; flex: none; align-items: center; justify-content: center; border-radius: 0.375rem; padding: 0 0.3rem; min-width: 1.5rem; height: 1.125rem; font-size: 0.6875rem; line-height: 1; font-weight: 600; letter-spacing: 0.02em; background: oklch(0.94 0.045 var(--h)); color: oklch(0.42 0.13 var(--h)); }
+.dark .acct-tag { background: oklch(0.34 0.06 var(--h)); color: oklch(0.88 0.08 var(--h)); }
+.acct-tag[data-color="orange"] { --h: 50; }
+.acct-tag[data-color="blue"] { --h: 255; }
+.acct-tag[data-color="green"] { --h: 155; }
+.acct-tag[data-color="violet"] { --h: 295; }
+.acct-tag[data-color="rose"] { --h: 10; }
+.acct-tag[data-color="teal"] { --h: 205; }
+.acct-tag[data-dim="true"] { opacity: 0.55; }
+
+/* Looping decoration stops while the window is hidden or unfocused (class set in main.jsx). Spinners and progress
+   keep running: an unfocused window is often still in view beside the editor, and a frozen spinner reads as a hang. */
+html.window-idle .wordmark::after, html.window-idle .orb-ball > i { animation-play-state: paused; }
+
+/* Home (the empty chat) on a wide window: greeting, message box and suggestions are one group centred in the pane, a little
+   above the middle. The Composer is the same instance as in a conversation; only the box around it changes. */
+.home-group { flex: 1 1 0; min-height: 0; width: 100%; max-width: calc(var(--chat-max-width) + 2.5rem); margin-inline: auto; display: flex; flex-direction: column; justify-content: safe center; gap: 1rem; padding-bottom: 11vh; overflow-y: auto; }
+.home-group > .composer-dock { padding-bottom: 0; }
+.home-top { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding-inline: 1.25rem; padding-bottom: 0.5rem; text-align: center; }
+.home-bottom { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding-inline: 1.25rem; text-align: center; }
+.home-top [data-home-greeting] { width: fit-content; max-width: 100%; }
+.home-head { display: inline-flex; align-items: center; justify-content: center; }
+.home-head .orb { cursor: default; }
+/* The painted ball of the home (components/orb-ball.jsx): a base of colour, two layers of strokes that orbit at different
+   speeds, and the bristles of the project dots on top, under a light that never moves. Sized in % of --d, its diameter.
+   Behind it, a glow of the same colours that only shows while a voice speaks; the component moves both to the voice,
+   frame by frame, so neither has a transition of its own. */
+.orb-ball-stage { --d: 60px; position: relative; display: block; flex: none; width: var(--d); height: var(--d); }
+.orb-ball-halo { position: absolute; inset: -4%; border-radius: 50%; pointer-events: none; opacity: 0; filter: blur(calc(var(--d) * 0.16)); background: conic-gradient(from 200deg, hsl(212 88% 60%), hsl(268 80% 64%), hsl(335 86% 66%), hsl(24 94% 62%), hsl(48 100% 62%), hsl(172 78% 50%), hsl(212 88% 60%)); will-change: opacity, scale; }
+.orb-ball { --orb-ball-bristles: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='.011 .075' numOctaves='2' seed='7'/><feColorMatrix values='1.5 1.5 1.5 0 -1.75 1.5 1.5 1.5 0 -1.75 1.5 1.5 1.5 0 -1.75 0 0 0 0 1'/></filter><rect x='-25' y='-25' width='150' height='150' filter='url(%23b)'/></svg>"); position: absolute; inset: 0; display: block; border-radius: 50%; overflow: hidden; isolation: isolate; contain: paint; box-shadow: 0 calc(var(--d) * 0.04) calc(var(--d) * 0.12) hsl(0 0% 0% / 0.16); will-change: scale; }
+.orb-ball > i { position: absolute; display: block; will-change: transform; }
+.orb-ball::after { content: ""; position: absolute; inset: 0; z-index: 5; border-radius: 50%; pointer-events: none; background: radial-gradient(circle at 32% 26%, hsl(0 0% 100% / 0.3), hsl(0 0% 100% / 0) 58%), radial-gradient(circle at 50% 50%, hsl(0 0% 0% / 0) 62%, hsl(0 0% 0% / 0.2) 100%); }
+.orb-ball-base { inset: 0; background: linear-gradient(160deg, hsl(212 88% 56%), hsl(268 80% 60%) 40%, hsl(335 86% 62%) 75%, hsl(24 94% 58%)); }
+/* The strokes are off-centre ellipses on a bigger square: turning the square makes them orbit. */
+.orb-ball-wash1 { inset: -30%; background: radial-gradient(ellipse 34% 16% at 62% 30%, hsl(48 100% 60% / 0.95), hsl(48 100% 60% / 0)), radial-gradient(ellipse 30% 15% at 28% 66%, hsl(172 78% 46% / 0.9), hsl(172 78% 46% / 0)), radial-gradient(ellipse 22% 12% at 72% 74%, hsl(340 90% 66% / 0.85), hsl(340 90% 66% / 0)); transform: rotate(25deg); animation: orb-ball-turn 37s linear infinite; }
+.orb-ball-wash2 { inset: -30%; opacity: 0.7; mix-blend-mode: hard-light; background: radial-gradient(ellipse 36% 13% at 36% 36%, hsl(200 95% 62%), hsl(200 95% 62% / 0)), radial-gradient(ellipse 28% 13% at 66% 62%, hsl(28 100% 62%), hsl(28 100% 62% / 0)), radial-gradient(ellipse 20% 10% at 50% 82%, hsl(290 85% 64%), hsl(290 85% 64% / 0)); transform: rotate(-50deg); animation: orb-ball-turn 53s linear infinite reverse, orb-ball-breathe 17s ease-in-out infinite alternate; }
+.orb-ball-bristles { inset: -25%; mix-blend-mode: soft-light; background: var(--orb-ball-bristles) center / 100% 100%; animation: orb-ball-turn 71s linear infinite; }
+@keyframes orb-ball-turn { from { rotate: 0deg; } to { rotate: 360deg; } }
+@keyframes orb-ball-breathe { from { scale: 0.9; } to { scale: 1.12; } }
+/* Still, and still good-looking, when the system or Orb asks for less motion. */
+html[data-motion="minima"] .orb-ball > i { animation: none; }
+@media (prefers-reduced-motion: reduce) { .orb-ball > i { animation: none; } }

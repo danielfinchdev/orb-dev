@@ -1,8 +1,7 @@
 // logs.*
 export default {
   'logs.general': 'General',
-  'logs.generalTitle': 'General log',
-  'logs.whole': 'View full log',
+  'logs.whole': 'View full journal',
   'logs.copy': 'Copy',
   'logs.copied': 'Copied',
   // Memories

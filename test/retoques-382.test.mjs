@@ -42,8 +42,8 @@ test('the chat bars keep only the bell and pause; the rest goes into ⋯', () =>
 
 test('bubbles stay inside the window and the composer folder is a chip like the others', () => {
   const overlay = read('components', 'ui', 'overlay.jsx');
-  // Both bubbles keep their tail off the rounded corners (it hides instead of looking cut against the window's edge).
-  assert.equal([...overlay.matchAll(/collisionPadding=\{12\} arrowPadding=\{TAIL_PAD\}/g)].length, 2);
+  // The bubble keeps its tail off the rounded corners (it hides instead of looking cut against the window's edge).
+  assert.equal([...overlay.matchAll(/collisionPadding=\{12\} arrowPadding=\{TAIL_PAD\}/g)].length, 1);
   assert.match(read('components', 'sidebar.jsx'), /side="top" align=\{n === 0 \? 'start' : 'center'\}/);
   // the folder left the box: it is the «Carpeta» row of the panel's Ficha
   assert.match(read('views', 'orb', 'info.jsx'), /data-testid="session-folder">\{s\.cwd\}/);
@@ -59,7 +59,6 @@ test('the cost line can be hidden in Apariencia and the message time shows on ho
   assert.match(session, /if \(it\.kind === 'usage'\) \{[\s\S]{0,120}if \(!usageLine\) return null;/);
   // both the user's and the agent's messages wear the message box, whose header carries the 24 h time
   assert.equal([...session.matchAll(/<MessageBox [^>]*at=\{it\.at\}/g)].length, 2);
-  assert.match(read('app.css'), /\.msg-hover:hover \.msg-time-hover/);
   for (const lang of ['es', 'en']) {
     const { default: dict } = await import(`../src/shared/locales/${lang}/settings.mjs`);
     assert.ok(dict['appearance.usageLine'] && dict['appearance.usageLineHint'], lang);

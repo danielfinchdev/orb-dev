@@ -26,7 +26,7 @@
 :is([data-slot="segmented"] button[aria-selected="true"], [data-slot="tabs-list"]:not([data-variant="line"]) [data-slot="tabs-trigger"][data-state="active"]) { box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
 
 /* ---- bubbles and popovers: the mock-up's .tip (8 × 12 padding, card radius, 260 px) and .pop radius */
-[data-slot="tip"]:not(.orb-card) { padding: 8px 12px; max-width: 260px; --tip-radius: var(--r-card); }
+[data-slot="tip"] { padding: 8px 12px; max-width: 260px; --tip-radius: var(--r-card); }
 [data-slot="popover"] { --tip-radius: var(--r-card); }
 
 /* ---- project dot (.pj) and agent marks (.ag) */
@@ -36,6 +36,12 @@
 [data-agent="gemini"] { color: #4285f4; }
 [data-agent="qwen"] { color: #615ced; }
 [data-agent="hermes"] { color: #b8892e; }
+[data-agent="grok"] { color: var(--foreground); }
+[data-agent="devin"] { color: #2a7de1; }
+[data-agent="droid"] { color: #d9622b; }
+[data-agent="omp"] { color: #7c5cd6; }
+[data-agent="pi"] { color: #d6477a; }
+[data-agent="antigravity"] { color: #3b82f6; }
 [data-agent="orb"] { color: var(--info); }
 [data-agent="other"] { color: var(--muted-foreground); }
 [data-tool="git"] { color: #f05032; }
@@ -64,7 +70,7 @@ html[data-skin="retro"] [data-slot="segmented"], html[data-skin="retro"] [data-s
 /* ---- Cristal: the rim of light on the panes of glass (menus, popovers, bubbles and dialogs) */
 /* The dialog is left out of `position`: it is fixed, which already anchors its rim; made relative it would drop into
    the page's flow and push the whole window down. */
-html[data-skin="cristal"] :is([data-slot="menu-content"], [data-slot="select-content"], [data-slot="popover"], [data-slot="tip"]:not(.orb-card)) { position: relative; isolation: isolate; }
+html[data-skin="cristal"] :is([data-slot="menu-content"], [data-slot="select-content"], [data-slot="popover"], [data-slot="tip"]) { position: relative; isolation: isolate; }
 html[data-skin="cristal"] [data-slot="dialog-content"] { isolation: isolate; }
 html[data-skin="cristal"] :is([data-slot="dialog-content"], [data-slot="menu-content"], [data-slot="select-content"])::before {
   content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 2;

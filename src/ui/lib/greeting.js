@@ -6,15 +6,17 @@ import { needsApproval } from './task-approval.js';
 
 const TIME = (h, day) => [
   ...(h >= 6 && h < 13 ? ['greet.morning'] : h >= 13 && h < 21 ? ['greet.afternoon'] : ['greet.night']),
-  ...(h >= 6 && h < 8 ? ['greet.early'] : []),
+  ...(h >= 6 && h < 8 ? ['greet.early', 'greet.earlyBird'] : []),
+  ...(h >= 13 && h < 21 ? ['greet.afternoonTime'] : []),
+  ...(h >= 22 || h < 6 ? ['greet.nightOwl'] : []),
+  ...(day >= 1 && day <= 4 ? ['greet.weekday'] : []),
   ...(h >= 1 && h < 5 ? ['greet.late'] : []),
   ...(h >= 6 && h < 12 ? ['greet.coffee'] : []),
   ...(h >= 21 ? ['greet.lastHour'] : []),
   ...(day === 5 ? ['greet.friday'] : day === 6 ? ['greet.saturday'] : day === 0 ? ['greet.sunday'] : [])
 ];
-const BACK = ['greet.again', 'greet.otherTime', 'greet.missed', 'greet.welcome', 'greet.onTime', 'greet.lookWho', 'chat.helloUser'];
+const BACK = ['greet.backAtIt', 'greet.gladToSee', 'greet.again', 'greet.otherTime', 'greet.missed', 'greet.welcome', 'greet.onTime', 'greet.lookWho', 'greet.hello'];
 const FUN = ['greet.reporting', 'greet.online','greet.rested', 'greet.bits', 'greet.build', 'greet.prod', 'greet.permission', 'greet.circuits'];
-const SUBS = ['chat.intro', 'greet.sub.1', 'greet.sub.2', 'greet.sub.3', 'greet.sub.4', 'greet.sub.5'];
 
 const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 const count = (key, n) => ({ key: `${key}.${n === 1 ? 'one' : 'many'}`, n });
@@ -22,7 +24,8 @@ const count = (key, n) => ({ key: `${key}.${n === 1 ? 'one' : 'many'}`, n });
 // { tasks, project, first, serious, now, last (the previous key), random } → { key, params }; the caller adds user and name.
 export function pickGreeting({ tasks = [], project = null, first = false, serious = false, now = new Date(), last = null, random = Math.random } = {}) {
   const pick = (list) => { const pool = list.length > 1 ? list.filter((x) => (x.key ?? x) !== last) : list; return pool[Math.floor(random() * pool.length)]; };
-  const words = (list) => list.map((key) => ({ key }));
+  // «Feliz martes»: the weekday travels with the pick so the view can name it in the interface language.
+  const words = (list) => list.map((key) => (key === 'greet.weekday' ? { key, weekday: now.getDay() } : { key }));
   if (first) return pick([{ key: 'greet.first1' }, { key: 'greet.first2' }]);
   const by = (s) => tasks.filter((t) => t.status === s).length;
   const approvals = tasks.filter(needsApproval).length;
@@ -44,20 +47,39 @@ export function pickGreeting({ tasks = [], project = null, first = false, seriou
   return pick([...words(TIME(now.getHours(), now.getDay())), ...words(BACK)]);
 }
 
+// The greeting is the title of the home screen, one short line: no closing full stop, and a phrase that a long name has
+// stretched past the line gives way to `fallback`, the plain hello.
+export const TITLE_MAX = 34;
+const noStop = (s) => String(s).replace(/\.$/, '');
+export const titleText = (text, fallback) => (noStop(text).length > TITLE_MAX ? noStop(fallback) : noStop(text));
+
+// «martes» / «Tuesday» for a getDay() number: lower case in Spanish, capitalised in English.
+export function weekdayName(locale, weekday) {
+  const name = new Intl.DateTimeFormat(locale, { weekday: 'long' }).format(new Date(2026, 0, 4 + weekday));
+  return String(locale).startsWith('es') ? name.toLocaleLowerCase(locale) : name.charAt(0).toLocaleUpperCase(locale) + name.slice(1);
+}
+
+// The title a pick becomes. t: the interface's texts; userName: the person's (without it the title is the plain hello);
+// name: the assistant's.
+export function greetingTitle(greeting, { t, locale, userName, name }) {
+  const hello = userName ? t('greet.hello', { user: userName }) : t('chat.hello', { name });
+  const day = greeting.weekday != null ? weekdayName(locale, greeting.weekday) : '';
+  return titleText(userName ? t(greeting.key, { ...greeting, user: userName, name, day }) : hello, hello);
+}
+
 // the greeting picked when the chat opened, for the project chosen now: one naming a project names this one, or
 // gives way to `plain` (picked at the same time, without a project) when there is none.
 export function greetingFor(g, project) {
   if (g.key !== 'greet.project' || g.project === project) return g;
-  return project ? { ...g, project } : { ...g.plain, sub: g.sub };
+  return project ? { ...g, project } : { ...g.plain };
 }
 
 // the suggestions under the greeting. With a project already chosen, nothing about creating one; without one,
 // nothing about «the project».
 const SUGGESTIONS = ['chat.suggestion1', 'chat.suggestion2', 'chat.suggestion4', 'chat.suggestion5'];
 const PROJECT_SUGGESTIONS = ['chat.suggestionProject1', 'chat.suggestion3', 'chat.suggestion2', 'chat.suggestionProject2'];
-export const suggestionsFor = (project) => (project ? PROJECT_SUGGESTIONS : SUGGESTIONS);
-
-export function pickSubtitle({ last = null, random = Math.random } = {}) {
-  const pool = SUBS.filter((k) => k !== last);
-  return pool[Math.floor(random() * pool.length)];
-}
+// empty: an install with no project and no task yet, where there is no logbook to sum up.
+export const suggestionsFor = (project, { empty = false } = {}) => {
+  if (project) return PROJECT_SUGGESTIONS;
+  return empty ? SUGGESTIONS.map((s) => (s === 'chat.suggestion4' ? 'chat.suggestionStart' : s)) : SUGGESTIONS;
+};

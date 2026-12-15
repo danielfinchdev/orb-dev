@@ -26,7 +26,7 @@ test('the robot does not float or glow for a window without focus', () => {
 
 test('only the Orb theme draws the robot in the chat with Orbe; the other themes get a dot', () => {
   assert.match(chat, /robotSkin\(useStore\(\(s\) => s\.app\?\.config\?\.ui\?\.skin\)\)\) return <Robot size=\{size\} head still/);
-  assert.match(chat, /robotSkin\(app\.config\.ui\?\.skin\) \? <Robot size=\{130\} mood="hello" live \/>/);
+  assert.match(chat, /\{alive \? <Orb pose="head" size=\{small \? 52 : 60\} live title="" \/> : <OrbBall /,'the home draws the live head in orb and the painted ball in the other themes');
   assert.doesNotMatch(chat, /<Robot[^>]*\bmark\b/, 'the app icon no longer stands in for the robot here');
   assert.match(chat, /<span className="text-info shrink-0 leading-none"[^>]*>●<\/span>/);
 });
@@ -39,7 +39,7 @@ test('the header says «project · mark Orbe · model» and has the panel button
 });
 
 test('the empty chat has the status line, four suggestions with icons and the hint', () => {
-  assert.match(chat, /data-testid="empty-chat"/);
+  assert.match(chat, /'empty-chat'/);
   assert.match(chat, /function HeroStatus\(\)/);
   assert.equal(suggestionsFor(null).length, 4);
   for (const key of suggestionsFor(null)) assert.ok(/chat\.suggestion5|chat\.suggestion[124]/.test(key));
@@ -95,7 +95,7 @@ test('paso 7C1: el chat con Orbe muestra el terminal, las páginas HTML y los se
 test('step 7F: the pages of the tasks of a chat are ONE list (the internet rule sees them all), without answer buttons, and a paste reaches only its pane', async () => {
   const chat = fs.readFileSync(new URL('../src/ui/views/chat.jsx', import.meta.url), 'utf8');
   const side = chat.slice(chat.indexOf('function TaskSideCards'), chat.indexOf('function TaskLines'));
-  assert.match(side, /<HtmlPages sessionIds=\{list\} choices=\{false\} \/>/);
+  assert.match(side, /<HtmlPages sessionIds=\{list\} choices=\{false\} capped \/>/);
   assert.doesNotMatch(side, /<HtmlPages sessionId=/);
   const { sideSessionIds } = await import('../src/ui/lib/html-mount.js');
   const tasks = [{ id: 1, conversation_id: 'c', session_id: 'aaa' }, { id: 3, conversation_id: 'c', session_id: 'bbb' }, { id: 2, conversation_id: 'c', session_id: 'aaa' }, { id: 9, conversation_id: 'x', session_id: 'zzz' }, { id: 10, conversation_id: 'c', session_id: null }];
@@ -116,11 +116,11 @@ test('step 7C-b: the row with the project and «Compactar» is outside the box, 
   assert.match(chat, /import \{ useAutoScroll, Composer \} from '@\/components\/conversation\/composer\.jsx'/);
 });
 
-test('step 7C-b: the notices sit over the text box and left of an open side panel, from what is on screen', () => {
+test('step 7C-b: the notices sit in the corner of the window, worked out from the text boxes on screen', () => {
   const main = read('src/ui/main.jsx');
-  assert.match(main, /function useToastInsets\(\)/);
-  assert.match(main, /querySelectorAll\('\.composer-dock'\)/);
-  assert.match(main, /\[data-testid="chat-panel"\]\[data-state="open"\]/);
+  const place = read('src/ui/lib/notice-place.js');
+  assert.match(main, /const \{ width, \.\.\.insets \} = useNoticePlace\(\)/);
+  assert.match(place, /boxes: all\('\[data-slot="composer"\]'\)/);
   assert.match(main, /offset=\{phone \? 72 : insets\}/);
   assert.match(main, /visibleToasts=\{1\}/);
   assert.doesNotMatch(main, /bottom: 112, right: 24/);

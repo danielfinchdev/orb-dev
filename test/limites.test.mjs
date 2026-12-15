@@ -78,7 +78,7 @@ const done = (call, id, wanted, ms = 20000) => until(async () => { const x = awa
 
 test('motor: el límite de un modelo vuelve a poner la tarea en cola sin modelo y la cuenta sigue trabajando', async () => {
   const { call } = await fresh();
-  const task = await call('tasks.create', { project: 'web', title: 'Con un modelo de API', description: 'LIMITE_MODELO', agent: 'codex', model: 'gpt-api-1' });
+  const task = await call('tasks.create', { project: 'web', title: 'Con un modelo de API', description: 'LIMITE_MODELO ESCRIBE_NUEVO', agent: 'codex', model: 'gpt-api-1' });
   const out = await done(call, task.id, ['done']);
   assert.ok(out.events.some((e) => e.kind === 'task.model_limited'), out.events.map((e) => e.kind).join(', '));
   assert.notEqual(out.model, 'gpt-api-1', 'sigue con otro modelo (o el predeterminado)');
@@ -97,7 +97,7 @@ test('motor: una tarea lanzada de todos modos que termina bien quita la pausa de
   const first = await call('tasks.create', { project: 'web', title: 'Llega al límite', description: 'LIMITE 3600000', agent: 'codex' });
   await done(call, first.id, ['limited']);
   assert.ok((await call('usage.get')).find((u) => u.account === 'codex').cooldownUntil > Date.now());
-  const next = await call('tasks.create', { project: 'web', title: 'Otra', description: 'algo', agent: 'codex' });
+  const next = await call('tasks.create', { project: 'web', title: 'Otra', description: 'algo ESCRIBE_NUEVO', agent: 'codex' });
   await until(async () => (await call('tasks.get', { id: next.id })).events.some((e) => e.kind === 'task.waiting'), 'espera por la pausa');
   await call('tasks.launchAnyway', { id: next.id });
   const ok = await done(call, next.id, ['done']);

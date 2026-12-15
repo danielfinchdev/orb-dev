@@ -34,16 +34,17 @@ test('the phone keeps its calls and the master password', () => {
 });
 
 test('the permission levels and their calls are the same as before', () => {
-  assert.match(session, /unlockCore\('fullAccess'\)/);
+  assert.match(session, /unlockCore\('fullAccess', \{ request: \{ method: 'sessions\.grantTotal'/);
   assert.match(session, /call\('sessions\.grantTotal', \{ id: s\.id, unlock \}\)/);
   assert.match(session, /call\('sessions\.update', \{ id: s\.id, permission \}\)/);
   assert.match(session, /grant: 'total'/);
-  for (const level of ['auto', 'editar', 'leer', 'probar', 'preguntar', 'total']) assert.ok(autonomy.includes(`  ${level}: { Icon:`), level);
+  const icons = autonomy.slice(autonomy.indexOf('const ICON = {'), autonomy.indexOf('};', autonomy.indexOf('const ICON = {')));
+  for (const level of ['auto', 'editar', 'leer', 'probar', 'preguntar', 'plan', 'total']) assert.match(icons, new RegExp(`\\b${level}: [A-Z]\\w+`), level);
 });
 
-test('the reasoning has its four bars with the accent and a bubble with what it suits and what it spends', () => {
-  assert.match(brain, /REASONING_LEVELS = \['low', 'medium', 'high', 'xhigh'\]/);
-  assert.match(brain, /\[0, 1, 2, 3\]\.map/);
+test('the reasoning has its six bars with the accent and a bubble with what it suits and what it spends', () => {
+  assert.match(brain, /REASONING_LEVELS/);
+  assert.match(brain, /\[0, 1, 2, 3, 4, 5\]\.map/);
   assert.match(brain, /bg-primary-text/);
   assert.match(brain, /reasoning\.tasks\.\$\{level\}/);
   assert.match(brain, /reasoning\.use\.\$\{level\}/);
@@ -102,7 +103,7 @@ const TESTIDS = {
   'components/context-slot.jsx': ['context-slot'],
   'components/conversation/attach-menu.jsx': ['attach', 'capture-window'],
   'components/rich-blocks.jsx': ['mermaid'],
-  'views/session.jsx': ['approval-card', 'approve-allow', 'approve-deny', 'archive', 'attach-open', 'bar-games', 'delete', 'details', 'fork', 'handoff', 'handoff-line', 'handoff-pick', 'open-folder', 'opti-old', 'partial', 'pending-comments', 'queue', 'session-fullpc', 'session-more', 'session-terminal', 'subagent', 'switch-agent', 'switch-agent-pick', 'tool-group', 'turn-changes-toggle']
+  'views/session.jsx': ['approval-card', 'approve-allow', 'approve-deny', 'archive', 'attach-open', 'bar-games', 'delete', 'continue-agent', 'continue-agent-pick', 'details', 'fork', 'handoff-line', 'open-folder', 'opti-old', 'partial', 'pending-comments', 'queue', 'session-fullpc', 'session-more', 'session-terminal', 'subagent', 'tool-group', 'turn-changes-toggle']
 };
 test('every test id these files had is still there', () => {
   for (const [file, ids] of Object.entries(TESTIDS)) {
@@ -168,7 +169,7 @@ test('«Volver atrás…» is not offered while the chat works, and says what it
 test('the «Móvil» chip is a button that opens the permissions on the phone switch, and the off text says what turning it on does', () => {
   assert.match(session, /<button type="button" onClick=\{\(\) => setPermAsk\(\{ at: Date\.now\(\), focus: 'android' \}\)\}[^>]*data-testid="session-android-chip"/);
   assert.match(session, /tip: s\.android \? t\('session\.androidOn'\) : t\('session\.androidOff'\)/);
-  assert.equal((session.match(/request=\{permAsk\}/g) ?? []).length, 2);
+  assert.equal((session.match(/request=\{permAsk\}/g) ?? []).length, 1, 'one «Modo» menu for chats with and without a project');
   // opening the menu grants nothing: the effect only unfolds, opens and aims the focus
   const effect = autonomy.slice(autonomy.indexOf('// opened from outside'), autonomy.indexOf('const pick'));
   assert.doesNotMatch(effect, /onChange|onToggle/);
@@ -270,13 +271,11 @@ test('step 6C1: one chip for agent, model and reasoning with one menu; the folde
   assert.match(session, /<ContextSlot className="ml-auto" items=\{\[compactable \? \{ key: 'compact'/);
   const top = session.slice(session.indexOf('        top={'), session.indexOf('        bottom={'));
   assert.doesNotMatch(top, /CompactButton/);
-  // a chat that started shows where it works but cannot change it
+  // a chat that started shows where it works as a plain label: no selector, no disabled buttons (3.8.17)
   const pills = ui('components', 'workspace-pills.jsx');
   assert.match(pills, /call\('worktrees\.status', \{ id: String\(chat\) \}\)/);
-  // the chosen segment is marked like any other (never dimmed by `disabled`) and the base branch always shows when it is known
-  const locked = pills.slice(pills.indexOf('data-locked'), pills.indexOf('const git ='));
-  assert.doesNotMatch(locked, /disabled/);
-  assert.match(locked, /aria-pressed=\{!info\.has\}/);
+  const locked = pills.slice(pills.indexOf('data-locked') - 200, pills.indexOf('const git ='));
+  assert.doesNotMatch(locked, /<Button|aria-pressed|disabled|chat\.workspace\.locked/);
   assert.match(pills, /const from = info\.has \? info\.base : branch/);
   assert.match(session, /<WorkspacePills project=\{s\.project\} chat=\{s\.id\} branch=\{s\.branch \?\? ''\}/);
   for (const id of ['workspace-pills', 'workspace-local', 'workspace-worktree', 'workspace-base']) assert.ok(pills.includes(`data-testid="${id}"`), id);

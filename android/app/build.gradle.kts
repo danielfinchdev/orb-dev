@@ -20,10 +20,16 @@ android {
         applicationId = "dev.orb.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3008008
-        versionName = "3.8.8"
+        versionCode = 3008019
+        versionName = "3.8.19"
         // The only native code is SQLCipher: arm64 for phones, x86_64 for the emulator (debug only).
         ndk { abiFilters += "arm64-v8a" }
+        // The optional Orb account: empty (the default) means not configured and the account UI is not offered at all.
+        val accountIssuer = providers.gradleProperty("orbAccountIssuer").orElse("").get()
+        val accountClientId = providers.gradleProperty("orbAccountClientId").orElse("").get()
+        fun quoted(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        buildConfigField("String", "ORB_ACCOUNT_ISSUER", quoted(accountIssuer))
+        buildConfigField("String", "ORB_ACCOUNT_CLIENT_ID", quoted(accountClientId))
     }
 
     buildTypes {
@@ -58,6 +64,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

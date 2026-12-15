@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { useKeys, useLoop, palette, setupCanvas, roundRect, block, tint, shade, mix, backdrop, Particles, reducedMotion, font, corner } from './kit.js';
 import { sfx } from './sfx.js';
+import { useT } from '@/lib/i18n.js';
 
 const WIDTH = 520; const HEIGHT = 380; const PW = { facil: 110, normal: 84, dificil: 64 }; const PH = 12; const PY = HEIGHT - 26;
 const SPEED = { facil: 0.26, normal: 0.32, dificil: 0.4 };
@@ -23,6 +24,7 @@ function heart(ctx, x, y, size, color) {
 }
 
 export default function Breakout({ level, onScore, onOver, paused }) {
+  const t = useT();
   const canvas = useRef(null);
   const g = useRef(null);
   if (!g.current) g.current = { px: WIDTH / 2 - PW[level] / 2, ball: serve(level), bricks: bricks(), lives: 3, score: 0, over: false, left: false, right: false, trail: [], sparks: new Particles(), flash: 0, wave: 1, shake: 0, lost: 0 };
@@ -52,7 +54,7 @@ export default function Breakout({ level, onScore, onOver, paused }) {
     if (s.over) { ctx.fillStyle = tint(p.danger, 0.1); roundRect(ctx, 0, 0, WIDTH, HEIGHT, corner(p, 14)); }
     ctx.restore();
   };
-  useEffect(() => { setupCanvas(canvas.current, WIDTH, HEIGHT); draw(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setupCanvas(canvas.current, WIDTH, HEIGHT, draw); draw(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useLoop((dt) => {
     const s = g.current; s.sparks.step(dt); if (s.flash > 0) s.flash -= dt; if (s.lost > 0) s.lost -= dt; s.shake = Math.max(0, s.shake - dt * 0.03);
     if (s.over) { if (s.sparks.alive || s.shake > 0) draw(); return; }
@@ -85,5 +87,5 @@ export default function Breakout({ level, onScore, onOver, paused }) {
     draw();
   }, !paused);
   const follow = (e) => { const r = e.currentTarget.getBoundingClientRect(); g.current.px = Math.max(0, Math.min(WIDTH - PW[level], (e.clientX - r.left) * (WIDTH / r.width) - PW[level] / 2)); };
-  return <canvas ref={canvas} className="max-w-full rounded-2xl shadow-lg ring-1 ring-black/5 dark:ring-white/10" onMouseMove={follow} aria-label="Ladrillos" />;
+  return <canvas ref={canvas} className="max-w-full rounded-2xl shadow-lg ring-1 ring-black/5 dark:ring-white/10" onMouseMove={follow} aria-label={t('games.breakout')} />;
 }

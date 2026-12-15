@@ -1,6 +1,7 @@
 // Closing a task: result, automatic commit on isolated copies, safety checks, project log and notices.
 // Part of the Scheduler (index.mjs adds these methods to it).
 import fs from 'node:fs';
+import path from 'node:path';
 import { ctx, tr } from '../../platform/context.mjs';
 import { PRODUCT } from '../../shared/product.mjs';
 import { assistantName, eventKey, userName } from '../../domain/tasks/board.mjs';
@@ -14,12 +15,59 @@ import { ATTACH_DIR } from '../sessions.mjs';
 import { logTask } from '../../domain/journal/journal.mjs';
 import { scheduleEndMeta } from '../../domain/schedules/schedules.mjs';
 import { phoneNoticeAllowed, reviewedDoneOf } from '../../domain/notes/announce.mjs';
+import { verdictOf, isVerification } from '../../domain/tasks/verdict.mjs';
 import { STATUS_ES, whoRan, mainStatusAsync } from './common.mjs';
 
 // The reason shown in the chat line and the notice: an agent that closed on its own is told in plain words and the
 // exit code stays in the task's result. Anything else is the agent's own message, with a capital letter.
 const CLOSED = /^(.{1,40}?) (?:se cerró|closed) \((?:código|code) -?\d+\)\.?\s*([\s\S]*)$/;
 const capSentence = (x) => { const v = oneLine(x, 160); return v ? `${v.charAt(0).toUpperCase()}${v.slice(1)}${/[.!?…]$/.test(v) ? '' : '.'}` : ''; };
+// Whether a folder holds a repository of its own inside (two levels down at most, vendored folders left out): git of the
+// outer one does not see what changes in it.
+const SKIP_DIRS = new Set(['node_modules', '.git', 'target', 'dist', 'build']);
+export function nestedRepos(root, depth = 2) {
+  let entries;
+  try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { return []; }
+  const found = [];
+  for (const e of entries) {
+    if (!e.isDirectory() || SKIP_DIRS.has(e.name)) continue;
+    const sub = path.join(root, e.name);
+    if (fs.existsSync(path.join(sub, '.git'))) found.push(sub);
+    else if (depth > 1) found.push(...nestedRepos(sub, depth - 1));
+  }
+  return found;
+}
+export const hasNestedRepo = (root, depth = 2) => nestedRepos(root, depth).length > 0;
+// Whether none of the nested repositories changed since the run began (nothing uncommitted, no commit since): then what
+// the outer git says about the folder is all there is. Any doubt (git failing) counts as changed.
+async function nestedQuiet(repos, since) {
+  for (const repo of repos.slice(0, 8)) {
+    const status = await gitAsync(repo, {}, 'status', '--porcelain=v1');
+    if (status.status !== 0 || status.stdout.trim()) return false;
+    if (since) { const log = await gitAsync(repo, {}, 'log', '-1', '--format=%H', `--since=${since}`); if (log.status !== 0 || log.stdout.trim()) return false; }
+  }
+  return true;
+}
+// Whether the run's record shows a file written inside the project: a file change item, or an edit tool that did not
+// fail, on a path under one of the roots (a tool that failed, or wrote elsewhere, changed nothing of the project).
+function editedInRun(board, sessionId, since, roots) {
+  const inside = (p) => {
+    const raw = String(p ?? '').trim();
+    if (!raw) return true; // no path to judge by: it may be one
+    return roots.some((r) => { const rel = path.relative(path.resolve(r), path.resolve(r, raw)); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); });
+  };
+  const rows = board.all("SELECT kind, body FROM session_items WHERE session_id = ? AND at >= ? AND (kind = 'file' OR (kind = 'tool' AND CASE WHEN json_valid(body) THEN json_extract(body, '$.name') END IN ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'))) LIMIT 400", sessionId, since);
+  for (const row of rows) {
+    let body = {}; try { body = JSON.parse(row.body) ?? {}; } catch { body = {}; }
+    if (row.kind === 'file') { if (inside(body.path)) return true; continue; }
+    const failed = body.id != null && board.one("SELECT 1 AS x FROM session_items WHERE session_id = ? AND kind = 'tool_result' AND CASE WHEN json_valid(body) THEN json_extract(body, '$.id') END = ? AND CASE WHEN json_valid(body) THEN json_extract(body, '$.error') END = 1 LIMIT 1", sessionId, String(body.id));
+    if (failed) continue;
+    let target = String(body.input ?? '');
+    if (target.startsWith('{')) { try { const j = JSON.parse(target); target = String(j.file_path ?? j.path ?? j.notebook_path ?? ''); } catch { target = ''; } }
+    if (inside(target)) return true;
+  }
+  return false;
+}
 export function plainWhy(result, minutes) {
   const closed = CLOSED.exec(result);
   if (!closed) return capSentence(result);
@@ -69,6 +117,65 @@ export class FinishPart {
     return job;
   }
 
+  // A verification that did not end well (failures, or no verdict when it was asked for one) keeps back what waits for
+  // it (Board.verdictHold). The user hears it once, in the chat and on the phone, with the ways out: accept it anyway,
+  // repeat it, or cancel the tasks that wait.
+  holdOnVerdict(task) {
+    const { board } = this;
+    if (!isVerification(task) || !['done', 'failed', 'blocked'].includes(task.status)) return;
+    board.setting(`accepted:${task.id}`, ''); // a new result needs its own OK
+    const why = board.verdictHold(task);
+    if (!why) return;
+    const waiting = board.all("SELECT id, depends_on FROM tasks WHERE status IN ('queued', 'awaiting_approval')")
+      .filter((r) => { try { return JSON.parse(r.depends_on).map(Number).includes(task.id); } catch { return false; } }).map((r) => r.id);
+    if (!waiting.length) return;
+    const key = why === 'failed' ? 'Failed' : 'None';
+    board.notice(tr(`msg.scheduler.verdictChat${key}`, { id: task.id, list: waiting.map((id) => `#${id}`).join(', ') }), 'warning');
+    if (phoneNoticeAllowed(board, task)) { try { this.announce({ kind: 'held', task: task.id, reasons: tr(`msg.scheduler.verdict${key}`) }); } catch (error) { this.log(`aviso #${task.id}: ${error.message}`); } }
+  }
+
+  // The agent ended its turn without closing the task. A task that had to write (not read-only, not a review) and
+  // changed no file did not do its work: it waits for review instead of releasing what depends on it. Whether it changed
+  // files is read from git; where that cannot be known (no repository, a folder that is not tracked, a run in another
+  // task's copy) the answer is null and the task stays done as before. A task that did other things (messages, MCP
+  // actions) is held as well: the run data does not tell them apart reliably, and accepting it is one click.
+  async changedNoFiles(task) {
+    const { board } = this;
+    const project = board.project(task.project);
+    if (!project?.path) return null;
+    const launched = board.one("SELECT MAX(id) AS id FROM events WHERE task_id = ? AND kind = 'task.launched'", task.id)?.id ?? 0;
+    // Only a first run is held for «no files»: a followup or a resume may just answer, and a task whose earlier run already
+    // changed files (or committed) did its work, so holding it would stall what depends on it.
+    const before = board.one("SELECT MAX(id) AS id FROM events WHERE task_id = ? AND kind = 'task.launched' AND id < ?", task.id, launched)?.id ?? 0;
+    if (board.one("SELECT id FROM events WHERE task_id = ? AND kind IN ('task.followup', 'task.resumed') AND id < ? AND id > ? LIMIT 1", task.id, launched, before)) return null;
+    if (board.one("SELECT id FROM events WHERE task_id = ? AND id < ? AND kind IN ('files.changed', 'git.commit') AND detail <> 'ningún archivo' LIMIT 1", task.id, launched)) return null;
+    // In an isolated copy its own git answers (below). In a folder, an edit tool in the run's own record that succeeded on a
+    // path of the project says it did write, and a nested repository with changes hides them from this one's git: either way
+    // «no files changed» is not known.
+    const isolated = Boolean(task.branch && task.workdir && fs.existsSync(task.workdir));
+    const dir = isolated ? task.workdir : task.workdir && fs.existsSync(task.workdir) ? task.workdir : project.path;
+    const since = board.one("SELECT at FROM events WHERE id = ?", launched)?.at ?? '';
+    if (!isolated) {
+      const nested = nestedRepos(dir);
+      if (nested.length && !(await nestedQuiet(nested, since))) return null;
+      if (task.session_id && editedInRun(board, task.session_id, since, [dir, project.path])) return false;
+    }
+    if (task.mode === 'carpeta' && !task.branch) {
+      const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+      if (task.workdir && !same(task.workdir, project.path)) return null;
+      const ev = board.one("SELECT detail FROM events WHERE task_id = ? AND kind = 'files.changed' AND id > ? ORDER BY id DESC LIMIT 1", task.id, launched);
+      return ev ? ev.detail === 'ningún archivo' : null;
+    }
+    if (!task.branch || !task.workdir || !fs.existsSync(task.workdir)) return null;
+    const g = (...args) => gitAsync(task.workdir, {}, ...args);
+    const main = (...args) => gitAsync(project.path, {}, ...args); // HEAD of the copy is its own branch: the folder's is the reference
+    const tip = (await main('rev-parse', '--verify', '--quiet', task.branch)).stdout.trim();
+    const base = board.settingJson(`isolated:${task.id}`)?.base || (await main('merge-base', task.branch, 'HEAD')).stdout.trim();
+    if (!tip || !base) return null;
+    if ((await g('status', '--porcelain=v1', '-uall')).stdout.trim()) return false; // left uncommitted: it did write
+    return tip === base;
+  }
+
   async commitIsolated(task) {
     if (!task.branch || !task.workdir || !fs.existsSync(task.workdir)) return '';
     const g = (...args) => gitAsync(task.workdir, {}, ...args);
@@ -91,7 +198,7 @@ export class FinishPart {
     return commit.status === 0 ? '' : tr('sys.scheduler.commitFailed', { error: oneLine(commit.stderr, 200), dir: task.workdir });
   }
 
-  async finishNow(taskId, { code, state, stderr, stopped, timedOut, limit }, release = () => {}) {
+  async finishNow(taskId, { code, state, stderr, stopped, timedOut, limit, halted }, release = () => {}) {
     const { board } = this;
     let task = board.task(taskId);
     const project = board.project(task.project);
@@ -121,8 +228,13 @@ export class FinishPart {
     const output = `${errorFinal}\n${stderr ?? ''}`;
     const resumed = board.setting(`resumed_run:${taskId}`) === '1';
     if (resumed) board.setting(`resumed_run:${taskId}`, '');
-    if (task.status === 'running') {
-      const summary = (state?.final || state?.text || stderr || '').trim();
+    const summary = (state?.final || state?.text || stderr || '').trim();
+    // A halted turn never finishes its task, also when the agent had closed it as done during that turn: it waits for
+    // review, and what depends on it keeps waiting.
+    if (halted && ['running', 'done'].includes(task.status)) {
+      const why = halted.why ? ` (${halted.why})` : '';
+      task = board.patch(taskId, { status: 'blocked', result: redactSecrets(tr('msg.scheduler.haltedResult', { why, result: task.result ?? summary })).trim().slice(0, 4000), pid: null }, 'orb', 'task.finished');
+    } else if (task.status === 'running') {
       // A stopped turn is never "done" (Codex and the ACP agents report an interrupted turn without error). One that
       // ran out of time is not "failed" either: its work stays in the folder and it waits for review (the assistant looks
       // at it like any blocked task).
@@ -132,7 +244,10 @@ export class FinishPart {
       const emptyResume = resumed && status === 'done' && !String(state?.text ?? '').trim();
       if (emptyResume) { status = 'blocked'; board.event(taskId, 'orb', 'task.resumed_empty', 'la tarea se reanudó y terminó sin resultado nuevo'); }
       // the agent ended its turn without closing its task (orb_update_task): taken as done, but the review is told.
-      if (status === 'done') board.event(taskId, 'orb', 'task.unconfirmed', 'el agente terminó sin cerrar la tarea con orb_update_task');
+      if (status === 'done') {
+        board.event(taskId, 'orb', 'task.unconfirmed', 'el agente terminó sin cerrar la tarea con orb_update_task');
+        if (!held && !task.readonly && !task.review_of && await this.changedNoFiles(task).catch(() => null) === true) held = tr('msg.scheduler.needsReview', { reasons: tr('msg.scheduler.noCloseNoFiles') });
+      }
       task = board.patch(taskId, { status, result: redactSecrets(task.result ?? (emptyResume ? tr('msg.scheduler.resumedNoResult', { name: PRODUCT.name }) : timedOut ? tr('msg.scheduler.timedOut', { min: ctx.config.timeoutMinutes, summary }) : summary)).slice(0, 4000), pid: null }, 'orb', 'task.finished');
       // the usage limit of one model only (Cursor's API models): that model waits, the account does not. The task
       // goes back to the queue without a model (Cursor's own choice, or another model Orb picks), not paused for hours.
@@ -144,7 +259,7 @@ export class FinishPart {
         const info = { account: accountLabel(acc), model: modelName(board, acc, task.model), id: task.id, title: oneLine(task.title), when: untilText(until) };
         // A task the user approved keeps what was approved (its model): the user chooses another one.
         if (task.sensitivity.length) task = board.patch(taskId, { status: 'blocked', result: tr('msg.scheduler.modelLimitResult', info) }, 'orb', 'task.model_limited');
-        else task = board.patch(taskId, { status: 'queued', model: null, pid: null, assigned_to: task.agent === 'any' ? null : task.assigned_to }, 'orb', 'task.model_limited');
+        else { task = board.patch(taskId, { status: 'queued', model: null, pid: null, assigned_to: task.agent === 'any' ? null : task.assigned_to }, 'orb', 'task.model_limited'); board.restartManual(taskId); }
         board.addChat('system', tr(task.status === 'queued' ? 'msg.scheduler.modelLimitChat' : 'msg.scheduler.modelLimitBlocked', info), { task: task.id });
       } else if (limit && !isBudgetText(output) && task.status !== 'done') {
         // The account hit its usage limit (reported by the agent itself): the task waits and continues at the reset.
@@ -210,18 +325,19 @@ export class FinishPart {
     try { logTask(board, task, { revert }); } catch (error) { this.log(`bitácora #${task.id}: ${error.message}`); }
     board.event(taskId, task.assigned_to ?? 'agente', 'agent.reply', eventKey('sys.events.agentReply', { status: { k: `sys.events.status.${STATUS_ES[task.status] ? task.status : 'other'}`, v: { status: task.status } }, result: task.result ? redactSecrets(task.result).slice(0, 1500) : { k: 'sys.events.noSummary' } }));
     if (board.settingJson(`followup:${task.id}`) && task.status !== 'cancelled') {
-      try { board.requeue(task.id, 'usuario'); } catch (error) { this.log(`seguimiento #${task.id}: ${error.message}`); }
+      try { board.requeue(task.id, 'usuario', 'task.followup', { own: true }); } catch (error) { this.log(`seguimiento #${task.id}: ${error.message}`); }
       return;
     }
     // Automatic cross review: another agent reads what this one did (read-only) before the user looks at it.
     if (task.status === 'done' && ctx.config.review?.auto && !task.readonly && !task.review_of) { try { this.createReview(task); } catch (error) { this.log(`Task Review de #${task.id}: ${error.message}`); } }
     // A finished Task Review leaves its verdict next to the reviewed task too.
     if (task.review_of && ['done', 'failed', 'blocked'].includes(task.status)) {
-      const verdict = /VEREDICTO:\s*CORRECTO/i.test(task.result ?? '') ? 'correcto' : /VEREDICTO:\s*CON FALLOS/i.test(task.result ?? '') ? 'con fallos' : 'sin veredicto claro';
+      const verdict = verdictOf(task.result);
       board.settingJson(`review:${task.review_of}`, { task: task.id, verdict, agent: task.assigned_to, at: new Date().toISOString() });
       board.event(task.review_of, task.assigned_to ?? 'agente', 'review.verdict', `${verdict} (Task Review #${task.id})`);
       if (verdict === 'correcto' && reviewedDoneOf(board, task) && phoneNoticeAllowed(board, board.task(task.review_of))) { try { this.announce({ kind: 'done', task: task.review_of }); } catch (error) { this.log(`aviso #${task.review_of}: ${error.message}`); } }
     }
+    this.holdOnVerdict(task);
     // The way back of the loop (person → assistant → tasks → agents → finished → assistant → person → OK).
     const reported = ['done', 'failed', 'blocked'].includes(task.status) && task.created_by === 'orb' ? this.queueReport(task) : false;
     // Blocked or failed for a reason other than the usage limit: the assistant looks at it once an hour per task.

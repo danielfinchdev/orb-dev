@@ -40,7 +40,7 @@ data class SessionInfo(
 @Immutable
 data class ForkInfo(val can: Boolean, val why: String)
 
-/** «Bifurcar desde aquí» on one line: [can] null while the PC is asked, then its answer and the reason when it is no. */
+/** «Duplicar chat desde aquí» on one line: [can] null while the PC is asked, then its answer and the reason when it is no. */
 @Immutable
 data class ForkAsk(val item: Long, val can: Boolean?, val why: String?)
 
@@ -113,10 +113,13 @@ sealed interface DItem {
         override val contentType get() = "failure"
     }
 
-    /** An agent's request to do something; [status] is `pending` until the person (or the PC) decides. */
+    /**
+     * An agent's request to do something; [status] is `pending` until the person (or the PC) decides. [once]: one of Orb's
+     * fixed limits asked (publishing), which asks every time, so there is no «always» to offer.
+     */
     data class Approval(
         val id: Long, val request: String, val tool: String?, val title: String, val reason: String?, val summary: String?,
-        val input: String?, val status: String, val at: String?,
+        val input: String?, val status: String, val at: String?, val once: Boolean = false,
     ) : DItem {
         override val key get() = "i:$id"
         override val contentType get() = "approval"
@@ -255,6 +258,7 @@ object DirectParser {
         return DItem.Approval(
             it.id, request, o.str("tool"), o.str("title").orEmpty(), o.str("reason")?.takeIf { r -> r.isNotBlank() },
             o.str("summary")?.takeIf { s -> s.isNotBlank() }, o["input"]?.let { i -> inputText(i) }?.takeIf { s -> s.isNotBlank() }, status, it.at,
+            once = o.bool("once"),
         )
     }
 

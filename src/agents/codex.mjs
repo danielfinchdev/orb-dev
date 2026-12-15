@@ -6,10 +6,20 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { IS_WIN, firstFile, inPath, npmPrefixes, appDataDirs, userHome, discoverDir } from '../platform/proc.mjs';
+import { IS_WIN, firstFile, inPath, npmPrefixes, appDataDirs, userHome, discoverDir, cleanEnv } from '../platform/proc.mjs';
 import { clip } from './common.mjs';
-import { Turn, Approvals, JsonRpcPeer, spawnAgent, killTree, hidingEnvValues } from './live.mjs';
+import { Turn, Approvals, JsonRpcPeer, spawnAgent, killTree, hidingEnvValues, onProcessEnd } from './live.mjs';
 import { decide } from '../domain/security/guard.mjs';
+import { asOldGuard, usesNative, codexMode, lowerThan, MODES } from '../domain/security/native-modes.mjs';
+import { limits, publishing } from '../domain/security/limits.mjs';
+import { isOrbData } from '../domain/security/guard.mjs';
+import { searchExempt } from '../domain/security/guard/exemptions.mjs';
+import { closedFolders } from '../domain/security/claude-rules.mjs';
+import { gitPushBarrier, gitFolders } from '../domain/security/git-barrier.mjs';
+import { translate } from '../shared/i18n.mjs';
+import { identityFromCodex } from './identity.mjs';
+import { askedToLeave, createGate, hookOutput, nativeHookOutput, unmark } from './codex-gate.mjs';
+import { PROFILE_OF, profileArgs, profilePath, envArgs, narrowsEnvironment, fitsCommandLine } from './codex-profile.mjs';
 import { tr } from '../platform/context.mjs';
 
 // Who connects to the app-server (def. 11: the product's version, read from Orb's own package.json).
@@ -49,15 +59,16 @@ export async function accountInfo(exe, dir, { timeoutMs = 20000 } = {}) {
     await peer.request('initialize', { clientInfo: CLIENT, capabilities: { experimentalApi: true, requestAttestation: false } }, { timeoutMs });
     peer.notify('initialized', {});
     const r = await peer.request('account/read', { refreshToken: false }, { timeoutMs });
-    const acc = r?.account; if (!acc) return null;
-    // The e-mail and the workspace together: a personal plan and a Team one with the same e-mail are two accounts.
-    const id = acc.email || acc.accountId ? `${acc.email ?? ''}|${acc.accountId ?? ''}` : null;
-    return { plan: typeof acc.planType === 'string' ? acc.planType : null, who: id ? crypto.createHash('sha256').update(String(id).toLowerCase()).digest('hex').slice(0, 16) : null };
+    // an answer without an account (signed out) is not «no answer»: it holds no login
+    if (!r || typeof r !== 'object') return null;
+    return identityFromCodex(r.account ?? {});
   } catch { return null; } finally {
     try { peer?.close(); } catch { /* gone */ }
     try { killTree(child); } catch { /* gone */ }
   }
 }
+// The same, for the account's folder (the shape claude.mjs's accountIdentity answers).
+export const accountIdentity = (exe, _env, { dir } = {}) => accountInfo(exe, dir || codexHome());
 
 const toml = (value) => JSON.stringify(value); // JSON strings and arrays are valid TOML values
 
@@ -90,9 +101,11 @@ export function mcpArgs(servers) {
   return args;
 }
 
-// The guard decides every action, so Codex asks for anything that is not plainly safe ("untrusted"); the sandbox keeps
-// writes inside the folder. Read-only conversations cannot write at all; "total" runs without sandbox (still asking the guard).
-function policy(permission) {
+// The old way, for «Revisar y probar» and for a read-only chat whose sandbox cannot be trusted: Orb's guard decides every
+// action, so Codex asks for anything that is not plainly safe ("untrusted"); the sandbox keeps writes inside the folder.
+// The five modes of native-modes.mjs do not use it: Codex's own approval policy and a permissions profile carry them.
+export function policy(requested) {
+  const permission = asOldGuard(requested);
   // read-only also asks Orb's guard (which denies anything that changes something) instead of trusting only the
   // sandbox: this is how a Codex brain coordinates.
   if (permission === 'leer') return { approvalPolicy: 'untrusted', sandbox: 'read-only' };
@@ -100,15 +113,63 @@ function policy(permission) {
   if (permission === 'total') return { approvalPolicy: 'untrusted', sandbox: 'danger-full-access' };
   return { approvalPolicy: 'untrusted', sandbox: 'workspace-write' };
 }
-// in «Auto» Codex's sandbox lets its commands use the network (npm install, downloads) without a
-// card; writes stay inside the folder and every command still goes through Orb's guard («untrusted»).
-export function sandboxConfig(permission) {
-  return permission === 'auto' ? { 'sandbox_workspace_write.network_access': true } : {};
+// The sandbox the app-server reports for a thread, as a lower-case word without separators ("readonly"), or null when it says
+// nothing. It answers with a string or with an object ({ type: "readOnly" }) depending on the version.
+function effectiveSandbox(res) {
+  const raw = res?.sandbox ?? res?.sandboxPolicy ?? res?.sandbox_policy ?? res?.thread?.sandbox;
+  const word = typeof raw === 'string' ? raw : (raw && typeof raw === 'object' ? raw.type ?? raw.mode : null);
+  return typeof word === 'string' && word ? word.toLowerCase().replace(/[^a-z]/g, '') : null;
+}
+// A Windows sandbox that is not set up makes Codex report a read-only sandbox for a thread that was asked to be
+// workspace-write; an agent that believes it then gives up or probes with writes. Only when Orb fell back to asking the
+// owner for each write (`fallback`), this note put before the first turn of the thread says what really holds. It is part of
+// the turn's input, never of the text Orb stores as the user's.
+function sandboxNote(permission, res, brief = '', { fallback = false } = {}) {
+  if (!fallback || policy(permission).sandbox !== 'workspace-write' || permission === 'probar') return null;
+  if (effectiveSandbox(res) !== 'readonly') return null;
+  if (/[áéíóúñ¿¡]|\b(el|los|las|para|una|que|con|del)\b/i.test(brief)) {
+    return 'Nota de Orb: el sandbox que ves indica solo lectura, pero escribir en la carpeta de trabajo está permitido; Orb revisa cada acción y pregunta cuando hace falta. Continúa con normalidad con apply_patch y comandos, no hagas pruebas de escritura y no te detengas como bloqueado por este motivo.';
+  }
+  return 'Orb note: the sandbox shown to you says read-only, but writing in the working folder is allowed; Orb checks every action and asks when needed. Go ahead normally with apply_patch and commands, do not run write probes, and do not stop as blocked for that reason.';
+}
+// What the hook answers a publishing command that did not ask to leave the sandbox (read by the model, in its tool's words).
+const LEAVE_TO_PUBLISH = 'Orb: publishing cannot work inside the sandbox, so this command was not run. Run the very same command again with `sandbox_permissions` set to `require_escalated` and a short `justification`: the owner is then asked to approve it.';
+// The words of a POSIX shlex rendering, or null for anything such a rendering never writes (so nothing is guessed).
+function shlexWords(text) {
+  const out = []; let word = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === ' ' || ch === '\t') { if (word !== null) out.push(word); word = null; continue; }
+    word ??= '';
+    if (ch === "'") {
+      const end = text.indexOf("'", i + 1); if (end < 0) return null;
+      word += text.slice(i + 1, end); i = end;
+    } else if (ch === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) {
+        if (text[i] === '$' || text[i] === '`') return null;
+        if (text[i] === '\\' && !'\\"$`'.includes(text[++i] ?? ' ')) return null;
+        word += text[i];
+      }
+      if (i >= text.length) return null;
+    } else if (/[\w+\-./:@\]=,%]/.test(ch)) word += ch;
+    else return null;
+  }
+  if (word !== null) out.push(word);
+  return out;
+}
+const POWERSHELL_EXE = /^(?:(?:powershell|pwsh)(?:\.exe)?|[a-z]:[\\/](?:windows[\\/](?:system32|syswow64)[\\/]windowspowershell[\\/]v1\.0|program files(?: \(x86\))?[\\/](?:powershell[\\/][\w.-]+|windowsapps[\\/]microsoft\.powershell_[\w.-]+))[\\/](?:powershell|pwsh)\.exe)$/i;
+// Codex's «command» is its argv joined with shlex quoting, which the guard's shell rules cannot read. → the script
+// PowerShell receives, only when the whole line is «<system PowerShell> [harmless flags] -Command <one argument>»;
+// null otherwise, and the line is then judged as it came.
+export function codexScript(command) {
+  const w = shlexWords(String(command ?? '').trim());
+  if (!w || w.length < 3 || !POWERSHELL_EXE.test(w[0]) || !/^-(command|c)$/i.test(w.at(-2))) return null;
+  return w.slice(1, -2).every((flag) => /^-(noprofile|nologo|noninteractive)$/i.test(flag)) ? w.at(-1) : null;
 }
 // why the guard would deny a command Codex started on its own, in any mode (what is always
 // closed: core, the owner's keys, another project's secrets…; not what the chat's level alone refuses). null: it would not.
 export function deniedRun(command, o = {}) {
-  const c = Array.isArray(command) ? command.join(' ') : String(command ?? '');
+  const c = unmark(Array.isArray(command) ? command.join(' ') : codexScript(command) ?? command);
   if (!c.trim()) return null;
   const verdict = decide({ permission: 'total', tool: 'Bash', kind: 'execute', command: c, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir });
   return verdict.decision === 'deny' ? verdict.reason : null;
@@ -119,11 +180,11 @@ export function onlyNetwork(perms) {
   const keys = Object.keys(perms).filter((k) => perms[k] != null && !(Array.isArray(perms[k]) && !perms[k].length));
   return keys.length > 0 && keys.every((k) => /^network/i.test(k));
 }
-// «Extra» (xhigh) goes through as it is: Orb only offers it for the models whose model/list says they take it.
-const effort = (r) => r || 'medium';
+// Orb only offers the levels each model's model/list says it takes; «max» is Claude's, so here it runs as «xhigh».
+export const effort = (r) => (r === 'max' ? 'xhigh' : r || 'medium');
 
 const ITEM_TOOL = (item) => {
-  if (item.type === 'commandExecution') return { name: tr('sys.agents.tool.execute'), input: clip(item.command, 300) };
+  if (item.type === 'commandExecution') return { name: tr('sys.agents.tool.execute'), input: clip(unmark(item.command), 300) };
   if (item.type === 'mcpToolCall') return { name: `${item.server}:${item.tool}`, input: clip(item.arguments ?? '', 300) };
   if (item.type === 'webSearch') return { name: tr('sys.agents.tool.webSearch'), input: clip(item.query ?? item.action?.query ?? '', 300) };
   if (item.type === 'dynamicToolCall') return { name: item.tool, input: clip(item.arguments ?? '', 300) };
@@ -145,12 +206,13 @@ export function collabResult(item) {
 }
 
 // the answer of app-server's model/list as the brain selector wants it: the models Codex shows (hidden ones are left
-// out), with their own names, and which one Codex uses when none is chosen.
+// out), with their own names and words (its description and, for an older one, the model that replaces it), and which
+// one Codex uses when none is chosen.
 export function codexModels(r) {
   const rows = Array.isArray(r?.data) ? r.data : Array.isArray(r?.models) ? r.models : [];
   // the reasoning levels each model takes (supportedReasoningEfforts: strings or { reasoningEffort }).
-  const effortsOf = (m) => { const list = (Array.isArray(m.supportedReasoningEfforts) ? m.supportedReasoningEfforts : []).map((e) => (typeof e === 'string' ? e : e?.reasoningEffort)).filter((e) => ['low', 'medium', 'high', 'xhigh'].includes(e)); return list.length ? { efforts: [...new Set(list)] } : {}; };
-  return rows.filter((m) => m && !m.hidden).map((m) => ({ id: m.model ?? m.id, label: m.displayName || m.model || m.id, ...(m.isDefault ? { default: true } : {}), ...effortsOf(m) })).filter((m) => m.id);
+  const effortsOf = (m) => { const list = (Array.isArray(m.supportedReasoningEfforts) ? m.supportedReasoningEfforts : []).map((e) => (typeof e === 'string' ? e : e?.reasoningEffort)).filter((e) => ['minimal', 'low', 'medium', 'high', 'xhigh'].includes(e)); return list.length ? { efforts: [...new Set(list)] } : {}; };
+  return rows.filter((m) => m && !m.hidden).map((m) => ({ id: m.model ?? m.id, label: m.displayName || m.model || m.id, ...(m.isDefault ? { default: true } : {}), ...(typeof m.description === 'string' && m.description ? { description: m.description } : {}), ...(typeof m.upgrade === 'string' && m.upgrade ? { upgrade: m.upgrade } : {}), ...effortsOf(m) })).filter((m) => m.id);
 }
 
 // the models of this Codex before any conversation: a short app-server (no thread, no prompt, nothing is spent) asked
@@ -159,7 +221,7 @@ export async function discoverModels(exe, cfg = {}, env = {}) {
   const child = spawnAgent(exe.cmd, [...exe.pre, 'app-server'], { cwd: discoverDir(), env });
   const peer = new JsonRpcPeer(child, { onRequest: async () => { throw new Error('no'); } });
   child.on('error', () => peer.close());
-  child.on('exit', () => peer.close());
+  onProcessEnd(child, () => peer.close());
   try {
     await peer.request('initialize', { clientInfo: CLIENT, capabilities: { experimentalApi: true, requestAttestation: false } }, { timeoutMs: 30000 });
     peer.notify('initialized', {});
@@ -186,6 +248,30 @@ export function turnUsage(u, turn) {
   return { inputTokens: total.inputTokens == null ? null : spent('inputTokens') - cached, outputTokens: total.outputTokens == null ? null : spent('outputTokens'), cacheReadTokens: total.cachedInputTokens == null ? null : cached };
 }
 
+// A process younger than this may still be setting its sandbox up (see live.close).
+const YOUNG_MS = 8000;
+const SANDBOX_POLICY = { 'read-only': { type: 'readOnly' }, 'workspace-write': { type: 'workspaceWrite' }, 'danger-full-access': { type: 'dangerFullAccess' } };
+// What a permission means for the thread and for each turn (a turn may change both, so a mode switch needs no restart).
+// kind: 'native' (the five modes: approval policy, reviewer and a permissions profile), 'leer' (read-only chat whose commands
+// run inside a sandbox that really is read-only; every escalation is declined) or 'guard' (the old way: Orb's guard
+// answers each request; «Revisar y probar», and «Solo lectura» without a trustworthy sandbox). `ready` says whether the
+// sandbox works: if not, the workspace modes fall back to asking the owner for each write, with no profile.
+// `supported`: this Codex takes Orb's profiles and runs Orb's hook before every tool. Without either nothing would hold the
+// limits, so every permission goes the old way.
+export function modeSettings(permission, { ready = true, leerSandboxed = true, supported = true } = {}) {
+  const native = usesNative('codex', permission);
+  if (!supported || (!native && !(permission === 'leer' && ready && leerSandboxed))) return { kind: 'guard', thread: policy(permission), turn: {} };
+  const m = native ? codexMode(permission) : { approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user', denyEscalation: true };
+  const fallback = !ready && m.sandbox === 'workspace-write';
+  const base = { approvalPolicy: m.approvalPolicy, approvalsReviewer: fallback ? 'user' : m.approvalsReviewer };
+  const profile = ready && m.sandbox !== 'danger-full-access' ? PROFILE_OF[permission] : null;
+  return {
+    kind: native ? 'native' : 'leer', denyEscalation: Boolean(m.denyEscalation), fallback, total: permission === 'total',
+    thread: { ...base, ...(profile ? { permissions: profile } : { sandbox: m.sandbox }) },
+    turn: { ...base, ...(profile ? { permissions: profile } : { sandboxPolicy: SANDBOX_POLICY[m.sandbox] }) }
+  };
+}
+
 // options: exe, cwd, model, reasoning, permission, resumeId, forkSession, mcpServers, env, internalDir, log, onEvent, skills
 // Codex loads the skills of core by itself (an extra root); agents without this get them in their brief.
 export const nativeSkills = true;
@@ -193,32 +279,141 @@ export function createLive(o) {
   const onEvent = o.onEvent ?? (() => {});
   const log = hidingEnvValues(o.log ?? (() => {}), o.mcpServers);
   const approvals = new Approvals(onEvent);
-  let permission = o.permission ?? 'editar';
+  // The permission the process is started for and keeps for its life: the engine starts another process for any other
+  // (sessions.mjs › liveKey), so nothing here follows a change. setPermission only stops a turn the chat no longer allows.
+  const permission = o.permission ?? 'editar';
   let model = o.model || null;
-  let child = null; let peer = null; let threadId = null; let turn = null; let turnId = null; let started = null; let closed = false; let compacting = null;
+  // How the thread runs (modeSettings), settled once at start from what this Codex really offers: its sandbox, Orb's
+  // profiles and Orb's hook. demoted: the thread was started for a sandboxed mode and went back to the guard.
+  let mode = modeSettings(permission); let demoted = false; let barrierOn = false; let hookTrusted = false; let bornAt = 0;
+  const settings = () => mode;
+  const publishNetwork = permission === 'editar' && o.pushBarrier === false; // codex-profile.mjs › profileArgs, `publish`
+  const guardPermission = () => asOldGuard(permission);
+  const said = new Set();
+  const say = (key, vars = {}) => { if (!said.has(key)) { said.add(key); onEvent({ type: 'item', role: 'system', kind: 'status', body: tr(key, { name: label, ...vars }) }); } };
+  const declined = new Map(); // item id → why it did not run, for the conversation (a declined command is an error with its reason)
+  const decline = (ids, why) => { for (const id of [ids].flat()) if (id) declined.set(id, why); return why; }; // → why
+  const answeredInHook = new Set(); // tool calls the owner approved in the hook: their request to leave the sandbox is not asked again
+  let child = null; let peer = null; let threadId = null; let turn = null; let turnId = null; let turnStart = null; let started = null; let closed = false; let closing = false; let compacting = null; let pendingNote = null;
   const live = { sessionId: o.resumeId ?? null, caps, pid: null, get busy() { return Boolean(turn && !turn.done); } };
+  const inSandbox = new Set(); // «Manual»: commands the hook saw staying in the sandbox (their routine question may be skipped for a search)
+  const sentBack = new Set(); // publishing commands of this turn already told how to ask to leave the sandbox
+  const gate = createGate({ log, decide: (event) => (settings().kind === 'guard' ? hookOutput(event, { check: mayView, cwd: o.cwd }) : nativeHookOutput(event, { judge: nativeJudge })) });
+  // Commands the guard denies that Codex announced and still has to ask about (itemId → { why, asked, timer }).
+  const held = new Map();
+  // Codex classifies a command with PowerShell before it asks, which takes seconds on a slow PC.
+  const askGraceMs = o.askGraceMs ?? 15_000;
+  const forSession = new Set(); // commands answered «always»: Codex runs them again without asking
+  const release = (id) => { clearTimeout(held.get(id)?.timer); held.delete(id); };
+  const releaseAll = () => { for (const id of [...held.keys()]) release(id); };
+  // `stop` only tells why the turn ended; the interrupt is what ends it.
+  const tellStopped = (why) => onEvent({ type: 'item', role: 'system', kind: 'status', body: tr('msg.sessions.autoStopped', { why }), stop: { cause: 'guard', why } });
+  const stopTurn = (why) => { releaseAll(); tellStopped(why); live.interrupt?.(); };
 
-  const guardAsk = async ({ itemId, command, paths = [], tool, kind }) => {
-    const verdict = decide({ permission, tool, kind, command, paths, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir, userAsked: o.userAsked?.() ?? [] });
+  // judged: what the guard reads, when it is not the text shown (codexScript).
+  const guardAsk = (request) => (settings().kind === 'guard' ? guardAskNow(request) : nativeAsk(request)).catch(() => 'deny');
+  const refusal = (reason) => `Orb no lo permite: ${reason}.`;
+  const limitsOf = ({ tool, command, paths, cwd }) => limits({ permission, tool, command, paths, internalDir: o.internalDir, cwd: cwd || o.cwd, lang: o.lang, userAsked: o.userAsked?.() ?? [], pushBarrier: barrierOn });
+  const hint = (title, why) => live.steer?.({ text: tr('sys.agents.deniedHint', { title: clip(title, 200), reason: why ? `: ${why}` : '' }) });
+  // A request of Codex in a native mode (it asks only for what the profile does not give): Orb's limits first, then the mode:
+  // «Planificar» (and a read-only chat) declines every one, the full access mode asks no one, the rest reach the owner's card
+  // (once: a command answered «always», or already approved in the hook, is not asked again).
+  // `item` is the id the conversation knows the command by.
+  const nativeAsk = async ({ itemId, item = itemId, command, judged = command, paths = [], tool }) => {
+    const title = command || paths.join(', ') || tool;
+    const no = (why) => { decline([itemId, item], why); hint(title, why); return 'deny'; };
+    if (settings().denyEscalation) return no(tr('sys.agents.planReadOnly'));
+    const verdict = limitsOf({ tool, command: judged, paths });
+    if (verdict?.decision === 'deny') return no(refusal(verdict.reason));
+    if (tool !== 'Bash' && paths.some((x) => isOrbData(x, o.internalDir, o.cwd, { read: false }))) return no(refusal(translate(o.lang ?? 'es', 'msg.guard.internal')));
+    if (settings().total || answeredInHook.delete(item) || (tool === 'Bash' && !verdict && forSession.has(command))) return 'allow';
+    // «Manual» has Codex ask before every command; one that is only read-only searches changes nothing and goes on. Only
+    // inside the sandbox: the same question is how a command asks to leave it, where a search reads any folder of the PC.
+    const inside = inSandbox.delete(item);
+    if (permission === 'preguntar' && tool === 'Bash' && !verdict && inside && searchExempt(judged)) return 'allow';
+    const d = await approvals.ask({ id: itemId, tool, title, raw: judged, reason: verdict?.reason ?? tr(permission === 'preguntar' ? 'sys.agents.claudeAsks' : 'sys.agents.codexAsks', { name: label }), input: clip(title, 400), once: verdict?.decision === 'ask' });
+    return d === 'deny' ? no(tr('sys.agents.declinedByUser')) : d;
+  };
+  // The hook of a native mode (codex-gate.mjs): Orb's limits for every tool, a question for what publishes. → null, or why
+  // not. What it refuses never becomes an item of Codex's, so the conversation is told here: the call and why it did not run.
+  const nativeJudge = async (call, event) => {
+    const cwd = event?.cwd || o.cwd; const id = event?.tool_use_id ?? `hook-${crypto.randomUUID()}`;
+    const title = clip(unmark(call.command || call.paths.join(', ') || call.tool), 400);
+    const no = (why) => {
+      onEvent({ type: 'item', role: 'tool', kind: 'tool', body: { id, name: call.tool, input: title } });
+      onEvent({ type: 'item', role: 'tool', kind: 'tool_result', body: { id, output: why, error: true } });
+      return why;
+    };
+    const verdict = limitsOf({ ...call, cwd });
+    if (verdict?.decision === 'deny') return no(refusal(verdict.reason));
+    // Codex's own file tools read and write in its own process, past the profile: the closed folders are closed to them here
+    if (call.tool !== 'Bash' && call.paths.some((x) => isOrbData(x, o.internalDir, cwd, { read: call.tool === 'Read' }))) return no(refusal(translate(o.lang ?? 'es', 'msg.guard.internal')));
+    // Publishing cannot work inside the sandbox (the owner's credentials are closed to it, and most often the network), and Codex
+    // leaves it only when the model asks to. A model that did not ask would see the command fail and give up, with no
+    // question for the owner: the command is sent back with the way to ask, once a turn and before any card (said to
+    // the model alone, since nothing ran). When the rollout does not say whether it asked, it is sent back all the same.
+    if (call.tool === 'Bash' && !settings().total && !settings().denyEscalation && publishing(call.command, barrierOn) && !sentBack.has(call.command)) {
+      const asked = askedToLeave(event?.transcript_path, event?.tool_use_id, call.command, event?.turn_id);
+      if (!asked) { sentBack.add(call.command); log(`codex: publishing command sent back to ask to leave the sandbox (${asked === null ? 'call not found' : 'not asked'})`); return LEAVE_TO_PUBLISH; }
+    }
+    if (call.tool === 'Bash' && permission === 'preguntar' && !settings().fallback && askedToLeave(event?.transcript_path, event?.tool_use_id, call.command, event?.turn_id) === false) inSandbox.add(id);
+    // A process started to publish has the network in «Aceptar ediciones» too, so staying inside the sandbox no longer holds
+    // anything back: a script could publish with no question. There every command is the owner's to approve, but for plain
+    // searches and those Codex asks about by itself (the ones that ask to leave).
+    const command = unmark(call.command);
+    if (call.tool === 'Bash' && publishNetwork && settings().kind === 'native' && !settings().fallback && verdict?.decision !== 'ask'
+      && !forSession.has(command) && !searchExempt(call.command) && askedToLeave(event?.transcript_path, event?.tool_use_id, call.command, event?.turn_id) !== true) {
+      const d = await approvals.ask({ id, tool: call.tool, title, raw: call.command, reason: tr('sys.agents.codexPublishNetwork'), input: title });
+      if (d === 'deny') return no(tr('sys.agents.deniedHint', { title: clip(title, 200), reason: '' }));
+      if (d === 'always') forSession.add(command);
+      answeredInHook.add(id);
+      return null;
+    }
+    if (verdict?.decision !== 'ask') return null;
+    if (settings().denyEscalation) return no(refusal(tr('sys.agents.planReadOnly')));
+    const d = await approvals.ask({ id, tool: call.tool, title, raw: call.command, reason: verdict.reason, input: title, once: true });
+    if (d === 'deny') return no(tr('sys.agents.deniedHint', { title: clip(title, 200), reason: '' }));
+    answeredInHook.add(id);
+    return null;
+  };
+  const guardAskNow = async ({ itemId, command, judged = command, paths = [], tool, kind }) => {
+    const verdict = decide({ permission: guardPermission(), tool, kind, command: judged, paths, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir, userAsked: o.userAsked?.() ?? [] });
     if (verdict.auto) onEvent({ type: 'auto', title: command || paths.join(', ') || tool, reason: verdict.reason });
-    const d = verdict.decision !== 'ask' ? verdict.decision : await approvals.ask({ id: itemId, tool, title: command || paths.join(', ') || tool, reason: verdict.reason, input: clip(command || paths.join(', '), 400) });
+    const d = verdict.decision !== 'ask' ? verdict.decision : await approvals.ask({ id: itemId, tool, title: command || paths.join(', ') || tool, raw: judged, reason: verdict.reason, input: clip(command || paths.join(', '), 400) });
     // Codex's protocol carries no reason with a decline; Claude gets one in canUseTool. Said here as a steer,
     // so the agent does not try the same thing in another spelling (the denied reason is the guard's, a user's has none).
     if (d === 'deny') live.steer?.({ text: tr('sys.agents.deniedHint', { title: clip(command || paths.join(', ') || tool, 200), reason: verdict.decision === 'deny' ? `: ${verdict.reason}` : '' }) });
     return d;
   };
 
+  // view_image never asks for approval, so the hook asks here (codex-gate.mjs). Orb's guard rules, as for any read.
+  const mayView = async (file) => {
+    const verdict = decide({ permission: guardPermission(), tool: 'Read', kind: 'read', paths: [file], internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, projectDir: o.projectDir });
+    if (verdict.decision === 'allow') return null;
+    if (verdict.decision === 'deny') return verdict.reason;
+    const d = await approvals.ask({ id: `view-${crypto.randomUUID()}`, tool: 'Read', title: file, reason: verdict.reason, input: clip(file, 400) });
+    return d === 'deny' ? tr('sys.agents.deniedHint', { title: clip(file, 200), reason: '' }) : null;
+  };
+  let hookWarned = false;
+  const hookOff = () => { if (hookWarned) return; hookWarned = true; onEvent({ type: 'item', role: 'system', kind: 'status', body: tr('sys.agents.codexHookOff') }); };
+
   const onRequest = async (method, p) => {
     if (method === 'item/commandExecution/requestApproval') {
-      const d = await guardAsk({ itemId: p.approvalId || p.itemId, command: p.command ?? '', tool: 'Bash', kind: 'execute' });
-      return { decision: d === 'deny' ? 'decline' : d === 'always' ? 'acceptForSession' : 'accept' };
+      // A sub-command's approval (its own id) is not an answer about the item.
+      const waiting = !p.approvalId || p.approvalId === p.itemId ? held.get(p.itemId) : undefined;
+      if (waiting) { waiting.asked = true; clearTimeout(waiting.timer); }
+      const script = codexScript(p.command);
+      const d = await guardAsk({ itemId: p.approvalId || p.itemId, item: p.itemId, command: unmark(p.command), ...(script == null ? {} : { judged: unmark(script) }), tool: 'Bash', kind: 'execute' });
+      if (waiting && d !== 'deny') release(p.itemId);
+      if (d === 'always') forSession.add(unmark(p.command));
+      return { decision: d === 'deny' ? 'decline' : d === 'always' && settings().kind === 'guard' ? 'acceptForSession' : 'accept' };
     }
     if (method === 'item/fileChange/requestApproval') {
       const d = await guardAsk({ itemId: p.itemId, paths: p.grantRoot ? [p.grantRoot] : [], tool: 'Edit', kind: 'edit' });
-      return { decision: d === 'deny' ? 'decline' : d === 'always' ? 'acceptForSession' : 'accept' };
+      return { decision: d === 'deny' ? 'decline' : d === 'always' && settings().kind === 'guard' ? 'acceptForSession' : 'accept' };
     }
     if (method === 'execCommandApproval') { // older servers
-      const d = await guardAsk({ itemId: p.callId, command: (p.command ?? []).join(' '), tool: 'Bash', kind: 'execute' });
+      const d = await guardAsk({ itemId: p.callId, command: unmark((p.command ?? []).join(' ')), tool: 'Bash', kind: 'execute' });
       return { decision: d === 'deny' ? { denied: { rejection: 'El usuario no lo ha permitido.' } } : d === 'always' ? 'approved_for_session' : 'approved' };
     }
     if (method === 'applyPatchApproval') {
@@ -226,11 +421,17 @@ export function createLive(o) {
       return { decision: d === 'deny' ? { denied: { rejection: 'El usuario no lo ha permitido.' } } : 'approved' };
     }
     if (method === 'item/permissions/requestApproval') {
-      // in «Auto», asking only for the network (an older Codex that ignores the sandbox setting above): granted.
+      // «Planificar» never widens what it may do; the full access mode already has everything.
+      if (settings().denyEscalation) return { permissions: {}, scope: 'turn' };
+      if (settings().total) return { permissions: p.permissions, scope: 'turn' };
+      // in «Auto», asking only for the network (the profile of «Auto» has it; an older Codex may still ask): granted.
+      const native = settings().kind !== 'guard';
+      // A grant never names a closed folder, and in a native mode it lasts one turn: the profile is what the chat has.
+      if (native && o.internalDir && closedFolders(o.internalDir, { read: true }).some((d) => JSON.stringify(p.permissions ?? {}).replace(/\\+/g, '/').toLowerCase().includes(profilePath(d).toLowerCase()))) return { permissions: {}, scope: 'turn' };
       if (permission === 'auto' && onlyNetwork(p.permissions)) return { permissions: p.permissions, scope: 'session' };
       // Asking for more than the sandbox gives (another folder, network…): the user decides.
       const d = await approvals.ask({ id: p.itemId, tool: tr('sys.agents.permissions'), title: p.reason || tr('sys.agents.morePermissions', { name: 'Codex' }), reason: tr('sys.agents.morePermissionsWhy'), input: clip(p.permissions, 400) });
-      return { permissions: d === 'deny' ? {} : p.permissions, scope: d === 'always' ? 'session' : 'turn' };
+      return { permissions: d === 'deny' ? {} : p.permissions, scope: d === 'always' && !native ? 'session' : 'turn' };
     }
     if (method === 'item/tool/requestUserInput') return { answers: {} }; // questions are answered in the conversation instead
     if (method === 'mcpServer/elicitation/request') return { action: 'decline' };
@@ -238,17 +439,44 @@ export function createLive(o) {
   };
 
   const onNotification = (method, p) => {
+    // Codex goes ahead when a hook fails to run: if it is Orb's, the turn stops. Checked before the thread filter, so a
+    // subagent's thread counts too.
+    if (method === 'hook/completed' && p.run?.source === 'sessionFlags' && p.run.status === 'failed' && turn && !turn.done) {
+      stopTurn(tr('sys.agents.codexHookFailed'));
+      return;
+    }
     if (p.threadId && threadId && p.threadId !== threadId) return; // a subagent's own thread: its steps arrive as items of ours
+    // The automatic reviewer of «Automático» refused something: one quiet line with its reason (an approval says nothing).
+    if (method === 'item/autoApprovalReview/completed') {
+      if (!p.review || ['approved', 'inProgress'].includes(p.review.status)) return;
+      const a = p.action ?? {};
+      const what = a.type === 'command' ? unmark(a.command) : a.type === 'applyPatch' ? (a.files ?? []).join(', ') : a.target ?? a.program ?? a.type ?? '';
+      const why = String(p.review.rationale ?? '').trim();
+      decline(p.targetItemId, why || tr('sys.agents.declinedByReviewer'));
+      onEvent({ type: 'item', role: 'system', kind: 'status', body: tr('sys.agents.codexReviewDenied', { name: label, what: clip(what, 200), why: clip(why, 600) }) });
+      return;
+    }
     if (method === 'item/agentMessage/delta') { onEvent({ type: 'delta', text: p.delta }); return; }
     if (method === 'item/started') {
       const tool = ITEM_TOOL(p.item); if (tool) onEvent({ type: 'item', role: 'tool', kind: 'tool', body: { id: p.item.id, ...tool } });
-      // Codex runs the commands it deems safe (cat, type, rg…) without asking, so they never
-      // reach the guard. One the guard would deny (reading core, the owner's keys, another project's .env) stops the
+      // Last line of defence, should a command ever run without asking (codex-gate.mjs not in place). One the guard would deny (reading core, the owner's keys, another project's .env) stops the
       // turn at once, before a next step can send what it read out (in «Auto» Codex has the network).
-      const why = p.item?.type === 'commandExecution' ? deniedRun(p.item.command, o) : null;
-      // `stop` only tells the conversation why the turn ended; it changes nothing about when the turn is stopped.
-      if (why) { onEvent({ type: 'item', role: 'system', kind: 'status', body: tr('msg.sessions.autoStopped', { why }), stop: { cause: 'guard', why } }); live.interrupt?.(); }
+      // (the old guard's rule: in a native mode the sandbox and Orb's hook hold the limits, and this would stop honest work)
+      const why = settings().kind === 'guard' && p.item?.type === 'commandExecution' ? deniedRun(p.item.command, o) : null;
+      if (!why) return;
+      // With Orb's hook trusted and its no-op in the command, Codex is about to ask: declining that request is enough.
+      // The turn still stops if the command shows any sign of running unasked, or the question does not come.
+      const bare = unmark(p.item.command);
+      if (hookTrusted && bare !== p.item.command && !forSession.has(bare)) {
+        const timer = setTimeout(() => stopTurn(why), askGraceMs); timer.unref?.();
+        held.set(p.item.id, { why, asked: false, timer });
+      } else stopTurn(why);
       return;
+    }
+    if (method === 'item/commandExecution/outputDelta' && held.has(p.itemId)) { stopTurn(held.get(p.itemId).why); return; }
+    if (method === 'item/completed' && held.has(p.item?.id)) {
+      const { why } = held.get(p.item.id); release(p.item.id);
+      if (p.item.status !== 'declined') stopTurn(why);
     }
     // the end of a compaction (thread/compact/start): the item of the summary or the thread's own notice. The
     // compaction runs as a turn of its own; when the server says so (turn/started), it ends with that turn's
@@ -269,8 +497,14 @@ export function createLive(o) {
       const item = p.item;
       if (item.type === 'agentMessage' && item.text?.trim()) { onEvent({ type: 'item', role: 'assistant', kind: 'text', body: item.text }); turn?.addText(item.text); }
       if (item.type === 'reasoning') { const t = [...(item.summary ?? []), ...(item.content ?? [])].join('\n').trim(); if (t) onEvent({ type: 'item', role: 'assistant', kind: 'reasoning', body: clip(t, 4000) }); }
-      if (item.type === 'commandExecution') onEvent({ type: 'item', role: 'tool', kind: 'tool_result', body: { id: item.id, output: clip(item.aggregatedOutput ?? '', 3000), error: item.exitCode != null && item.exitCode !== 0 } });
-      if (item.type === 'fileChange') for (const c of item.changes ?? []) onEvent({ type: 'item', role: 'tool', kind: 'file', body: { path: c.path, change: typeof c.kind === 'string' ? c.kind : c.kind?.type ?? 'update' } });
+      // A refused command is an error that says why, not an empty success.
+      const refused = item.status === 'declined';
+      if (item.type === 'commandExecution') {
+        const output = refused ? (declined.get(item.id) ?? tr('sys.agents.declinedByUser')) : clip(item.aggregatedOutput ?? '', 3000);
+        onEvent({ type: 'item', role: 'tool', kind: 'tool_result', body: { id: item.id, output, error: refused || (item.exitCode != null && item.exitCode !== 0) } });
+      }
+      declined.delete(item.id); answeredInHook.delete(item.id); inSandbox.delete(item.id);
+      if (item.type === 'fileChange' && !refused) for (const c of item.changes ?? []) onEvent({ type: 'item', role: 'tool', kind: 'file', body: { path: c.path, change: typeof c.kind === 'string' ? c.kind : c.kind?.type ?? 'update' } });
       if (item.type === 'mcpToolCall' || item.type === 'dynamicToolCall') onEvent({ type: 'item', role: 'tool', kind: 'tool_result', body: { id: item.id, output: clip(item.result ?? item.error ?? item.contentItems ?? '', 3000), error: Boolean(item.error) || item.success === false } });
       if (item.type === 'webSearch') onEvent({ type: 'item', role: 'tool', kind: 'tool_result', body: { id: item.id, output: '', error: false } });
       if (item.type === 'collabAgentToolCall') onEvent({ type: 'item', role: 'tool', kind: 'tool_result', body: collabResult(item) });
@@ -322,34 +556,89 @@ export function createLive(o) {
       const isError = t.status === 'failed';
       const errInfo = JSON.stringify(t.error?.codexErrorInfo ?? '');
       if (/usageLimitExceeded|rateLimitExceeded/.test(errInfo) && turn) turn.limit = turn.limit ?? { resetAt: null };
+      // the turn ended and a denied command was never asked about: told as a stop, so it does not pass as finished.
+      const unasked = [...held.values()].find((h) => !h.asked);
+      releaseAll(); declined.clear(); answeredInHook.clear(); inSandbox.clear(); sentBack.clear();
+      if (unasked) tellStopped(unasked.why);
       if (turn?.usage) onEvent({ type: 'item', role: 'system', kind: 'usage', body: turn.usage });
       turn?.finish({ isError, stopReason: t.status, final: isError ? (t.error?.message ?? turn.text) : turn.text });
       turnId = null;
     }
   };
 
-  const start = async () => {
-    const args = [...o.exe.pre, 'app-server', ...mcpArgs(o.mcpServers)];
-    child = spawnAgent(o.exe.cmd, args, { cwd: o.cwd, env: { ...(o.env ?? {}), ...mcpSecrets(o.mcpServers) }, log });
-    live.pid = child.pid;
-    peer = new JsonRpcPeer(child, { onNotification, onRequest, log });
-    child.on('exit', (code) => {
-      closed = true; approvals.clear(); peer.close();
-      onEvent({ type: 'exit', code, stderr: child.stderrText() });
-      if (turn && !turn.done) turn.finish({ isError: true, final: turn.text || tr('sys.agents.exitedCode', { name: 'Codex', code, detail: child.stderrText().trim().split('\n').slice(-2).join(' ') }).trim() });
+  // Starts the app-server and says hello. The handlers of a process that was replaced (boot ran again) do nothing.
+  const boot = async (args, env) => {
+    const mine = spawnAgent(o.exe.cmd, [...o.exe.pre, 'app-server', ...mcpArgs(o.mcpServers), ...gate.args, ...args], { cwd: o.cwd, env, log });
+    child = mine; bornAt = Date.now(); live.pid = mine.pid;
+    const link = new JsonRpcPeer(mine, { onNotification, onRequest, log }); peer = link;
+    mine.on('exit', () => { if (child === mine) closed = true; }); // nothing more can be sent, though its last lines may still arrive
+    onProcessEnd(mine, (code) => {
+      link.close();
+      if (child !== mine) return;
+      closed = true; releaseAll(); approvals.clear(); gate.close();
+      onEvent({ type: 'exit', code, stderr: mine.stderrText() });
+      if (turn && !turn.done) turn.finish({ isError: true, final: turn.text || tr('sys.agents.exitedCode', { name: 'Codex', code, detail: mine.stderrText().trim().split('\n').slice(-2).join(' ') }).trim() });
     });
-    child.on('error', (error) => { closed = true; if (turn && !turn.done) turn.finish({ isError: true, final: tr('sys.agents.startFailed', { name: 'Codex', error: error.message }) }); });
-    await peer.request('initialize', { clientInfo: CLIENT, capabilities: { experimentalApi: true, requestAttestation: false } }, { timeoutMs: 30000 });
-    peer.notify('initialized', {});
+    mine.on('error', (error) => { if (child !== mine) return; closed = true; if (turn && !turn.done) turn.finish({ isError: true, final: tr('sys.agents.startFailed', { name: 'Codex', error: error.message }) }); });
+    await link.request('initialize', { clientInfo: CLIENT, capabilities: { experimentalApi: true, requestAttestation: false } }, { timeoutMs: 30000 });
+    link.notify('initialized', {});
+  };
+
+  const start = async () => {
+    await gate.listen();
+    const native = usesNative('codex', permission); const win = o.win ?? IS_WIN;
+    let env = { ...(o.env ?? {}), ...mcpSecrets(o.mcpServers) };
+    // The push barrier, when the engine asks for it: every push fails in what Codex runs, also in the commands it escalates.
+    // Without it (not asked for, git could not make it, or the user's Codex narrows the environment of its commands)
+    // limits.mjs asks the owner about each `git push` instead.
+    const barrierArgs = [];
+    if (native && o.pushBarrier) {
+      const home = env.CODEX_HOME || process.env.CODEX_HOME || path.join(userHome(), '.codex');
+      const barrier = narrowsEnvironment([path.join(home, 'config.toml'), path.join(o.cwd ?? '.', '.codex', 'config.toml')]) ? { env: null, existing: [], reason: 'shell_environment_policy.include_only' } : await gitPushBarrier(o.cwd ?? '.', { base: cleanEnv(env) });
+      // with the owner's own pushInsteadOf rules the barrier may not cover every push: git keeps it, and each `git push` asks too
+      barrierOn = Boolean(barrier.env) && !barrier.existing.length;
+      if (barrier.env) { env = { ...env, ...barrier.env }; barrierArgs.push(...envArgs(barrier.env)); if (barrier.existing.length) say('sys.agents.pushBarrierUserRules', { rules: barrier.existing.join(', ') }); } else say('sys.agents.pushBarrierFailed', { reason: barrier.reason });
+    }
+    // The profiles are told at start (the same for every mode; the thread and each turn name the one they use). A Codex that
+    // does not know them ends before it says hello: it is started again without them and works the old way.
+    let profiles = native || permission === 'leer';
+    if (profiles) {
+      const args = profileArgs({ denied: o.internalDir ? closedFolders(o.internalDir, { read: true }) : [], git: await gitFolders(o.cwd ?? '.'), publish: o.pushBarrier === false, win });
+      if (!fitsCommandLine([...args, ...barrierArgs])) { log('codex sin perfiles de permisos: la lista de carpetas cerradas no cabe en la línea de órdenes'); profiles = false; await boot(barrierArgs, env); }
+      else try { await boot([...args, ...barrierArgs], env); } catch (error) {
+        if (closing) throw error;
+        log(`codex sin perfiles de permisos: ${error?.message ?? error}`);
+        const old = child; child = null; peer?.close(); killTree(old);
+        profiles = false; closed = false; await boot(barrierArgs, env);
+      }
+    } else await boot(barrierArgs, env);
     // the skills of core that are on (src/domain/extensions/extensions.mjs › exposeSkills), one more root where Codex looks for
     // skills, before the thread starts (checked with the real app-server: skills/list shows them). Older versions: none.
     if (o.skills?.list?.length) await peer.request('skills/extraRoots/set', { extraRoots: [o.skills.root] }, { timeoutMs: 15000 }).catch((error) => log(`skills: ${error?.message ?? error}`));
-    const common = { cwd: o.cwd, model, ...policy(permission), config: { model_reasoning_effort: effort(o.reasoning), service_tier: 'default', ...sandboxConfig(permission) } };
+    // An older Codex without hooks answers an error: it works as before, with only the last line of defence above.
+    const trusted = await gate.trust(peer, o.cwd).then((config) => { if (!config) hookOff(); return config; }, (error) => { log(`codex hook: ${error?.message ?? error}`); hookOff(); return null; });
+    hookTrusted = Boolean(trusted);
+    // Whether the sandbox of Windows works now (with «mxc» it needs nothing installed). If not, the modes that write ask the owner.
+    let ready = true;
+    if (profiles && win) ready = await peer.request('windowsSandbox/readiness', undefined, { timeoutMs: 15000 }).then((r) => r?.status === 'ready', (error) => { log(`sandbox: ${error?.message ?? error}`); return false; });
+    mode = modeSettings(permission, { ready, supported: profiles && hookTrusted });
+    if (native && mode.kind === 'guard') say('sys.agents.codexOldWay'); else if (mode.fallback) say('sys.agents.codexSandboxFallback');
+    const common = { cwd: o.cwd, model, ...mode.thread, config: { model_reasoning_effort: effort(o.reasoning), service_tier: 'default', ...(trusted ?? {}) } };
     let res;
     if (o.resumeId && o.forkSession) res = await peer.request('thread/fork', { threadId: o.resumeId, ...common }, { timeoutMs: 60000 });
     else if (o.resumeId) res = await peer.request('thread/resume', { threadId: o.resumeId, ...common }, { timeoutMs: 60000 });
     else res = await peer.request('thread/start', common, { timeoutMs: 60000 });
     threadId = res.thread?.id;
+    // What the thread really got. A workspace or read-only mode that came up with no sandbox at all does not run. A profile
+    // Codex did not apply, or a read-only chat whose sandbox is not read-only, goes back to Orb's guard.
+    const reported = effectiveSandbox(res); const profile = mode.thread.permissions; const applied = res.activePermissionProfile?.id;
+    if (mode.kind !== 'guard' && !mode.total && reported === 'dangerfullaccess') throw new Error(tr('sys.agents.codexNoSandbox'));
+    if ((profile && applied !== undefined && applied !== profile) || (mode.kind === 'leer' && reported && reported !== 'readonly')) {
+      log(`codex: perfil ${profile ?? '-'} no aplicado (${applied ?? reported})`);
+      mode = modeSettings(permission, { supported: false }); demoted = true;
+      if (native) say('sys.agents.codexOldWay');
+    }
+    pendingNote = { res };
     if (threadId && threadId !== live.sessionId) { live.sessionId = threadId; onEvent({ type: 'session', id: threadId }); }
     onEvent({ type: 'item', role: 'system', kind: 'status', body: `Codex · ${res.model ?? model ?? ''}`.trim() });
     // the models this Codex offers, for the brain selector (older versions without model/list: nothing).
@@ -359,25 +648,43 @@ export function createLive(o) {
     }).catch(() => {});
   };
 
+  // What turn/start says about the mode. A thread that went back to the guard after it was started for a sandboxed mode needs
+  // the old policy told on each turn; one that started with the guard keeps what it started with.
+  const turnSettings = () => {
+    if (mode.kind !== 'guard') return mode.turn;
+    if (!demoted) return {};
+    const t = policy(permission);
+    return { approvalPolicy: t.approvalPolicy, sandboxPolicy: SANDBOX_POLICY[t.sandbox] };
+  };
   const input = (text, images = []) => [{ type: 'text', text, text_elements: [] }, ...images.map((p) => ({ type: 'localImage', path: p }))];
 
+  // The error of a start that failed (e.g. thread/resume of a thread that no longer exists), kept so the first send()
+  // reports it instead of "session closed": that error is what makes the caller drop the old id and start afresh.
+  let startError = null;
+  const startOnce = () => (started ??= start().catch((error) => { startError = error; live.close(); throw error; }));
+  const startFailedFinal = (error) => (/malformed|resume|not found/i.test(error.message) ? tr('sys.agents.resumeFailed', { name: 'Codex', error: error.message }) : `Codex: ${error.message}`);
+  live.startFailed = () => startError;
   live.send = async ({ text, images = [] }) => {
+    if (startError && (!turn || turn.done)) { turn = new Turn(); turn.finish({ isError: true, final: startFailedFinal(startError) }); return turn.promise; }
     if (closed) throw new Error(tr('sys.agents.sessionClosed', { name: 'Codex' }));
     if (turn && !turn.done) throw new Error(tr('sys.agents.busy'));
     turn = new Turn();
     const current = turn;
     try {
       // A start that fails (no reply, thread not found) closes this live: the next message gets a fresh process.
-      started ??= start().catch((error) => { live.close(); throw error; });
-      await started;
+      await startOnce();
       // The answer is only the acknowledgement of the turn; a server that never gives it would leave the turn open for ever.
-      const res = await peer.request('turn/start', { threadId, input: input(text, images), ...(model ? { model } : {}), effort: effort(o.reasoning) }, { timeoutMs: 120_000 });
+      const firstNote = pendingNote; pendingNote = null;
+      const note = firstNote ? sandboxNote(permission, firstNote.res, text, { fallback: settings().fallback }) : null;
+      const sent = note ? `${note}\n\n${text}` : text;
+      turnStart = peer.request('turn/start', { threadId, input: input(sent, images), ...(model ? { model } : {}), effort: effort(o.reasoning), ...turnSettings() }, { timeoutMs: 120_000 });
+      const res = await turnStart;
       // a turn that ended at once (its turn/completed read in the same piece of output as this answer, before this
       // line runs) keeps no id: a stale one made the next turn's turn/completed look like another turn's, and that turn
       // never ended (the Ubuntu CI hang).
       if (!current.done) turnId = res?.turn?.id ?? null;
     } catch (error) {
-      current.finish({ isError: true, final: /malformed|resume|not found/i.test(error.message) ? tr('sys.agents.resumeFailed', { name: 'Codex', error: error.message }) : `Codex: ${error.message}` });
+      current.finish({ isError: true, final: startFailedFinal(error) });
     }
     return current.promise;
   };
@@ -397,23 +704,52 @@ export function createLive(o) {
     const current = turn;
     const timer = setTimeout(() => current.finish({ isError: true, final: tr('sys.agents.noReply', { method: 'thread/compact/start' }) }), 10 * 60_000);
     try {
-      started ??= start().catch((error) => { live.close(); throw error; });
-      await started;
+      await startOnce();
       await peer.request('thread/compact/start', { threadId }, { timeoutMs: 60000 });
     } catch (error) { current.finish({ isError: true, final: error.message }); }
     const r = await current.promise;
     clearTimeout(timer); compacting = null;
     return { ok: !r.isError, error: r.isError ? r.final : null };
   };
-  live.interrupt = async () => { approvals.clear(); if (threadId && turnId) { try { await peer.request('turn/interrupt', { threadId, turnId }, { timeoutMs: 8000 }); } catch { /* finishing anyway */ } } };
+  // The turn's id comes in the answer to turn/start, and its first steps can be read before that answer is: a stop asked for
+  // then waits for the id instead of finding none and doing nothing.
+  live.interrupt = async () => { approvals.clear(); try { await turnStart; } catch { /* the turn never started */ } if (threadId && turnId) { try { await peer.request('turn/interrupt', { threadId, turnId }, { timeoutMs: 8000 }); } catch { /* finishing anyway */ } } };
   live.respond = (requestId, decision) => approvals.respond(requestId, decision);
   live.setModel = (m) => { model = m || null; }; // applied on the next turn/start
-  live.setPermission = (p) => { permission = p; };
-  live.close = () => { if (closed && !child) return; closed = true; approvals.clear(); peer?.close(); killTree(child); };
+  // The chat's permission changed while this process has a turn. A turn of Codex keeps the sandbox and the approvals it
+  // started with, so when the chat now allows less the turn stops; the engine starts a process for the new permission on
+  // the next message.
+  // The internal values have no place in that order: any change to one, or from one to a mode that asks, stops it too.
+  live.setPermission = async (p) => {
+    const lowered = lowerThan(p, permission) || (p !== permission && (!MODES.includes(p) || (!MODES.includes(permission) && ['plan', 'preguntar'].includes(p))));
+    if (live.busy && lowered) { say('sys.agents.modeStopsTurn'); await live.interrupt(); }
+  };
+  // A process stopped within seconds of starting leaves Codex's sandbox helper behind (a child the tree kill misses): it is
+  // given a moment to end by itself first, its input closed.
+  live.close = () => {
+    releaseAll(); gate.close(); if (closed && !child) return;
+    closing = true; closed = true; approvals.clear();
+    const mine = child; const link = peer;
+    if (!mine || Date.now() - bornAt > YOUNG_MS) { link?.close(); killTree(mine); return; }
+    try { mine.stdin?.end(); } catch { /* gone */ }
+    const timer = setTimeout(() => { link?.close(); killTree(mine); }, 2000);
+    mine.once('exit', () => { clearTimeout(timer); link?.close(); });
+  };
   // the plan's windows now (the usage panel's «Recargar»), handled as if Codex had sent them.
   live.refreshUsage = async () => {
     if (closed || !peer) return false;
     try { const r = await peer.request('account/rateLimits/read', {}, { timeoutMs: 8000 }); if (!r?.rateLimits) return false; onNotification('account/rateLimits/updated', { rateLimits: r.rateLimits }); return true; } catch { return false; }
+  };
+  // Who this process is signed in as (account/read never refreshes the token and is no turn): the fingerprint and the hint, or
+  // null when Codex does not say. The start runs first so a mismatch is found before the first message goes.
+  live.whoami = async () => {
+    if (closed) return null;
+    try {
+      await startOnce();
+      const r = await peer.request('account/read', { refreshToken: false }, { timeoutMs: 10_000 });
+      if (!r || typeof r !== 'object') return null;
+      return identityFromCodex(r.account ?? {});
+    } catch { return null; }
   };
   live.isClosed = () => closed;
   return live;

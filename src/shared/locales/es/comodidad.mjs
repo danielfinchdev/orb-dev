@@ -1,17 +1,17 @@
-// Paso 10 (comodidad): favoritos de cerebro, atajos, búsqueda, notas, fijados, herramientas agrupadas y el resto.
+// Paso 10 (comodidad): favoritos de agente, atajos, búsqueda, notas, fijados, herramientas agrupadas y el resto.
 export default {
   'brain.favorites': 'Favoritos',
-  'brain.favorite': 'Marcar este cerebro como favorito',
+  'brain.favorite': 'Marcar este agente como favorito',
   'brain.unfavorite': 'Quitar de favoritos',
-  'brain.favSwitched': 'Cerebro: {label}',
-  'brain.favNone': 'Aún no tienes favoritos. Márcalos con la estrella del selector de cerebro y cambia con Alt+] y Alt+[.',
-  'keys.cmd.brainNext': 'Siguiente cerebro favorito',
-  'keys.cmd.brainPrev': 'Cerebro favorito anterior',
+  'brain.favSwitched': 'Agente: {label}',
+  'brain.favNone': 'Aún no tienes favoritos. Márcalos con la estrella del selector de agente y cambia con Alt+] y Alt+[.',
+  'keys.cmd.brainNext': 'Siguiente agente favorito',
+  'keys.cmd.brainPrev': 'Agente favorito anterior',
   'keys.cmd.findFile': 'Buscar un archivo del proyecto',
   'keys.cmd.findText': 'Buscar texto en el proyecto',
   'finder.filesTitle': 'Buscar un archivo del proyecto',
   'finder.textTitle': 'Buscar texto en el proyecto',
-  'finder.hint': 'Escribe para buscar; con las flechas eliges y con Intro el resultado pasa a la caja del chat.',
+  'finder.hint': 'Escribe para buscar. Con las flechas eliges y con Intro el resultado pasa a la caja del chat.',
   'finder.filesPlaceholder': 'Nombre del archivo en «{project}»…',
   'finder.textPlaceholder': 'Texto que buscar en «{project}»…',
   'finder.noProject': 'Abre un chat de un proyecto, o elige uno, para buscar en sus archivos.',
@@ -53,5 +53,8 @@ export default {
   'cold.dismiss': 'Seguir con este chat sin compactar',
   'htmlpage.choices': 'Respuestas sugeridas',
   'htmlpage.choiceTip': 'Se envía este texto como mensaje tuyo',
+  'htmlpage.choicesWait': 'Podrás elegir cuando termine',
+  'htmlpage.fold': 'Plegar la página',
+  'htmlpage.unfold': 'Desplegar la página',
   'finder.chooseHint': 'Intro: poner la ruta en la caja del chat.'
 };

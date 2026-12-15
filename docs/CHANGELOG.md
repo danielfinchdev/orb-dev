@@ -1,15 +1,313 @@
 ## Download
 
-### [Descargar para Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.8/Orb-3.8.8-instalador.exe)
+### [Download for Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.19/Orb-3.8.19-instalador.exe)
 
-`Orb-3.8.8-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
+`Orb-3.8.19-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
 It needs Microsoft Edge WebView2, which Windows 11 and an up-to-date Windows 10 already have (if it is missing, the
 installer gets it). Since it isn't signed yet, SmartScreen warns you the first time: "More info" → "Run anyway".
 
-### [Descargar para Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.8/Orb-3.8.8-android.apk)
+### [Download for Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.19/Orb-3.8.19-android.apk)
 
-`Orb-3.8.8-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
+`Orb-3.8.19-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
 the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](docs/ANDROID.md).
+
+## What's new in 3.8.19
+
+### Added
+
+- Permission modes: a single "Mode" menu under the message box with Automatic, Accept edits, Manual and Plan, and Skip permissions apart (master password, this PC only). Each mode says what it does with the agent of the chat. Claude Code and Codex now run in their own modes (Claude's automatic classifier; Codex's sandbox, with its automatic reviewer in Automatic) instead of asking Orb's guard about every command, and Orb keeps two fixed limits on top in every mode: its own core folder and publishing.
+- `git push` is stopped by git itself inside an agent's environment, also from a script, unless your own message asks to publish; other publishing commands (`gh`, `npm publish`, `docker push`…) ask first.
+- Chats without a project have the same modes as chats in a project and work in a folder of their own (`sin-proyecto/<chat>` in the workspace) instead of being read-only.
+- The model selector has a search box at the top, shows the main models first with "More models", takes a model typed by hand, and describes each model from what its agent declares (also in a direct chat's model menu); the model guide no longer recommends the same model for everything.
+- A picture opens in a full-window viewer with zoom, pan and a zone you can drag, and can be saved on this PC; a capture or a marked zone can be sent to the agent.
+- Four original working marks (orbit, ink, orb and quill), picked per turn, replace the spinner while an agent works; they stand still when the system asks for less motion.
+- Android: the direct chat has a "Mode" sheet with the four modes a phone may choose; in the phone's browser and in a window as narrow as a phone the "Mode" menu rises from the bottom edge too.
+- The home greeting is read aloud each time you open Orb with a single voice: Piper's Spanish woman, run by a separate local program (sherpa-onnx) that Orb only looks for in `%LOCALAPPDATA%\orb-voz` (it never downloads it). It is off until you turn on Settings › Appearance › Sound › Greeting voice, and Orb only ever runs the exact kit you turned it on for: every file of the program and the voice is checked again before each phrase, and if anything changes it asks again. The clip is made on the spot (one to three seconds, below normal priority) and kept; the ball of the home moves to the real loudness of the voice. It speaks Spanish only. If the voice cannot speak, Orb stays silent; it never falls back to another voice.
+- Orb keeps Claude Code, Codex, Cursor and the agents installed with npm up to date by itself: it looks twice a day, waits until the agent is not in use, installs the new version and asks it again for its models, so new ones (such as GPT-6.3 Astra, which needs a recent Codex) show up in the selector. A switch in Agents turns it off.
+- A loading screen with the ORB·E wordmark in the colours of your theme while Orb starts, instead of an empty window; the wordmark also heads the start screens (unlock, link, update, offline).
+
+### Changed
+
+- The levels are renamed after the modes: "Auto" is Automatic, "Preguntar" is Accept edits, "Preguntar todo" is Manual and "Acceso total" is Skip permissions. Settings › Agents chooses the mode new chats start in among the four.
+- An agent process serves one permission mode: changing the mode of a chat starts its agent again on the next message (the conversation goes on). While a turn runs, Claude follows the change at once and Codex stops the turn if the new mode allows less.
+- The little browser window hides by itself once the turn is over, unless you opened it after the end.
+- OpenCode is started told to ask Orb before each tool, whatever a project's `opencode.json` says, so "read-only" and the asking modes hold with it.
+- A verification task can read the tasks it verifies and the ones it depends on.
+- The dot of a project without a picture is painted like a brush stroke of a few colours, with a faint texture, and is a little bigger.
+- A new chat opens on a home screen centred in the window: a painted ball that moves slowly (the big sibling of the project dots) over a short greeting that changes each time, the message box right under it and the suggestions below. Narrow windows and the phone keep the box at the bottom.
+- The app icon shows the short "o•" mark up to 64 px, so the taskbar of a scaled screen no longer shows the whole word too small to read.
+- Motion is shorter and smoother: dialogs and the chat panel leave faster than they arrive, tooltips appear without a bounce and follow one another without a delay, and the "minimal motion" setting is honoured by the games and by smooth scrolls too.
+- A button keeps its width while it works: its label stays in place under the spinner.
+
+### Fixed
+
+- Passing notices (the ones closed with an X) stay in the window's bottom right corner instead of rising above the text box; they only go over it in a window too narrow for both.
+- Putting on a theme with a moving backdrop no longer waits for the graphics card to prepare it.
+- The moving backdrops (Orb, Vaporwave, Retro, Candy, Cristal) made the window work on every refresh of the screen to draw 30 frames a second, and kept moving while another window was in use: they now wake only for the frames they draw and stand still in the background or after a minute without touching Orb.
+- Orb could delete isolated copies still in use, with their uncommitted work, when it started with a new or empty database next to existing copies. It now asks each copy's own repository first, and keeps any copy that is still registered, may hold uncommitted changes or cannot be checked. A new task whose folder name is taken by such a copy works in a folder of its own.
+- The HTML page an agent shows in a chat was cut off with empty space under it, and cut in two when folded: its height was halved twice. It now reaches the message box and folds whole.
+- The pages an agent showed were lost when Orb locked or was started again, while the chat still said it showed them: they are kept with their chat and come back, with internet off.
+- Codex in a read-only chat could not read any file, and a command Orb refused was stored as if it had run; a refused command is now an error with its reason.
+- A Codex turn that had just started could miss a stop asked for in its first moments.
+- Publishing through a launcher or a shell keyword (`npx vercel --prod`, `pnpm dlx`, `python -m twine upload`, `dotnet nuget push`, `if npm publish; then …`, `sudo`) did not ask first; neither did `vercel --prod` on its own, nor a `git push` run inside WSL, which Orb's push block does not reach.
+- With your own `pushInsteadOf` rules in git, a push to an explicit URL could go out without a question: Orb now asks before each `git push` in that case.
+- Codex in «Manual» let a read-only search run outside its sandbox without a card; it does so only for a search that stays inside it.
+- A mode changed while a message was being prepared was not the one the turn ran in, and raising the mode of an old chat without a project mid-turn let it write in the workspace folder before moving to its own.
+- Saving a recording of the agents' browser always failed.
+- An older phone app switching to "Preguntar" no longer makes the PC stricter than its switch says.
+- A card asked by one of Orb's fixed limits (publishing) no longer offers "Allow always here", on the PC, the phone and the Android app: it asks every time, so "always" only ever meant this once.
+- A folder closed to an agent whose name has brackets is denied by a pattern that matches it, and when Codex's list of closed folders would not fit Windows' command line it goes straight to Orb's guard instead of failing to start first.
+- In a narrow window the title of a chat keeps its project in sight instead of cutting it to nothing.
+- Very long names of projects, chats, tasks, schedules and branches no longer run out of their box or push the buttons away: they are cut with "…" or wrap.
+- The phone's browser: no highlight stays stuck after a tap, screens follow the keyboard and the edges of the phone, the small buttons of the top bar are easier to hit, the system bar takes the colour of the theme, and the "+" button no longer covers the offer to turn notices on.
+- The screen no longer jumps while Orb loads on a phone, when switching to Chats or when opening the new chat menu.
+- With sounds turned off the greeting is no longer read aloud, and leaving a chat no longer cuts a voice it did not start.
+- The model menu no longer grows out of the window: it stays inside it and scrolls.
+- Tooltips never overlap: only one is shown at a time.
+- The model search also finds a model by its other names, and Enter picks the match of the agent already chosen first.
+- The moving logo stops when Orb opens in the background, as it does when the window loses focus.
+- The chip of a chat with every permission says "Omitir permisos", the same words as the mode it stands for.
+
+## What's new in 3.8.17
+
+### Added
+
+- Android: tables in a chat are drawn as tables (alignment, sideways scrolling), also while the text is still arriving.
+- Android: chat and approval notices light the screen for a few seconds, with a setting to turn it off; never with Do Not Disturb, battery saver or the screen already on.
+
+### Changed
+
+- The chat menu has one "Continue with another agent…" entry instead of two: pick the agent and whether to carry on in this chat or in a new one (a task session only offers the new chat).
+- A task's permission that nobody answers in the wait time (Settings › Waiting for your answer) is no longer denied by default: the task keeps waiting, the permission stays answerable on the PC and the phone, and you get one reminder (then at most one every 4 hours). A new setting, "When time runs out", brings back the old behaviour ("Deny"); "Wait and notify" is the default and the one old configurations get. A Codex task whose permission is still open when Codex's 24 h hook is about to end is closed as blocked, with its work kept. While a task waits, the reason of the task queued behind it says it is waiting for your permission.
+- The assistant no longer has Claude Code's own push (it answered "Not sent" while the terminal was active) and no agent uses it: the assistant has an Orb tool that sends a short plain-text notice to the linked phone (at most 6 per hour, no links, secrets redacted) and says honestly whether it was handed to the phone link or why not (no phone, phone access off, muted chat, too many).
+- "Fork" is now "Duplicate chat" (menu, tooltips and messages, also on the phone), and every option of the chat's ⋯ menu has a one-line hint saying what it does. Once a chat has started, the locked "Local / Separate copy" selector is gone: a plain label shows where it works and the "Move to a separate copy" button is the way to change it.
+- Completing a chat no longer draws "Undo" over its time in the list: a toast at the bottom ("Chat completed · Undo", a few seconds) puts it back, also when several were completed in a row, and the row keeps its time.
+- The "Support agents" panel folds to one line ("Support agents · 3 (2 working)"), starts folded once all have finished, remembers your choice per chat, can be closed until a new support agent starts, and scrolls inside a maximum height; an agent's permission request is never inside it. The HTML page card also folds, is shorter, and together they never take more than half of the chat so the text box is not cut off.
+
+### Fixed
+
+- The cost of a Claude session is no longer counted again on every turn: Claude reports a running total, so the usage page, the day summary and the totals now add what each turn cost (the old entries are read the same way, as differences), and Claude's input tokens now include what it wrote to its cache.
+- Codex agents on Windows no longer give up or run write probes when Codex reports a read-only sandbox for a thread Orb asked to be workspace-write: the first turn of the thread (also after a resume) now starts with a short note saying that writing in the working folder is allowed and every action is still checked by Orb.
+- The permission card of a long Claude command (over 400 characters) shows it whole, in a scrollable box and with secrets redacted, so you can read all of it before allowing; the chat line keeps up to 4000 characters of it for the phone.
+- A prohibition or postponement such as "Nada de push", "Prohibido: git push, deploy", "Todavía no" or "El git push lo hago yo" no longer counts as the owner asking to publish, and a closed list such as "No commits, push, tags or releases" no longer raises a publish approval; approving a task whose publish tag only came from keywords no longer lets it push, and a schedule whose text pushes now asks for your OK each time.
+- The guard no longer asks for two kinds of harmless commands, each matched by a closed grammar (anything else keeps its old verdict): the `>` inside the body of a quoted heredoc fed to `node -` or `python -` (or written to a plain source file with `cat >`) is not a redirection, and the words rg, grep or Select-String look for (`shutdown`, `reg add`, `setx`…) are not a system command.
+- Security: a redirection after a file descriptor or a prefix (`2>f`, `1>f`, `3>f`, `&>f`, `>|f`, `>&f`, `a1>f`, PowerShell `*>f`) is judged like a plain `>`, so it no longer writes outside the project folder without asking; stream copies (`2>&1`) and the null devices still pass.
+- Security and speed of the guard, after review: a heredoc's body is hidden only from the redirection rules (a body that writes into `.git` asks again), a quote inside the other kind of quote no longer counts as a search, `2>/dev/null` inside `$(…)`, quotes or `bash -c` passes, one decision asks the disk once per path (a long command no longer takes seconds), and quoted `x|y` searches and more read-only git commands pass in another folder.
+- "Start anyway" now starts manual tasks too, and no longer says it did when nothing started: the answer is started, waiting with the reason (for example "Claude is busy with #34; it will start when that one ends") or an error (unmet dependency, no approval, project being deleted). It still respects the per-agent and parallel limits.
+- A verification that ends with failures, or without the verdict it was asked for, no longer lets the tasks waiting for it start: they stay queued with the reason ("Verification #12 ended with failures"), Orb tells you once (chat and phone), and only you can release them by accepting that verification (or repeat it, or cancel them); your OK to the assistant's report does not accept it. Only verifications that finish with this version hold. Writing tasks that merely mention the words are not affected.
+- A writing task whose agent ended without closing it and that changed no file now waits for your review (accept it in one click) instead of counting as done and letting the tasks after it start. Read-only tasks, reviews, tasks the agent closed, followups and resumes, tasks whose earlier run changed files, and runs where the files cannot be compared are unchanged.
+- A manual task started with "Start anyway" that was running when Orb restarted now goes on by itself instead of waiting for ever (also when Orb puts it back in the queue after a usage limit or a followup), the "agent is busy" reason no longer says "#undefined" when something other than a task holds the agent, and the Android app shows why a task still waits instead of saying it started.
+- The answer buttons of an HTML page are disabled with "You can choose when it finishes" while the agent's turn runs (the engine refuses them then) and enable themselves when it ends, without reloading the page.
+- A long permission command cut at 4000 characters now ends saying how many characters are missing (in the app's language), on the card and on the phone, instead of looking complete.
+- Security: the guard now judges a relative write from every folder a `cd` may have left the shell in (a `cd` can fail), asks after a `cd` it cannot place (`$VAR`, `cd -`, a substitution), reads every `>` inside quotes as a redirection (a lone `rg` or `grep` keeps a `>` in its pattern), lets git only read in another repository (after a `cd`, with `-C`, `--git-dir`, `--work-tree` or `GIT_DIR`: config writes, fetch options or paths, branch and remote changes, `--output` and `-c` ask), and reads a word like `/tmp` as a path for `rm`, `rmdir`, `mv` and `cp` under Bash.
+- The assistant's questions are never cut: a question, an option or its description over the limit is refused so the assistant rewrites it, a fifth option or a fourth pending question is no longer dropped in silence, and a phone notification that cannot show the whole text only opens the chat instead of answering.
+- On the phone, a single-choice question shows every option's description before you answer, and the command or details you approve are shown whole.
+- The agents' browser window closes with its X and hides by itself again.
+- Android: "Fork from here" is now "Duplicate chat from here".
+
+## What's new in 3.8.16
+
+### Fixed
+
+- Closing the agents' browser window now keeps it closed for the rest of that request or task; it no longer pops back each time the agent opens a page, and it hides at once even while Orb is busy.
+- Orb's assistant no longer refuses resources the owner may decide on, such as files under a free or permissive licence they accept; it does the work and notes the attribution.
+- A task's isolated copy of a project with very long paths (Android builds) is removed by git without an error.
+- After sleep, Orb's windows are repainted instead of staying black; after unlocking, they are refreshed.
+- A Cursor task that fails because Cursor is not signed in now says so and where to sign in, instead of just ending blocked.
+- Shutting Windows down no longer leaves a false "Orb has stopped" error in the log.
+
+## What's new in 3.8.15
+
+### Changed
+
+- With Windows in its dark theme, Orb's windows cast the same soft shadow as other windows instead of a heavy dark one.
+
+## What's new in 3.8.14
+
+### Fixed
+
+- Codex commands written in the quoted PowerShell form are no longer falsely refused, for example a search of one
+  named file, or a search pattern containing a pipe or a bracket.
+- A command Orb refuses to Codex no longer ends the turn: Codex is told no and carries on. The turn still stops if the
+  command runs anyway or Codex never asks about it.
+- A task whose turn Orb stopped now ends blocked, waiting for your review, instead of done, and the tasks that depend
+  on it do not start.
+- Installing over an earlier version removes the app files older versions left behind, also after uninstalling and
+  installing again.
+
+## What's new in 3.8.13
+
+### Security
+
+- **Secrets saved for agents now need the master password.** Windows Hello, a phone approval and the recovery code no
+  longer open or save them. Secrets saved by an earlier version are sealed at your next correct password. If you set a
+  new password without the old one (forgot or reset), they are deleted, Orb names them, and you type them again when an
+  agent asks.
+- **Breaking: agents no longer receive a secret handle.** An agent names one command, the private card shows it (program,
+  arguments, folder and how the secret is passed), and Orb runs it itself without a shell, in a clean environment, with
+  time and output limits, returning only output with the secret hidden. The command you approve receives the secret, so
+  check it before you send it. A read-only chat cannot run one. `orb_request_secret` now takes the command and
+  `secret-run.mjs` is gone.
+- **Codex asks Orb before every command and image read**, even if your own Codex rules would allow it. Interactive
+  terminal sessions are disabled for Codex, a check that fails to run stops the turn, and Orb warns in the chat when
+  your Codex version or configuration cannot be checked this way.
+- **Public sites cannot reach your local network through the agents' browser.** Requests from a public page to local
+  addresses are refused before they are sent, and a public name that later answers from a local address closes the page
+  and stays blocked.
+- **Stronger rule for new master passwords.** Only spaces, hardly any different character or a run such as 1234567890
+  is refused. Existing passwords keep unlocking.
+
+### Changed
+
+- The agents' browser sleeps when nobody needs it: pages are hidden and then suspended at the end of a turn or while
+  waiting for a permission, and wake on the next use, so they stop using the processor and graphics.
+- "Start test" asks you to confirm before it spends your subscription, and no longer changes your settings.
+- Manual backups are no longer deleted by the daily pruning: the newest 10 are kept besides the daily, weekly and
+  monthly slots.
+- Clearer first-run texts: the tour, the first screen and its suggestions, and invalid project names are reported while
+  you type.
+
+### Fixed
+
+- A restore that fails midway rolls back the database and folders completely, and names anything it could not put back
+  and where it is.
+- An edited message that cannot be sent leaves the chat as it was and keeps your text for another try.
+- A turn ends only once the agent's output has arrived, so a usage limit printed on the way out marks the account as
+  exhausted.
+- An interrupted master password change no longer loses the secrets saved for agents.
+- Failed image edits, terminal and tool checks, whiteboard saves and dictation now say what failed, and dictation no
+  longer leaves the microphone open.
+- A browser page that cannot be woken or was closed fails at once instead of waiting for a timeout.
+
+## What's new in 3.8.12
+
+### Added
+
+- **Uninstall and reset from Settings › Data.** Tick what to keep (chats, settings, journals, phone link, vault,
+  backups, mini-games, projects) or use a shortcut ("Keep everything", "Keep only projects", "Delete everything").
+  Orb shows the reviewed plan with sizes before deleting anything, sends project folders it created to the Recycle Bin
+  and never touches the backup folder you chose. A signed journal lets a cut-short deletion finish or report at the next
+  start, and the installer only purges data when Orb asks for it, never on an update.
+- **Ask before adopting old data.** After a reinstall Orb asks whether to recover your earlier chats and settings or
+  start from scratch; starting from scratch keeps the old data aside instead of deleting it.
+- **Optional uninstall survey.** Say why you leave in one line; it opens a prefilled GitHub issue that you send
+  yourself.
+- **Move a chat to a separate copy in the middle of a conversation, and back.** From the menu, Ctrl+K or the agent's
+  own proposal card. Orb takes a photo of the folder before every turn so it knows which files belong to the chat, shows
+  what it will carry, leaves your own changes where they are, and the agent continues the same conversation. Joining the
+  copy back has its own undo.
+- **Configurable dictation.** Choose Windows voice typing, Handy or a local Whisper for the microphone button; a missing
+  engine falls back to Windows.
+- **Rewritten Android texts and tutorials.** The phone app follows the same style guide as the desktop, and the desktop
+  now has 24 guides covering what was added since 3.8.8.
+- **Folders created by Orb are marked**, so uninstalling only offers to delete those.
+
+### Fixed
+
+- A stopped delete no longer restores what it had already deleted, and it is asked about before the welcome instead of
+  looping.
+- A move to a copy refuses to start while an earlier one is unresolved, and undoing one keeps your edits and the chat's
+  work.
+- Dictation detects engines by file only and skips `cmd` and `bat` shims.
+- The ready timer of a move to a copy stops when the chat list opens.
+- Android calls the journals "Bitácoras", like the desktop.
+
+## What's new in 3.8.11
+
+### Added
+
+- **Rewritten interface texts.** Every label, message and help text follows one style guide, so wording is consistent
+  across the app.
+- **Settings in ten tabs.** Changes are saved as soon as you leave a field, with a "Saved" mark. The Appearance tab
+  adds four new typefaces.
+- **A redesigned Agents page.** Your agents are listed in collapsible cards with their tools folded away, and a gallery
+  lets you add more.
+- **One-click developer tools.** Install common programming tools from a fixed list through winget, and check for
+  updates when you ask.
+- **A fuller Usage tab.** Filters, a line chart, a limits view, a table of what spent the most and CSV export.
+- **One search in the Journal**, and quick filters in Activity (All, You, Agents, Problems).
+
+### Changed
+
+- "God mode" is now "Expert mode", "Logs" is now "Journal" and "rails" are now "Protections".
+
+### Fixed
+
+- The endurance test no longer loses or duplicates events during long runs.
+
+## What's new in 3.8.10
+
+### Added
+
+- **Several accounts of the same agent.** Use more than one Claude or Codex account. Each chat either keeps a
+  fixed account or lets Orb choose one automatically; Orb tells you when it switches or holds a message. Every account
+  has its own mark and colour in the chat box, the lists and the tasks. Before each turn Orb checks that the signed-in
+  identity is the one you picked, and Usage shows each account on its own. Android shows the account mark too.
+- **Windows Hello unlock.** Unlock Orb with Windows Hello instead of typing the master password, in the lock screen and
+  in protected dialogs. Hello never opens agent secrets on its own: those still need the password or your phone.
+- **Recovery code.** Orb can generate a recovery code that also opens your data on a new PC.
+- **Approve sensitive PC actions with your phone's fingerprint.** Saving keys, connectors, restoring a backup, full
+  access and answers that carry a secret can be approved from the phone.
+- **"I forgot everything" recovery.** Confirm with Windows Hello and your phone, then set a new password and a new code.
+- **Link a phone without the master password.** A one-time code (typed or from a QR) links a new phone; the PC shows its
+  fingerprint and asks you to confirm the phone's name.
+- **Android app lock bound to a Keystore key.** On Android 11 and later the lock opens only through a key kept in the
+  phone's secure hardware, with your fingerprint, face or screen lock.
+- **Tailscale in Settings › Devices.** A new card installs and signs in to Tailscale and lists the devices on your
+  tailnet. On Android, "Find my PC on Tailscale" fills in the address once you type the PC's name.
+- **Real reasoning levels for each model**, from the agent itself (Claude Low to Max, Codex Minimal to Extra high), and an
+  option in Settings to hide "Recommended" and the model guide in the picker.
+- **New chat in one click**, plus a search row in the sidebar. "New chat" and Ctrl+K open a project picker with search,
+  arrows and Enter.
+- **Undo shows what will happen.** The dialog lists how each file ends up, with a diff per file, and refuses to run if
+  anything has changed since.
+
+### Changed
+
+- The option you chose is highlighted in menus, lists and sheets, on the PC, the phone web and Android.
+- The mobile web app resumes the live stream and resends lost requests like the Android app does.
+
+### Fixed
+
+- Codex recovers from a lost thread instead of failing the identity check.
+- A chat that switches account keeps its context.
+- A newly linked phone never receives events from before it was linked.
+- Going back to 3.8.9 keeps your settings readable, also with the new reasoning levels.
+
+### Security
+
+- Fixes from an internal security review: stricter checks around recovery codes, backup phrases and approvals, no secret
+  phrase sent to the phone, undo no longer overwrites a file changed meanwhile, and a limit on link-code attempts per
+  address.
+
+## What's new in 3.8.9
+
+**A phone link that mends itself.** If the connection between the phone and the PC drops, it comes back on its own, also
+when Tailscale starts late or after the PC wakes from sleep, and the phone says what is wrong after 30 seconds instead
+of staying silent. "This phone" and Settings › Devices show how each way in (Wi-Fi, Tailscale) is doing and when it last worked.
+Messages are neither lost nor sent twice when the link comes back: the phone resumes the live stream where it stopped
+and an answer that got lost is asked for again, not repeated.
+
+**Safer by default.** Windsurf and Zed are only opened when they carry their own publisher's signature. Undo works on
+tasks that were launched again. A scheduled task that was never approved needs what you saw to run, and "accept" only
+takes the point and the run the report shows. A hand-over that stopped half-way shows what is left, and can be undone
+or tried again from the PC and from the phone. A fake PC on the same Wi-Fi can no longer unlink the phone or move its
+clock.
+
+**Android.** The line that shows the agent is writing no longer overlaps the finished answer, the text box sits right
+above the keyboard, the icons of the system bar are readable in the light theme, and the app declares the local network
+permission that Android 16 brings.
+
+**Starts lighter.** Orb shows its window only once the interface is drawn, so there is no black window, and it loads
+the English texts only when they are used. It reaches the main screen about a tenth of a second sooner than 3.8.7.
+
+**Smaller fixes in the app.** Tetris keeps a held direction moving while a piece turns. Places that do not fit go
+behind the "more" button, and the places row has an even gap. Menu separators, repeated titles and the "Worktree"
+tip are tidied up, and the chat title stays centred. The theme thumbnails are back in Settings, and "More options"
+appears once in General. Mini-games are larger and the game is the main thing in each window, also full screen. The
+Orchestrator icon is back in the composer, a new chat has the full permissions menu, completed chats are kept in one
+place and fade out, the agent line shows only where agent or model change, and the pause-all button appears only
+when several agents are working. Everywhere the app says "agent" instead of "brain".
 
 ## What's new in 3.8.8
 

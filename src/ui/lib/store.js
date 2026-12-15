@@ -3,13 +3,14 @@
 import { notifyError, notifyOk } from './notify.js';
 import { bumpNav, navTicket, stillHere } from './nav.js';
 import { cleanRoute, backStep } from './phone-nav.js';
-import { t } from './i18n.js';
+import { t, rememberLanguage } from './i18n.js';
 import { SKINS, FONTS, CODE_FONTS, CODE_THEMES, PALETTES, plainSkin, robotSkin, darkOnlySkin, lightOnlySkin, phoneSkin } from '../../shared/appearance.mjs';
 export { plainSkin, robotSkin, darkOnlySkin, lightOnlySkin };
 import { applyFeed, sinceOf } from '../../shared/feed.mjs';
 import { frameBatch } from './batch.js';
 import { streamText } from '../../shared/chat-stream.mjs';
 import { pendingShown } from './pending.js';
+import { healthTest } from './health-test.js';
 export { pendingShown };
 
 // The bridge to the PC: the desktop app's (src/ui/lib/tauri-bridge.js), or the phone's web bridge (src/ui/lib/web-bridge.js). Read when used, not when
@@ -151,6 +152,7 @@ export const refresh = oneAtATime(async () => {
   applyAppearance(app.config.ui);
   document.title = app.config.assistantName;
   document.documentElement.lang = uiLanguage(getState()) === 'en' ? 'en' : 'es';
+  rememberLanguage(uiLanguage(getState()));
 });
 // The app's language (Ajustes › General).
 
@@ -240,23 +242,11 @@ function snapshotChats(live, snapshot = []) {
 // Whether «Iniciar test» is offered in the chat (decided once per opening of the app, the first time the chat shows).
 export function initTestOfTheDay() { if (getState().testToday === null) setState({ testToday: firstOpenToday() }); }
 export const dismissTest = () => { if (getState().testToday) setState({ testToday: false }); };
-// «Iniciar test»: a new conversation with «Orquestador» on and the test request (t('test.prompt')), to check that the
-// whole chain works: the assistant plans, the agents build a web page and it is opened to try it.
 export { navTicket, stillHere };
-export async function runTest(prompt) {
-  dismissTest();
-  const ticket = navTicket();
-  const ok = await act((async () => {
-    // Cursor cannot coordinate the agents: the test runs with Claude as the brain.
-    await call('chat.settings', getState().app?.assistant?.agent === 'cursor' ? { agent: 'claude', model: '', orchestrate: true } : { orchestrate: true });
-    // a project of its own (prueba-orb-<date>, never one of the user's) and «decide tú»: the test ran into three
-    // questions (which project, the whiteboard, the plan) before any task started.
-    const day = new Date().toLocaleDateString('sv').replace(/-/g, '');
-    const taken = new Set((getState().projects ?? []).map((p) => String(p.name).toLowerCase()));
-    let name = `prueba-orb-${day}`; for (let i = 2; taken.has(name.toLowerCase()); i++) name = `prueba-orb-${day}-${i}`;
-    const project = await call('projects.create', { name, category: 'web', notes: t('test.projectNotes') });
-    return call('chat.send', { text: t('test.wrap', { prompt, project: project.name }), project: project.name });
-  })());
+// «Iniciar test» (lib/health-test.js). confirm: the dialog that says what it does and what it spends.
+export async function runTest(prompt, confirm) {
+  let ticket = null;
+  const ok = await act(healthTest({ confirm, onStart: () => { dismissTest(); ticket = navTicket(); }, call, t, prompt, projects: getState().projects ?? [], agent: getState().app?.assistant?.agent }));
   if (!ok) return;
   await refresh().catch(quiet);
   if (stillHere(ticket)) go({ view: 'chat', id: ok.conversation });
@@ -286,6 +276,39 @@ export function applyTheme(next = theme) {
   const dark = darkOnlySkin(currentSkin) || (!lightOnlySkin(currentSkin) && (theme === 'oscuro' || (theme === 'sistema' && media.matches)));
   document.documentElement.classList.toggle('dark', dark);
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+  if (bridge.mobile) syncThemeColor(dark);
+  rememberLook(dark);
+}
+
+// The look of <html> is saved so public/boot.js can put it back before the next first paint (the loading screen then has
+// the right colours and theme). Only after the appearance has been applied, and never at the cost of the start.
+const BOOT_ATTRS = ['skin', 'palette', 'font', 'codeFont', 'codeTheme', 'motion'];
+function rememberLook(dark) {
+  try {
+    const data = document.documentElement.dataset;
+    if (!data.skin) return;
+    const attrs = {};
+    for (const key of BOOT_ATTRS) if (data[key]) attrs[key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`).replace(/^/, 'data-')] = data[key];
+    localStorage.setItem('orb.boot', JSON.stringify({ dark, attrs }));
+  } catch { /* storage unavailable */ }
+}
+// The phone's status bar follows the page, not the OS scheme: the served page carries a media pair for the first
+// paint, and here the theme chosen in the app replaces it with one tag holding the real background colour.
+function syncThemeColor(dark) {
+  let color = dark ? '#0e0e0e' : '#fcfcfc';
+  try {
+    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    // An unparsable colour leaves the sentinel in place: then the scheme's default stays.
+    c.fillStyle = '#010203';
+    c.fillStyle = getComputedStyle(document.body).backgroundColor;
+    c.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = c.getImageData(0, 0, 1, 1).data;
+    if (a === 255 && c.fillStyle !== '#010203') color = `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+  } catch { /* keep the default colour of the scheme */ }
+  document.querySelectorAll('meta[name="theme-color"][media]').forEach((m) => m.remove());
+  let meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) { meta = document.createElement('meta'); meta.name = 'theme-color'; document.head.append(meta); }
+  meta.content = color;
 }
 media.addEventListener('change', () => applyTheme());
 // The theme worn here: any on the PC, only the default or Orb on the phone.

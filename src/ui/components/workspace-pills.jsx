@@ -35,16 +35,13 @@ export function WorkspacePills({ project, value, onChange, chat = null, branch =
   if (chat != null) {
     if (!info) return null;
     const from = info.has ? info.base : branch;
+    // No selector once the chat started (it cannot change): a plain label says where it works, and «Pasar a una copia aparte»
+    // beside it is the only way to change that.
     return (
-      <>
-        <BubbleTip title={t('chat.workspace.tip')} text={t('chat.workspace.locked')} side="top">
-          <div role="group" aria-label={t('chat.workspace.tip')} className="bg-secondary inline-flex shrink-0 items-center gap-0.5 rounded-[var(--r-ctl)] p-0.5" data-testid="workspace-pills" data-locked="">
-            <Button size="xs" variant="ghost" className={cn(SEGMENT, 'cursor-default', !info.has && ON)} aria-pressed={!info.has} data-testid="workspace-local"><Folder />{t('chat.workspace.local')}</Button>
-            <Button size="xs" variant="ghost" className={cn(SEGMENT, 'cursor-default', info.has && ON)} aria-pressed={info.has} data-testid="workspace-worktree"><GitBranch />{t('chat.workspace.worktree')}</Button>
-          </div>
-        </BubbleTip>
-        {from ? <span className="text-faint-foreground truncate px-1.5 text-xs" data-testid="workspace-base"><FromBase branch={from} /></span> : null}
-      </>
+      <span className="text-faint-foreground inline-flex min-w-0 items-center gap-1.5 px-1.5 text-xs" data-testid="workspace-pills" data-locked="">
+        <span className="inline-flex shrink-0 items-center gap-1" data-testid={info.has ? 'workspace-worktree' : 'workspace-local'}>{info.has ? <GitBranch className="size-3.5" /> : <Folder className="size-3.5" />}{info.has ? t('chat.workspace.worktree') : t('chat.workspace.local')}</span>
+        {from ? <span className="truncate" data-testid="workspace-base"><FromBase branch={from} /></span> : null}
+      </span>
     );
   }
   const git = info?.git === true && info.current != null;
@@ -56,7 +53,7 @@ export function WorkspacePills({ project, value, onChange, chat = null, branch =
         <BubbleTip title={t('chat.workspace.local')} text={t('chat.workspace.localTip')} side="top">
           <Button size="xs" variant="ghost" className={cn(SEGMENT, !worktree && ON)} onClick={() => pick('local')} aria-pressed={!worktree} data-testid="workspace-local"><Folder />{t('chat.workspace.local')}</Button>
         </BubbleTip>
-        <BubbleTip title={t('chat.workspace.worktree')} text={git ? t('chat.workspace.worktreeTip') : t('chat.workspace.noGit')} side="top">
+        <BubbleTip title={t('chat.workspace.worktreeHelp')} text={git ? t('chat.workspace.worktreeTip') : t('chat.workspace.noGit')} side="top">
           <span>
             <Button size="xs" variant="ghost" className={cn(SEGMENT, worktree && ON)} disabled={!git} onClick={() => pick('worktree')} aria-pressed={worktree} data-testid="workspace-worktree"><GitBranch />{t('chat.workspace.worktree')}</Button>
           </span>

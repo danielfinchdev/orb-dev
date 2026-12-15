@@ -9,6 +9,7 @@
 import { ctx, tr } from '../../platform/context.mjs';
 import { localeOf } from '../../shared/i18n.mjs';
 import { localDay, ownerTz } from '../../shared/tz.mjs';
+import { HEAVY_FAMILY, classifyModels } from '../../shared/model-facts.mjs';
 import { isRailOn } from '../rules/rails.mjs';
 import { account as findAccount, accounts, accountsOf, usableAccounts, signedOut } from './accounts.mjs';
 
@@ -36,10 +37,15 @@ const rules = (id, board = null) => {
   if (!f) return base;
   return { ...base, maxTasks: Math.max(1, Math.round(base.maxTasks * f)), maxHeavy: NO_HEAVY.has(plan) ? 0 : Math.round(base.maxHeavy * f), plan };
 };
-// Models that use the quota faster: the agent's heavyModels and any of a known heavy family (Opus, Fable, Pro…), so
-// a model Orb picks by its full name (claude-opus-5-5) counts as heavy too, not only the alias «opus».
-export const HEAVY_FAMILY = /opus|fable|(^|[-_.])pro($|[-_.])|ultra|max\b|xhigh|o3\b|o1\b/i;
-const isHeavy = (id, model) => Boolean(model && (rules(id).heavyModels.includes(model) || HEAVY_FAMILY.test(model)));
+
+// Models that use the quota faster: the agent's heavyModels, any of a known heavy family (Opus, Fable, Pro…), so a model
+// Orb picks by its full name (claude-opus-5-5) counts as heavy too, and the ones the agent itself declares as its most
+// capable (Codex's Astra), read from the list it reported.
+function declaredHeavy(board, id) {
+  const list = board?.settingJson?.(`models:${id}`) ?? board?.settingJson?.(`models:${agentOf(id)}`);
+  return Array.isArray(list) ? new Set(classifyModels(agentOf(id), list).filter((m) => m.tier === 'heavy').map((m) => m.id)) : new Set();
+}
+const isHeavy = (id, model, declared = null) => Boolean(model && (rules(id).heavyModels.includes(model) || HEAVY_FAMILY.test(model) || declared?.has(model)));
 
 // Optional per-task spending cap for Claude (--max-budget-usd), only when the user sets one.
 export function taskBudgetUsd(agent, model) {
@@ -55,7 +61,8 @@ function windowUsage(board, id) {
   const since = new Date(Date.now() - budgetConfig().windowHours * 3_600_000).toISOString();
   const rows = board.all(`SELECT json_extract(detail, '$.model') AS model FROM events
     WHERE kind = 'task.launch_options' AND at >= ? AND json_valid(detail) AND COALESCE(json_extract(detail, '$.account'), json_extract(detail, '$.agent')) = ?`, since, id);
-  return { tasks: rows.length, heavy: rows.filter((r) => isHeavy(id, r.model)).length };
+  const declared = declaredHeavy(board, id);
+  return { tasks: rows.length, heavy: rows.filter((r) => isHeavy(id, r.model, declared)).length };
 }
 
 export function cooldownUntil(board, id) {
@@ -192,11 +199,11 @@ export function modelName(board, id, model) {
 // own turns use this one, since its answers are not task launches.
 export function usageBrake(board, id) {
   const real = realRate(board, id);
-  if (isRailOn('freno-uso') && real?.utilization != null && real.utilization >= budgetConfig().stopAt) return { ok: false, resetAt: real.resetAt ?? undefined, reason: tr('msg.budget.realUsed', { name: nameOf(id), pct: Math.round(real.utilization * 100), reset: real.resetAt ? tr('msg.budget.realUsedReset', { time: hhmm(real.resetAt) }) : '' }) };
+  if (isRailOn('freno-uso') && real?.utilization != null && real.utilization >= budgetConfig().stopAt) return { ok: false, kind: windowMinutes(real.window) === 10080 ? 'weekly' : 'window', pct: Math.round(real.utilization * 100), resetAt: real.resetAt ?? undefined, reason: tr('msg.budget.realUsed', { name: nameOf(id), pct: Math.round(real.utilization * 100), reset: real.resetAt ? tr('msg.budget.realUsedReset', { time: hhmm(real.resetAt) }) : '' }) };
   // The weekly window of the whole account stops earlier than the 5-hour one: a week cannot be won back by waiting a few hours.
   // A window of one model (seven_day_opus, seven_day_<any model name>…) is excluded, as recordRate does.
   const weekly = !isRailOn('freno-semanal') ? null : rateWindows(board, id).find((w) => w.utilization != null && windowMinutes(w.window) === 10080 && !/^seven_day_/.test(String(w.window)) && w.utilization >= budgetConfig().weeklyStopAt);
-  if (weekly) return { ok: false, paused: weekly.resetAt ?? undefined, reason: tr('msg.budget.realUsed', { name: nameOf(id), pct: Math.round(weekly.utilization * 100), reset: weekly.resetAt ? tr('msg.budget.realUsedReset', { time: untilText(weekly.resetAt) }) : '' }) };
+  if (weekly) return { ok: false, kind: 'weekly', pct: Math.round(weekly.utilization * 100), paused: weekly.resetAt ?? undefined, reason: tr('msg.budget.realUsed', { name: nameOf(id), pct: Math.round(weekly.utilization * 100), reset: weekly.resetAt ? tr('msg.budget.realUsedReset', { time: untilText(weekly.resetAt) }) : '' }) };
   return null;
 }
 
@@ -213,7 +220,7 @@ export function canLaunch(board, id, model) {
   if (!isRailOn('tope-5h')) return { ok: true, reason: '' };
   const r = rules(id, board); const used = windowUsage(board, id); const h = budgetConfig().windowHours;
   if (used.tasks >= r.maxTasks) return { ok: false, reason: tr('msg.budget.maxTasks', { name: nameOf(id), tasks: used.tasks, h, max: r.maxTasks }) };
-  if (isHeavy(id, model) && used.heavy >= r.maxHeavy) return { ok: false, reason: tr('msg.budget.maxHeavy', { name: nameOf(id), heavy: used.heavy, h, max: r.maxHeavy }) };
+  if (isHeavy(id, model, declaredHeavy(board, id)) && used.heavy >= r.maxHeavy) return { ok: false, reason: tr('msg.budget.maxHeavy', { name: nameOf(id), heavy: used.heavy, h, max: r.maxHeavy }) };
   return { ok: true, reason: '' };
 }
 
@@ -308,17 +315,96 @@ export function pickAccount(board, { agent, preferred = null } = {}) {
   return usableAccounts(agent)[0] ?? accountsOf(agent)[0] ?? null;
 }
 
+// Why a chat turn cannot use this account right now, or null: a pause (usage limit, a model's limit) or the real-usage
+// brake. The launch counts are for tasks and do not apply to a chat's answers.
+export function chatBlock(board, id, model = null) {
+  const until = cooldownUntil(board, id) || modelLimitUntil(board, id, model);
+  if (until) return { paused: until, reason: tr('msg.budget.noQuota', { name: nameOf(id), time: untilText(until) }) };
+  const brake = usageBrake(board, id);
+  return brake ? { paused: brake.paused ?? brake.resetAt ?? null, reason: brake.reason, brake: true } : null;
+}
+
+// The account a chat turn runs on. fixed: that account and no other, ever: when it cannot take the turn the answer is a
+// `problem` (never another account): { kind: 'gone' | 'nosession' | 'limit', account, until?, reason?, other? } with `other`
+// the id of an account of the agent that could take the turn (for «Usar otra»). The brake (90 % of the real window) is
+// not a problem for a fixed chat: the message goes with a warning, as it always did.
+// Automatic: stays on its account while it can take the turn; otherwise it moves to the usable account of the agent with the
+// most room (`switched` says from where), unless continuity.switchAccount is off. When no account can, it stays where it is.
+// → { acc, problem, switched }
+export function resolveAccount(board, { agent, account = null, fixed = false, model = null } = {}) {
+  const usable = usableAccounts(agent);
+  const known = account ? findAccount(account) : null;
+  const mine = known && known.agent === agent ? known : null;
+  if (fixed && account) {
+    if (!mine) return { acc: null, problem: { kind: 'gone', account }, switched: null };
+    if (!usable.some((a) => a.id === mine.id)) return { acc: mine, problem: { kind: 'nosession', account: mine.id }, switched: null };
+    const block = chatBlock(board, mine.id, model);
+    if (block && !block.brake) {
+      const other = rankAccounts(board, usable.filter((a) => a.id !== mine.id), model).find((r) => !chatBlock(board, r.account, model));
+      return { acc: mine, problem: { kind: 'limit', account: mine.id, until: block.paused, reason: block.reason, other: other?.account ?? null }, switched: null };
+    }
+    return { acc: mine, problem: null, switched: null };
+  }
+  const current = mine && usable.some((a) => a.id === mine.id) ? mine : null;
+  if (current && !chatBlock(board, current.id, model)) return { acc: current, problem: null, switched: null };
+  const stay = ctx.config?.continuity?.switchAccount === false;
+  if (current && stay) return { acc: current, problem: null, switched: null };
+  const best = rankAccounts(board, usable, model).find((r) => !chatBlock(board, r.account, model));
+  const chosen = best ? findAccount(best.account) : current ?? usable[0] ?? accountsOf(agent)[0] ?? null;
+  return { acc: chosen, problem: null, switched: account && chosen && chosen.id !== account ? { from: account, why: current ? chatBlock(board, current.id, model) : null } : null };
+}
+
+// The chat line for a fixed chat's problem (resolveAccount) and for an automatic chat that moved to another account.
+export function accountProblemText(p) {
+  const name = nameOf(p.account);
+  if (p.kind === 'gone') return tr('msg.acct.gone', { account: p.account });
+  if (p.kind === 'nosession') return tr('msg.acct.nosession', { account: name });
+  if (p.kind === 'identity' || p.kind === 'identityNoMail' || p.kind === 'identityUnknown') return tr({ identity: 'msg.acct.identityMismatch', identityNoMail: 'msg.acct.identityNoMail', identityUnknown: 'msg.acct.identityUnknown' }[p.kind], { account: name });
+  return p.until ? tr('msg.acct.limit', { account: name, time: untilText(p.until) }) : tr('msg.acct.limitNoTime', { account: name });
+}
+export function accountSwitchText(sw, to) {
+  const toName = to?.label ?? to?.id ?? '';
+  if (!findAccount(sw.from) || !sw.why) return tr('msg.acct.switchedGone', { to: toName, from: sw.from });
+  if (sw.why?.paused) return tr('msg.acct.switchedLimit', { to: toName, from: nameOf(sw.from), time: untilText(sw.why.paused) });
+  return tr('msg.acct.switchedBrake', { to: toName, from: nameOf(sw.from) });
+}
+
 // What one turn spent (usage_ledger; the day in the owner's time zone). usage: what the agent reported ({ inputTokens,
 // outputTokens, costUsd } or the snake_case names); one turn per call unless usage.userTurns says.
+// Claude's costUsd is a running total of its session (usage.costCumulative), so the row keeps the difference from the last
+// total seen for the same chat or session and Claude session: a total that is lower (a /clear) counts whole, and the first
+// total of a Claude session counts whole (its total starts at zero, so that is exact). A chat from before totals were kept
+// takes its last raw spend as the base, an estimate. Claude's input also holds what it wrote to the cache.
 export function recordSpend(board, { account = null, conversation = null, session = null, task = null, usage = {} } = {}) {
   const at = new Date();
   const day = localDay(at, ownerTz(ctx.config));
   const u = usage ?? {};
   const n = (v) => (v != null && Number.isFinite(Number(v)) ? Number(v) : null);
+  const sessionId = session == null ? null : String(session);
+  const conversationId = conversation == null ? null : Number(conversation);
+  const written = n(u.cacheWriteTokens ?? u.cache_write_tokens ?? u.cache_creation_input_tokens);
+  const input = n(u.tokens_in ?? u.input_tokens ?? u.inputTokens);
+  const tokensIn = input == null && written == null ? null : (input ?? 0) + (written ?? 0);
+  let usd = n(u.usd ?? u.cost_usd ?? u.costUsd); let total = null; const scope = u.costScope == null ? null : String(u.costScope);
   try {
-    board.run('INSERT INTO usage_ledger (at, day, account_id, conversation_id, session_id, task_id, turns, tokens_in, tokens_out, usd, tokens_cache) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      at.toISOString(), day, account, conversation == null ? null : Number(conversation), session == null ? null : String(session), task == null ? null : Number(task),
-      n(u.userTurns) ?? 1, n(u.tokens_in ?? u.input_tokens ?? u.inputTokens), n(u.tokens_out ?? u.output_tokens ?? u.outputTokens), n(u.usd ?? u.cost_usd ?? u.costUsd), n(u.tokens_cache ?? u.cacheReadTokens ?? u.cache_read_tokens ?? u.cache_read_input_tokens));
+    // A zero is what a failed start reports, not a real total: it neither counts nor becomes the base of the next turn.
+    if (u.costCumulative && usd != null && usd > 0) {
+      const where = sessionId != null ? 'session_id = ?' : 'session_id IS NULL AND conversation_id = ?';
+      const key = sessionId ?? conversationId;
+      let base = 0;
+      if (key != null) {
+        // Other Claude processes record under the same session id (the side chat, the suggestions), each with its own total:
+        // the base is the last total of this scope, not the last row.
+        const last = board.one(`SELECT cost_total FROM usage_ledger WHERE ${where} AND cost_scope IS ? AND cost_total IS NOT NULL ORDER BY id DESC LIMIT 1`, key, scope);
+        if (last) base = Number(last.cost_total);
+        // rows from before the totals were kept hold the raw total: the last one is the base, but only when no row has a total
+        else if (!board.one(`SELECT 1 AS x FROM usage_ledger WHERE ${where} AND cost_total IS NOT NULL LIMIT 1`, key)) base = Number(board.one(`SELECT usd FROM usage_ledger WHERE ${where} AND usd IS NOT NULL ORDER BY id DESC LIMIT 1`, key)?.usd) || 0;
+      }
+      total = usd; usd = total >= base ? total - base : total;
+    } else if (u.costCumulative) usd = null;
+    board.run('INSERT INTO usage_ledger (at, day, account_id, conversation_id, session_id, task_id, turns, tokens_in, tokens_out, usd, tokens_cache, cost_total, cost_scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      at.toISOString(), day, account, conversationId, sessionId, task == null ? null : Number(task),
+      n(u.userTurns) ?? 1, tokensIn, n(u.tokens_out ?? u.output_tokens ?? u.outputTokens), usd, n(u.tokens_cache ?? u.cacheReadTokens ?? u.cache_read_tokens ?? u.cache_read_input_tokens), total, total == null ? null : scope);
   } catch { /* a database before 3.6 */ }
   return { day };
 }
@@ -334,7 +420,7 @@ export function usageHistory(board, { days = 30, now = new Date() } = {}) {
   const agentOf = new Map(accounts().map((a) => [a.id, a.agent]));
   const rows = board.all(`SELECT u.day, u.account_id AS account, u.turns, u.tokens_in AS tin, u.tokens_out AS tout, u.tokens_cache AS tcache, u.usd,
       COALESCE(s.agent, t.assigned_to, t.agent, c.agent) AS agent, COALESCE(s.model, t.model, c.model) AS model
-    FROM usage_ledger u LEFT JOIN sessions s ON s.id = u.session_id LEFT JOIN tasks t ON t.id = u.task_id LEFT JOIN conversations c ON c.id = u.conversation_id
+    FROM usage_spend u LEFT JOIN sessions s ON s.id = u.session_id LEFT JOIN tasks t ON t.id = u.task_id LEFT JOIN conversations c ON c.id = u.conversation_id
     WHERE u.day >= ? AND u.day <= ?`, list[0], list.at(-1));
   const zero = () => ({ usd: 0, tokensIn: 0, tokensOut: 0, turns: 0 });
   const add = (into, r) => { into.usd += r.usd ?? 0; into.tokensIn += r.tin ?? 0; into.tokensOut += r.tout ?? 0; into.turns += r.turns ?? 0; return into; };
@@ -355,4 +441,31 @@ export function usageHistory(board, { days = 30, now = new Date() } = {}) {
   }
   const most = (a, b) => b.usd - a.usd || (b.tokensIn + b.tokensOut) - (a.tokensIn + a.tokensOut);
   return { from: list[0], to: list.at(-1), days: [...byDay.values()], agents: [...byAgent.values()].sort(most), models: [...byModel.values()].sort(most), total, tokensCache: cache.total, byDay: [...cache.days.values()] };
+}
+
+// The ledger as flat records for the filters of the usage page: one per day, account and chat, task or agent session.
+// Agent, model and project come from what the turn was in; rows from before an account, project or title was recorded
+// keep '' there and the page names them («Cuenta principal», «Sin proyecto»). `days` counts back from today.
+export function usageRecords(board, { days = 30, now = new Date() } = {}) {
+  const tz = ownerTz(ctx.config);
+  const [y, m, d] = localDay(now, tz).split('-').map(Number);
+  const iso = (back) => new Date(Date.UTC(y, m - 1, d - back)).toISOString().slice(0, 10);
+  const from = iso(days - 1); const to = iso(0);
+  const agentOf = new Map(accounts().map((a) => [a.id, a.agent]));
+  const rows = board.all(`SELECT u.day, u.account_id AS account, u.conversation_id AS conv, u.session_id AS session, u.task_id AS task,
+      SUM(u.turns) AS turns, SUM(u.tokens_in) AS tin, SUM(u.tokens_out) AS tout, SUM(u.tokens_cache) AS tcache, SUM(u.usd) AS usd,
+      MAX(COALESCE(s.agent, t.assigned_to, t.agent, c.agent)) AS agent, MAX(COALESCE(s.model, t.model, c.model)) AS model,
+      MAX(COALESCE(t.project, s.project, c.project, '')) AS project, MAX(t.title) AS ttitle, MAX(s.title) AS stitle, MAX(c.title) AS ctitle
+    FROM usage_spend u LEFT JOIN sessions s ON s.id = u.session_id LEFT JOIN tasks t ON t.id = u.task_id LEFT JOIN conversations c ON c.id = u.conversation_id
+    WHERE u.day >= ? AND u.day <= ? GROUP BY u.day, u.account_id, u.conversation_id, u.session_id, u.task_id`, from, to);
+  const records = rows.map((r) => {
+    const kind = r.task != null ? 'task' : r.session ? 'session' : r.conv != null ? 'chat' : 'other';
+    const id = kind === 'task' ? r.task : kind === 'session' ? r.session : kind === 'chat' ? r.conv : null;
+    return {
+      day: r.day, account: r.account ?? '', agent: agentOf.get(r.account) ?? r.agent ?? 'claude', model: r.model ?? '', project: r.project ?? '',
+      kind, id, title: (kind === 'task' ? r.ttitle : kind === 'session' ? r.stitle : r.ctitle) ?? '',
+      turns: r.turns ?? 0, tokensIn: r.tin ?? 0, tokensOut: r.tout ?? 0, tokensCache: r.tcache ?? 0, usd: r.usd ?? 0
+    };
+  }).filter((r) => r.tokensIn + r.tokensOut + r.tokensCache || r.usd || r.turns);
+  return { from, to, records };
 }

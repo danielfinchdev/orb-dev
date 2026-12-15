@@ -55,7 +55,7 @@ const items = (id) => board.all('SELECT * FROM session_items WHERE session_id = 
 const userItems = (id) => items(id).filter((i) => i.role === 'user');
 const users = (id) => userItems(id).map((i) => i.body);
 const idle = (id) => until(() => sessions.get(id).status === 'idle' && !sessions.running.has(id), 'turno');
-const photos = (id) => g(sessions.get(id).cwd, 'for-each-ref', '--format=%(refname)', `refs/orb/turnos/${id}/`).split('\n').filter((r) => !r.includes('/antes/') && /\/\d+$/.test(r)).length;
+const photos = (id) => g(sessions.get(id).cwd, 'for-each-ref', '--format=%(refname)', `refs/orb/turnos/${id}/`).split('\n').filter((r) => !r.includes('/antes/') && !r.includes('/pre/') && /\/\d+$/.test(r)).length;
 // a turn and its closing photo
 async function turn(id, text) {
   const had = sent.length; const photosBefore = photos(id);
@@ -713,4 +713,45 @@ test('a file that existed ignored is kept when the turn writes it or deletes ano
   assert.equal(read(r, 'gen', 'dup.txt'), 'bye');
   assert.ok(fs.existsSync(path.join(r, 'del.txt')));
   assert.ok(out.files.kept.includes('gen/dup.txt') && out.files.kept.includes('gen/edited.txt'));
+});
+
+// What the chat, its copies and its queue look like, to check a failed edit left no trace.
+const shot = (id) => JSON.stringify({ items: items(id), row: board.one('SELECT * FROM sessions WHERE id = ?', id), queue: sessions.queue(id),
+  sessions: board.one('SELECT COUNT(*) AS n FROM sessions').n, all: board.one('SELECT COUNT(*) AS n FROM session_items').n,
+  summary: board.settingJson(`handoff_summary:${id}`), goal: board.settingJson(`goal:${id}`) });
+
+test('an edit the account cannot take moves nothing and says the chat is as it was', async () => {
+  const s = create();
+  await turn(s.id, 'write fa.txt=1'); await turn(s.id, 'write fb.txt=2');
+  const mark = userItems(s.id)[0];
+  const before = shot(s.id);
+  const real = sessions.accountFor;
+  sessions.accountFor = () => ({ acc: null, problem: { kind: 'limit', account: 'claude' }, switched: null });
+  try {
+    for (const method of ['sessions.edit', 'sessions.editRewind']) await assert.rejects(call(method, { id: s.id, item: mark.id, text: 'write fc.txt=3' }), /sigue como estaba|as it was/);
+  } finally { sessions.accountFor = real; }
+  assert.equal(shot(s.id), before);
+  assert.ok(fs.existsSync(path.join(repo, 'fb.txt')), 'no rewind either');
+});
+
+test('an edit whose message cannot be sent puts the chat and the files back, and can be tried again', async () => {
+  const s = create();
+  await turn(s.id, 'write ga.txt=1'); await turn(s.id, 'write gb.txt=2');
+  board.settingJson(`goal:${s.id}`, { text: 'meta', status: 'paused' });
+  const mark = userItems(s.id)[1];
+  const before = shot(s.id);
+  const real = sessions.getLive;
+  const send = sessions.send;
+  // the agent does not start (send returns without a turn), and send itself throwing
+  for (const broken of [() => { sessions.getLive = () => { throw new Error('no arranca'); }; }, () => { sessions.send = () => { throw new Error('no arranca'); }; }]) {
+    broken();
+    try { await assert.rejects(call('sessions.editRewind', { id: s.id, item: mark.id, text: 'write gc.txt=3' }), /(sigue como estaba|as it was).*no arranca/); }
+    finally { sessions.getLive = real; sessions.send = send; }
+    assert.equal(shot(s.id), before);
+    assert.equal(read(repo, 'gb.txt'), '2\n', 'the rewound files are put back');
+    assert.ok(!sessions.editing.size);
+  }
+  await call('sessions.editRewind', { id: s.id, item: mark.id, text: 'write gc.txt=3' });
+  await idle(s.id);
+  assert.equal(read(repo, 'gc.txt'), '3\n'); assert.ok(!fs.existsSync(path.join(repo, 'gb.txt')));
 });

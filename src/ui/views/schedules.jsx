@@ -18,7 +18,7 @@ import { Select, Switch, BubbleTip, DropdownMenu, DropdownMenuTrigger, DropdownM
 import { MoreButton, IconButton, ListCard, ListRow, Segmented, SectionLabel, FieldError } from '@/components/ui/primitives.jsx';
 import { notifyError, notifyOk } from '@/lib/notify.js';
 import { useStore, call, act, go, getState, bridge, fullPc, refresh } from '@/lib/store.js';
-import { AGENT } from '@/lib/labels.js';
+import { AGENT, PERMISSION } from '@/lib/labels.js';
 import { activityPlain } from '@/lib/activity.js';
 import { modelsOf } from '@/components/brain-picker.jsx';
 import { canRetryFromRow } from './tasks.jsx';
@@ -119,6 +119,8 @@ function ScheduleDialog({ schedule = null, preset = {}, onDone }) {
   const list = projects ?? [];
   const [first] = useState(() => initialValues(schedule, preset, list, app));
   const [v, setV] = useState(first);
+  // The fingerprint of the schedule as this dialog last saw it (opened or saved): «Ejecutar ahora» sends it, never a fresh read.
+  const [seenHash, setSeenHash] = useState(schedule?.previewHash);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(() => first.every === 'every_hours' || first.same_chat);
@@ -145,7 +147,7 @@ function ScheduleDialog({ schedule = null, preset = {}, onDone }) {
   const zones = (() => { const named = zoneOptions(); const mine = named.find((o) => o.value === zoneName()); const own = [{ value: ORB_ZONE, label: mine?.label ?? zoneLabel(zoneName(), currentLocale()) }, ...named.filter((o) => o.value !== zoneName())]; return v.tz && !own.some((o) => o.value === v.tz) ? [...own, { value: v.tz, label: zoneLabel(v.tz, currentLocale()) }] : own; })();
   // the same number the engine waits (0 = no limit when the rail is paused)
   const wait = Number(app?.approvalWaitMinutes ?? 10);
-  const level = tr(app?.config?.permissions?.mode === 'preguntar' ? 'session.askMode' : 'session.autoMode');
+  const level = PERMISSION[app?.config?.permissions?.mode === 'preguntar' ? 'editar' : 'auto']; // what a task runs as
 
   const requestClose = async () => {
     if (dirty && !(await confirm(tr('schedules.discard.title'), tr('schedules.discard.body', { title: v.title.trim() || schedule?.title || tr('schedules.new.title') }), { ok: tr('schedules.discard.ok'), cancel: tr('schedules.discard.keep'), danger: true }))) return;
@@ -175,7 +177,7 @@ function ScheduleDialog({ schedule = null, preset = {}, onDone }) {
     setBusy(true);
     try {
       const { method, params } = request();
-      if (!editing || Object.keys(params).length > 1) await call(method, params);
+      if (!editing || Object.keys(params).length > 1) { const saved = await call(method, params); if (saved?.previewHash) setSeenHash(saved.previewHash); }
       if (editing) notifyOk(tr('schedules.edit.done'));
       onDone(true);
     } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
@@ -183,7 +185,7 @@ function ScheduleDialog({ schedule = null, preset = {}, onDone }) {
   // «Ejecutar ahora» runs what is saved: with unsaved changes it says so first.
   const runNow = async () => {
     if (dirty && !(await confirm(tr('schedules.runDirty.title'), tr('schedules.runDirty.body'), { ok: tr('schedules.runNow'), tone: 'primary' }))) return;
-    await act(call('schedules.run', { id: schedule.id }), tr('schedules.run.done'));
+    await act(call('schedules.run', { id: schedule.id, hash: seenHash }), tr('schedules.run.done'));
   };
   const zoneField = (
     <Field label={tr('schedules.tz')}>
@@ -193,7 +195,7 @@ function ScheduleDialog({ schedule = null, preset = {}, onDone }) {
   const timeField = <Field label={tr('schedules.time')}><Input type="time" className="[&::-webkit-calendar-picker-indicator]:hidden" value={v.at_time} onChange={(e) => set({ at_time: e.target.value })} data-testid="schedule-time" /></Field>;
   return (
     <Dialog open onOpenChange={(o) => { if (!o) requestClose(); }}>
-      <DialogContent className="max-h-[calc(100vh-50px)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-2xl" data-testid="schedule-dialog">
+      <DialogContent className="max-h-[calc(100dvh-50px)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-2xl" data-testid="schedule-dialog">
         <form onSubmit={submit} className="flex max-h-[inherit] min-h-0 flex-col">
           <DialogHeader className="flex-none">
             <div className="flex items-center gap-2"><DialogTitle>{tr(editing ? 'schedules.edit.title' : 'schedules.new.title')}</DialogTitle>{dirty ? <Badge variant="warning" data-testid="schedule-unsaved">{tr('schedules.unsaved')}</Badge> : null}</div>
@@ -233,7 +235,7 @@ function ScheduleDialog({ schedule = null, preset = {}, onDone }) {
               {/* the level of the runs: only this PC's window sets it (the engine ignores a phone loosening it) */}
               {bridge.mobile ? null : (
                 <div className="border-border flex items-center gap-3 border-t px-3.5 py-3" data-testid="schedule-permissions">
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5"><b className="text-control font-medium">{tr('schedules.perm')}</b><span className="text-muted-foreground text-caption">{tr(wait > 0 ? 'schedules.permHint' : 'schedules.permHintNoWait', { min: wait })}</span></span>
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5"><b className="text-control font-medium">{tr('schedules.perm')}</b><span className="text-muted-foreground text-caption">{tr(wait > 0 ? (app?.approvalWaitAction === 'deny' ? 'schedules.permHint' : 'schedules.permHintWait') : 'schedules.permHintNoWait', { min: wait })}</span></span>
                   <Select caret="solid" className="max-w-[18rem]" value={v.autonomy} onValueChange={(autonomy) => set({ autonomy })} data-testid="schedule-permission"
                     options={[{ value: 'auto', label: tr('schedules.perm.auto', { level }) }, { value: 'preguntar', label: tr('schedules.perm.ask') }]} />
                 </div>
@@ -300,7 +302,7 @@ function ScheduleRow({ s, load, catalog, onEdit }) {
   const last = s.lastTask;
   const next = s.enabled && s.approved ? when(s.next_run) : spent(s) ? tr('schedules.spent') : tr('schedules.pausedBadge');
   const lastDate = s.last_run ? new Date(s.last_run).toLocaleString(currentLocale(), { day: 'numeric', month: 'short' }) : null;
-  const run = () => act(call('schedules.run', { id: s.id }), tr('schedules.run.done')).then(load);
+  const run = () => act(call('schedules.run', { id: s.id, hash: s.previewHash }), tr('schedules.run.done')).then(load);
   return (
     <ListRow data-testid="schedule-row" className={cn('flex-wrap rounded-none [&>.main]:basis-[16rem]', off && 'off')}
       leading={<ProjectIcon name={s.project} small />}
@@ -323,7 +325,7 @@ function ScheduleRow({ s, load, catalog, onEdit }) {
         </span>
         <div className="acts flex flex-none items-center gap-1.5">
           {!s.approved
-            ? <><Button size="xs" onClick={() => act(call('schedules.update', { id: s.id, approve: true }), tr('schedules.approve.done')).then(load)} data-testid="schedule-approve"><Check />{tr('schedules.approve')}</Button>
+            ? <><Button size="xs" onClick={() => act(call('schedules.update', { id: s.id, approve: true, hash: s.previewHash }), tr('schedules.approve.done')).then(load)} data-testid="schedule-approve"><Check />{tr('schedules.approve')}</Button>
               <BubbleTip title={tr('schedules.runNow')}><IconButton small label={tr('schedules.runNow')} onClick={run} data-testid="schedule-run"><Play /></IconButton></BubbleTip></>
             : <Button size="xs" variant="outline" onClick={run} data-testid="schedule-run"><Play />{tr('schedules.runNow')}</Button>}
           <BubbleTip title={tr('schedules.edit')}><IconButton small label={tr('schedules.edit')} onClick={() => onEdit(s)} data-testid="schedule-edit"><PencilLine /></IconButton></BubbleTip>
@@ -446,15 +448,15 @@ function SchedulesLegacy() {
               <CardContent className="flex flex-wrap items-start gap-3">
                 <AgentIcon agent={s.agent} className="mt-1 size-5" />
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{s.title}</span>{!s.approved ? <Badge variant="warning">{t('schedules.awaiting')}</Badge> : null}{s.readonly ? <Badge variant="secondary">{t('schedules.readonlyBadge')}</Badge> : null}</div>
+                  <div className="flex flex-wrap items-center gap-2"><span className="min-w-0 font-medium wrap-anywhere">{s.title}</span>{!s.approved ? <Badge variant="warning">{t('schedules.awaiting')}</Badge> : null}{s.readonly ? <Badge variant="secondary">{t('schedules.readonlyBadge')}</Badge> : null}</div>
                   <div className="text-muted-foreground mt-0.5 text-xs">{t('schedules.nextLine', { when: s.when, project: s.project, next: s.enabled && s.approved ? when(s.next_run) : spent(s) ? t('schedules.spent') : t('schedules.paused') })}{s.last_task ? <>{t('schedules.last')}<a className="cursor-pointer underline-offset-2 hover:underline" onClick={() => go({ view: 'tasks', id: s.last_task })}>#{s.last_task}</a></> : null}</div>
-                  <p className="text-muted-foreground mt-1.5 line-clamp-2 text-control">{s.description}</p>
+                  <p className="text-muted-foreground mt-1.5 line-clamp-2 text-control wrap-anywhere">{s.description}</p>
                   {s.same_chat && s.conversation_id ? <Button size="sm" variant="ghost" className="mt-1 -ml-2" onClick={() => go({ view: 'chat', id: s.conversation_id })} data-testid="schedule-open-chat"><MessageSquare />{t('schedules.openChat')}</Button> : null}
                 </div>
-                <div className="flex items-center gap-2">
-                  {!s.approved ? <Button size="sm" onClick={() => act(call('schedules.update', { id: s.id, approve: true }), t('schedules.approve.done')).then(load)}><Check />{t('schedules.approve')}</Button>
+                <div className="flex shrink-0 items-center gap-2">
+                  {!s.approved ? <Button size="sm" onClick={() => act(call('schedules.update', { id: s.id, approve: true, hash: s.previewHash }), t('schedules.approve.done')).then(load)}><Check />{t('schedules.approve')}</Button>
                     : spent(s) ? null : <Switch checked={s.enabled} onCheckedChange={(enabled) => act(call('schedules.update', { id: s.id, enabled })).then(load)} aria-label={t('schedules.enabled')} />}
-                  <BubbleTip title={t('schedules.runNow')}><Button size="icon-sm" variant="ghost" aria-label={t('schedules.runNow')} onClick={() => act(call('schedules.run', { id: s.id }), t('schedules.run.done')).then(load)}><Play /></Button></BubbleTip>
+                  <BubbleTip title={t('schedules.runNow')}><Button size="icon-sm" variant="ghost" aria-label={t('schedules.runNow')} onClick={() => act(call('schedules.run', { id: s.id, hash: s.previewHash }), t('schedules.run.done')).then(load)}><Play /></Button></BubbleTip>
                   {/* deleting a schedule is this PC's (src/domain/security/permissions.mjs). */}
                   {bridge.mobile ? null : <BubbleTip title={t('schedules.remove')}><Button size="icon-sm" variant="danger" aria-label={t('schedules.remove')} onClick={() => removeSchedule(s, load, t)}><Trash2 /></Button></BubbleTip>}
                 </div>

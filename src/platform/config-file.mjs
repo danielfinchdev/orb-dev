@@ -5,6 +5,7 @@ import { PRODUCT } from '../shared/product.mjs';
 import { APPEARANCE_DEFAULTS, migrateAppearance } from '../shared/appearance.mjs';
 import { DEFAULT_PROTECTED } from '../shared/layout.mjs';
 import { CONFIG_FILE, paths } from './paths.mjs';
+import { REASONING_LEVELS, nearestLevel } from '../shared/reasoning-levels.mjs';
 
 // besides Claude Code, Codex and Cursor, the agents that speak ACP (src/agents/acp.mjs). They show up in Agentes and
 // take work only when their program is installed on this PC.
@@ -29,16 +30,16 @@ export const DEFAULT_CONFIG = Object.freeze({
   perAgent: 1,
   timeoutMinutes: 60,
   // tasks work at the same time by default (each in its own copy when another one is writing in the folder, joined
-  // back by Orb when it ends); oneAtATime makes them wait for each other. approvalWaitMinutes: a task's permission that
-  // nobody answers in this time is denied and the agent goes on another way (0 = wait for ever).
+  // back by Orb when it ends); oneAtATime makes them wait for each other. approvalWaitMinutes: the time after which a task's
+  // permission nobody answers is dealt with as approvalWaitAction says (0 = wait for ever, no reminder).
   oneAtATime: false,
   approvalWaitMinutes: 10,
+  approvalWaitAction: 'wait', // after that time: 'wait' (keep waiting and remind) or 'deny'
   // how «Hacer commit…» writes its message (Ajustes › Agentes): 'conventional' (default), 'repo' (follow the repository's own
   // history) or 'custom' (commitInstructions).
   git: { commitStyle: 'conventional', commitInstructions: '' },
-  // the agents' permission level for chats and tasks (Ajustes › Agentes; each chat may change its own): 'auto' works
-  // without questions inside the project folder (undo instead of asking), 'preguntar' asks before risky commands and
-  // before writing outside it (src/domain/security/guard.mjs).
+  // mode: 'auto' or 'preguntar' for tasks and old chats; chatMode (optional): the mode new chats start in, 'auto', 'editar',
+  // 'preguntar' or 'plan' (each chat may change its own; src/domain/security/guard.mjs).
   permissions: { mode: 'auto' },
   // The rails (src/domain/rules/rails.mjs): empty = all on; only the ones paused by the user are stored, as
   // { <id>: { enabled: false } }. The core rails have no switch.
@@ -96,11 +97,12 @@ export const DEFAULT_CONFIG = Object.freeze({
   // the skills of core\skills that are on ([{ name, enabled, source }]; one without an entry is off).
   skills: [],
   projectRoots: [],
-  // pip: the little window that shows the agent's browser; sounds and motion: the robot's. lockMinutes: Orb's lock
+  // pip: the little window that shows the agent's browser; sounds and motion: the robot's. voiceKit: the id of the
+  // greeting voice kit the person turned on (src/engine/host/voice.mjs). lockMinutes: Orb's lock
   // screen after that long without use (src/ui/lib/idle-lock.js).
   // skin, font, codeFont, codeTheme: Ajustes → Apariencia (src/shared/appearance.mjs). usageLine: the cost and tokens
   // under each reply of an agent's conversation (Ajustes → Apariencia).
-  ui: { companion: true, theme: 'sistema', pip: true, sounds: true, volume: 0.5, motion: 'completa', lockMinutes: 15, usageLine: true, ...APPEARANCE_DEFAULTS },
+  ui: { companion: true, theme: 'sistema', pip: true, sounds: true, volume: 0.5, voiceKit: null, motion: 'completa', lockMinutes: 15, usageLine: true, ...APPEARANCE_DEFAULTS },
   // Expert mode (PC only): an IDE-like view with the panels chosen here around the assistant's chat. The history panel starts
   // off: the last commits already sit inside the git panel, whose «Ver todo» opens the full history.
   expert: { enabled: false, panels: { explorer: true, git: true, history: false, running: true, usage: true, system: true, activity: true } },
@@ -119,6 +121,22 @@ export function merge(base, over) {
   const out = structuredClone(base);
   for (const [k, v] of Object.entries(over)) out[k] = isObject(v) && isObject(out[k]) ? merge(out[k], v) : structuredClone(v);
   return out;
+}
+
+// The assistant's reasoning level on disk. Orb 3.8.9 refuses to save any settings when orchestrator.reasoning is not one of
+// these four, so the file keeps the closest of them there and the real level in reasoningLevel (which that version ignores).
+const LEGACY_REASONING = ['low', 'medium', 'high', 'xhigh'];
+export function storedConfig(config) {
+  const level = config?.orchestrator?.reasoning;
+  if (!REASONING_LEVELS.includes(level)) return config;
+  return { ...config, orchestrator: { ...config.orchestrator, reasoning: nearestLevel(level, LEGACY_REASONING), reasoningLevel: level } };
+}
+// The reverse, on load: the real level wins only while the old field still agrees with it (a 3.8.9 that saved in between
+// moved the old field and left a stale real level behind).
+function readReasoning(config) {
+  const o = config.orchestrator; if (!o) return;
+  const level = o.reasoningLevel; delete o.reasoningLevel;
+  if (REASONING_LEVELS.includes(level) && nearestLevel(level, LEGACY_REASONING) === o.reasoning) o.reasoning = level;
 }
 
 export function loadConfig(home) {
@@ -148,12 +166,14 @@ export function configFrom(stored) {
     if (config.assistantName.trim() === 'Orb·e') config.assistantName = PRODUCT.assistant;
     config.version = 5;
   }
+
   // Orbs no longer link with each other: this Orb's role (todo / centro / taller) and «Orb para programar» go.
   delete config.role; delete config.devTarget;
   // «Monitoreo del equipo» and Opti Bot are gone, and so are the bots, Open Control Edge and the «Orb | Bots» mode too.
   // Their settings go (the file loses them at the next save).
   delete config.monitor; delete config.bots; delete config.oce;
-  if (config.ui) { delete config.ui.mode; delete config.ui.menuBar; }
+  // ui.voice (female or male device voice) went with the device voices: there is one greeting voice now.
+  if (config.ui) { delete config.ui.mode; delete config.ui.menuBar; delete config.ui.voice; }
   // The background music is only the adaptive one: the source and the track an earlier version saved are dropped, the rest stays.
   if (config.ui?.music) { delete config.ui.music.mode; delete config.ui.music.track; } // menuBar: Windows' menu bar is always hidden now
   // the phone never types the master password on a page without encryption: «mobile.lanHttp» is gone.
@@ -163,5 +183,6 @@ export function configFrom(stored) {
     if (!config.accounts.some((x) => x.agent === a)) config.accounts.push({ id: a, agent: a, label: AGENT_LABELS[a], home: '', enabled: true });
     if (!config.agentOrder.includes(a)) config.agentOrder.push(a);
   }
+  readReasoning(config);
   return config;
 }

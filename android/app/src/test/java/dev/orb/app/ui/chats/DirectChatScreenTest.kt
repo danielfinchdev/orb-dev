@@ -54,7 +54,7 @@ class DirectChatScreenTest {
     @Test fun paintsTheHeaderAndTheItems() {
         screen(FakeDirectChatBackend(thread.take(4)))
         rule.onNodeWithText("Límite de reintentos").assertIsDisplayed()
-        rule.onNodeWithText("Codex · api-pagos · Editar archivos").assertIsDisplayed()
+        rule.onNodeWithText("Codex · api-pagos · Aceptar ediciones").assertIsDisplayed()
         rule.onNodeWithText("Pon un límite de 3 intentos al cobro y pasa los tests.").assertIsDisplayed()
         rule.onNodeWithText("Ejecutó en el PC npm test").assertIsDisplayed()
         rule.onNodeWithText("Escribe a Codex…").assertIsDisplayed()
@@ -69,7 +69,7 @@ class DirectChatScreenTest {
         rule.onNodeWithText("Permitir").assertIsDisplayed()
         rule.onNodeWithText("Siempre").assertIsDisplayed()
         // «Siempre» is one tap from the main button: the card says how far it reaches, and a screen reader hears it too
-        rule.onNodeWithText("«Siempre» lo permite aquí, en este chat; no vale para otros.").assertIsDisplayed()
+        rule.onNodeWithText("«Siempre» vale solo en este chat.").assertIsDisplayed()
         rule.onNodeWithContentDescription("Permitir siempre aquí").assertIsDisplayed()
     }
 
@@ -167,7 +167,7 @@ class DirectChatScreenTest {
         val b = FakeDirectChatBackend(thread.take(4))
         screen(b)
         rule.onNodeWithText("Contexto 58 %").assertIsDisplayed()
-        rule.onNodeWithText("Bifurcar").performClick()
+        rule.onNodeWithText("Duplicar chat").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.toString(), b.calls.contains("fork"))
     }
@@ -185,9 +185,9 @@ class DirectChatScreenTest {
         rule.onNodeWithContentDescription("Más acciones del chat").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Chat con Codex").assertIsDisplayed()
-        for (t in listOf("Bifurcar desde aquí", "Compactar contexto", "Reanudar sesión", "Dar por terminado", "Parar")) rule.onNodeWithText(t).assertIsDisplayed()
+        for (t in listOf("Duplicar chat desde aquí", "Compactar contexto", "Reanudar sesión", "Dar por terminado", "Parar")) rule.onNodeWithText(t).assertIsDisplayed()
         rule.onNodeWithText("58 %").assertIsDisplayed()
-        rule.onNodeWithText("Acceso total, Usar mi móvil, secretos y terminal integrado: solo en el PC.").assertIsDisplayed()
+        rule.onNodeWithText("Omitir permisos, Usar mi móvil, bóveda y terminal: solo en el PC.").assertIsDisplayed()
         // nothing to resume and nothing running: those two are drawn but off, and say why
         rule.onNodeWithText("Reanudar sesión").assertIsNotEnabled()
         rule.onNodeWithText("Parar").assertIsNotEnabled()
@@ -221,7 +221,7 @@ class DirectChatScreenTest {
         screen(b)
         rule.onNodeWithText("Sesión parada").assertIsDisplayed()
         rule.onNodeWithContentDescription("Escribe para reanudar…").assertExists()
-        rule.onNodeWithText("Bifurcar desde aquí").assertIsDisplayed()
+        rule.onNodeWithText("Duplicar chat desde aquí").assertIsDisplayed()
         rule.onNodeWithText("Reanudar").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.toString(), b.calls.contains("resume"))
@@ -233,7 +233,7 @@ class DirectChatScreenTest {
         rule.onNodeWithText("Pon un límite de 3 intentos al cobro y pasa los tests.").performTouchInput { longClick() }
         rule.waitForIdle()
         rule.onNodeWithText("Este mensaje").assertIsDisplayed()
-        rule.onNodeWithText("Bifurcar desde aquí").performClick()
+        rule.onNodeWithText("Duplicar chat desde aquí").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.toString(), b.calls.containsAll(listOf("rewindInfo 1", "fork from 1")))
     }
@@ -245,7 +245,7 @@ class DirectChatScreenTest {
         rule.onNodeWithText("Pon un límite de 3 intentos al cobro y pasa los tests.").performTouchInput { longClick() }
         rule.waitForIdle()
         rule.onNodeWithText("El chat está trabajando").assertIsDisplayed()
-        rule.onNodeWithText("Bifurcar desde aquí").assertIsNotEnabled()
+        rule.onNodeWithText("Duplicar chat desde aquí").assertIsNotEnabled()
         assertFalse(b.calls.any { it.startsWith("fork") })
     }
 
@@ -276,9 +276,37 @@ class DirectChatScreenTest {
         rule.onNodeWithText("Pon un límite de 3 intentos al cobro y pasa los tests.").assertIsDisplayed()
     }
 
+    @Test fun theModeLabelOpensTheSheetWithTheFourModesAndAsksThePcForTheOneChosen() {
+        val b = FakeDirectChatBackend(thread.take(4))
+        screen(b)
+        rule.onNodeWithContentDescription("Permisos del agente: Aceptar ediciones").performClick()
+        rule.waitForIdle()
+        for (name in listOf("Automático", "Manual", "Planificar")) rule.onNodeWithText(name).assertIsDisplayed()
+        rule.onNodeWithText("Te pregunta antes de cada paso.").assertIsDisplayed()
+        // «Omitir permisos» is never offered on a phone, and the sheet says where it is
+        assertEquals(0, rule.onAllNodesWithText("Omitir permisos").fetchSemanticsNodes().size)
+        rule.onNodeWithText("«Omitir permisos» solo se activa desde el PC.").assertIsDisplayed()
+        rule.onNodeWithText("Planificar").performClick()
+        rule.waitForIdle()
+        assertTrue(b.calls.toString(), b.calls.contains("permission plan"))
+        rule.onNodeWithContentDescription("Permisos del agente: Planificar").assertIsDisplayed()
+    }
+
+    @Test fun aModeThePcRefusesGoesBackToTheOneTheChatHad() {
+        val b = FakeDirectChatBackend(thread.take(4))
+        b.actionResult = Result.failure(IllegalStateException("no"))
+        screen(b)
+        rule.onNodeWithContentDescription("Permisos del agente: Aceptar ediciones").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Automático").performClick()
+        rule.waitForIdle()
+        assertTrue(b.calls.toString(), b.calls.contains("permission auto"))
+        rule.onNodeWithContentDescription("Permisos del agente: Aceptar ediciones").assertIsDisplayed()
+    }
+
     @Test fun theBoxShowsThePermissionAndADisabledMicrophone() {
         screen(FakeDirectChatBackend(thread.take(4)))
-        rule.onNodeWithContentDescription("Permisos del agente: Editar archivos").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Permisos del agente: Aceptar ediciones").assertIsDisplayed()
         rule.onNodeWithContentDescription("Este móvil no tiene dictado por voz").assertIsNotEnabled()
     }
 
@@ -302,7 +330,7 @@ class DirectChatScreenTest {
         rule.onNode(hasSetTextAction()).performTextInput("Sigue")
         rule.waitForIdle()
         assertEquals(0, rule.onAllNodesWithText("Corregir").fetchSemanticsNodes().size)
-        rule.onNodeWithContentDescription("Enviar").performClick()
+        rule.onNodeWithContentDescription("Enviar mensaje").performClick()
         rule.waitForIdle()
         assertTrue(b.calls.toString(), b.calls.contains("send - Sigue"))
     }

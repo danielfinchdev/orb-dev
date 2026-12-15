@@ -31,7 +31,8 @@ import { rewritePaths, coreHealth } from '../workspace/core-folder.mjs';
 import { inside } from '../../platform/fsx.mjs';
 import { tr } from '../../platform/context.mjs';
 import { ARCHIVE_DIR, forgetRun } from './legacy/migrate-38.mjs';
-import { KEPT as SECRET_FILES } from '../security/master.mjs';
+import { KEPT as SECRET_FILES, FILES as SECRET_NAMES, keyIdOf } from '../security/master.mjs';
+import { normalizeCode } from '../security/recovery-code.mjs';
 import { LIVE_DIR, SCOPED_DIR, OLD_DIR } from '../extensions/extensions.mjs';
 
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
@@ -60,11 +61,7 @@ const tick = () => new Promise((r) => setImmediate(r));
 const machineKek = (key) => new Uint8Array(Buffer.from(key));
 // A recovery code typed with or without dashes and spaces, in any case, gives the same key; any other passphrase is used
 // as written (NFKC, trimmed).
-function normalizePassphrase(text) {
-  const s = String(text ?? '').normalize('NFKC').trim();
-  const compact = s.replace(/[\s-]+/g, '').toUpperCase();
-  return /^[A-Z2-9]{32}$/.test(compact) && /^[A-Za-z2-9\s-]+$/.test(s) ? compact : s;
-}
+export const normalizePassphrase = normalizeCode;
 const passKek = (passphrase, kdf) => {
   const pass = normalizePassphrase(passphrase);
   if (!pass) throw new BackupError('needsPassphrase');
@@ -82,9 +79,10 @@ export function newRecoveryCode() {
 }
 
 // The recovery wrap kept on this machine (sealed with its secret): the scheduled copies use it without asking for the code.
-const recoveryFile = (home) => path.join(paths(home).data, 'copia-clave.json');
-export function setRecovery(home, secret, passphrase, { kdf: params = SCRYPT } = {}) {
-  const kdf = { alg: 'scrypt', ...params, salt: b64(crypto.randomBytes(16)) };
+export const recoveryFile = (home) => path.join(paths(home).data, 'copia-clave.json');
+// salt: chosen by the caller when the vault's code file must name this wrap (master.mjs › setCode copyId).
+export function setRecovery(home, secret, passphrase, { kdf: params = SCRYPT, salt = null } = {}) {
+  const kdf = { alg: 'scrypt', ...params, salt: salt || b64(crypto.randomBytes(16)) };
   const kek = passKek(passphrase, kdf);
   const sealed = wrap(machineKek(secret), kek, 'orbbak:recovery');
   const file = recoveryFile(home);
@@ -92,6 +90,8 @@ export function setRecovery(home, secret, passphrase, { kdf: params = SCRYPT } =
   fs.writeFileSync(file, `${JSON.stringify({ v: 1, kdf, kek: sealed, at: new Date().toISOString() }, null, 2)}\n`, { mode: 0o600 });
   return { kdf, at: new Date().toISOString() };
 }
+// The salt of the recovery wrap in a folder, which says which code it was made for (the vault's code file names it).
+const wrapSaltOf = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')).kdf?.salt ?? null; } catch { return null; } };
 export function recoveryOf(home, secret) {
   let raw; try { raw = JSON.parse(fs.readFileSync(recoveryFile(home), 'utf8')); } catch { return null; }
   try { return { kdf: raw.kdf, kek: unwrap(machineKek(secret), raw.kek, 'orbbak:recovery'), at: raw.at }; } catch { return null; }
@@ -119,7 +119,7 @@ export function orbIdOf(home) {
 
 // This workspace's id without making one (a core that lost its data folder has none): from core, or else from the note
 // kept beside the backups (ultima.json).
-function knownOrbId(home) {
+export function knownOrbId(home) {
   try { const x = JSON.parse(fs.readFileSync(identityFile(home), 'utf8')); if (/^[0-9a-f]{32}$/.test(x.orbId)) return x.orbId; } catch { /* below */ }
   const last = readLast(home);
   return /^[0-9a-f]{32}$/.test(last.orbId ?? '') ? last.orbId : null;
@@ -551,16 +551,17 @@ export async function listBackups(dir) {
   return out.sort((a, b) => String(b.created ?? '').localeCompare(String(a.created ?? '')));
 }
 
-// What to keep: the newest copy of each of the last 7 days, of the last 4 weeks and of the last 6 months (daily and
-// manual copies); the last 3 made before an update or a migration. Moves are never deleted here. → files to delete.
-export function toPrune(list, { daily = 7, weekly = 4, monthly = 6, special = 3 } = {}) {
+// What to keep: the newest copy of each of the last 7 days, of the last 4 weeks and of the last 6 months (daily and manual
+// copies); besides, the last 10 made by hand, so the daily one of the same day never replaces them; the last 3 made before
+// an update or a migration. Moves are never deleted here. → files to delete.
+export function toPrune(list, { daily = 7, weekly = 4, monthly = 6, manual = 10, special = 3 } = {}) {
   const keep = new Set();
   const regular = list.filter((b) => ['daily', 'manual'].includes(b.kind) && b.created).sort((a, b) => b.created.localeCompare(a.created));
   const bucket = (key, n) => { const seen = []; for (const b of regular) { const k = key(new Date(b.created)); if (seen.includes(k)) continue; if (seen.length >= n) break; seen.push(k); keep.add(b.file); } };
   bucket((d) => d.toISOString().slice(0, 10), daily);
   bucket((d) => { const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())); const day = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - day); return t.toISOString().slice(0, 10); }, weekly);
   bucket((d) => d.toISOString().slice(0, 7), monthly);
-  for (const kind of ['preupdate', 'premigration']) list.filter((b) => b.kind === kind).sort((a, b) => String(b.created).localeCompare(String(a.created))).slice(0, special).forEach((b) => keep.add(b.file));
+  for (const [kind, n] of [['manual', Math.max(1, manual)], ['preupdate', special], ['premigration', special]]) list.filter((b) => b.kind === kind).sort((a, b) => String(b.created).localeCompare(String(a.created))).slice(0, n).forEach((b) => keep.add(b.file));
   return list.filter((b) => !keep.has(b.file) && !b.move && !b.damaged && b.kind !== 'move').map((b) => b.file);
 }
 export async function pruneBackups(dir, opts) {
@@ -571,6 +572,49 @@ export async function pruneBackups(dir, opts) {
 
 // ---- restore: verify, unpack into a fresh folder, test-open the database, then swap at the next start
 export const pendingDir = (home) => path.join(paths(home).internal, 'restaurar-pendiente');
+// The master password's wraps of a copy being restored. A copy brings its code wrap, its password wrap and its sealed
+// secrets as they were, so none of them may open a data key this PC no longer uses without the password or the code:
+//  - the code wrap and the Hello and approval entries are settled in the vault (keys.adopt: a right code opens the copy's data
+//    key and the wrap is written again for it, otherwise it goes);
+//  - a copy for another data key than this PC's, with a password or code in use here, is restored only with proof (a right
+//    password, keys.proof, or the copy's code): without it the secrets stay as they are (→ true).
+export async function settleEnvelopes(home, tmp, keys) {
+  const staged = paths(tmp).secrets; const current = paths(home).secrets;
+  const stagedVault = path.join(staged, SECRET_NAMES.vault);
+  const nowKey = keyIdOf(path.join(current, SECRET_NAMES.vault));
+  const inUse = fs.existsSync(path.join(current, SECRET_NAMES.master)) || fs.existsSync(path.join(current, SECRET_NAMES.code));
+  if (!fs.existsSync(stagedVault)) {
+    // Wraps without secrets are old wraps all the same: they replace this PC's only with proof.
+    const wraps = [SECRET_NAMES.master, SECRET_NAMES.machine, SECRET_NAMES.code].some((n) => fs.existsSync(path.join(staged, n)));
+    if (wraps && inUse && keys.proof !== true) { fs.rmSync(staged, { recursive: true, force: true }); return true; }
+    fs.rmSync(path.join(staged, SECRET_NAMES.code), { force: true });
+    return false;
+  }
+  let byCode = false; let settled = false; let openedKey = null;
+  if (keys.adopt) { try { const r = await keys.adopt(staged, typeof keys.passphrase === 'string' ? keys.passphrase : '', recoveryFile(tmp)); byCode = r?.byCode === true; openedKey = r?.keyId ?? null; settled = true; if (r?.turnedOff === true && keys.outcome) keys.outcome.turnedOff = true; } catch { byCode = false; } }
+  // Without the vault's word on it, the copy's code wrap is never taken.
+  if (!settled) fs.rmSync(path.join(staged, SECRET_NAMES.code), { force: true });
+  // The same data key is what the vault opened, not what the copy's file says it is.
+  const sameKey = Boolean(openedKey) && openedKey === nowKey;
+  if (!(byCode || keys.proof === true || !inUse || sameKey)) { fs.rmSync(staged, { recursive: true, force: true }); return true; }
+  // Restored with this PC's own key: this PC's code wrap stays when it is for that data key (the copy's was dropped).
+  const own = path.join(current, SECRET_NAMES.code);
+  if (!byCode && sameKey && keyIdOf(own) === openedKey) {
+    // The code file names the copies' wrap it was made with (copyId). A copy from before the code was replaced brings an
+    // older wrap: this PC's code file would then be dropped at its first use and the code the person holds now would stop
+    // working, so this PC's own wrap comes along with it. When neither wrap is the one it names, the copy's decides.
+    const mine = wrapSaltOf(recoveryFile(home)); const brought = wrapSaltOf(recoveryFile(tmp));
+    let copyId = null; try { copyId = JSON.parse(fs.readFileSync(own, 'utf8')).copyId ?? null; } catch { /* unreadable: not taken */ }
+    if (copyId && copyId === brought) fs.copyFileSync(own, path.join(staged, SECRET_NAMES.code));
+    else if (copyId && copyId === mine) {
+      fs.copyFileSync(own, path.join(staged, SECRET_NAMES.code));
+      fs.mkdirSync(path.dirname(recoveryFile(tmp)), { recursive: true });
+      fs.copyFileSync(recoveryFile(home), recoveryFile(tmp));
+    }
+  }
+  return false;
+}
+
 export async function stageRestore(home, file, keys = {}) {
   const ready = pendingDir(home);
   await fsp.mkdir(paths(home).internal, { recursive: true });
@@ -592,10 +636,12 @@ export async function stageRestore(home, file, keys = {}) {
       if (keys.secret && keys.passphrase) setRecovery(tmp, keys.secret, keys.passphrase);
       else { fs.rmSync(staged, { force: true }); recoveryOther = true; }
     }
-    fs.writeFileSync(path.join(tmp, 'listo.json'), JSON.stringify({ recoveryOther, from: path.basename(file), legacy: r.legacy, header: { id: r.header.id, orbId: r.header.orbId, incarnation: r.header.incarnation, created: r.header.created, version: r.header.version, move: r.header.move }, at: new Date().toISOString() }));
+    const outcome = { turnedOff: false };
+    const secretsKept = await settleEnvelopes(home, tmp, { ...keys, outcome });
+    fs.writeFileSync(path.join(tmp, 'listo.json'), JSON.stringify({ recoveryOther, secretsKept, from: path.basename(file), legacy: r.legacy, header: { id: r.header.id, orbId: r.header.orbId, incarnation: r.header.incarnation, created: r.header.created, version: r.header.version, move: r.header.move }, at: new Date().toISOString() }));
     await fsp.rm(ready, { recursive: true, force: true });
     await fsp.rename(tmp, ready);
-    return { files: r.files, bytes: r.bytes, header: r.header };
+    return { files: r.files, bytes: r.bytes, header: r.header, secretsKept, turnedOff: outcome.turnedOff };
   } catch (error) { await fsp.rm(tmp, { recursive: true, force: true }); throw error; }
 }
 
@@ -609,48 +655,85 @@ function unitOf(name) {
   return i > 0 ? s.slice(0, i + 1).join('/') : s.slice(0, Math.min(2, s.length - 1)).join('/');
 }
 
+// A move that happens whole or not at all: a rename, else a copy followed by a delete. A delete that stops halfway gets
+// back what it took. Throws; error.stranded: the only complete copy, when the source could not be made whole again.
+function moveWhole(io, from, to) {
+  io.mkdirSync(path.dirname(to), { recursive: true });
+  try { io.renameSync(from, to); return; } catch (error) { if (io.existsSync(to)) throw error; /* never merged into what is there */ }
+  const drop = (p) => io.rmSync(p, { recursive: true, force: true });
+  try { io.cpSync(from, to, { recursive: true }); } catch (error) { try { drop(to); } catch { /* a partial copy: the source is whole */ } throw error; }
+  try { drop(from); } catch (error) {
+    // only what is missing is copied back: what could not be deleted is still there, and a locked file stays untouched
+    try { io.cpSync(to, from, { recursive: true, force: false }); } catch { error.stranded = to; throw error; }
+    try { drop(to); } catch { /* a spare copy */ }
+    throw error;
+  }
+}
+
 // Called by the engine before the database is opened: a restore that is ready replaces what it holds;
 // what was there before goes to core/antes-de-restaurar-<fecha>. → null, or { from, header, aside, units }.
 // onlyMissing (a core deleted or damaged: repairCore): only what is not there any more is put back; what is still
 // there (a newer database, the logs) stays as it is. This PC's sealed secret is never part of a backup: the one
-// on disk stays.
-export function applyPendingRestore(home, { onlyMissing = false } = {}) {
+// on disk stays. io: the file system (the tests make it fail).
+export function applyPendingRestore(home, { onlyMissing = false, io = fs } = {}) {
   const ready = pendingDir(home);
-  let info; try { info = JSON.parse(fs.readFileSync(path.join(ready, 'listo.json'), 'utf8')); } catch { return null; }
-  const aside = path.join(paths(home).internal, `antes-de-restaurar-${stamp()}`);
+  const note = path.join(ready, 'listo.json');
+  let info; try { info = JSON.parse(fs.readFileSync(note, 'utf8')); } catch { return null; }
+  // Two restores within the same second must not share a folder: moving onto one that already holds the same names fails.
+  const asideBase = path.join(paths(home).internal, `antes-de-restaurar-${stamp()}`);
+  let aside = asideBase;
+  for (let n = 2; fs.existsSync(aside); n++) aside = `${asideBase}-${n}`;
   const units = new Set();
   for (const f of walkFiles(ready)) units.add(unitOf(rel(ready, f)));
+  units.delete('listo.json'); // the restore's own note, not part of the copy
   // A unit inside another one (a whiteboard inside a whole project) travels with it.
   for (const u of [...units]) if ([...units].some((o) => o !== u && u.startsWith(`${o}/`))) units.delete(u);
   // Only core: a project or a whiteboard the user deleted stays deleted.
   if (onlyMissing) for (const u of [...units]) if (!u.startsWith(`${INTERNAL_DIR}/`) || fs.existsSync(homePath(home, u))) units.delete(u);
-  const move = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true }); try { fs.renameSync(from, to); } catch { fs.cpSync(from, to, { recursive: true }); fs.rmSync(from, { recursive: true, force: true }); } };
-  // The database's journal files go with the old database.
-  for (const extra of units.has(`${INTERNAL_DIR}/datos/orb.db`) || !onlyMissing ? ['orb.db-wal', 'orb.db-shm'] : []) {
-    const f = path.join(paths(home).data, extra); if (fs.existsSync(f)) move(f, path.join(aside, INTERNAL_DIR, 'datos', extra));
-  }
-  // whole or not at all. A unit that cannot be moved (a file locked by another program) puts back what
-  // was moved so far, keeps the copy for a later try and leaves core as it was; before, core stayed half replaced and
-  // the restore was silently forgotten.
-  const done = [];
+  const database = `${INTERNAL_DIR}/datos/orb.db`;
+  // The database's journal files go with the old database: they are the first to leave and the last to come back.
+  const journals = units.has(database) ? [`${database}-wal`, `${database}-shm`].filter((u) => !units.has(u) && fs.existsSync(homePath(home, u))) : [];
+  const swaps = [...journals.map((u) => ({ u, incoming: false })), ...[...units].sort().map((u) => ({ u, incoming: true }))]
+    .map((s) => ({ ...s, target: homePath(home, s.u), source: path.join(ready, ...s.u.split('/')), kept: path.join(aside, ...s.u.split('/')) }));
+  // Whole or not at all. A unit that cannot be moved (a file locked by another program) puts back what was moved so
+  // far, journals included, and keeps the copy; what truly cannot go back is named in the error with where it is.
+  const done = []; const lost = new Set(); const extra = new Set();
   try {
-    for (const u of [...units].sort()) {
-      const target = homePath(home, u);
-      const had = fs.existsSync(target);
-      if (had) move(target, path.join(aside, ...u.split('/')));
-      done.push({ u, target, had });
-      move(path.join(ready, ...u.split('/')), target);
+    for (const s of swaps) {
+      const had = io.existsSync(s.target);
+      if (had) { try { moveWhole(io, s.target, s.kept); } catch (error) { if (error.stranded) lost.add(s.u); throw error; } }
+      const step = { ...s, had, placed: false };
+      done.push(step);
+      if (s.incoming) {
+        try { moveWhole(io, s.source, s.target); } catch (error) { step.stranded = Boolean(error.stranded); throw error; }
+        step.placed = true;
+      }
     }
   } catch (error) {
-    for (const { u, target, had } of done.reverse()) {
-      try { if (fs.existsSync(target)) move(target, path.join(ready, ...u.split('/'))); if (had) move(path.join(aside, ...u.split('/')), target); } catch { /* best effort */ }
+    for (const s of done.reverse()) {
+      // the only complete copy of an incoming unit may be the one at its target: it stays, and is named
+      if (s.stranded) { extra.add(s.u); if (s.had) lost.add(s.u); continue; }
+      try {
+        if (s.placed) moveWhole(io, s.target, s.source);
+        else if (s.incoming) io.rmSync(s.target, { recursive: true, force: true }); // what a move cut short left there
+      } catch { extra.add(s.u); if (s.had) lost.add(s.u); continue; }
+      if (!s.had) continue;
+      // an old journal beside any other database would damage it: it stays aside with the old one
+      if (!s.incoming && lost.has(database)) { lost.add(s.u); continue; }
+      try { moveWhole(io, s.kept, s.target); } catch { lost.add(s.u); }
     }
-    try { fs.renameSync(path.join(ready, 'listo.json'), path.join(ready, 'listo.fallido.json')); } catch { /* left for the user */ }
-    throw new Error(`restaurar: ${error.message} (la copia sigue en ${ready}; core como estaba)`);
+    try { io.renameSync(note, path.join(ready, 'listo.fallido.json')); } catch { /* left for the user */ }
+    const whole = !lost.size && !extra.size;
+    const said = [tr(whole ? 'msg.restore.undone' : 'msg.restore.partly', { error: error.message, copy: ready })];
+    if (lost.size) said.push(tr('msg.restore.lost', { files: [...lost].join(', '), folder: aside }));
+    if (extra.size) said.push(tr('msg.restore.extra', { files: [...extra].join(', ') }));
+    throw new Error(said.join(' '));
   }
-  fs.rmSync(ready, { recursive: true, force: true });
+  // the note goes first: a folder that cannot be emptied must not be applied again at the next start
+  fs.rmSync(note, { force: true });
+  try { fs.rmSync(ready, { recursive: true, force: true }); } catch { /* the next restore replaces it */ }
   // a database of 3.7 restored now is migrated again with an archive and a copy of its own.
-  if (units.has(`${INTERNAL_DIR}/datos/orb.db`)) forgetRun(home);
+  if (units.has(database)) forgetRun(home);
   // A copy made by 3.7: the paths of its orb.json and database point into core.
   if (info.legacy) rewritePaths(home);
   return { from: info.from, header: info.header, aside, units: [...units], recoveryOther: info.recoveryOther === true };
@@ -662,7 +745,7 @@ export function applyPendingRestore(home, { onlyMissing = false } = {}) {
 // and no copy, Orb cannot go on by itself (the window offers to start again or to pick a copy); a database that is not
 // there and no copy at all is a workspace made a moment ago. → { ok, restored?, fresh?, reason?, backup?, missing }
 // reason: 'noBackup' | 'needsPassphrase' (the newest copy that needs its recovery code) | 'damaged' (none usable).
-export async function repairCore(home, { secret = null, passphrase = null, file = null, config = null } = {}) {
+export async function repairCore(home, { secret = null, passphrase = null, file = null, config = null, adopt = null } = {}) {
   const health = coreHealth(home);
   if (health.ok) return { ok: true, missing: [] };
   const lostConfig = health.missing.includes('core') || health.missing.includes('config');
@@ -670,7 +753,7 @@ export async function repairCore(home, { secret = null, passphrase = null, file 
   if (!list.length) return lostConfig ? { ok: false, reason: 'noBackup', missing: health.missing } : { ok: true, fresh: true, missing: health.missing };
   let failed = null;
   for (const backup of list) {
-    try { await stageRestore(home, backup.file, { secret, passphrase }); } catch (error) {
+    try { await stageRestore(home, backup.file, { secret, passphrase, adopt }); } catch (error) {
       const reason = ['needsPassphrase', 'otherMachine', 'wrongPassphrase', 'noKey'].includes(error?.code) ? 'needsPassphrase' : 'damaged';
       // What the window says: the newest copy that only needs its code, else the newest damaged one.
       if (!failed || (reason === 'needsPassphrase' && failed.reason !== 'needsPassphrase')) failed = { reason, error: error.message, backup: { file: backup.file, created: backup.created } };

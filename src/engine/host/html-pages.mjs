@@ -2,12 +2,14 @@
 // server of its own, bound to 127.0.0.1 only, and every response carries a CSP with `sandbox allow-scripts` (an opaque
 // origin: no cookies, no storage of Orb, no access to the window, no popups, no navigation of the top page). The window
 // shows it in an <iframe sandbox="allow-scripts"> (src/ui/components/html-page.jsx). It is NOT the phone's server
-// (remote.mjs) and never sees its token. Pages live in memory only and are gone when Orb locks or the chat is deleted.
+// (remote.mjs) and never sees its token. A page lasts as long as its chat, until it is closed: it is kept in `store` (the
+// board) so that it is still there after Orb closes or locks. While Orb is locked nothing is in memory and nothing is served.
 // Internet is OFF for every page and is switched on, page by page, only by the user on this PC (permissions.mjs:
 // htmlPages.* 'pc'); the switch is read on every request, so reloading the frame applies the new policy.
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { tr } from '../../platform/context.mjs';
+import { ownPorts } from './host.mjs';
 
 export const MAX_HTML = 512 * 1024;
 export const MAX_TITLE = 120;
@@ -61,10 +63,12 @@ export function pageCsp(internet) {
 // control, format (zero-width, bidi) and line-separator characters are dropped so a title cannot spoof or hide text
 const cleanTitle = (v) => String(v ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE);
 
-export function createHtmlPages({ sessions, emit = () => {}, log = () => {}, now = Date.now }) {
+// store: { all() → pages, put(page), drop(id) }, where the pages are kept between runs (none: memory only).
+export function createHtmlPages({ sessions, emit = () => {}, log = () => {}, now = Date.now, store = null }) {
   const pages = new Map(); // id -> { id, session, title, html, internet, createdAt }
   const shows = new Map(); // session -> timestamps of recent show() calls (rate limit)
   let server = null; let port = 0; let starting = null;
+  let restoring = null; // the restore() under way, shared
   let generation = 0; // wipe() bumps it so a show() that was awaiting the server does not outlive the lock
 
   // The window loads a page through the app's own scheme (ORB_PAGES_ORIGIN, e.g. http://orbpage.localhost): the Rust side
@@ -100,13 +104,14 @@ export function createHtmlPages({ sessions, emit = () => {}, log = () => {}, now
       starting = new Promise((resolve, reject) => {
         const srv = http.createServer(handle);
         srv.once('error', reject);
-        srv.listen(0, '127.0.0.1', () => { srv.removeListener('error', reject); srv.on('error', () => {}); server = srv; srv.unref(); port = srv.address().port; emit('html:server', { port }); resolve(); });
+        srv.listen(0, '127.0.0.1', () => { srv.removeListener('error', reject); srv.on('error', () => {}); server = srv; srv.unref(); port = srv.address().port; ownPorts.add(port); emit('html:server', { port }); resolve(); });
       }).finally(() => { starting = null; });
     }
     await starting;
   }
-  const stopServer = () => { const s = server; server = null; port = 0; if (s) emit('html:server', { port: 0 }); if (s) { try { s.close(); s.closeAllConnections?.(); } catch { /* closed */ } } };
-  const gone = (p, why) => { if (pages.delete(p.id)) emit('html:closed', { id: p.id, session: p.session }); log(`html: página ${p.id.slice(0, 6)} cerrada (${why})`); };
+  const stopServer = () => { const s = server; server = null; ownPorts.delete(port); port = 0; if (s) emit('html:server', { port: 0 }); if (s) { try { s.close(); s.closeAllConnections?.(); } catch { /* closed */ } } };
+  // kept: the page only leaves the memory (Orb locks); it stays stored and comes back with restore().
+  const gone = (p, why, kept = false) => { if (pages.delete(p.id)) emit('html:closed', { id: p.id, session: p.session }); if (!kept) store?.drop(p.id); log(`html: página ${p.id.slice(0, 6)} cerrada (${why})`); };
   const dropSession = (id) => { shows.delete(String(id)); for (const p of [...pages.values()]) if (p.session === String(id)) gone(p, 'chat'); if (!pages.size) stopServer(); };
   const alive = (keepServer = false) => { for (const p of [...pages.values()]) if (!sessions.get(p.session)) gone(p, 'chat'); if (!pages.size && !keepServer) stopServer(); };
   const find = (ref) => {
@@ -142,7 +147,7 @@ export function createHtmlPages({ sessions, emit = () => {}, log = () => {}, now
       for (const old of mine.slice(0, dropping)) { gone(old, 'límite del chat'); note(session, 'msg.html.dropped', { title: old.title, n: PER_SESSION }); }
       // always a new page with the internet switch off, whatever the chat's other pages have
       const p = { id: randomBytes(16).toString('hex'), session, title, html: a.html, choices, internet: false, createdAt: Date.now() };
-      pages.set(p.id, p);
+      pages.set(p.id, p); store?.put(p);
       const v = view(p);
       log(`html: página ${p.id.slice(0, 6)} · chat ${session}`);
       note(session, 'msg.html.shown', { title });
@@ -174,8 +179,42 @@ export function createHtmlPages({ sessions, emit = () => {}, log = () => {}, now
     get(ref) { const p = find(ref); return { ...view(p), html: p.html, csp: pageCsp(p.internet) }; },
     close(ref) { const p = find(ref); gone(p, 'usuario'); if (!pages.size) stopServer(); return true; },
     dropSession,
-    // Orb locked or shutting down: nothing is kept and nothing is served.
-    wipe() { generation++; shows.clear(); for (const p of [...pages.values()]) gone(p, 'bloqueo'); stopServer(); },
+    // Orb locked or shutting down: nothing stays in memory and nothing is served.
+    wipe() { generation++; restoring = null; shows.clear(); for (const p of [...pages.values()]) gone(p, 'bloqueo', true); stopServer(); },
+    // Orb opened (a start, or after a lock): the pages the chats had come back, each with its internet switch off. One whose
+    // chat is gone, or that cannot be read, is dropped. Several callers (the secrets opening, the lock screen going away)
+    // share one run, so a page never comes back twice. → how many came back
+    restore() {
+      if (restoring) return restoring;
+      const run = restoreNow().finally(() => { if (restoring === run) restoring = null; });
+      restoring = run;
+      return run;
+    },
     address: () => (server ? server.address() : null)
   };
+  async function restoreNow() {
+    if (!store) return 0;
+    const stored = store.all().filter((p) => !pages.has(p?.id));
+    const readable = stored.filter((p) => ID_RE.test(String(p?.id)) && typeof p.html === 'string' && sessions.get(String(p.session)))
+      .sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
+    // the same limits show() keeps, newest first: what is over them is not brought back and leaves the store
+    const perChat = new Map(); const good = [];
+    for (const p of readable) {
+      const n = perChat.get(String(p.session)) ?? [...pages.values()].filter((x) => x.session === String(p.session)).length;
+      if (n >= PER_SESSION || pages.size + good.length >= MAX_PAGES) continue;
+      perChat.set(String(p.session), n + 1); good.push(p);
+    }
+    for (const p of stored) if (!good.includes(p) && p?.id) store.drop(p.id);
+    if (!good.length) return 0;
+    const gen = generation;
+    await ensureServer();
+    if (gen !== generation) { if (!pages.size) stopServer(); return 0; }
+    for (const s of good.sort((a, b) => Number(a.createdAt) - Number(b.createdAt))) {
+      let choices = []; try { choices = cleanChoices(s.choices); } catch { /* none */ }
+      const p = { id: s.id, session: String(s.session), title: cleanTitle(s.title) || tr('htmlpage.untitled'), html: s.html, choices, internet: false, createdAt: Number(s.createdAt) || Date.now() };
+      pages.set(p.id, p); emit('html:page', view(p));
+    }
+    log(`html: ${good.length} página(s) recuperada(s)`);
+    return good.length;
+  }
 }

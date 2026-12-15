@@ -45,7 +45,7 @@ export function UpdateCard() {
       </p>
       {st.state === 'downloading' || st.state === 'installing' ? (
         <div className="mt-4 grid gap-1.5" data-testid="update-progress">
-          <div className="h-2 overflow-hidden rounded-full bg-white/25"><div className="h-full rounded-full bg-white transition-[width]" style={{ width: `${st.percent ?? 0}%` }} /></div>
+          <div className="h-2 overflow-hidden rounded-full bg-white/25"><div className="h-full rounded-full bg-white transition-[width] duration-300 ease-out" style={{ width: `${st.percent ?? 0}%` }} /></div>
           <div className="text-xs text-white/85" aria-live="polite">
             {st.state === 'downloading' ? t('update.downloading', { percent: st.percent ?? 0 }) : st.step === 'backup' ? t('update.backingUp', { percent: st.percent ?? 0 }) : t('update.opening')}
           </div>

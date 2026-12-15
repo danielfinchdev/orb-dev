@@ -20,9 +20,9 @@ test('«Abrir en pestaña nueva» está en el menú de la fila del PC, antes de 
   for (const l of ['es', 'en']) assert.match(read(`src/shared/locales/${l}/orbchats.mjs`), /'orbchats\.openNewTab'/);
 });
 
-test('el menú «+» enseña el atajo de chat nuevo (Ctrl+N; Ctrl+T sigue abriendo pestaña)', () => {
+test('el botón «Nuevo chat» enseña en su globo el atajo de chat nuevo (Ctrl+N; Ctrl+T sigue abriendo pestaña)', () => {
   assert.match(inbox, /useKeys\(\)\.table\.get\('chat\.new'\)/);
-  assert.match(inbox, /data-testid="new-conversation-key"/);
+  assert.match(inbox, /text=\{tabsOn && newKey \? newKey : t\('newchat\.hint'\)\}/);
   assert.match(read('src/shared/keybindings.mjs'), /id: 'tabs\.new'[^\n]*key: 'Ctrl\+T'/);
   assert.match(read('src/shared/keybindings.mjs'), /id: 'chat\.new'.*key: 'Ctrl\+N'/);
   assert.match(read('src/ui/components/chat-tabs.jsx'), /useShortcut\('chat\.new'/);
@@ -37,9 +37,9 @@ test('los avisos flotantes usan los tokens de .pop y no pisan la barra de filtro
   assert.match(block, /font-size: 13px/);
   const main = read('src/ui/main.jsx');
   assert.match(main, /position=\{phone \? 'top-center' : 'bottom-right'\}/);
-  // the PC offset is measured from what is on screen (over the text box, left of an open side panel)
+  // the PC offset is measured from what is on screen (lib/notice-place.js; its geometry: avisos-esquina-3819.test.mjs)
   assert.match(main, /offset=\{phone \? 72 : insets\}/);
-  assert.match(main, /function useToastInsets\(\)/);
+  assert.match(main, /useNoticePlace\(\)/);
   assert.match(main, /visibleToasts=\{1\}/);
   assert.match(main, /orb-toast/);
   assert.doesNotMatch(main, /<Toaster[^>]*richColors/);

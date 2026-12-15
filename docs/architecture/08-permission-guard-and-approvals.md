@@ -34,6 +34,35 @@ deleted more than 50 files or more than 25 % of the project («Preguntar»: 10),
 (Orbe) has only `mcp__orb` pre-allowed, works in its own folder outside core (`orchestrator.mjs › assistantDir`) and
 never gets an extra folder that holds core (`safeAddDirs`).
 
+**3.8.18: the agents' own modes.** The five modes a chat can have are stored with the same words: `auto` (Automatic),
+`editar` (Accept edits), `preguntar` (Manual), `plan` (Plan) and `total` (Skip permissions, master password, this PC
+only). `leer` and `probar` are internal (the assistant's helpers, reviews and verifications) and always use the guard
+above. For Claude Code and Codex the mode is the agent's own (`src/domain/security/native-modes.mjs`): Claude runs in
+`auto`, `acceptEdits`, `default`, `plan` or `bypassPermissions`; Codex runs with its approval policy, its automatic
+reviewer in Automatic and one of the permission profiles Orb defines for its sandbox (`src/agents/codex-profile.mjs`).
+The guard no longer judges each of their commands. Two fixed limits stay on top in every mode
+(`src/domain/security/limits.mjs`): Orb's core folder (denied by exact path for file tools, and in a command when it
+names it) and publishing (a card first, unless the user's own message asked). `git push` is stopped by git itself:
+the agent's environment carries settings that make every push fail (`git-barrier.mjs`), also from a script, except in a
+turn whose message asks to publish and in Skip permissions. In such a turn Codex also gets the network in Accept edits
+and Ask (an approved command keeps the network of its profile, so a push could not connect without it); in exchange
+Accept edits asks before each command there, except plain searches. The other agents (ACP, Cursor) keep the guard; `plan` is
+read-only for them.
+
+- **One process, one mode.** An agent process is started for one permission and one answer to "does the push barrier go
+  in" and keeps both for its life. The engine's key for a live process carries them (`sessions.mjs › liveKey`,
+  `wantsPushBarrier`), so a turn that needs anything else gets a new process and the conversation resumes. A turn never
+  runs in a process that has more than its mode.
+- **A change while a turn runs.** Claude follows it at once through one door (`claude.mjs › followMode`: one change at a
+  time, and the PreToolUse hook waits for it before judging a call); a lower mode that cannot be set stops the turn.
+  Codex keeps the sandbox its turn started with, so the turn stops when the chat now allows less.
+- **What Codex must offer.** The modes are used only when Codex takes the profiles, lists Orb's hook and applies the
+  profile asked for; otherwise the chat says so and works with the guard as before (`codex.mjs › modeSettings`).
+- **The menu.** `src/ui/components/autonomy-switch.jsx` is the "Mode" menu: the four modes, each with what it does with
+  the agent of the chat, and Skip permissions apart. Chats with and without a project share it. The mode new chats start
+  in is `orb.json › permissions.chatMode` (`permissions.setMode { chatMode }`); `permissions.mode` keeps the two values
+  older versions and older phone apps understand.
+
 **Files.**
 - Decision: `src/domain/security/guard.mjs` (`decide`, `RISKY` and `riskOf`).
 - Each adapter calls it at its permission point: `canUseTool` in Claude, `requestApproval` in Codex and

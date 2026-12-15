@@ -33,6 +33,7 @@ import { quiet } from '@/lib/quiet.js';
 import { needsApproval } from '@/lib/task-approval.js';
 import { since, plural, lastLogEntry, repoOf, repoOfPr } from '@/lib/project-status.js';
 import { useProjectInfo, forgetInfo } from '@/lib/use-project-info.js';
+import { ToolSuggestions } from './agents-tools.jsx';
 
 const WEEK = 7 * 86_400_000;
 const H3 = 'font-(family-name:--title) text-card-title font-semibold';
@@ -71,7 +72,7 @@ function LogCard({ p, full }) {
       {entry === undefined ? <Spinner /> : !entry ? <p className="text-muted-foreground text-control">{t('projects.log.none')}</p> : (<>
         <p className="text-muted-foreground text-caption">{[entry.who, `${entry.date}${entry.time ? ` ${entry.time}` : ''}`].filter(Boolean).join(' · ')}</p>
         <b className="text-body font-medium">{entry.topic}</b>
-        <p className={cn('text-control whitespace-pre-line', !full && 'line-clamp-6')}>{entry.body}</p>
+        <p className={cn('text-control whitespace-pre-line wrap-anywhere', !full && 'line-clamp-6')}>{entry.body}</p>
       </>)}
       <Actions>
         <Button variant="outline" onClick={() => writeEntryFlow(p, t, () => setWritten((n) => n + 1))} data-testid="project-log-write">{t('projects.log.write')}</Button>
@@ -95,7 +96,7 @@ function GitCard({ p, info, reload, expert }) {
     <PjCard icon={GitBranch} title={t('projects.gitState')} data-testid="project-git-card"
       aside={info?.git ? (info.changes ? <Badge variant="warning">{plural(t, 'projects.badge.changes', info.changes)}</Badge> : <Badge variant="success">{t('projects.m.upToDate')}</Badge>) : null}>
       {!info ? <Spinner /> : !info.git ? <p className="text-muted-foreground text-control">{info.error ?? t('projects.noGit')}</p> : (<>
-        <div className="flex flex-wrap items-center gap-2 text-control"><span className="text-muted-foreground">{t('projects.branchLabel')}</span><code className={code}>{info.branch}</code>{info.ahead ? <span className="text-muted-foreground">{plural(t, 'projects.unpushed', info.ahead)}</span> : null}</div>
+        <div className="flex flex-wrap items-center gap-2 text-control"><span className="text-muted-foreground">{t('projects.branchLabel')}</span><code className={cn(code, 'max-w-full truncate')} title={info.branch}>{info.branch}</code>{info.ahead ? <span className="text-muted-foreground">{plural(t, 'projects.unpushed', info.ahead)}</span> : null}</div>
         {files.length ? (
           <FileList>
             {files.slice(0, 5).map((f) => <FileRow key={f.path} icon={FILE_ICON[f.status] ?? FilePen} path={f.path} nums={f.add != null ? <Nums add={f.add} del={f.del} /> : null} />)}
@@ -381,6 +382,7 @@ export function ProjectPage({ p }) {
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pt-5 pr-[calc(1.5rem-var(--sb-w))] pb-10 pl-6 md:pb-28">
         <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-4">
+          <ToolSuggestions project={p.name} />
           <Tabs value={tab} onValueChange={setTab}>
             <TabsList variant="line" data-testid="project-tabs">
               {tabs.map(([id, Icon, label, n]) => <TabsTrigger key={id} value={id} data-testid={`project-tab-${id}`}><Icon />{label}{n ? <span className="text-faint-foreground">{n}</span> : null}</TabsTrigger>)}

@@ -23,22 +23,26 @@ const msgFormat = (locale, day) => {
   if (!msgFormats.has(k)) msgFormats.set(k, new Intl.DateTimeFormat(locale, day ? { day: 'numeric', month: 'short' } : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
   return msgFormats.get(k);
 };
-// hover (an agent's conversation): shown while the pointer is over the message (or it has the focus).
 // inline: in the message's header, not floating at the end of its text.
-export function MsgTime({ at, hover = false, inline = false }) {
+export function MsgTime({ at, inline = false }) {
   const locale = useLocale();
   useDay();
   if (!at) return null;
   const d = new Date(at); if (Number.isNaN(d.getTime())) return null;
   const today = d.toDateString() === new Date().toDateString();
   const time = msgFormat(locale, false).format(d);
-  return <time className={cn(hover ? 'msg-time msg-time-hover' : 'msg-time', inline && 'msg-time-inline')} dateTime={d.toISOString()}>{today ? time : `${msgFormat(locale, true).format(d)} ${time}`}</time>;
+  return <time className={cn('msg-time', inline && 'msg-time-inline')} dateTime={d.toISOString()}>{today ? time : `${msgFormat(locale, true).format(d)} ${time}`}</time>;
 }
 
-// The bar's pause / resume of all of Orb's work (the chat's bar and an agent conversation's).
+// The bar's pause / resume of all of Orb's work (the chat's bar and an agent conversation's). Pausing everything only means
+// something with several agents going at once, so the button stays out of the way until two or more are working; paused,
+// it stays to resume. A task runs in a session, so the larger of the two counts is the number of agents.
+export const WORKING_MIN = 2;
 export function BarPause() {
   const t = useT();
   const paused = useStore((s) => Boolean(s.app?.paused));
+  const working = useStore((s) => Math.max(s.sessions.filter((x) => x.status === 'running').length, s.tasks.filter((x) => x.status === 'running').length));
+  if (!paused && working < WORKING_MIN) return null;
   return paused
     ? <BubbleTip title={t('bar.resume')} text={t('bar.resumeText')}><Button variant="soft" size="icon-sm" onClick={() => setQueuePaused(false, t)} aria-label={t('bar.resume')} data-testid="bar-resume"><Play /></Button></BubbleTip>
     : <BubbleTip title={t('bar.pause')} text={t('bar.pauseText')}><Button variant="ghost" size="icon-sm" onClick={() => setQueuePaused(true, t)} aria-label={t('bar.pause')} data-testid="bar-pause"><Pause /></Button></BubbleTip>;
@@ -50,7 +54,7 @@ export function BarHeading({ title, project, onRename, renameLabel, extra, showP
       {onRename ? <BubbleTip title={renameLabel}><button type="button" className="bar-title-main" onClick={onRename} data-testid="bar-title-text">{title}</button></BubbleTip> : <span className="bar-title-main">{title}</span>}
       {showProject || extra ? (
         <span className="bar-title-sub" data-testid="bar-title-project">
-          {showProject ? <>{project ? <ProjectIcon name={project} className="size-3.5" /> : <Folder className="size-3 shrink-0" aria-hidden="true" />}<span className="truncate">{project ?? t('bar.noProject')}</span></> : null}{extra}
+          {showProject ? <>{project ? <ProjectIcon name={project} className="size-3.5" /> : <Folder className="size-3 shrink-0" aria-hidden="true" />}<span className="min-w-12 truncate">{project ?? t('bar.noProject')}</span></> : null}{extra}
         </span>
       ) : null}
     </div>

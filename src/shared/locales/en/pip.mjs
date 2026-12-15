@@ -19,5 +19,5 @@ export default {
   'pip.toAppDesc': 'Goes back to the main window.',
   'pip.sizeDesc': 'Switches between 400 × 292 and 820 × 560.',
   'pip.collapseDesc': 'Leaves a pill.',
-  'pip.closeUntilDesc': 'Comes back with the next activity.'
+  'pip.closeUntilDesc': 'Comes back with the next request or task that uses the browser.'
 };

@@ -1,6 +1,10 @@
 // copias de seguridad y zonas horarias.
 export default {
   'data.backup.restored': 'Copia de seguridad restaurada (del {created}).',
+  'msg.restore.undone': 'No se ha podido restaurar: {error}. Tus datos siguen como estaban. La copia sin aplicar está en {copy}.',
+  'msg.restore.partly': 'No se ha podido restaurar: {error}. Tampoco se ha podido dejar todo como estaba. La copia sin aplicar está en {copy}.',
+  'msg.restore.lost': 'Lo que tenías en {files} no ha vuelto a su sitio: está en {folder}. No borres esa carpeta.',
+  'msg.restore.extra': 'En {files} pueden haber quedado archivos de la copia.',
   'data.core.restored': 'Faltaba la carpeta core (o parte de ella): Orb ha recuperado lo que faltaba de la copia del {created}. Lo que cambió después de esa copia no está.',
   'data.core.lost': 'Falta la carpeta core de Orb. Orb se detiene para recuperarla de la última copia de seguridad.',
   'data.core.blocked': 'Orb no funciona sin su carpeta core.',
@@ -13,7 +17,7 @@ export default {
   'data.core.restore': 'Restaurar',
   'data.core.pick': 'Elegir otra copia…',
   'data.core.fresh': 'Seguir sin copia',
-  'data.core.freshConfirm': 'Orb creará su carpeta core de nuevo con los ajustes de fábrica. Tus proyectos se quedan donde están; las conversaciones y tareas anteriores no vuelven. Las copias que hubiera se guardan aparte, sin borrarse.',
+  'data.core.freshConfirm': 'Orb creará su carpeta core de nuevo con los ajustes de fábrica. Tus proyectos se quedan donde están. Los chats y las tareas anteriores no vuelven. Las copias que hubiera se guardan aparte, sin borrarse.',
   'data.core.openFolder': 'Abrir carpeta de copias',
   'data.core.details': 'Detalles',
   'data.migrated38': 'Orb 3.8 ya no tiene bots ni usuarios. Hemos guardado lo anterior en {path}.',

@@ -13,12 +13,13 @@ import { installed } from '../../agents/index.mjs';
 import { UNGUARDED_AGENTS } from '../../agents/unguarded.mjs';
 import { runDue } from '../../domain/schedules/schedules.mjs';
 import { wakeSnoozed, clearExpiredMutes } from '../../domain/conversations/inbox.mjs';
-import { usableAccounts, accountLabel } from '../../domain/usage/accounts.mjs';
+import { usableAccounts, accountLabel, fixedAccountOf } from '../../domain/usage/accounts.mjs';
 import { oneLine } from '../../shared/text.mjs';
 import { parallelLimits, taskTimeoutMinutes } from '../../domain/rules/rails.mjs';
 import { label, mixin } from './common.mjs';
 import { SafetyPart } from './safety.mjs';
 import { FoldersPart } from './folders.mjs';
+import { inspectCopy } from './orphan-copies.mjs';
 import { LeftoversPart } from './leftovers.mjs';
 import { ReportsPart } from './reports.mjs';
 import { ReviewsPart } from './reviews.mjs';
@@ -33,8 +34,10 @@ export class Scheduler {
     this.running = new Map(); // task id -> { sessionId, agent }
     this.cleaning = new Map(); // task id -> the stop of its leftover programs still under way (a promise)
     this.mainSnapshot = new Map();
+    this.permWait = new Map(); // task id -> the «waits for your permission» reason shown for it (permissionHolderNotice)
     this.holds = new Map(); // project -> how many things are working on its folder off the event loop (hold)
     this.finishing = new Map(); // task id -> its close, a promise that never rejects (finish)
+    this.swept = Promise.resolve(); // the startup's look at copies nobody knows (pruneCopies)
     this.joining = new Map(); // task id -> the join of its copy into the folder under way (folders.mjs)
     // Tasks left "running" by a closed app: their process is gone. They continue where they were (the agent resumes its
     // own conversation) when continuity.resumeAfterRestart is on; otherwise they are marked failed for the user to retry.
@@ -42,7 +45,10 @@ export class Scheduler {
       if (ctx.config.continuity?.resumeAfterRestart !== false) {
         board.patch(t.id, { status: 'blocked', pid: null }, 'orb', 'task.interrupted');
         board.settingJson(`followup:${t.id}`, { text: `${assistantName()} se cerró mientras trabajabas en esta tarea. Continúa donde lo dejaste (revisa el estado de la carpeta antes).`, images: [], resume: true });
-        try { board.requeue(t.id, 'orb', 'task.resumed'); } catch (error) { this.log(`continuar #${t.id}: ${error.message}`); }
+        try {
+          // a manual task the user started anyway has no conversation to claim it again: it goes on by itself
+          board.requeue(t.id, 'orb', 'task.resumed', { own: true });
+        } catch (error) { this.log(`continuar #${t.id}: ${error.message}`); }
         // Stays in the chat: it is said while the app is starting, before the window can show a notification.
         board.addChat('system', tr('msg.scheduler.resumedAfterClose', { id: t.id, title: oneLine(t.title), name: PRODUCT.name }), { task: t.id });
       } else {
@@ -95,36 +101,61 @@ export class Scheduler {
   }
 
   // isolated copies left over from a previous run (a task's process still held the folder open when Orb tried to
-  // remove it, or Orb was closed before joining). At startup, folders under core\copias\aisladas that no git worktree and
-  // no open task refers to any more are removed, and git forgets the worktrees it can no longer find.
+  // remove it, or Orb was closed before joining). At startup, folders under core\copias\aisladas that no open task
+  // refers to, no repository registers as a worktree and hold nothing uncommitted are removed (inspectCopy asks the copy
+  // itself: the database may be new while the copies are not), and git forgets the worktrees it can no longer find.
+  // The copies nobody knows are looked at in the background (sweepCopies), so the start does not wait for them.
   pruneCopies() {
     let dirs = []; try { dirs = fs.readdirSync(ctx.paths.worktrees, { withFileTypes: true }); } catch { return; }
     const projects = this.board.projects();
     // Folders a live task still works in are kept, and the copy of any task that still has its branch (not
     // joined or discarded yet), whatever its state or its project's: «Unir» needs it, even when git cannot be asked.
-    const keep = new Set();
-    for (const t of this.board.all("SELECT workdir FROM tasks WHERE workdir IS NOT NULL AND (status NOT IN ('done', 'failed', 'cancelled') OR branch IS NOT NULL)")) keep.add(path.resolve(t.workdir).toLowerCase());
+    const keep = this.copiesInUse();
     // …and the copies git still lists as worktrees of any project (git is asked only about repositories that have
     // linked worktrees: mayHaveWorktrees).
     const seen = new Map(); const repos = projects.filter((p) => mayHaveWorktrees(p.path, seen));
     const listed = new Set();
     for (const p of repos) { try { for (const line of git(p.path, 'worktree', 'list', '--porcelain').stdout.split('\n')) { const m = line.match(/^worktree\s+(.+)$/); if (m) listed.add(path.resolve(m[1].trim().replace(/\//g, path.sep)).toLowerCase()); } } catch { /* not a repo */ } }
+    // Copies Orb already decided to remove when their task ended (locked then) have their own step below.
+    const deferred = this.board.all("SELECT key, value FROM settings WHERE key LIKE 'orphan_copy:%'").map((row) => {
+      let info = null; try { info = JSON.parse(row.value); } catch { /* broken */ }
+      return { key: row.key, path: typeof info?.path === 'string' ? info.path : null };
+    });
+    const unknown = [];
+    const noted = new Set(deferred.filter((x) => x.path).map((x) => path.resolve(x.path).toLowerCase()));
     for (const d of dirs) {
       // The chats' worktrees live in core\copias\chats, outside this folder. A development build once put them in
       // aisladas\chats: that folder has its own records and cleanup, so it is skipped instead of swept as an orphan copy.
       if (!d.isDirectory() || d.name.toLowerCase() === 'chats') continue;
       const dir = path.join(ctx.paths.worktrees, d.name); const low = path.resolve(dir).toLowerCase();
-      if (keep.has(low) || listed.has(low)) continue;
-      try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); this.log(`copia huérfana borrada: ${d.name}`); } catch (error) { this.log(`copia huérfana ${d.name}: ${error.message}`); }
+      if (keep.has(low) || listed.has(low) || noted.has(low)) continue;
+      unknown.push({ name: d.name, dir, low });
     }
     // Each repository forgets the worktrees it can no longer find.
     const roots = new Set();
     for (const p of repos) { let root = null; try { root = repoRoot(p.path); } catch { /* not a repo */ } if (root && !roots.has(root)) { roots.add(root); try { git(p.path, 'worktree', 'prune'); } catch { /* best effort */ } } }
     // Copies noted as orphans (locked when the task ended) are cleared once their folder is gone.
-    for (const row of this.board.all("SELECT key, value FROM settings WHERE key LIKE 'orphan_copy:%'")) {
-      let info = null; try { info = JSON.parse(row.value); } catch { /* broken */ }
-      if (!info?.path || !fs.existsSync(info.path)) { this.board.settingJson(row.key, null); continue; }
-      try { fs.rmSync(info.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); this.board.settingJson(row.key, null); this.log(`copia huérfana borrada (diferida): ${path.basename(info.path)}`); } catch { /* still locked: next start */ }
+    for (const row of deferred) {
+      // A path a task works in again is no longer the copy that was noted.
+      if (!row.path || !fs.existsSync(row.path) || keep.has(path.resolve(row.path).toLowerCase())) { this.board.settingJson(row.key, null); continue; }
+      try { fs.rmSync(row.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); this.board.settingJson(row.key, null); this.log(`copia huérfana borrada (diferida): ${path.basename(row.path)}`); } catch { /* still locked: next start */ }
+    }
+    this.swept = this.sweepCopies(unknown).catch((error) => this.log(`limpiar copias: ${error.message}`));
+  }
+
+  copiesInUse() {
+    return new Set(this.board.all("SELECT workdir FROM tasks WHERE workdir IS NOT NULL AND (status NOT IN ('done', 'failed', 'cancelled') OR branch IS NOT NULL)").map((t) => path.resolve(t.workdir).toLowerCase()));
+  }
+
+  // One at a time. A new task never takes the name of a folder that exists (prepareWorkdir), but an old one may have gone
+  // back to its copy meanwhile, so the tasks are asked again before removing. With the database closed that question
+  // fails and nothing else is removed.
+  async sweepCopies(copies) {
+    for (const { name, dir, low } of copies) {
+      const { orphan, reason } = await inspectCopy(dir);
+      if (!orphan) { this.log(`copia sin tarea conservada: ${name} (${reason})`); continue; }
+      if (this.copiesInUse().has(low)) continue;
+      try { await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); this.log(`copia huérfana borrada: ${name}`); } catch (error) { this.log(`copia huérfana ${name}: ${error.message}`); }
     }
   }
 
@@ -294,7 +325,7 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
     const enabled = enabledAgents();
     const order = [...new Set([...(ctx.config.agentOrder ?? []), ...enabled])];
     const limits = parallelLimits();
-    for (const task of board.readyTasks('auto')) {
+    for (const task of board.startable()) {
       if (this.running.has(task.id) || (only && !only.has(task.id))) continue;
       board.folderWaits.delete(task.id);
       // a subtask whose parent is running is what that parent waits for (orb_wait_tasks): it does not wait for a free
@@ -302,11 +333,20 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
       // With «Una tarea cada vez», only one of those subtasks at a time.
       const forParent = Boolean(task.parent_id && this.running.has(task.parent_id))
         && !(limits.oneAtATime && [...this.running.keys()].some((id) => board.task(id)?.parent_id === task.parent_id));
-      if (this.running.size >= (limits.oneAtATime ? 1 : limits.maxParallel) && !forParent) continue;
+      const cap = limits.oneAtATime ? 1 : limits.maxParallel;
+      if (this.running.size >= cap && !forParent) {
+        // a task the user started on purpose says why it does not start; the rest keep waiting for their turn as before
+        if (board.setting(`budget_ok:${task.id}`) === '1') this.notice(task, tr('sys.scheduler.parallelFull', { n: cap }), { text: tr('sys.scheduler.parallelFull', { n: cap }), code: 'parallelFull' });
+        else this.permissionHolderNotice(task, [...this.running.keys()]);
+        continue;
+      }
       // Only agents whose program is on this PC take work (an "any" task never goes to one that is not installed).
       const types = (task.agent === 'any' ? order.filter((a) => enabled.includes(a) && !UNGUARDED_AGENTS.includes(a)) : [task.agent].filter((a) => enabled.includes(a))).filter((a) => installed(a));
       // Every enabled account of those agents; a task pinned to an account only goes there.
       let candidates = types.flatMap((a) => usableAccounts(a)).filter((acc) => !task.account || acc.id === task.account);
+      // a task of a chat fixed to one account never runs on another account of that agent, whatever agent it was left open to
+      const fixed = fixedAccountOf(board, task.conversation_id);
+      if (fixed) candidates = candidates.filter((acc) => acc.agent !== fixed.agent || acc.id === fixed.id);
       // continuity.switchAccount off: a task that already ran on an account waits for that one instead of resuming on another.
       if (ctx.config.continuity?.switchAccount === false && task.run_account && candidates.some((acc) => acc.id === task.run_account)) candidates = candidates.filter((acc) => acc.id === task.run_account);
       // a task for an agent this PC cannot run (uninstalled or turned off after it was created) does not wait for
@@ -325,7 +365,23 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
       const forced = board.setting(`budget_ok:${task.id}`) === '1'; // "Lanzar igualmente" in the app
       const pick = ranked.find((r) => (forced || r.check.ok) && (forParent || this.busyWith(r.account) < limits.perAgent));
       if (pick && forced) board.event(task.id, 'usuario', 'budget.override', 'lanzada aunque superaba el límite de uso');
-      if (!pick) { if (ranked.every((r) => !r.check.ok)) this.waitFor(task, ranked); continue; }
+      if (!pick) {
+        // forced skips the usage check, so only the per-agent limit is left: name who holds it
+        if (forced) {
+          const busyOn = ranked.filter((r) => this.busyWith(r.account) >= limits.perAgent);
+          const holder = [...this.running.entries()].find(([, r]) => busyOn.some((x) => x.account === r.account))?.[0];
+          const name = label(ranked[0].agent);
+          // what holds the agent may not be a task (a chat of its own); with nothing holding it, no account is usable now
+          const text = holder === undefined ? tr('sys.scheduler.noAccountNow', { name }) : Number.isInteger(holder) ? tr(this.sessions.pendingApprovals(this.running.get(holder)?.sessionId).length ? 'sys.scheduler.agentBusyPermission' : 'sys.scheduler.agentBusy', { name, by: holder }) : tr('sys.scheduler.agentBusyOther', { name });
+          this.notice(task, text, { text, code: holder === undefined ? 'noAccount' : 'agentBusy' });
+        } else if (ranked.every((r) => !r.check.ok)) this.waitFor(task, ranked);
+        else {
+          // only the per-agent limit keeps it out: say so when what holds the agent waits for the owner's permission
+          const held = [...this.running.entries()].filter(([, r]) => ranked.some((x) => x.check.ok && x.account === r.account && this.busyWith(x.account) >= limits.perAgent)).map(([id]) => id);
+          this.permissionHolderNotice(task, held);
+        }
+        continue;
+      }
       // In its folder only one task that writes at a time (read-only tasks may run alongside); isolated copies run in parallel.
       const project = board.project(task.project);
       if (!project) continue;
@@ -366,7 +422,7 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
       if (until > Date.now()) continue;
       this.board.settingJson(`followup:${t.id}`, { text: 'El límite de uso se ha reiniciado. Continúa la tarea donde la dejaste.', images: [], resume: true });
       this.board.patch(t.id, { limited_until: null }, 'orb', 'task.limit_reset');
-      this.board.requeue(t.id, 'orb', 'task.resumed');
+      this.board.requeue(t.id, 'orb', 'task.resumed', { own: true });
       this.board.notice(tr('msg.scheduler.limitReset', { id: t.id, title: oneLine(t.title) }), 'success');
     }
   }
@@ -393,6 +449,22 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
     this.board.setting(`pause_offer:${task.id}`, String(until));
     this.orchestrator.internal(`AVISO DEL SISTEMA (no es ${userName()}): la tarea #${task.id} «${oneLine(task.title)}» (${task.agent}${task.model ? ` · ${modelName(this.board, task.account ?? task.agent, task.model)}` : ''}) no puede empezar: ${reason}. Esperará hasta ${untilText(until)}.
 Díselo a ${userName()} en 1-2 líneas, con esa hora, y ofrécele pasarla a otro agente disponible (${others.join(', ')}) con orb_ask. Si acepta, reasígnala con orb_update_task (id ${task.id}, agent). No encargues más trabajo a esa cuenta mientras esté en pausa.`, null, null, { conversation, project: task.project });
+  }
+
+  // A queued task that is not forced says why it waits only when the task in its way waits for the owner's permission
+  // (an ordinary queue gets no notice); the reason goes away once that stops being true.
+  permissionHolderNotice(task, ids) {
+    const holder = ids.find((id) => Number.isInteger(id) && this.sessions.pendingApprovals(this.running.get(id)?.sessionId).length);
+    if (holder !== undefined) {
+      const name = label(this.running.get(holder)?.agent ?? task.agent);
+      const text = tr('sys.scheduler.agentBusyPermission', { name, by: holder });
+      this.permWait.set(task.id, text);
+      this.notice(task, text, { text, code: 'agentBusy' });
+    } else if (this.permWait.has(task.id)) {
+      // only its own reason: the task may wait for something else by now
+      if (this.board.setting(`wait_notice:${task.id}`) === this.permWait.get(task.id)) { this.board.setting(`wait_notice:${task.id}`, ''); this.board.noticeInfo.delete(task.id); }
+      this.permWait.delete(task.id);
+    }
   }
 
   // One chat notice per task and reason, so a waiting task does not flood the chat.

@@ -3,16 +3,18 @@ import './lib/tauri-bridge.js'; // first of all: in the desktop app it provides 
 import './lib/app-bridge.js'; // then: in the Android app it tells the web bridge where the linked Orb is
 import './lib/web-bridge.js'; // last: in a phone's browser (or the app) it provides window.orb
 import './app.css';
+import './splash.css';
 import './lib/scroll-hint.js';
 // the Android app's «glass» look, only in the Android build (the other builds drop this line and its CSS).
 if (import.meta.env.MODE === 'android') (await import('./lib/glass.js')).enableGlass();
 import { StrictMode, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { notify, notifyError, notifyOk, holdNotices, Toaster } from '@/lib/notify.js';
+import { notify, notifyError, notifyOk, Toaster } from '@/lib/notify.js';
 import { Menu, Smartphone, ScanLine, Link2, RotateCw, RefreshCw, FolderOpen, Folder, Database, TriangleAlert, Download, KeyRound, ArrowLeft, WifiOff, Search, ClipboardCheck, FolderGit2, CalendarSync, Presentation } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
-import { Field, Input, Textarea, Spinner } from '@/components/ui/basic.jsx';
+import { BusyLabel, Field, Input, Textarea, Spinner } from '@/components/ui/basic.jsx';
 import { MobileTabs, MoreView } from '@/components/mobile-tabs.jsx';
+import { prefetchDigest } from '@/components/day-digest.jsx';
 import { TooltipProvider, Checkbox } from '@/components/ui/overlay.jsx';
 import { DialogHost, confirm, form } from '@/components/dialogs.jsx';
 import { askNewSecret } from '@/components/new-secret.jsx';
@@ -22,6 +24,7 @@ import { Companion } from '@/components/companion.jsx';
 import { UpdateCard, useUpdate, updateActions } from '@/components/update-card.jsx';
 import { migrationView } from '@/lib/migration.js';
 import { Notices } from '@/components/notices.jsx';
+import { useNoticePlace } from '@/lib/notice-place.js';
 import { ActionShortcuts } from '@/components/project-tools.jsx';
 import { CommandPalette } from '@/components/command-palette.jsx';
 import { SelectionToChat } from '@/components/conversation/selection-to-chat.jsx';
@@ -29,6 +32,8 @@ import { ChatTabs } from '@/components/chat-tabs.jsx';
 import { loadKeys } from '@/lib/keys.js';
 import { Scene } from '@/components/scene.jsx';
 import { Robot } from '@/components/robot.jsx';
+import { Wordmark } from '@/components/wordmark.jsx';
+import { Splash, StartStrip } from '@/components/splash.jsx';
 import { useStore, setState, getState, refresh, refreshSoon, call, bridge, act, go, goBack, resetRoute, setViews, applyTheme, openTerminal, startTour, closeSettings, anyChatBusy, flushChatStates, phoneLayout, loadOrbInbox } from '@/lib/store.js';
 import { restoreRoute, keyboardOpen } from '@/lib/phone-nav.js';
 import { listenPoints } from '@/lib/browser-points.js';
@@ -44,7 +49,7 @@ import { lazyScreen } from '@/lib/lazy.js';
 import { AGENT } from '@/lib/labels.js';
 import { WindowControls, WindowControlsSlot } from '@/components/window-controls.jsx';
 import { FieldError } from '@/components/ui/primitives.jsx';
-import { useT, t as tNow } from '@/lib/i18n.js';
+import { useT, t as tNow, languageReady } from '@/lib/i18n.js';
 import { MasterCreate, MasterLocked } from '@/views/master.jsx';
 import { ChatView } from '@/views/chat.jsx';
 import { SessionView } from '@/views/session.jsx';
@@ -54,9 +59,11 @@ import { UpdateNeeded } from '@/components/update-needed.jsx';
 import { StartNotice, StartDetails, StartPath, StartProgress, startText, startHint } from '@/components/start-card.jsx';
 import { NoteOpener } from '@/lib/notes.js';
 import { RecoveryNotice } from '@/views/data.jsx';
+import { StoppedDelete, FinishUninstall } from '@/views/uninstall.jsx';
 import { AutoNotice } from '@/components/autonomy-switch.jsx';
 import { useEngineEvents } from '@/app/engine-events.js';
 import { quiet } from '@/lib/quiet.js';
+import { pauseDecoration } from '@/lib/window-idle.js';
 
 // the screens other than the chats load the first time they open, so the app starts with less to read; once
 // it is up, they load in the background while the window is idle (opening one later is instant; on a phone's browser
@@ -79,6 +86,7 @@ const SettingsDialog = deferred(loadSettings, 'SettingsDialog');
 const GamesDialog = deferred(() => import('@/games/games.jsx'), 'GamesDialog');
 const Tour = deferred(() => import('@/components/tour.jsx'), 'Tour');
 // The start's own screens: only on a first run, a missing core or folders to review.
+const PreviousQuestion = lazy(() => import('@/views/uninstall.jsx').then((m) => ({ default: m.PreviousQuestion })));
 const Setup = lazy(() => import('@/views/setup.jsx').then((m) => ({ default: m.Setup })));
 const CoreMissing = lazy(() => import('@/views/core-missing.jsx').then((m) => ({ default: m.CoreMissing })));
 const LayoutReview = lazy(() => import('@/views/layout.jsx').then((m) => ({ default: m.LayoutReview })));
@@ -219,7 +227,7 @@ function Shell() {
       {/* The floating robot only where there is room for it: never over forms or conversations (it covered the switches of
           Ajustes and took their clicks), and those views leave room at the bottom so nothing stays under it. */}
       {/* a browser linked with an Orb gets the PC's layout, not what only the PC itself does. */}
-      {bridge.mobile ? null : <><UpdateCard /><OnceOpened when={settingsOpen} onFail={closeSettingsFailed}><SettingsDialog /></OnceOpened><OnceOpened when={gamesOpen} onFail={closeGamesFailed}><GamesDialog /></OnceOpened><RecoveryNotice /><AutoNotice /></>}
+      {bridge.mobile ? null : <><UpdateCard /><OnceOpened when={settingsOpen} onFail={closeSettingsFailed}><SettingsDialog /></OnceOpened><OnceOpened when={gamesOpen} onFail={closeGamesFailed}><GamesDialog /></OnceOpened><RecoveryNotice /><StoppedDelete /><AutoNotice /></>}
       <Notices />
       {bridge.mobile ? null : <><ActionShortcuts project={shortcutProject} /><CommandPalette /><SelectionToChat /></>}
       <div className="hidden md:contents"><Companion name={app.config.assistantName} base={mood} hidden={app.config.ui?.companion === false || !COMPANION_VIEWS.has(route.view) || bridge.mobile || Boolean(tour)} /></div>
@@ -280,6 +288,13 @@ function AppRoot() {
   const [layout, setLayout] = useState(null);
   const [masterState, setMasterState] = useState(null);
   const [resume, setResume] = useState(null); // a welcome left halfway: { step, plan }
+  // The desktop window is born hidden and shown as soon as the splash (a first screen of its own, with no text) has been
+  // committed. Rust shows it anyway after a time limit if this never runs. No wait for an animation frame: a hidden page
+  // runs none.
+  useEffect(() => { bridge.windowReady?.()?.catch(quiet); }, []);
+  // The first real screen waits (at most ~300 ms, i18n.js) for the English texts, so an English start never shows Spanish.
+  const [textsReady, setTextsReady] = useState(false);
+  useEffect(() => { languageReady.then(() => setTextsReady(true)); }, []);
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -287,6 +302,8 @@ function AppRoot() {
       let info;
       try { info = await bridge.info(); } catch (e) { setError(String(e?.message ?? e)); return alive && setPhase('error'); }
       setState({ info });
+      // a workspace of an earlier install is on this PC: the question comes before the welcome (nothing is adopted in silence)
+      if (info.needsSetup && info.previous) return alive && setPhase('previous');
       if (info.needsSetup) return alive && setPhase('setup');
       if (info.needsPairing) return alive && setPhase('pair');
       // this app is older than what the Orb asks for (protocol of the link): update first.
@@ -300,14 +317,15 @@ function AppRoot() {
           // welcome left halfway, folders of an earlier Orb to decide about (lib/startup.js).
           const start = await startupPhase((method) => bridge.call(method), { mobile: bridge.mobile });
           if (start.phase !== 'app') {
-            if (start.phase === 'core') setCore(start.data);
+            if (start.phase === 'core' || start.phase === 'uninstalling' || start.phase === 'stoppedDelete') setCore(start.data);
             else if (start.phase === 'migration') setMigration(start.data);
             else if (start.phase === 'unlock' || start.phase === 'master') setMasterState(start.data);
             else if (start.phase === 'layout') setLayout(start.data);
             else if (start.phase === 'setup') setResume(start.data);
             return alive && setPhase(start.phase);
           }
-          await refresh();
+          // the day's digest travels with the startup data, so its card is in the first paint of the chat list
+          await Promise.all([refresh(), prefetchDigest()]);
           // the saved route only if it still exists (lib/phone-nav.js › restoreRoute): the phone opens on its chat
           // list unless it was left in a chat that is still there or on one of its tabs; a broken one is forgotten.
           let saved = null; try { saved = JSON.parse(localStorage.getItem('orb.route') || 'null'); } catch { /* broken: home */ }
@@ -407,7 +425,8 @@ function AppRoot() {
   }, [phase]);
   // Screens without a top bar of their own (welcome, loading, error): a strip at the top still moves the window (the
   // PC's only: on a phone it would only take the taps at the top of the screen).
-  const strip = bridge.mobile ? null : <div className="app-titlebar fixed inset-x-0 top-0 z-40 h-14" aria-hidden="true" />;
+  // The wordmark sits in it, on the PC and on a phone (it is the product's logo: the assistant's own name does not change it).
+  const strip = <StartStrip />;
   useEngineEvents(phase);
   // the main screen's first frame, marked for scripts/medir.mjs (the same mark under every app, read whenever the
   // measurement reaches the page).
@@ -415,7 +434,11 @@ function AppRoot() {
     if (phase !== 'app' || !ready) return;
     try { if (!performance.getEntriesByName('orb:ready').length) requestAnimationFrame(() => performance.mark('orb:ready')); } catch { /* no performance API */ }
   }, [phase, ready]);
-  if (phase === 'setup') return <>{strip}<Suspense fallback={null}><Setup resume={resume} onDone={async (route) => { await refresh(); setPhase('app'); if (route) go(route); }} /></Suspense></>;
+  // the loading screen: while the engine answers, while the texts load and while the main screen waits for its data
+  if (phase === 'loading' || !textsReady || (phase === 'app' && !ready)) return <Splash />;
+  // whichever the answer, the app now has a workspace: the start goes on as for any start (the welcome included, after «Empezar de cero»)
+  if (phase === 'previous') return <>{strip}<Suspense fallback={<Splash />}><PreviousQuestion previous={getState().info?.previous} onAnswered={() => window.location.reload()} /></Suspense></>;
+  if (phase === 'setup') return <>{strip}<Suspense fallback={<Splash />}><Setup resume={resume} onDone={async (route) => { await refresh(); setPhase('app'); if (route) go(route); }} /></Suspense></>;
   if (phase === 'pair' && bridge.link) return <>{strip}<AppLink /></>;
   // a browser opened from the QR: the master password before linking.
   if (phase === 'pair' && getState().info?.pairLink && bridge.pairPending) return <>{strip}<BrowserPair /></>;
@@ -432,15 +455,17 @@ function AppRoot() {
     </div>
   );
   if (phase === 'update') return <>{strip}<UpdateNeeded info={getState().info} /></>;
-  if (phase === 'offline') return <PcOffline info={getState().info} onRelink={() => setPhase('pair')} />;
-  if (phase === 'core') return <>{strip}<Suspense fallback={null}><CoreMissing state={core} /></Suspense></>;
+  if (phase === 'offline') return <>{strip}<PcOffline info={getState().info} onRelink={() => setPhase('pair')} /></>;
+  if (phase === 'stoppedDelete') return <>{strip}<StoppedDelete pending={core} /></>;
+  if (phase === 'uninstalling') return <>{strip}<FinishUninstall code={core?.code} /></>;
+  if (phase === 'core') return <>{strip}<Suspense fallback={<Splash />}><CoreMissing state={core} /></Suspense></>;
   if (phase === 'master') return <>{strip}<MasterCreate upgrade={Boolean(masterState?.upgraded)} onDone={() => location.reload()} /></>;
-  if (phase === 'unlock') return <>{strip}<MasterLocked state={masterState} onDone={() => { if (masterState?.screenLocked && getState().ready) { setPhase('app'); refreshSoon(); } else location.reload(); }} /></>;
-  if (phase === 'layout') return <>{strip}<Suspense fallback={null}><LayoutReview plan={layout} onDone={() => location.reload()} /></Suspense></>;
+  if (phase === 'unlock') return <><StartStrip above /><MasterLocked state={masterState} onDone={() => { if (masterState?.screenLocked && getState().ready) { setPhase('app'); refreshSoon(); } else location.reload(); }} /></>;
+  if (phase === 'layout') return <>{strip}<Suspense fallback={<Splash />}><LayoutReview plan={layout} onDone={() => location.reload()} /></Suspense></>;
   if (phase === 'migration') return <>{strip}<MigrationFailed state={migration} /></>;
   // on the phone, a way out: try again, or link with another PC.
   if (phase === 'error') return <>{strip}<StartError error={error} startError={startError} onRelink={() => setPhase('pair')} /></>;
-  if (phase !== 'app' || !ready) return <div className="grid h-full place-items-center">{strip}<Robot size={80} mood="thinking" /></div>;
+  if (phase !== 'app') return <Splash />;
   // a tapped notification opens its chat (lib/notes.js).
   return bridge.mobile ? <><NoteOpener /><Shell /></> : <Shell />;
 }
@@ -544,12 +569,12 @@ function PreviewSidebar() {
   return (
     <aside className="bg-sidebar hidden h-full w-[340px] shrink-0 flex-col border-r md:flex" aria-hidden="true" inert data-testid="start-preview-sidebar">
       <div className="flex h-14 shrink-0 items-center px-4">
-        <div className="wordmark"><span className="wordmark-orb">ORB</span><span className="wordmark-dot" /><span className="wordmark-e">E</span></div>
+        <Wordmark />
       </div>
       <div className="px-3 pb-2">
         <div className="bg-muted text-muted-foreground flex h-[var(--ctl)] items-center gap-2 rounded-ctl px-3 text-control opacity-70"><Search className="size-4" />{t('orbchats.search')}</div>
       </div>
-      <nav className="grid grid-cols-4 gap-0.5 px-2 pb-1.5">
+      <nav className="grid grid-cols-[repeat(4,minmax(0,1fr))] gap-x-[3px] px-2 pb-1.5">
         {places.map(([Icon, label]) => (
           <div key={label} className="text-muted-foreground flex min-w-0 flex-col items-center gap-[3px] pt-[7px] pb-1.5 text-caption leading-[1.45]"><Icon className="size-5" /><span className="max-w-full truncate">{t(label)}</span></div>
         ))}
@@ -587,7 +612,9 @@ function StartPreview({ name }) {
   if (!data) return null;
   return (
     <>
-      <div className="bg-foreground text-background fixed top-0 left-1/2 z-[60] -translate-x-1/2 rounded-b-md px-2 py-0.5 text-micro" data-testid="start-preview-tag">Vista previa — datos de ejemplo</div>
+      {/* the full-window cards wear the logo strip like the real screens; the tag sits at the right so it does not cover it or the sidebar's */}
+      {data.card === 'crash' || data.card === 'offline' ? null : <StartStrip />}
+      <div className="bg-foreground text-background fixed top-0 right-3 z-[60] rounded-b-md px-2 py-0.5 text-micro" data-testid="start-preview-tag">Vista previa — datos de ejemplo</div>
       <div inert className="flex h-full flex-col" data-testid="start-preview" data-preview={name}>
         {data.card === 'core' ? <Suspense fallback={null}><CoreMissing state={data.state} /></Suspense>
           : data.card === 'migration' ? <MigrationFailed state={data.state} preview={{ update: data.update }} />
@@ -627,7 +654,7 @@ function MigrationFailed({ state, preview = null }) {
       {/* while the download runs the same button stays in place, off, so the card does not jump (it starts nothing new) */}
       {u?.percent != null ? <Button variant="outline" disabled data-testid="migration-update"><Download />{t(u.portable ? 'update.download' : 'update.update')} {u.version}</Button> : null}
       {u?.action === 'restart' ? <Button variant="outline" onClick={updateActions.restart} data-testid="migration-update"><RotateCw />{t('update.restart')}</Button> : null}
-      <Button disabled={busy} onClick={retry} data-testid="migration-retry">{busy ? <Spinner className="border-primary-foreground/40 border-t-primary-foreground" /> : null}{t('data.migration38.retry')}</Button>
+      <Button disabled={busy} onClick={retry} data-testid="migration-retry"><BusyLabel busy={busy} spinner={<Spinner className="border-primary-foreground/40 border-t-primary-foreground" />}>{t('data.migration38.retry')}</BusyLabel></Button>
     </>
   );
   return (
@@ -751,99 +778,29 @@ function AppLink() {
   );
 }
 
-// Where the notices sit on the PC, worked out from what is on screen: bottom right of the content column (left of an open side
-// panel) and, when a text box is there, over it and the row above it («Compactar»), never over its send button.
-// Without a box they sit in the page's bottom padding, which a list leaves free once it is scrolled to its end.
-// Over the whiteboard they clear its status bar and zoom controls; with a dialog open they stay outside its box (beside it,
-// under it or above it, wherever the notice's real height fits) and only as a last resort sit in the window's corner.
-const TOAST_GAP = 24;
-const TOAST_W = 356;
-const TOAST_H = 56;
-// a notice with a title, a description and a button
-const TOAST_TALL = 140;
-function useToastInsets() {
-  const [ins, setIns] = useState({ bottom: TOAST_GAP, right: TOAST_GAP });
-  useEffect(() => {
-    // a phone keeps its notices at the top: nothing to measure there
-    if (phoneLayout()) return undefined;
-    let frame = 0;
-    const seen = new Set();
-    const resizes = new ResizeObserver(() => schedule());
-    const BOARD_BAR = '[data-testid="whiteboard-status"], .zoom-actions, .layer-ui__wrapper__footer-left';
-    // the notice itself is watched too: a long text makes it taller than the guess, and the gap beside a dialog depends on it
-    const WATCHED = `.composer-dock, [data-testid="chat-panel"], [data-slot="dialog-content"], [data-sonner-toast], ${BOARD_BAR}`;
-    const measure = () => {
-      frame = 0;
-      // a box or panel that left the page is let go, or the observer would keep its whole view alive
-      for (const el of seen) if (!el.isConnected) { resizes.unobserve(el); seen.delete(el); }
-      // boxes and panels come and go with the views: watch each as it appears, and its size from then on
-      for (const el of document.querySelectorAll(WATCHED)) if (!seen.has(el)) { seen.add(el); resizes.observe(el); }
-      const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? r : null; };
-      // with two conversations side by side the one nearest the right edge is where the notice lands
-      const docks = [...document.querySelectorAll('.composer-dock')].map(shown).filter(Boolean).sort((a, b) => b.right - a.right);
-      const panel = [...document.querySelectorAll('[data-testid="chat-panel"][data-state="open"]')].map(shown).find(Boolean);
-      const bars = [...document.querySelectorAll(BOARD_BAR)].map(shown).filter(Boolean);
-      const barTop = bars.length ? Math.min(...bars.map((r) => r.top)) : null;
-      // the newest dialog is the last one in the page
-      const dialog = [...document.querySelectorAll('[data-slot="dialog-content"]')].map(shown).filter(Boolean).pop();
-      let next = {
-        bottom: docks[0] ? Math.max(TOAST_GAP, Math.round(innerHeight - docks[0].top + 8)) : barTop != null ? Math.max(TOAST_GAP, Math.round(innerHeight - barTop + 8)) : TOAST_GAP,
-        right: panel && panel.left < innerWidth ? Math.round(innerWidth - panel.left + TOAST_GAP) : TOAST_GAP
-      };
-      if (dialog) {
-        const below = innerHeight - dialog.bottom;
-        const edge = Math.max(TOAST_GAP, Math.round(innerWidth - dialog.right));
-        if (innerWidth - dialog.right >= TOAST_W + 2 * TOAST_GAP) next = { bottom: TOAST_GAP, right: TOAST_GAP };
-        else {
-          const toastH = [...document.querySelectorAll('[data-sonner-toast]')].map(shown).find(Boolean)?.height ?? TOAST_H;
-          if (below >= toastH + 8) next = { bottom: Math.max(4, Math.floor((below - toastH) / 2)), right: edge };
-          else if (dialog.top >= toastH + 8) next = { bottom: Math.round(innerHeight - dialog.top + 8), right: edge };
-          // nowhere outside the box: the window's corner, so the notice never sits inside the dialog's own area higher up
-          else next = { bottom: 4, right: 4 };
-        }
-      }
-      // no room for a tall notice at the right of the dialog, below it or above it: those wait until it closes
-      holdNotices(Boolean(dialog) && innerWidth - dialog.right < TOAST_W + 2 * TOAST_GAP && innerHeight - dialog.bottom < TOAST_TALL + 8 && dialog.top < TOAST_TALL + 8);
-      setIns((old) => (old.bottom === next.bottom && old.right === next.right ? old : next));
-    };
-    function schedule() { if (!frame) frame = requestAnimationFrame(measure); }
-    // Only a box or a panel coming or going moves the notices (their size is the ResizeObserver's): an agent writing its
-    // answer changes the page many times a second and must not cost a measure each time.
-    const touches = (nodes) => { for (const n of nodes) if (n.nodeType === 1 && (n.matches(WATCHED) || n.querySelector(WATCHED))) return true; return false; };
-    const mutations = new MutationObserver((list) => { if (list.some((m) => touches(m.addedNodes) || touches(m.removedNodes))) schedule(); });
-    mutations.observe(document.body, { childList: true, subtree: true });
-    addEventListener('resize', schedule);
-    schedule();
-    return () => { cancelAnimationFrame(frame); mutations.disconnect(); resizes.disconnect(); removeEventListener('resize', schedule); };
-  }, []);
-  return ins;
-}
-
 // the notifications follow the app's day / night (not the system's): more of them now that the notices pass by here.
 function ThemedToaster() {
-  const insets = useToastInsets();
+  const { width, ...insets } = useNoticePlace();
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
   useEffect(() => {
     const obs = new MutationObserver(() => setDark(document.documentElement.classList.contains('dark')));
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     return () => obs.disconnect();
   }, []);
-  // On the PC they sit at the bottom right (useToastInsets), clear of the top bar's and the filters' controls
+  // On the PC they sit at the bottom right (lib/notice-place.js), clear of the top bar's and the filters' controls
   // (the robot of the Orb theme keeps its own corner lower down); drawn as the mock-up's .pop (themes/pieces.css › .orb-toast),
   // the tone shown by its icon. One on screen at a time (the newest); the others are under the bell of the top bar.
   // On a phone they stay at the top, below the status bar as well (edge to edge, the page starts under it).
   const phone = phoneLayout();
-  return <Toaster position={phone ? 'top-center' : 'bottom-right'} offset={phone ? 72 : insets} mobileOffset={{ top: 'calc(env(safe-area-inset-top, 0px) + 64px)' }} visibleToasts={1} theme={dark ? 'dark' : 'light'} closeButton toastOptions={{ className: 'font-sans orb-toast' }} />;
+  return <Toaster position={phone ? 'top-center' : 'bottom-right'} offset={phone ? 72 : insets} mobileOffset={{ top: 'calc(env(safe-area-inset-top, 0px) + 64px)' }} visibleToasts={1} style={phone ? undefined : { '--width': `${width}px` }} theme={dark ? 'dark' : 'light'} closeButton toastOptions={{ className: 'font-sans orb-toast' }} />;
 }
 
 applyTheme();
 if (window.orb?.windowControls) document.documentElement.classList.add('has-win-controls');
-// The animated backdrop pauses while the window is in the background or hidden (themes.css: html.window-idle).
-const idle = () => document.documentElement.classList.toggle('window-idle', document.hidden || !document.hasFocus());
-window.addEventListener('blur', idle); window.addEventListener('focus', idle); document.addEventListener('visibilitychange', idle);
+pauseDecoration();
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <TooltipProvider>
+    <TooltipProvider delayDuration={300} skipDelayDuration={600} disableHoverableContent>
       <ErrorBoundary onHome={() => { resetRoute(); location.reload(); }}><Root /></ErrorBoundary>
       <DialogHost />
       <ImagePreviewHost />

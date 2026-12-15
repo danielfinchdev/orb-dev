@@ -6,21 +6,22 @@
 // projects, schedules, logs, whiteboard and usage; api-link.mjs, api-accounts.mjs, api-inbox.mjs and api-data.mjs the
 // rest. Window actions by topic: projects.mjs (projects, Android), chat.mjs (conversations, chat, whiteboard), work.mjs (models, tasks, sessions, schedules).
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { ctx, tr } from '../../platform/context.mjs';
 import { saveConfig } from '../../platform/config.mjs';
 import { AGENT_IDS } from '../../platform/config-file.mjs';
 import { CATEGORIES } from '../../platform/paths.mjs';
 import { accountsOf, accountDir } from '../../domain/usage/accounts.mjs';
-import { usageReport, usageHistory, modelName } from '../../domain/usage/budget.mjs';
+import { usageReport, usageHistory, usageRecords, modelName } from '../../domain/usage/budget.mjs';
 import { syncProjects, projectHasWork } from '../../domain/projects/projects.mjs';
 import { guardedCore } from '../desktop-home.mjs';
 import { PRODUCT } from '../../shared/product.mjs';
 import { oneLine } from '../../shared/text.mjs';
 import { redactSecrets } from '../../shared/secrets-scan.mjs';
 import { quickRun } from '../../agents/index.mjs';
-import { AUTONOMY } from '../../domain/security/guard.mjs';
-import { approvalWaitMinutes } from '../../domain/rules/rails.mjs';
+import { CHAT_MODES, globalPermission } from '../../domain/security/guard.mjs';
+import { approvalWaitMinutes, approvalWaitAction } from '../../domain/rules/rails.mjs';
 import { readLog, writeLog, writeHandEntry, logFiles, countLogEntries } from '../../domain/journal/journal.mjs';
 import { ofUserLabel, userLabel, userName } from '../../domain/tasks/board.mjs';
 import { createAndroid } from '../host/android.mjs';
@@ -39,13 +40,15 @@ import { authorize, PermissionError } from '../../domain/security/permissions.mj
 import { fld, fail, str, int, oneOf, lazy } from './common.mjs';
 import { linkMethods } from './link.mjs';
 import { accountMethods } from './accounts.mjs';
+import { createOrbAccount } from './account.mjs';
 import { historyMethods } from './history.mjs';
 import { dataApi } from './data.mjs';
+import { uninstallApi } from './uninstall.mjs';
 import { inboxMethods } from './inbox.mjs';
 import { keysMethods } from './keys.mjs';
 import { mcpExtMethods } from './mcp-ext.mjs';
 import { masterMethods, checkUnlock } from './master.mjs';
-import { appMethods } from './app.mjs';
+import { appMethods, stopGreetingVoice } from './app.mjs';
 import { sealConnectors } from '../../domain/security/connector-secrets.mjs';
 import { createFeeds } from '../feeds.mjs';
 import { projectMethods } from './projects.mjs';
@@ -53,6 +56,8 @@ import { chatMethods } from './chat.mjs';
 import { trashTools } from './trash.mjs';
 import { workMethods } from './work.mjs';
 import { ChatWorktrees } from '../chat-worktrees.mjs';
+import { ChatCopy } from '../chat-copy.mjs';
+import { createCopyProposals } from '../host/copy-proposal.mjs';
 import { readActivity, buildReport, hidePcPaths } from '../../domain/activity/activity.mjs';
 import { snapshotBefore, recordUserCall } from '../../domain/activity/record.mjs';
 import { listRecent } from '../../domain/notes/recent.mjs';
@@ -71,11 +76,18 @@ const prRef = ({ id, session, number, headRefOid }) => ({
   headRefOid: headRefOid == null ? null : str(headRefOid, 'commit', 64)
 });
 
+// An install error kept in Activity must not carry the Windows user's profile folder (their account name) with it.
+const hideUserProfile = (text) => {
+  const profile = process.env.USERPROFILE || os.homedir();
+  const out = String(text);
+  return profile ? out.split(profile).join('~').split(profile.replaceAll('\\', '/')).join('~') : out;
+};
+
 const htmlRef = ({ id, session }) => ({ id: str(id, 'página', 64), session: str(session, 'conversación', 200) });
 
-export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitRaw, log, version, remoteRef = { current: null }, onUnlocked = () => {}, onLocked = () => {} }) {
+export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitRaw, log, version, remoteRef = { current: null }, onUnlocked = () => {}, onLocked = () => {}, onQuiesce = async () => {} }) {
   // A deleted or trashed chat takes the HTML pages it showed with it (htmlPages is declared below; it exists by the first event).
-  const emit = (event, payload) => { emitRaw(event, payload); if (event === 'session:removed' && payload?.id != null) htmlPages.dropSession(payload.id); };
+  const emit = (event, payload) => { emitRaw(event, payload); if (event === 'session:removed' && payload?.id != null) { htmlPages.dropSession(payload.id); copyProposals.dropSession(payload.id); } };
   if (sessions.emit === emitRaw) sessions.emit = emit; // sessions.remove() emits through the engine's own emit
   const realHome = (() => { try { return fs.realpathSync(ctx.home); } catch { return ctx.home; } })();
   let catalogCache = null; // models.catalog, for a few seconds (see there)
@@ -135,7 +147,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     for (const r of board.all('SELECT conversation_id AS c, status, COUNT(*) AS n FROM tasks WHERE conversation_id IS NOT NULL GROUP BY conversation_id, status')) (counts[r.c] ??= {})[r.status] = r.n;
     const asking = new Set(board.all(`SELECT DISTINCT conversation_id AS c FROM chat WHERE conversation_id IS NOT NULL AND meta LIKE '%"kind":"question"%' AND meta LIKE '%"status":"pending"%'`).map((r) => r.c));
     const live = new Map(orchestrator.states().map((x) => [x.conversation, x]));
-    return board.conversations().map((c) => ({ id: c.id, title: c.title, project: c.project, agent: c.agent, account: c.account, model: c.model, reasoning: c.reasoning, status: c.status,
+    return board.conversations().map((c) => ({ id: c.id, title: c.title, project: c.project, agent: c.agent, account: c.account, account_fixed: Number(Boolean(c.account_fixed && c.account)), model: c.model, reasoning: c.reasoning, status: c.status,
       created_at: c.created_at, updated_at: c.updated_at, done_at: c.done_at, context: c.context ?? null, tasks: counts[c.id] ?? {}, busy: Boolean(live.get(c.id)?.busy), waiting: Boolean(live.get(c.id)?.waiting), asking: asking.has(c.id) }));
   };
   // a conversation is done when the user gave the OK to its work and none of its tasks is still open.
@@ -160,20 +172,32 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
   // a coordinator in the middle of a turn in a conversation of the project (it could create a task right after).
   const coordinatorBusy = (name) => board.all('SELECT id FROM conversations WHERE project = ?', name).some((c) => orchestrator?.state(c.id)?.busy);
   // What the other parts of the API share.
+  const orbAccount = createOrbAccount({ board, emit, log });
   const shared = { board, sessions, orchestrator, scheduler, emit, log, version, remoteRef, project, conversationId };
   // the phone the agents test apps on, and what the master password gives a chat (grants.mjs).
   const android = createAndroid({ board, log });
   const grants = grantMethods({ board, sessions, log, android });
   // The phone's tools of Orb's MCP server (src/mcp/server.mjs): for the conversation of the server's grant, as it is now.
-  // the secrets an agent asks for (agent-secrets.mjs), answered only on this PC's card.
-  const secrets = createSecretRequests({ sessions, auth: agentAuth, master: () => ctx.master, emit, log });
+  // the secrets an agent asks for (agent-secrets.mjs), answered only on this PC's card; the engine runs their command.
+  const secrets = createSecretRequests({ sessions, session: (id) => asRunning(id), master: () => ctx.master, emit, log });
+  sessions.onAgentEnd = (id) => secrets.closeSession(id);
   // the pull-request tools of the agents (pr-tools.mjs); a merge is answered only on this PC's card.
   const prTools = createPrTools({ board, sessions, gh: () => import('../host/github.mjs'), holding, emit, log });
   // «Vigilar la CI del PR» (scheduler/ci-watch.mjs): the scheduler's tick calls it; it never merges.
   const ciWatch = createCiWatch({ board, sessions, gh: () => import('../host/github.mjs'), emit, log });
   if (scheduler) scheduler.ciWatch = ciWatch;
   // the HTML pages an agent shows in a chat (html-pages.mjs): sandboxed, internet off, switched on only on this PC.
-  const htmlPages = createHtmlPages({ sessions, emit: emitRaw, log });
+  // a page is kept in the board next to its chat (never its internet switch: that starts off each time)
+  const htmlPages = createHtmlPages({ sessions, emit: emitRaw, log, store: {
+    all: () => board.all("SELECT value FROM settings WHERE key LIKE 'htmlpage:%'").map((r) => { try { return JSON.parse(r.value); } catch { return null; } }).filter(Boolean),
+    put: (p) => board.settingJson(`htmlpage:${p.id}`, { id: p.id, session: p.session, title: p.title, html: p.html, choices: p.choices, createdAt: p.createdAt }),
+    drop: (id) => board.settingJson(`htmlpage:${id}`, null)
+  } });
+  // A lock wipes the pages from memory; they come back when Orb opens again: at a start with the secrets open and no lock
+  // screen, when the secrets open (a lock without a master password) or when the lock screen goes away, whether or not the
+  // secrets were closed under it.
+  let screenWasUp = false; let screenKnown = false;
+  const restorePages = () => { htmlPages.restore().catch((error) => log(`html: ${error.message}`)); };
   // the session as this turn runs it: a «/plan» turn is read-only for Orb's own tools too (the chat keeps its permission).
   const asRunning = (id) => {
     const s = sessions.get(id);
@@ -185,6 +209,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     if (method === 'secret' && session) return secrets.request(asRunning(session), args);
     if (method === 'html' && session) return htmlPages.show(asRunning(session), args);
     if (method === 'pr' && session) return prTools.run(asRunning(session), String(args.tool ?? ''), args.args);
+    if (method === 'copy' && session) return copyProposals.run(asRunning(session), args);
     if (method !== 'android' || !session) throw Object.assign(new Error(tr('msg.android.notAllowed')), { userFacing: true });
     return android.tool(asRunning(session), String(args.tool ?? ''), args.args);
   };
@@ -194,12 +219,19 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
   const mcpExt = mcpExtMethods({ board, log, version, emit });
   mcpExt.startup();
   const data = dataApi(shared); // backups
+  // «Restablecer» / «Desinstalar»: everything of Orb stops (the agents, the terminals, the servers, the phone access) before core is deleted.
+  const uninstall = uninstallApi({ board, emit, log, remoteRef, backupNow: () => data.run('manual'), quiesce: async () => { secrets.wipe('stopped'); terminals.closeAll(); scheduler.closing = true; orchestrator.closing = true; sessions.stopAll(); orchestrator.stopAll(); orchestrator.closeLive(); await Promise.allSettled([android.stopServer(), mcpExt.stop(), onQuiesce()]); await scheduler.drain().catch(() => {}); } });
   let usageAskedAt = 0; // usage.refresh
 
   const trash = trashTools({ board, sessions, orchestrator, scheduler, emit, log, conversationId });
   // a deleted chat takes its worktree with it only when nothing in it would be lost; otherwise the folder stays and the user is told
   const chatTrees = new ChatWorktrees({ board, sessions, log });
-  sessions.onRemoved = (s) => chatTrees.release(s.id).then((r) => { if (r.kept === 'dirty' || r.kept === 'unverified' || r.kept === 'locked' || r.kept === 'shared' || r.branchKept) board.notice(tr('msg.chatWt.kept', { title: s.title, dir: chatTrees.info(s.id)?.path ?? '' }), 'warning'); }).catch(() => {});
+  // a chat that goes to its own copy in the middle of the conversation, and back (chat-copy.mjs); a switch cut short is settled now
+  const chatCopy = new ChatCopy({ board, sessions, chatTrees, hold: (name) => scheduler?.hold?.(name) ?? (() => {}), held: (name) => Boolean(scheduler?.held?.(name)), log });
+  const copyProposals = createCopyProposals({ board, sessions, copy: chatCopy, emit, log });
+  sessions.onTurnEnd = (id) => { chatCopy.afterTurn(id, emit).catch((error) => log(`copia aparte ${id}: ${error.message}`)); };
+  chatCopy.recover().then(() => chatCopy.prune()).catch((error) => log(`copia aparte: ${error.message}`));
+  sessions.onRemoved = (s) => { for (const old of chatTrees.all().filter((r) => r.id.startsWith(`${s.id}-old`))) chatTrees.release(old.id).then((r) => { if (!r.removed) board.notice(tr('msg.chatWt.kept', { title: s.title, dir: old.path }), 'warning'); }).catch(() => {}); return chatTrees.release(s.id).then((r) => { if (r.kept === 'dirty' || r.kept === 'unverified' || r.kept === 'locked' || r.kept === 'shared' || r.branchKept) board.notice(tr('msg.chatWt.kept', { title: s.title, dir: chatTrees.info(s.id)?.path ?? '' }), 'warning'); }).catch(() => {}); };
   // a chat taken out of the trash gets back the worktree that was discarded meanwhile
   const restore = trash.methods['sessions.restore'];
   trash.methods['sessions.restore'] = async (p, ...rest) => { const r = await restore(p, ...rest); try { await chatTrees.ensure(r.id); } catch (error) { board.notice(tr('msg.chatWt.restoreFailed', { title: r.title, error: error.message }), 'warning'); } return r; };
@@ -208,6 +240,8 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     'app.state': () => ({
       version, home: ctx.home, paths: { core: ctx.paths.core, projects: ctx.paths.projects, logs: ctx.paths.logs, mcp: ctx.paths.mcp, categories: ctx.paths.categories }, categories: CATEGORIES,
       config: ctx.config, paused: board.setting('paused') === '1', activeProject: board.activeProject(),
+      // a reset or «Empezar de cero» left the welcome to do from its first step (the saved folder and the projects stay)
+      welcomeFresh: fs.existsSync(path.join(ctx.paths.core, 'restablecido')),
       approvals: sessions.allPendingApprovals().map((a) => ({ id: a.id, session_id: a.session_id, body: { title: a.body?.title, reason: a.body?.reason }, session: a.session })),
       counts: Object.fromEntries(board.all('SELECT status, COUNT(*) AS n FROM tasks GROUP BY status').map((r) => [r.status, r.n])),
       // what each conversation with the assistant is doing now (only the ones answering or waiting their turn).
@@ -218,7 +252,8 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
       // the agents this PC can run now (installed, on, with an account): the lists of the window offer only these.
       agentsAvailable: board.availableAgents(),
       // minutes a permission waits for an answer before it is denied (0 = for ever: the rail is paused)
-      approvalWaitMinutes: approvalWaitMinutes()
+      approvalWaitMinutes: approvalWaitMinutes(),
+      approvalWaitAction: approvalWaitAction()
     }),
     // the data-migration state (3.7 data updated, or never 3.7): engine.mjs answers these two itself while they could not be.
     'app.migrationState': () => ({ failed: false }),
@@ -250,17 +285,33 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     },
     'config.save': ({ patch, unlock }, _principal, { unlocked = false } = {}) => {
       // a connector's keys never reach orb.json: they go into the vault and orb.json keeps references. With the window
-      // unlocked (a change that needs it: checkUnlock), the keys are tied to the connectors' commands as they are now.
+      // unlocked by the password (a change that needs it: checkUnlock; Windows Hello's token does not count), the keys are tied to the connectors' commands as they are now.
       const p = patch ?? {};
-      const sealed = Array.isArray(p.mcpServers) ? sealConnectors(ctx.master, p.mcpServers, { trusted: unlocked || Boolean(ctx.master?.checkToken(unlock)) }) : null;
+      const sealed = Array.isArray(p.mcpServers) ? sealConnectors(ctx.master, p.mcpServers, { trusted: unlocked === 'password' || unlocked === 'mobile' || Boolean(ctx.master?.checkToken(unlock)) }) : null;
       const c = saveConfig(sealed ? { ...p, mcpServers: sealed } : p); emit('config:changed', c);
+      // the welcome after a reset or a fresh start is over: its mark (the restablecido file in core) goes
+      if (p.setupPending === false) fs.rmSync(path.join(ctx.paths.core, 'restablecido'), { force: true });
       if (p.backup) guardOutside(); // the chosen backups' folder, kept from the agents
       return c;
     },
 
     // Git is needed for undo with history, isolated copies and GitHub: the Agents screen warns when it is missing.
-    'installer.check': async () => (await inst()).check(),
-    'installer.start': async ({ ids }) => { if (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string')) fail(tr('msg.api.badList')); return (await inst()).start(ids, emit); },
+    // versions: true is sent when the user opens «Herramientas» by hand; the page's own load only checks that the files exist
+    'installer.check': async (p) => (await inst()).check({ versions: p?.versions === true }),
+    // Installing or updating happens only from this PC's window (permissions.mjs: 'pc') and only for ids of the fixed catalog
+    // (tool-catalog.mjs). Each step is written to Activity; a tool that is already there is never installed again.
+    'installer.start': async ({ ids, update }) => {
+      if (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string')) fail(tr('msg.api.badList'));
+      const installer = await inst();
+      const upd = update === true;
+      const have = upd ? null : new Set((await installer.check()).filter((i) => i.installed).map((i) => i.id));
+      const onEvent = ({ label, state, detail }) => board.event(null, 'usuario', state === 'instalando' ? 'tools.install_start' : state === 'hecho' ? 'tools.install_done' : 'tools.install_error', `${label}${state === 'error' && detail ? `: ${hideUserProfile(detail).slice(0, 160)}` : ''}`);
+      try { return installer.start(ids, emit, { update: upd, have, onEvent }); } catch (error) { fail(error.message); }
+    },
+    // What winget says is newer for the catalog's tools: asked only when the block opens or «Comprobar» is pressed, kept 30 min.
+    'installer.updates': async ({ force }) => (await inst()).checkUpgrades({ force: force === true }),
+    // Tools a project's files ask for and this PC lacks (the project is looked up by name; no path comes from the window).
+    'installer.suggest': async ({ project: name }) => { const p = project(name); return p.path ? (await inst()).suggest(p.path) : []; },
     'installer.progress': async () => (await inst()).progress(),
     'system.check': async () => { const r = await quickRun('git', ['--version'], { timeoutMs: 8000 }); return { platform: process.platform, git: r.ok ? r.out.replace(/^git version\s*/, '') : null }; },
 
@@ -276,23 +327,32 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     'models.guide': () => modelCatalog(board).map((a) => ({
       id: a.id, label: a.label,
       tiers: Object.fromEntries(['light', 'balanced', 'heavy'].map((tier) => [tier, a.models.filter((m) => m.id && m.tier === tier).map((m) => m.label)])),
-      picks: Object.fromEntries(LEVELS.map((level) => { const p = chooseModel(board, a.id, level, a.accounts[0]?.id ?? a.id, { writes: true }); return [level, { label: p.label, tier: p.tier, reasoning: p.reasoning }]; })),
+      picks: Object.fromEntries(LEVELS.map((level) => { const p = chooseModel(board, a.id, level, a.accounts[0]?.id ?? a.id, { writes: true }); return [level, { label: p.label, tier: p.tier, reasoning: p.reasoning, ...(p.saving ? { saving: p.saving } : {}) }]; })),
       // what the read-only tasks (reviews and verifications) really get: they may use the light model.
       readPicks: Object.fromEntries(LEVELS.map((level) => { const p = chooseModel(board, a.id, level, a.accounts[0]?.id ?? a.id, { writes: false }); return [level, { label: p.label, tier: p.tier, reasoning: p.reasoning }]; }))
     })),
     'models.catalog': () => {
       // with the accounts' real usage in the key: the usage bubble reads it from here and must not see an old figure.
       const rates = board.all("SELECT key, value FROM settings WHERE key LIKE 'rate:%'").map((r) => `${r.key}=${r.value.length}:${r.value.slice(0, 40)}`);
-      const key = JSON.stringify([ctx.config.orchestrator, ctx.config.agentOrder, Object.keys(ctx.config.agents).map((a) => ctx.config.agents[a]?.enabled), board.setting('models_rev'), rates]);
+      // the accounts (their marks, states and folders) and their pauses show in the catalog too
+      const pauses = board.all("SELECT key, value FROM settings WHERE key LIKE 'cooldown:%'").map((r) => r.key + '=' + r.value);
+      const key = JSON.stringify([ctx.config.orchestrator, ctx.config.agentOrder, ctx.config.accounts, pauses, Object.keys(ctx.config.agents).map((a) => ctx.config.agents[a]?.enabled), board.setting('models_rev'), rates]);
       if (catalogCache && catalogCache.key === key && Date.now() - catalogCache.at < 5000) return catalogCache.value;
       const value = modelCatalog(board, { discover: true, log });
       catalogCache = { key, at: Date.now(), value };
       return value;
     },
     ...workMethods(hooks),
-    // the agents' level for everything that has none of its own (new chats, the tasks the assistant creates):
-    // «Auto» or «Preguntar». Also from a linked phone (only these two values; «Acceso total» never comes this way).
-    'permissions.setMode': ({ mode }) => { const m = oneOf(mode, AUTONOMY, 'modo'); const c = saveConfig({ permissions: { mode: m } }); emit('config:changed', c); return { mode: m }; },
+    // The mode of everything that has none of its own (new chats, the tasks the assistant creates). `chatMode` is one of
+    // the four modes. `mode` is what the apps of 3.8.17 and older send, with the meaning it had for them: 'auto', or
+    // 'preguntar' = ask before commands, which is «Aceptar ediciones» now (never «Manual»: an old phone app must not make
+    // the PC stricter than it says, nor looser: with the PC already in a mode that asks, its 'preguntar' changes nothing).
+    // Also from a linked phone («Omitir permisos» never comes this way).
+    'permissions.setMode': ({ mode, chatMode }) => {
+      const m = chatMode !== undefined ? oneOf(chatMode, CHAT_MODES, 'modo') : oneOf(mode, ['auto', 'preguntar'], 'modo') === 'auto' ? 'auto' : globalPermission() === 'auto' ? 'editar' : globalPermission();
+      const c = saveConfig({ permissions: { mode: m === 'auto' ? 'auto' : 'preguntar', chatMode: m } }); emit('config:changed', c);
+      return { mode: c.permissions.mode, chatMode: m };
+    },
 
     // The phone read its notices: the PC's bell is a window thing (local storage), so the window is told. The phone's ids are
     // its own, not the bell's, so everything in the bell counts as seen.
@@ -344,11 +404,30 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
       const out = usageHistory(board, { days: oneOf(days, [1, 7, 30, 90], 'días', 30) });
       // the same ledger rows by the project of their task, agent session or chat ('' = none), for «Por proyecto»
       const byProject = board.all(`SELECT COALESCE(t.project, s.project, c.project, '') AS project, COALESCE(SUM(u.tokens_in), 0) AS tin, COALESCE(SUM(u.tokens_out), 0) AS tout, COALESCE(SUM(u.usd), 0) AS usd
-        FROM usage_ledger u LEFT JOIN tasks t ON t.id = u.task_id LEFT JOIN sessions s ON s.id = u.session_id LEFT JOIN conversations c ON c.id = u.conversation_id
+        FROM usage_spend u LEFT JOIN tasks t ON t.id = u.task_id LEFT JOIN sessions s ON s.id = u.session_id LEFT JOIN conversations c ON c.id = u.conversation_id
         WHERE u.day >= ? AND u.day <= ? GROUP BY 1`, out.from, out.to);
       const projects = byProject.map((p) => ({ project: p.project, tokensIn: p.tin, tokensOut: p.tout, usd: p.usd })).filter((p) => p.tokensIn + p.tokensOut || p.usd)
         .sort((a, b) => b.usd - a.usd || (b.tokensIn + b.tokensOut) - (a.tokensIn + a.tokensOut));
-      return { ...out, projects, models: out.models.map(({ account, ...m }) => ({ ...m, label: m.model ? modelLabelOf(m.agent, account ?? m.agent, m.model) : null })) };
+      // the same rows by account, only where an agent has several (the mark says which is which)
+      const byAccount = board.all('SELECT account_id AS account, COALESCE(SUM(turns), 0) AS turns, COALESCE(SUM(tokens_in), 0) AS tin, COALESCE(SUM(tokens_out), 0) AS tout, COALESCE(SUM(usd), 0) AS usd FROM usage_spend WHERE day >= ? AND day <= ? AND account_id IS NOT NULL GROUP BY 1', out.from, out.to)
+        .map((r) => ({ r, acc: (ctx.config.accounts ?? []).find((a) => a.id === r.account) })).filter(({ acc }) => acc && (ctx.config.accounts ?? []).filter((a) => a.agent === acc.agent).length > 1)
+        .map(({ r, acc }) => ({ account: acc.id, agent: acc.agent, label: acc.label, turns: r.turns, tokensIn: r.tin, tokensOut: r.tout, usd: r.usd })).filter((x) => x.tokensIn + x.tokensOut || x.usd)
+        .sort((a, b) => b.usd - a.usd || (b.tokensIn + b.tokensOut) - (a.tokensIn + a.tokensOut));
+      return { ...out, projects, byAccount, models: out.models.map(({ account, ...m }) => ({ ...m, label: m.model ? modelLabelOf(m.agent, account ?? m.agent, m.model) : null })) };
+    },
+    // the ledger as flat records (day, account, agent, model, project, chat or task) for the filters of the usage page,
+    // up to a year back; the page adds, filters and groups them.
+    'usage.records': ({ days }) => {
+      const n = Math.max(1, Math.min(366, Math.floor(Number(days)) || 30));
+      const out = usageRecords(board, { days: n });
+      const label = new Map((ctx.config.accounts ?? []).map((a) => [a.id, a.label]));
+      const names = new Map();
+      const records = out.records.map((r) => {
+        const k = r.model ? `${r.agent}\0${r.account}\0${r.model}` : null;
+        if (k && !names.has(k)) names.set(k, modelLabelOf(r.agent, r.account || r.agent, r.model));
+        return { ...r, modelLabel: k ? names.get(k) : '', accountLabel: r.account ? (label.get(r.account) ?? '') : '' };
+      });
+      return { ...out, records };
     },
     // the accounts working right now (the assistant's brain and the agents' running sessions), with the windows of
     // their plan the agents reported (session, weekly…), for the panel of the context ring.
@@ -413,18 +492,21 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     'control.pause': () => { board.setting('paused', '1'); board.changed('settings'); return true; },
     'control.resume': () => { board.setting('paused', '0'); board.changed('settings'); return true; },
     ...accountMethods(shared),
+    ...orbAccount.methods,
     ...linkMethods(shared),
     ...inboxMethods(shared),
     ...keysMethods(shared),
     ...mcpExt.methods,
     ...data.methods,
-    // Orb locked (or a new password): the grants go, and so do the secrets typed for the agents.
+    ...uninstall.methods,
+    // Orb locked (or a new password): the grants go, and so does whatever waits for a secret or runs with one.
+    // One step failing never stops the others.
     // under the lock screen the user's terminals take nothing and show nothing (user-terminal.mjs).
-    ...masterMethods({ ...shared, onUnlocked, onLock: (why) => { secrets.wipe(); prTools.wipe(); htmlPages.wipe(); try { onLocked(); } catch (error) { log(`bloqueo: ${error.message}`); } return grants.revokeAll(why); }, onScreen: (v) => terminals.setLocked(v) }),
+    ...masterMethods({ ...shared, onUnlocked: () => { restorePages(); orbAccount.account.unlocked(); onUnlocked(); }, onLock: (why) => { for (const step of [() => secrets.wipe(), () => prTools.wipe(), () => copyProposals.wipe(), () => htmlPages.wipe(), onLocked, orbAccount.account.cancel]) { try { step(); } catch (error) { log(`bloqueo: ${error.message}`); } } return grants.revokeAll(why); }, onScreen: (v) => { const atStart = !screenKnown; screenKnown = true; terminals.setLocked(v); if (v) screenWasUp = true; else if (screenWasUp || (atStart && ctx.master?.unlocked())) { screenWasUp = false; restorePages(); } } }),
     // the private card of a secret an agent asked for (this PC only; saving or using a saved one asks for
     // the master password: permissions.mjs › needsUnlock).
     'secrets.pending': () => secrets.pending(),
-    'secrets.answer': ({ id, value, save, saved }) => secrets.answer({ id: int(id, 'petición'), value, save: save === true, saved: saved === true }),
+    'secrets.answer': ({ id, value, save, saved, unlock }) => secrets.answer({ id: int(id, 'petición'), value, save: save === true, saved: saved === true, unlock }),
     'secrets.decline': ({ id }) => secrets.decline({ id: int(id, 'petición') }),
     // a merge an agent asked for: shown and answered only on this PC's card.
     'projects.prFix': ({ session, number, kind }) => prTools.fix(str(session, 'conversación', 64), number, kind),
@@ -434,6 +516,31 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     // the answer names the request by id, chat, PR number and head commit, so a stale card cannot answer another one
     'prConfirm.answer': (a) => prTools.answer(prRef(a)),
     'prConfirm.decline': (a) => prTools.decline(prRef(a)),
+    // a chat in the middle of the conversation moves to its own copy and back (src/engine/chat-copy.mjs); this PC's window only
+    'copy.state': ({ id }) => chatCopy.state(str(id, 'conversación', 64)),
+    'copy.preview': ({ id }) => chatCopy.preview(str(id, 'conversación', 64)),
+    'copy.toCopy': async ({ id, fingerprint, mixed, ack, proceed }) => {
+      const sid = str(id, 'conversación', 64);
+      const out = await chatCopy.toCopy(sid, { fingerprint: typeof fingerprint === 'string' ? fingerprint.slice(0, 80) : '', mixed: mixed === 'take' || mixed === 'leave' ? mixed : null, ack: ack === true });
+      // the agent proposed it: it goes on now, told where it works
+      // (a message queued during the turn may already have started, once the move freed the queue: then this one queues behind it)
+      if (proceed === true) {
+        try { sessions.send(sid, tr('sys.copy.continue'), { asked: [] }); } catch (error) {
+          if (!sessions.running.has(sid)) throw error;
+          sessions.enqueue(sid, tr('sys.copy.continue'));
+        }
+      }
+      return out;
+    },
+    'copy.wait': ({ id }) => chatCopy.wait(str(id, 'conversación', 64), false, emit),
+    'copy.cancelWait': ({ id }) => { chatCopy.cancelWait(str(id, 'conversación', 64)); return true; },
+    'copy.merge': ({ id }) => chatCopy.merge(str(id, 'conversación', 64)),
+    'copy.undoMerge': ({ id }) => chatCopy.undoMerge(str(id, 'conversación', 64)),
+    'copy.resolve': ({ id }) => chatCopy.resolve(str(id, 'conversación', 64)),
+    'copy.discard': ({ id, confirm }) => chatCopy.discard(str(id, 'conversación', 64), { confirm: confirm === true }),
+    'copyAsk.pending': () => copyProposals.pending(),
+    'copyAsk.answer': ({ id, session }) => copyProposals.answer({ id: int(id, 'petición'), session: str(session, 'conversación', 64) }),
+    'copyAsk.decline': ({ id, session }) => copyProposals.decline({ id: int(id, 'petición'), session: str(session, 'conversación', 64) }),
     // the HTML pages of the chats: listed, closed and given internet only from this PC's window.
     'htmlPages.list': () => htmlPages.list(),
     'htmlPages.setInternet': (a) => { if (typeof a?.internet !== 'boolean') fail('internet: true o false'); return htmlPages.setInternet(htmlRef(a), a.internet); },
@@ -510,7 +617,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     // Running tasks stay "running": the next start continues them (scheduler.finish does not close them while closing).
     // adb's server goes with Orb (no phone reachable from this PC while Orb is closed).
     // Returns what is still to be waited for: a task being closed or a copy being joined finishes writing its state first.
-    shutdown() { terminals.closeAll(); scheduler.closing = true; orchestrator.closing = true; sessions.stopAll(); orchestrator.stopAll(); orchestrator.closeLive(); android.stopServer().catch(() => {}); mcpExt.stop().catch(() => {}); log('motor detenido'); return scheduler.drain().catch(() => {}); }
+    shutdown() { secrets.wipe('stopped'); terminals.closeAll(); scheduler.closing = true; orchestrator.closing = true; sessions.stopAll(); orchestrator.stopAll(); orchestrator.closeLive(); android.stopServer().catch(() => {}); stopGreetingVoice(); mcpExt.stop().catch(() => {}); log('motor detenido'); return scheduler.drain().catch(() => {}); }
   };
 }
 

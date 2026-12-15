@@ -27,6 +27,8 @@ data class NotifySettings(
     val lockScreen: LockScreenNotice = LockScreenNotice.Generic,
     /** The app lock is on: notices never carry their content, because they can sit in the shade after the app locks. */
     val appLock: Boolean = false,
+    /** A notice that someone waits for lights the screen for a few seconds. On by default. */
+    val wakeScreen: Boolean = true,
 )
 
 /** What the phone remembers about its notices. Not secrets, so plain preferences. */
@@ -36,6 +38,7 @@ class NotifyPrefs(private val store: KeyValueStore) {
         NotifySettings(
             store.getBoolean(KEEP, true),
             LockScreenNotice.fromKey(store.getString(SCREEN)) ?: if (store.getBoolean(PUBLIC, false)) LockScreenNotice.Full else LockScreenNotice.Generic,
+            wakeScreen = store.getBoolean(WAKE, true),
         ),
     )
     val settings: StateFlow<NotifySettings> = _settings.asStateFlow()
@@ -43,6 +46,11 @@ class NotifyPrefs(private val store: KeyValueStore) {
     fun setKeepConnected(on: Boolean) {
         store.edit { putBoolean(KEEP, on) }
         _settings.value = _settings.value.copy(keepConnected = on)
+    }
+
+    fun setWakeScreen(on: Boolean) {
+        store.edit { putBoolean(WAKE, on) }
+        _settings.value = _settings.value.copy(wakeScreen = on)
     }
 
     fun setLockScreen(mode: LockScreenNotice) {
@@ -66,5 +74,6 @@ class NotifyPrefs(private val store: KeyValueStore) {
         const val SCREEN = "lock.screen"
         const val LINKED = "linked"
         const val ASKED = "permission.asked"
+        const val WAKE = "wake.screen"
     }
 }

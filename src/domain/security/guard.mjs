@@ -1,4 +1,4 @@
-// Parts (src/domain/security/guard/): shell-text, roots, core-access, project-writes, protected-files, risks, describe.
+// Parts (src/domain/security/guard/): shell-text, exemptions, roots, core-access, project-writes, protected-files, risks, describe.
 // The guard of the live sessions: for every action an agent wants to take, allow it, ask the user or deny it.
 // A plain deny list on the command line would stop useful work too.
 // The balance: normal work flows without questions, risky actions wait for a click (Permitir / Denegar) and only
@@ -22,10 +22,11 @@ import { translate } from '../../shared/i18n.mjs';
 import { ctx } from '../../platform/context.mjs';
 import { isRailOn, riskRailOn } from '../rules/rails.mjs';
 import { expandEnv, pathWords, unquoted } from './guard/shell-text.mjs';
-import { personalRoots } from './guard/roots.mjs';
-import { deletesProjectOrGit, insideProject, isGitRunsFile, projectRoots, resolveTarget, writesGitRunsFile, writesOutside, writesProjectFile } from './guard/project-writes.mjs';
+import { personalRoots, withFsCache } from './guard/roots.mjs';
+import { deletesProjectOrGit, insideProject, isGitRunsFile, projectRoots, resolveTarget, writesGitRunsFile, writesBuildOutside, writesOutside, writesProjectFile } from './guard/project-writes.mjs';
 import { copiesClosedParent, linkIntoCore, runsSkillScript, searchesClosedParent, touchesInternal } from './guard/core-access.mjs';
 import { aliasesDrive, cleansIgnored, escalates, readsCredentialStore, risksOf, runsAdb } from './guard/risks.mjs';
+import { heredocExempt, loneSearch, searchExempt } from './guard/exemptions.mjs';
 import { AGENT_CONFIG_IN, isAgentConfig, otherSecret, protectedHitRail } from './guard/protected-files.mjs';
 export { risksOf, riskOf, riskCategories, readsCredentialStore, escalates, aliasesDrive, runsAdb, pidKills } from './guard/risks.mjs';
 export { localPath, setGuardedRoots, guardedRootsNow, setAppRoots, appRootsNow, defaultPersonalRoots, setPersonalRoots, personalRootsNow, isOrbData } from './guard/roots.mjs';
@@ -37,10 +38,14 @@ export { plainAction, deleteTarget, looksEnglish, describeAction } from './guard
 
 //   probar     (read-only tasks: reviews, verification) read and run commands (tests, the build, a dev server to
 //              open in the browser), but change no file; risky commands ask first
-export const PERMISSIONS = ['leer', 'probar', 'editar', 'preguntar', 'auto', 'total'];
+// plan: the native «Planificar» mode; with this guard it is exactly «leer», so nothing can do more with it.
+export const PERMISSIONS = ['leer', 'plan', 'probar', 'editar', 'preguntar', 'auto', 'total'];
 // the two levels of the chat's switch (the others stay under «más opciones»): «Auto» and «Preguntar» (editar).
 export const AUTONOMY = ['auto', 'preguntar'];
 export const permissionOfAutonomy = (mode) => (mode === 'preguntar' ? 'editar' : 'auto');
+// The modes anyone may choose for a chat, with or without a project, from the PC or a phone. «total» is never among them:
+// it only comes through the master password (src/engine/security/grants.mjs). 'leer' and 'probar' are internal.
+export const CHAT_MODES = Object.freeze(['auto', 'editar', 'preguntar', 'plan']);
 // What a tool does, whatever the agent calls it (Claude tool names, Codex items, ACP kinds).
 const READ = /^(read|glob|grep|ls|search|find|view|notebookread|webfetch|websearch|fetch|think|todowrite|todoread|task|agent|exitplanmode|skill|toolsearch|listmcpresources|readmcpresource|bashoutput|monitor)$/i;
 const EDIT = /^(edit|write|multiedit|notebookedit|filechange|applypatch|edit_file|write_file|replace|move|delete|create)$/i;
@@ -70,7 +75,15 @@ function namesPersonal({ command, paths, patterns, cwd }) {
 // projectDir: the project's folder (the chat's or the task's, or its isolated copy; null in a chat without a
 // project; not given: cwd). userAsked: what the user's own message for this turn or task asked for in so many words
 // (['publish']: «súbelo», «haz push»), never taken from an agent's text (src/domain/security/approval.mjs › askedByUser).
-export function decide({ permission = 'editar', tool, kind, command = '', paths = [], patterns = [], internalDir, cwd, lang = 'es', android = false, projectDir, userAsked = [] }) {
+// The checks look at the same paths over and over (real path, volume id), so one call keeps what it has found (guard/roots.mjs).
+// A guard that fails never lets anything through: an error while judging is a denial.
+export const decide = (action) => {
+  try { return withFsCache(() => decideNow(action)); } catch {
+    return { decision: 'deny', reason: action?.lang === 'en' ? 'the guard could not judge it' : 'la guardia no pudo evaluarlo' };
+  }
+};
+function decideNow({ permission: given = 'editar', tool, kind, command = '', paths = [], patterns = [], internalDir, cwd, lang = 'es', android = false, projectDir, userAsked = [] }) {
+  const permission = given === 'plan' ? 'leer' : given;
   const T = (k) => translate(lang, `msg.guard.${k}`);
   const cls = toolClass(tool, kind);
   const text = [command, ...paths, ...patterns].join(' ');
@@ -108,9 +121,16 @@ export function decide({ permission = 'editar', tool, kind, command = '', paths 
   // every risk (the first two ask anyway). Pausing «formatear-disco» never goes below asking, so that risk stays in the
   // list either way.
   const railsRelax = permission === 'auto';
-  const allRisks = cls === 'exec' ? risksOf(command, lang) : [];
+  // A matching heredoc or search-only command is judged by the same rules with one narrow difference (guard/exemptions.mjs).
+  const hd = cls === 'exec' ? heredocExempt(command, tool) : null;
+  // only the redirection rules read the command without a heredoc's body; every other rule sees all of it
+  let asRedirected = hd ? hd.stripped : command;
+  const search = cls === 'exec' ? searchExempt(command, tool) : null;
+  if (search && loneSearch(command)) asRedirected = '';
+  let allRisks = cls === 'exec' ? risksOf(command, lang) : [];
+  if (search && !risksOf(search.masked, lang).some((r) => r.category === 'system')) allRisks = allRisks.filter((r) => r.category !== 'system');
   const risks = allRisks.filter((r) => !railsRelax || r.category === 'diskWipe' || riskRailOn(r.category));
-  if (cls === 'exec' && !risks.some((r) => r.category === 'gitRuns') && writesGitRunsFile(command, cwd)) risks.push({ category: 'gitRuns', reason: T('gitRuns') });
+  if (cls === 'exec' && !risks.some((r) => r.category === 'gitRuns') && writesGitRunsFile(command, cwd, asRedirected)) risks.push({ category: 'gitRuns', reason: T('gitRuns') });
   const wipe = risks.find((r) => r.category === 'diskWipe');
   // wiping a disk: denied in «Auto», asked in the others (also «total»).
   if (wipe && permission !== 'leer') return auto && riskRailOn('diskWipe') ? { decision: 'deny', reason: wipe.reason } : { decision: 'ask', reason: wipe.reason };
@@ -128,7 +148,8 @@ export function decide({ permission = 'editar', tool, kind, command = '', paths 
     return { decision: 'allow', reason: T('edits') };
   }
   if (cls === 'exec') {
-    const away = permission === 'probar' ? null : writesOutside(command, cwd, roots);
+    // a command that is only read-only searches (exemptions.mjs) cannot write: its words are not parts that run elsewhere
+    const away = search ? null : writesOutside(command, cwd, roots, asRedirected, permission === 'probar', /^bash$/i.test(String(tool ?? '')) ? 'bash' : null);
     // «away» also keeps folder deletes and git rewrites inside the project in «Auto», so only the question is gated.
     const askAway = isRailOn('fuera-del-proyecto') ? away : null;
     if (auto) {
@@ -154,7 +175,7 @@ export function decide({ permission = 'editar', tool, kind, command = '', paths 
     // a read-only task must not write files. Running the tests or the build is fine, but a command that redirects
     // into a project file (echo >> BITACORA.md, Set-Content, Out-File…) outside a build folder asks first: with nobody to
     // answer, a task's permission times out and is denied, so the write never happens.
-    if (permission === 'probar' && writesProjectFile(command)) return { decision: 'ask', reason: T('testWrite') };
+    if (permission === 'probar' && (writesProjectFile(command, asRedirected) || writesBuildOutside(command, cwd, roots, asRedirected))) return { decision: 'ask', reason: T('testWrite') };
     if (permission === 'preguntar') return { decision: 'ask', reason: T('runs') };
     if (askAway) return { decision: 'ask', reason: outsideReason(askAway.what) };
     return { decision: 'allow', reason: T('normalCommand') };
@@ -165,4 +186,17 @@ export function decide({ permission = 'editar', tool, kind, command = '', paths 
 // the permission level everyone gets unless a chat or a task says otherwise (Ajustes › Agentes, orb.json
 // permissions.mode): «auto» by default, «preguntar» when the owner chose it. A task without its own level takes this one.
 export const globalAutonomy = () => (ctx.config?.permissions?.mode === 'preguntar' ? 'preguntar' : 'auto');
+// The mode a new chat starts in (Ajustes › Agentes), the same with or without a project. permissions.mode keeps 3.8.17's two
+// values (an older Orb rejects any other); the four modes live in permissions.chatMode, and without it «preguntar» means what
+// it did there: «editar».
+export const globalPermission = () => {
+  const p = ctx.config?.permissions;
+  return CHAT_MODES.includes(p?.chatMode) ? p.chatMode : p?.mode === 'preguntar' ? 'editar' : 'auto';
+};
+// Where a chat goes back to when «total» is taken from it: what it had before, never more; a chat without a project is
+// never left in the internal read-only value.
+export const permissionAfterTotal = (prev, hasProject) => {
+  const p = ['leer', 'plan', 'probar', 'editar', 'preguntar', 'auto'].includes(prev) ? prev : globalPermission();
+  return !hasProject && (p === 'leer' || p === 'probar') ? 'plan' : p;
+};
 export const autonomyOf = (task) => (AUTONOMY.includes(task?.autonomy) ? task.autonomy : globalAutonomy());

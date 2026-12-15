@@ -61,7 +61,27 @@ test('«Hacer commit…» is the first item of the ⋯ menu, not a header button
   assert.match(dialog, /data-testid="commit-open"/);
   assert.match(dialog, /export function CommitDialog/);
   // the rest of the menu stays
-  for (const id of ['open-folder', 'session-terminal', 'details', 'fork', 'switch-agent', 'handoff', 'archive', 'bar-games', 'delete']) assert.match(menu, new RegExp(`data-testid="${id}"`), id);
+  for (const id of ['open-folder', 'session-terminal', 'details', 'fork', 'continue-agent', 'archive', 'bar-games', 'delete']) assert.match(menu, new RegExp(`data-testid="${id}"`), id);
+  // one entry replaces «Cambiar de agente» and «Pasar este chat a otro agente»
+  assert.doesNotMatch(menu, /data-testid="(switch-agent|handoff)"/);
+  assert.equal(menu.match(/Shuffle/g).length, 1);
+});
+
+test('«Continuar con otro agente…» offers this chat or a new one; a task session only the new chat', () => {
+  const a = session.indexOf('const continueAgent = async');
+  const body = session.slice(a, session.indexOf('const editQueued', a));
+  assert.match(body, /isChat = s\.kind === 'chat'/);
+  assert.match(body, /where: isChat \? 'here' : 'new'/);
+  assert.match(body, /\{isChat \? <Segmented/);
+  assert.match(body, /isChat && v\.where === 'here' \? call\('sessions\.handoff', \{ id: s\.id, agent: v\.agent \}\) : call\('sessions\.fork', \{ id: s\.id, agent: v\.agent \}\)/);
+  assert.match(body, /!\(isChat && out\.id === s\.id\)\) go\(/);
+  assert.match(session, /disabled=\{running\} onSelect=\{continueAgent\} data-testid="continue-agent"/);
+  for (const lg of ['es', 'en']) {
+    const tt = createT(lg);
+    for (const k of ['session.continueAgentPick', 'session.continueWhere', 'session.continueHere', 'session.continueNew', 'session.handoffDesc', 'session.switchAgentDesc']) assert.notEqual(tt(k), k, `${lg} ${k}`);
+    assert.match(tt('session.handoffDesc'), lg === 'es' ? /Omitir permisos.*resumen/ : /Skip permissions.*summary/);
+  }
+
 });
 
 test('«Vigilar la CI» is a row of the PR list, with its switch', () => {
@@ -157,12 +177,13 @@ test('step 6C1: the Ficha lists the tasks of the chat with the approval of Tarea
   assert.equal(lastEntry('proyecto: todavía no tiene entradas'), null);
 });
 
-test('step 6C1: the permissions menu lists Preguntar then Auto with shield icons and a grey mark, and «Más opciones» from least to most access', () => {
+test('step 6C1: the permissions menu lists Preguntar then Auto with shield icons and an accent mark, and «Más opciones» from least to most access', () => {
   const menu = read('src/ui/components/autonomy-switch.jsx');
-  assert.match(menu, /main = \['editar', 'auto'\]/);
-  assert.match(menu, /MORE_ORDER = \['leer', 'probar', 'preguntar', 'total'\]/);
-  for (const [level, icon] of [['auto', 'ShieldCheck'], ['editar', 'ShieldQuestion'], ['preguntar', 'ShieldAlert'], ['total', 'ShieldOff']]) assert.match(menu, new RegExp(`${level}: \\{ Icon: ${icon},`));
-  assert.match(menu, /<Check className=\{cn\('text-muted-foreground mt-0\.5/);
+  // since 3.8.18 it is the «Modo» menu: the four modes first, «Omitir permisos» apart with a lock
+  assert.match(menu, /CHAT_MODES = \['auto', 'editar', 'preguntar', 'plan'\]/);
+  assert.match(menu, /main = CHAT_MODES/);
+  for (const [level, icon] of [['auto', 'Zap'], ['editar', 'Pencil'], ['preguntar', 'ShieldQuestion'], ['plan', 'ListChecks'], ['total', 'Lock']]) assert.match(menu, new RegExp(`\\b${level}: ${icon}\\b`));
+  assert.match(menu, /<Check className=\{cn\('text-primary-text mt-0\.5/);
   // the calls are not in this file: it only draws the options and reports the one chosen
   assert.doesNotMatch(menu, /grantTotal|grantAndroid|revokeGrant|sessions\.update|unlockCore/);
 });

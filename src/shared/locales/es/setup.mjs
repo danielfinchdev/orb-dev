@@ -9,6 +9,7 @@ export default {
   'setup.tagline': 'Tu director de bolsillo',
   'setup.intro': 'Planifico tus proyectos por fases, doy a cada agente instrucciones precisas y optimizo el consumo de tokens. Recibes resultados verificados. También puedes hablar directamente con cada agente.',
   'setup.nameLabel': '¿Cómo quieres llamarme?',
+  'setup.nameHint': 'Si lo dejas vacío, me llamaré {name}.',
   'setup.userLabel': '¿Y cómo te llamo a ti?',
   'setup.userPlaceholder': 'Tu nombre (opcional)',
   'setup.whereFolder': '¿Dónde quieres crear mi carpeta?',
@@ -25,6 +26,6 @@ export default {
   'setup.step.equipo': 'Prepara tu equipo',
   'setup.kick': 'Paso {n}',
   'setup.themeTitle': 'Elige tu tema',
-  'setup.themeDesc': 'Cambia los colores y el estilo de toda la aplicación. Lo puedes cambiar después en Ajustes › General › Apariencia.',
+  'setup.themeDesc': 'Cambia los colores y el estilo de toda la aplicación. Lo puedes cambiar después en Ajustes › Apariencia.',
   'setup.themeLabel': 'Tema'
 };

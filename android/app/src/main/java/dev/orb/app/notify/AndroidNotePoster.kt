@@ -60,6 +60,8 @@ class AndroidNotePoster(
     // True while the phone itself is locked: the Android setting that hides private content is not under our control, so with
     // «Solo "Orb"» the real text must never be handed to the system at all.
     private val deviceLocked: () -> Boolean = { false },
+    // Lights the screen for a moment after a notice that someone waits for; never decides whether the notice is shown.
+    private val screenWake: ScreenWake = ScreenWake.None,
     // True while the Orb lock is on: the result notice then carries no chat title.
     private val hideTitles: () -> Boolean = { false },
 ) : NotePoster {
@@ -127,6 +129,7 @@ class AndroidNotePoster(
             b.addAction(action.build())
         }
         notify(plan.id, b)
+        try { screenWake.afterShown(plan) } catch (e: Exception) { /* the notice is already posted */ }
     }
 
     override fun say(job: NoteJob, text: String, goneAfterMs: Long?) {

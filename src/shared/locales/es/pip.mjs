@@ -19,5 +19,5 @@ export default {
   'pip.toAppDesc': 'Vuelve a la ventana principal.',
   'pip.sizeDesc': 'Cambia entre 400 × 292 y 820 × 560.',
   'pip.collapseDesc': 'Queda una píldora.',
-  'pip.closeUntilDesc': 'Vuelve a salir con la siguiente actividad.'
+  'pip.closeUntilDesc': 'Vuelve a salir con la próxima petición o tarea que use el navegador.'
 };

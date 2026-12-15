@@ -3,6 +3,9 @@ import path from 'node:path';
 import { ctx, tr } from '../../platform/context.mjs';
 import { REMOTE_METHODS } from '../../domain/security/permissions.mjs';
 
+// Who an account is (the fingerprint and the masked e-mail) stays on this PC: a phone gets neither.
+const withoutIdentity = (a) => { const { who: _who, hint: _hint, foundHint: _found, ...rest } = a ?? {}; return rest; };
+
 // The settings a phone gets: what the interface shows, without connector commands and secrets, login folders or paths
 // of the agents' programs.
 export function phoneConfig(c) {
@@ -10,7 +13,7 @@ export function phoneConfig(c) {
   return {
     ...c,
     mcpServers: (c.mcpServers ?? []).map((m) => ({ name: m.name, enabled: m.enabled, agents: m.agents })),
-    accounts: (c.accounts ?? []).map(({ home: _home, ...a }) => a),
+    accounts: (c.accounts ?? []).map(({ home: _home, ...a }) => withoutIdentity(a)),
     agents: Object.fromEntries(Object.entries(c.agents ?? {}).map(([k, a]) => { const { path: _path, ...rest } = a ?? {}; return [k, rest]; })),
     projectRoots: [], mobile: { enabled: c.mobile?.enabled, preview: pushPreview(c) }
   };
@@ -85,6 +88,8 @@ export function shapeResult(method, result) {
     const cut = (v) => Array.isArray(v) ? v.some(cut) : typeof v === 'string' && Boolean(re) && cutHome(v, re) !== v;
     return { ...withoutPaths(result), descriptionCut: cut(result.description) || cut(result.user_asked) };
   }
+  // The agents' list carries each account's identity for this PC's window; a phone sees the state, not who.
+  if (method === 'agents.status' && Array.isArray(result)) return withoutPaths(result.map((a) => ({ ...a, accounts: Array.isArray(a?.accounts) ? a.accounts.map(withoutIdentity) : a?.accounts })));
   if (method !== 'app.state' || !result) return withoutPaths(result);
   const { home: _home, paths: _paths, ...rest } = result;
   const activeProject = rest.activeProject ? (({ path: _path, ...p }) => p)(rest.activeProject) : rest.activeProject;
@@ -99,7 +104,6 @@ export { IMAGE_NAME };
 // A file name from the phone made safe to show and to log: no folders or drives, no characters Windows refuses, no
 // reserved device names, no invisible or direction-changing characters, bounded length. Never used to build a path.
 const RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
-// eslint-disable-next-line no-control-regex
 const BAD_CHARS = /[\x00-\x1f\x7f-\x9f<>:"|?*\\/]/g;
 const INVISIBLE = /[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g;
 export function sanitizeUploadName(name, fallback = 'archivo') {
@@ -135,11 +139,19 @@ export function sniffUpload(b, hint = '') {
   if (b.subarray(0, 5).toString('latin1') === '%PDF-') return 'pdf';
   let text;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return null; }
-  // eslint-disable-next-line no-control-regex
   if (/[\x00-\x08\x0b\x0e-\x1f\x7f]/.test(text)) return null;
   const head = text.replace(/^﻿/, '').trimStart();
   if (/^(#!|<)/.test(head)) return null;
   const want = String(hint).toLowerCase();
   if (want === 'json') { try { JSON.parse(text); return 'json'; } catch { return 'txt'; } }
   return TEXT_KINDS.has(want) ? want : 'txt';
+}
+
+// Runs `work` and gives up waiting after `ms` with the error `onTimeout` makes. The work itself cannot be stopped from here
+// (and its late result or failure is dropped), so a caller must answer the timeout as final and never run it again.
+export function withDeadline(work, ms, onTimeout) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(onTimeout()), ms);
+    Promise.resolve().then(work).then(resolve, reject).finally(() => clearTimeout(timer));
+  });
 }

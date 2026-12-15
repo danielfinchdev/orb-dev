@@ -54,3 +54,26 @@ test('fase 10: lo privado nunca viaja a un móvil enlazado y browser_rules.rs no
   assert.ok(methods, 'los mismos 25 métodos de DevTools');
   assert.doesNotMatch(methods, /"(Network|Fetch|Storage|Target|Browser)\./);
 });
+
+test('a recording is saved among the chat\'s attachments through the real check, and nothing of it is left in core or the temp folder', async () => {
+  const { tempHome } = await import('./helpers.mjs');
+  const { browserSink } = await import('../src/engine/browser/browser-record.mjs');
+  const { ctx } = await import('../src/platform/context.mjs');
+  const path = await import('node:path'); const os = await import('node:os');
+  const t = tempHome();
+  try {
+    const cwd = path.join(t.home, 'web', 'sitio'); fs.mkdirSync(cwd, { recursive: true });
+    const told = []; const lines = [];
+    const sink = browserSink({ sessions: { get: (id) => (id === 's1' ? { id: 's1', cwd } : null), addItem: (...a) => lines.push(a) }, toWindow: (e, p) => told.push([e, p]), now: () => 1700000000000 });
+    const avi = mjpegAvi([jpeg(10, 10), jpeg(10, 10)]);
+    const before = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('orb-grabacion-'));
+    const saved = await sink.saveRecording('s1', avi);
+    assert.ok(saved.startsWith(path.join(cwd, '.orb-adjuntos')), saved);
+    assert.deepEqual(fs.readFileSync(saved), avi);
+    assert.deepEqual(told.map(([e, p]) => [e, p.session, p.path]), [['browser:recorded', 's1', saved]]);
+    assert.equal(lines.length, 1);
+    assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('orb-grabacion-')), before);
+    assert.equal(fs.existsSync(path.join(ctx.paths.internal, 'imagenes')) && fs.readdirSync(path.join(ctx.paths.internal, 'imagenes')).some((n) => n.endsWith('.avi')), false);
+    assert.equal(await sink.saveRecording('gone', avi), null);
+  } finally { t.cleanup(); }
+});

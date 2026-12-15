@@ -1,15 +1,15 @@
 // Create / link / clone a project, and the project control under the assistant's message box.
 import { FolderOpen, FolderPlus, FolderX, ChevronsUpDown, Check, Folder } from 'lucide-react';
 import { notifyOk } from '@/lib/notify.js';
-import { form } from './dialogs.jsx';
+import { form, pickProject } from './dialogs.jsx';
 import { Field, Input, Textarea } from './ui/basic.jsx';
 import { Button } from './ui/button.jsx';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuLabel, Select, Switch } from './ui/overlay.jsx';
-import { call, getState, act, bridge, useStore, refresh } from '@/lib/store.js';
+import { call, getState, act, bridge, useStore, refresh, newChat } from '@/lib/store.js';
 import { baseName } from '@/lib/utils.js';
 import { GithubIcon } from '@/components/agent-icon.jsx';
 import { t, useT } from '@/lib/i18n.js';
-import { projectNameProblem } from '../../shared/product.mjs';
+import { newProjectProblem } from '../../shared/product.mjs';
 import { CATEGORIES, PLATFORMS, MULTI, SHARED_DIR, DEFAULT_CATEGORY } from '../../shared/layout.mjs';
 import { quiet } from '@/lib/quiet.js';
 
@@ -50,12 +50,24 @@ const TemplateField = ({ v, set }) => (
 );
 const folderHint = (v) => (v.template === false ? t('comp.projects.emptyFolderHint', { path: folderOf(v) }) : v.category === MULTI ? t('comp.projects.multiFolderHint', { path: folderOf(v), list: [...v.platforms, SHARED_DIR].join(', ') }) : t('comp.projects.folderHint', { path: folderOf(v) }));
 
+// Where the new project will go or, for a name that cannot be used, why: said as it is typed, with «Create» off.
+const newProjectHint = (v) => {
+  const problem = newProjectProblem(v.name);
+  if (!problem) return folderHint(v);
+  return <span className={v.name ? 'text-destructive' : undefined} data-testid="project-name-problem">{t(problem.key, { name: getState().app?.config?.assistantName, ...problem.vars })}</span>;
+};
+
+// «New chat»: choose where (one dialog, keys included), then open the empty chat there.
+export async function startChatFlow() {
+  const r = await pickProject();
+  if (r) await newChat(r.project);
+}
 export async function createProjectFlow() {
   const p = await form(t('comp.projects.newTitle'), {
     initial: { name: '', notes: '', category: DEFAULT_CATEGORY, platforms: ['android', 'web'], template: true },
     body: (v, set) => (<>
-      <Field label={t('comp.projects.name')} hint={v.name.trim() && projectNameProblem(v.name) ? <span className="text-destructive">{t(projectNameProblem(v.name), { name: v.name.trim() })}</span> : null}><Input autoFocus value={v.name} onChange={(e) => set({ name: e.target.value })} placeholder="webviaproject" maxLength={60} /></Field>
-      <CategoryField v={v} set={set} hint={folderHint(v)} />
+      <Field label={t('comp.projects.name')}><Input autoFocus value={v.name} onChange={(e) => set({ name: e.target.value })} placeholder="webviaproject" maxLength={60} /></Field>
+      <CategoryField v={v} set={set} hint={newProjectHint(v)} />
       {v.category === MULTI ? <PlatformsField v={v} set={set} /> : null}
       <TemplateField v={v} set={set} />
       <details className="border-border rounded-(--r-md) border px-3 py-2" data-testid="project-more-options">
@@ -66,6 +78,7 @@ export async function createProjectFlow() {
       </details>
     </>),
     ok: t('comp.projects.create'),
+    okDisabled: (v) => Boolean(newProjectProblem(v.name)),
     onOk: (v) => call('projects.create', { name: v.name.trim(), notes: v.notes.trim(), category: v.category, ...(v.category === MULTI ? { platforms: v.platforms } : {}), ...(v.template ? {} : { template: false }) })
   });
   if (p) { notifyOk(t('comp.projects.created', { name: p.name })); await refresh().catch(quiet); }

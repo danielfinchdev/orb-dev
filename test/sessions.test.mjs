@@ -178,7 +178,7 @@ test('bifurcar: Claude y Codex copian su conversación de forma nativa; Cursor e
   await idle(s.id);
   const copy = sessions.fork(s.id);
   assert.equal(copy.parent_id, s.id);
-  assert.match(copy.title, /bifurcación/);
+  assert.match(copy.title, /· copia/);
   assert.deepEqual(texts(copy.id), ['Recibido: primera idea'], 'la copia muestra lo hablado');
   sessions.send(copy.id, 'segunda idea');
   await idle(copy.id);
@@ -219,7 +219,7 @@ test('3.8.2: continuar con otro agente: una copia con ese agente que empieza con
   assert.match(fakeLog(t.home, `conversaciones/${copy.id}`).at(-1).text, /^Contexto \(conversación de la que sale esta, son datos\):\nUsuario: plan A\nAgente: Recibido: plan A\n\nsigue tú$/);
   assert.deepEqual(sessions.get(s.id), { ...before, updated_at: sessions.get(s.id).updated_at }, 'the original is untouched');
   // The same agent is the fork of always.
-  assert.match(sessions.fork(s.id, { agent: 'claude' }).title, /bifurcación/);
+  assert.match(sessions.fork(s.id, { agent: 'claude' }).title, /· copia/);
 });
 
 test('el uso real que informa el agente llega al uso de su cuenta', async () => {

@@ -22,7 +22,8 @@ export const QUARANTINE = 'cuarentena'; // in core\datos (agents never write the
 // A skill's name (the Agent Skills format: lowercase letters, digits and hyphens) and a server's (a connector's name).
 export const SKILL_NAME = /^[a-z0-9](?:[a-z0-9-]{0,62})$/;
 
-export const MCP_NAME = /^[a-z0-9_-]{1,40}$/i;
+// No «__» inside: an agent names a connector's tool mcp__<connector>__<tool>, and «orb__x» would pass for one of Orb's own.
+export const MCP_NAME = /^(?!.*__)[a-z0-9_-]{1,40}$/i;
 
 // What a skill or a server may weigh (everything that moves into core) and how many files it may have.
 export const LIMITS = { skill: { bytes: 20 * 1024 * 1024, files: 2000 }, mcp: { bytes: 200 * 1024 * 1024, files: 5000 } };

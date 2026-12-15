@@ -17,7 +17,7 @@ const update = (sessionId, u) => write({ method: 'session/update', params: { ses
 // FAKE_ACP_ARGV: a file that receives the arguments the program was started with.
 if (process.env.FAKE_ACP_ARGV) fs.writeFileSync(process.env.FAKE_ACP_ARGV, JSON.stringify(process.argv.slice(2)));
 // FAKE_ACP_ENVDUMP: a file that receives the API key variables the program got (XAI_API_KEY, …).
-if (process.env.FAKE_ACP_ENVDUMP) fs.writeFileSync(process.env.FAKE_ACP_ENVDUMP, JSON.stringify({ XAI_API_KEY: process.env.XAI_API_KEY ?? null, FACTORY_API_KEY: process.env.FACTORY_API_KEY ?? null }));
+if (process.env.FAKE_ACP_ENVDUMP) fs.writeFileSync(process.env.FAKE_ACP_ENVDUMP, JSON.stringify({ XAI_API_KEY: process.env.XAI_API_KEY ?? null, FACTORY_API_KEY: process.env.FACTORY_API_KEY ?? null, OPENCODE_PERMISSION: process.env.OPENCODE_PERMISSION ?? null, OPENCODE_CONFIG_CONTENT: process.env.OPENCODE_CONFIG_CONTENT ?? null }));
 const text = (t) => ({ type: 'text', text: t });
 let nextId = 1; const waiting = new Map(); let cancel = null; const history = [];
 

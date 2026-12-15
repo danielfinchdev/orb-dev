@@ -1,11 +1,10 @@
 // Ajustes → Contribuye and Más aplicaciones, done in the engine (the window may not reach the internet): app.feedbackSend
-// and app.moreApps (src/engine/api/app.mjs). The screenshots and the files picked come from the app (readImage, screenshot).
+// and app.moreApps (src/engine/api/app.mjs). The screenshots and the files picked come from the app as base64; here they
+// are only checked (PNG or JPEG by their first bytes, at most 5 MB) before they go.
 // Feedback goes without any account through FormSubmit (formsubmit.co), which mails it with its screenshots to the author's
 // inbox: the same inbox and setup as Open Control Edge. The endpoint is the random alias FormSubmit gives after
 // activation, so no address is in the code. Nothing is sent without the user pressing «Enviar».
-import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
 import { translate } from '../../shared/i18n.mjs';
 import { AUTHOR } from '../../shared/product.mjs';
 
@@ -20,24 +19,6 @@ const APPS = [{ id: 'open-control-edge', name: 'Open Control Edge', repo: 'danie
 
 const isPng = (b) => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
 const isJpeg = (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
-const toImage = (name, bytes) => ({ name: String(name).slice(0, 80), type: isPng(bytes) ? 'image/png' : 'image/jpeg', data: bytes.toString('base64') });
-
-// A PNG or JPEG of at most 5 MB, by its first bytes (not its extension); null otherwise.
-export function readImage(file) {
-  try {
-    const st = fs.statSync(file);
-    if (!st.isFile() || !st.size || st.size > MAX_IMAGE_BYTES) return null;
-    const bytes = fs.readFileSync(file);
-    return isPng(bytes) || isJpeg(bytes) ? toImage(path.basename(file), bytes) : null;
-  } catch { return null; }
-}
-
-// The app's window as the app captured it (a PNG, at most 1920 px wide), ready to attach; null when too big or empty.
-export function screenshot(bytes) {
-  if (!bytes?.length || bytes.length > MAX_IMAGE_BYTES) return null;
-  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-  return toImage(`captura-${stamp}.png`, bytes);
-}
 
 // Sends the feedback. Returns true when FormSubmit accepted it; throws with a short reason otherwise.
 export async function sendFeedback({ type, message, contact, images } = {}, { version, language }) {

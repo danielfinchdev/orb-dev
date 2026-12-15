@@ -49,7 +49,7 @@ function ProjectRow({ p, selected, phone, onOpen }) { // selected: the name of t
       <button type="button" onClick={() => onOpen(p.name)} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-4 py-3 text-left" data-testid="project-row">
         <Folder className={cn('size-4 shrink-0', p.active ? 'text-primary-text' : 'text-muted-foreground')} />
         {/* The phone: the name only (the category is the group's title); the PC also shows the folder. */}
-        <div className="grid min-w-0 flex-1"><div className="truncate">{p.name}</div>{bridge.mobile ? null : <PathText path={p.path} className="text-muted-foreground text-micro" />}</div>
+        <div className="grid min-w-0 flex-1"><div className="truncate" title={p.name}>{p.name}</div>{bridge.mobile ? null : <PathText path={p.path} className="text-muted-foreground text-micro" />}</div>
         {p.open ? <Badge variant="info">{t(p.open === 1 ? 'projects.openOne' : 'projects.openOther', { n: p.open })}</Badge> : null}
         {p.active ? <Pin className="text-primary-text size-3.5" /> : null}
       </button>
@@ -88,7 +88,7 @@ function ProjectDetail({ p, onRenamed }) {
       <CardHeader className="flex-row items-start gap-3">
         <Folder className="text-primary-text mt-0.5 size-5 shrink-0" />
         {/* the phone shows where it is in Orb's words (category › folder), never the PC's path. */}
-        <div className="min-w-0 flex-1"><CardTitle className="flex items-center gap-2 text-title">{p.name}</CardTitle>{bridge.mobile ? <CardDescription className="mt-1 text-xs break-words">{t(`comp.projects.category.${p.category ?? 'other'}`)} › {baseName(p.path)}</CardDescription> : <CardDescription className="mt-1 font-mono text-xs break-all">{p.path}</CardDescription>}</div>
+        <div className="min-w-0 flex-1"><CardTitle className="flex min-w-0 items-center gap-2 text-title wrap-anywhere">{p.name}</CardTitle>{bridge.mobile ? <CardDescription className="mt-1 text-xs break-words">{t(`comp.projects.category.${p.category ?? 'other'}`)} › {baseName(p.path)}</CardDescription> : <CardDescription className="mt-1 font-mono text-xs break-all">{p.path}</CardDescription>}</div>
         {p.active ? <Badge><Pin />{t('projects.workProject')}</Badge> : null}
       </CardHeader>
       <CardContent className="flex flex-wrap gap-2">
@@ -106,7 +106,7 @@ function ProjectDetail({ p, onRenamed }) {
         <div className="text-muted-foreground flex items-center gap-1.5 text-xs"><GitBranch className="size-3.5" />{t('projects.git')}</div>
         {!info ? <Spinner /> : !info.git ? <p className="text-muted-foreground text-sm">{info.error ?? t('projects.noGit')}</p> : (<>
           <dl className="grid grid-cols-[140px_1fr] gap-x-4 gap-y-1.5 text-control">
-            <dt className="text-muted-foreground">{t('projects.branch')}</dt><dd className="font-mono text-xs">{info.branch}</dd>
+            <dt className="text-muted-foreground">{t('projects.branch')}</dt><dd className="min-w-0 font-mono text-xs break-all">{info.branch}</dd>
             <dt className="text-muted-foreground">{t('projects.changes')}</dt><dd>{info.changes ? t('projects.filesN', { n: info.changes }) : t('projects.none')}</dd>
             <dt className="text-muted-foreground">{t('projects.remote')}</dt><dd className="break-all">{info.remote ?? t('projects.unpublished')}</dd>
             {info.ahead != null ? <><dt className="text-muted-foreground">{t('projects.ahead')}</dt><dd>{t('projects.commitsN', { n: info.ahead })}</dd></> : null}
@@ -116,7 +116,7 @@ function ProjectDetail({ p, onRenamed }) {
             {info.remote ? <Button size="sm" variant="outline" onClick={() => pushFlow(p, info, t, load)}><Upload />{t('projects.pushBtn')}</Button>
               : <Button size="sm" variant="outline" onClick={publish}><GithubIcon />{t('projects.publish.title')}</Button>}
           </div>
-          {info.branches?.length > 1 ? <div className="flex flex-wrap gap-1.5">{info.branches.map((b) => <Badge key={b} variant="secondary" className="font-mono font-normal">{b}</Badge>)}</div> : null}
+          {info.branches?.length > 1 ? <div className="flex flex-wrap gap-1.5">{info.branches.map((b) => <Badge key={b} variant="secondary" className="max-w-full min-w-0 font-mono font-normal" title={b}><span className="truncate">{b}</span></Badge>)}</div> : null}
           {info.prs?.length ? <div className="grid gap-1.5"><div className="text-muted-foreground text-xs">{t('projects.prs')}</div>{info.prs.map((pr) => <a key={pr.number} className="flex cursor-pointer items-center gap-2 text-sm hover:underline" onClick={() => bridge.openExternal(pr.url)}><GitPullRequest className="text-success size-4" />#{pr.number} {pr.title}<span className="text-muted-foreground text-xs">{pr.headRefName}</span></a>)}</div> : null}
         </>)}
       </CardContent>

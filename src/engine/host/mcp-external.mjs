@@ -12,6 +12,7 @@ import http from 'node:http';
 import { rpcHandler } from '../../shared/mcp-protocol.mjs';
 import { checkToken, clientLabel } from '../../domain/security/mcp-ext-tokens.mjs';
 import { oneLine } from '../../shared/text.mjs';
+import { ownPorts } from './host.mjs';
 
 export const DEFAULT_PORT = 47653;
 export const MAX_BODY = 64 * 1024;
@@ -124,13 +125,13 @@ export function createMcpExternal({ board, master, createTask, agents = [], log 
         // never anything but loopback: the address is checked, not assumed
         if (!a || typeof a === 'string' || a.address !== '127.0.0.1') { srv.close(); reject(new Error('the MCP server did not bind to 127.0.0.1')); return; }
         srv.removeListener('error', reject); srv.on('error', (e) => log(`mcp-externo: ${e.message}`));
-        server = srv; port = a.port; resolve(status());
+        server = srv; port = a.port; ownPorts.add(port); resolve(status());
       });
     })).finally(() => { starting = null; });
   }
   async function stop() {
     if (starting) { try { await starting; } catch { /* it did not start */ } }
-    const srv = server; server = null; port = 0;
+    const srv = server; server = null; ownPorts.delete(port); port = 0;
     if (srv) await new Promise((r) => { srv.close(() => r()); srv.closeAllConnections?.(); });
     calls.clear(); creates.clear(); bad = [];
   }

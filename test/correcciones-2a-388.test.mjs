@@ -54,8 +54,9 @@ test('7: narrow window: the queue card stacks, the filters wrap, the header drop
 
 test('8: the permission menu texts are short', () => {
   for (const l of ['es', 'en']) {
-    const s = read(`src/shared/locales/${l}/auto.mjs`);
-    for (const k of ['session.autoTip', 'session.askTip']) {
+    // since 3.8.18 they are the lines of the «Modo» menu
+    const s = read(`src/shared/locales/${l}/modo.mjs`);
+    for (const k of ['mode.l1.auto', 'mode.l1.editar', 'mode.l1.preguntar', 'mode.l1.plan', 'mode.l1.total', 'mode.l2.auto.claude', 'mode.l2.auto.codex', 'mode.l2.editar.claude', 'mode.l2.plan.codex']) {
       const v = new RegExp(`'${k}': '([^']*)'`).exec(s)?.[1] ?? '';
       assert.ok(v.length > 0 && v.length <= 72, `${l} ${k} (${v.length})`);
     }
@@ -63,14 +64,14 @@ test('8: the permission menu texts are short', () => {
 });
 
 test('9: with God mode the four places keep their names and «Más» is a narrow column of its own', () => {
-  assert.match(inbox, /more\.length \? 'grid-cols-\[repeat\(4,minmax\(0,1fr\)\)_1\.75rem\] gap-0' : 'grid-cols-4 gap-0\.5'/);
+  assert.ok(inbox.includes("minmax(0, 1fr))${more.length ? ' 1.75rem' : ''}"));
   assert.match(inbox, /<span className="max-w-full truncate">\{t\(label\)\}<\/span>/);
   assert.doesNotMatch(inbox, /iconsOnly/);
 });
 
 test('10: the games picker matches the mock-up: body 6 px lower, 18.85 and 17.4 px lines; the badge needs a record', () => {
   const g = read('src/ui/games/games.jsx');
-  assert.match(g, /'flex flex-col gap-3\.5 pt-1\.5', game && 'pb-1\.5'/);
+  assert.match(g, /className="flex flex-col gap-3\.5 pt-1\.5"/);
   assert.match(g, /text-control leading-\[1\.45\] font-medium/);
   assert.match(g, /\{n > 0 \? <Badge /);
 });

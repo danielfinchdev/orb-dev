@@ -22,7 +22,7 @@ import { AgentAuth } from '../src/domain/security/agent-auth.mjs';
 import { redeem } from '../src/mcp/auth-client.mjs';
 import { cursorRules } from '../src/agents/cursor.mjs';
 import { createActions } from '../src/engine/browser/browser-protocol.mjs';
-import { permissionModeOf } from '../src/agents/claude.mjs';
+import { sdkModeOf } from '../src/agents/claude.mjs';
 import { pairingQr, newPairing, parseMdns, parseDevices, pairedGuid, apkPackage, verifyAdb, fingerprints, inputText, ensureAdb, checkArchive, createAndroid, androidAllowed, shellAllowed, adbStatus } from '../src/engine/host/android.mjs';
 
 const WIN = process.platform === 'win32';
@@ -84,8 +84,8 @@ test('guard: adb a mano solo con «Acceso total» y el móvil', () => {
   assert.equal(cursorRules('total', null, { android: true }).some((r) => /adb/.test(r)), false);
   const core = path.join(os.tmpdir(), 'Orb', 'core');
   assert.ok(cursorRules('total', core).some((r) => r.includes(path.join(core, 'datos'))), 'Cursor con total: core sigue cerrado');
-  // Claude: «total» no longer skips canUseTool (bypassPermissions); Codex keeps asking the guard.
-  assert.equal(permissionModeOf('total'), 'default');
+  // Claude: «total» is its own bypass mode; Orb's fixed limits still reach it through the PreToolUse hook.
+  assert.equal(sdkModeOf('total').mode, 'bypassPermissions');
 });
 
 test('navegador de los agentes (D8): no abre direcciones de «Elementos protegidos»', async () => {
@@ -123,7 +123,7 @@ test('acceso total y móvil: con la contraseña (5 min), se guardan al reiniciar
   try {
     await e.call('projects.create', { name: 'web' });
     const s = await e.call('sessions.create', { agent: 'claude' });
-    assert.equal(s.permission, 'leer');
+    assert.equal(s.permission, 'auto');
     await assert.rejects(e.call('sessions.grantTotal', { id: s.id }), /contraseña maestra/);
     const { unlock } = await e.call('master.create', { password: PASS });
     await assert.rejects(e.call('sessions.update', { id: s.id, permission: 'total' }), /./, 'no por la puerta de los permisos');
@@ -137,12 +137,12 @@ test('acceso total y móvil: con la contraseña (5 min), se guardan al reiniciar
     await assert.rejects(e.call('sessions.create', { agent: 'claude', project: 'web', permission: 'total' }), /contraseña maestra/);
     assert.equal((await e.call('sessions.grantTotal', { id: p.id, unlock: fresh2 })).permission, 'total');
     await assert.rejects(e.call('sessions.update', { id: p.id, permission: 'editar' }), /contraseña maestra/, 'salir de total, solo retirándolo');
-    assert.equal((await e.call('sessions.fork', { id: p.id })).permission, 'auto', 'la copia no lo hereda (vuelve al nivel de todos: Auto)');
+    assert.equal((await e.call('sessions.fork', { id: p.id })).permission, 'probar', 'la copia no lo hereda (vuelve a lo que tenía antes)');
     const fresh3 = (await e.call('master.unlock', { password: PASS })).unlock;
     assert.equal((await e.call('sessions.grantAndroid', { id: p.id, unlock: fresh3 })).android, true, 'el móvil, en cualquier chat');
     // A copy of the chat does not take what the password gave.
     const copy = await e.call('sessions.fork', { id: s.id });
-    assert.equal(copy.permission, 'leer');
+    assert.equal(copy.permission, 'auto');
     // A new start of Orb keeps them (the owner takes them back, or a lock does).
     await e.stop();
     e = await startEngine(t.home);
@@ -152,7 +152,7 @@ test('acceso total y móvil: con la contraseña (5 min), se guardan al reiniciar
     // Orb locks (minutes without use, «Bloquear ahora», Windows): every one goes.
     await e.call('master.lock', { reason: 'idle' });
     const after = await e.call('sessions.list');
-    assert.equal(after.find((x) => x.id === s.id).permission, 'leer');
+    assert.equal(after.find((x) => x.id === s.id).permission, 'auto');
     assert.equal(after.find((x) => x.id === p.id).android, false);
     assert.equal(after.find((x) => x.id === p.id).permission, 'probar', 'el chat del proyecto vuelve al permiso que tenía');
     const items = await e.call('sessions.items', { id: s.id });
@@ -427,7 +427,7 @@ test('revisión 3.8.2 (A2, B2, B3, M3): huellas de adb, paquete del apk, navegac
     assert.match(await run(tab, 'console', {}), /sin errores/);
     // M3: a new permission is a new agent process at the next turn (Codex's sandbox, Claude's tools).
     const { Sessions } = await import('../src/engine/sessions.mjs');
-    const key = (p) => Sessions.prototype.liveKey.call(null, { agent: 'codex', cwd: 'x', reasoning: 'medium', permission: p }, { id: 'a' });
+    const key = (p) => Sessions.prototype.liveKey.call({ asked: new Map() }, { id: 's', agent: 'codex', cwd: 'x', reasoning: 'medium', permission: p }, { id: 'a' });
     assert.notEqual(key('total'), key('editar'));
   } finally { t.cleanup(); }
 });

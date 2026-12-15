@@ -2,6 +2,8 @@ package dev.orb.app.notify
 
 import dev.orb.app.ui.theme.MemoryStore
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NotifyPrefsTest {
@@ -27,6 +29,14 @@ class NotifyPrefsTest {
         assertEquals(LockScreenNotice.Hidden, NotifyPrefs(store).settings.value.lockScreen)
         NotifyPrefs(store).setLockScreen(LockScreenNotice.Generic)
         assertEquals(LockScreenNotice.Generic, NotifyPrefs(store).settings.value.lockScreen)
+    }
+
+    @Test fun wakingTheScreenIsOnUntilTurnedOffAndSurvivesARestart() {
+        assertTrue(NotifyPrefs(store).settings.value.wakeScreen)
+        NotifyPrefs(store).setWakeScreen(false)
+        assertFalse(NotifyPrefs(store).settings.value.wakeScreen)
+        NotifyPrefs(store).setWakeScreen(true)
+        assertTrue(NotifyPrefs(store).settings.value.wakeScreen)
     }
 
     @Test fun anUnknownSavedValueFallsBackToTheOldFlag() {

@@ -7,6 +7,7 @@ import { contentHash, sign, verify, detectSensitivity, deletionAskedByUser, aske
 import { AUTONOMY, globalAutonomy, autonomyOf } from '../security/guard.mjs';
 import { BoardProjects } from './board-projects.mjs';
 import { BoardConversations } from './board-conversations.mjs';
+import { verdictOf, isVerification } from './verdict.mjs';
 import { now, same } from './board-common.mjs';
 import { AGENTS, assistantName, userName } from './board-common.mjs';
 export { AGENTS, assistantName, checkProjectPath, userName } from './board-common.mjs';
@@ -24,7 +25,7 @@ const parse = (task) => {
   const list = (v) => { try { const j = JSON.parse(v ?? '[]'); return Array.isArray(j) ? j : []; } catch { return []; } };
   task.depends_on = list(task.depends_on); task.sensitivity = list(task.sensitivity);
   // «Auto» or «Preguntar» (null: the global level now) and what the user asked for in so many words.
-  task.user_asked = list(task.user_asked);
+  task.user_asked = list(task.user_asked); task.publish_tagged = Boolean(task.publish_tagged);
   return task;
 };
 
@@ -148,7 +149,7 @@ export class Board {
     const task = this.task(id); if (!task) throw new Error(tr('msg.board.noTask', { id }));
     return {
       ...task,
-      events: this.all('SELECT actor, kind, detail, at FROM events WHERE task_id = ? ORDER BY id DESC LIMIT 300', task.id).reverse().map((e) => ({ ...e, detail: eventText(e.detail) })),
+      events: this.all('SELECT id, actor, kind, detail, at FROM events WHERE task_id = ? ORDER BY id DESC LIMIT 300', task.id).reverse().map((e) => ({ ...e, detail: eventText(e.detail) })),
       messages: this.all('SELECT id, from_agent, to_agent, body, at FROM messages WHERE task_id = ? ORDER BY id DESC LIMIT 100', task.id).reverse(),
       dependencies: task.depends_on.map((dep) => { const d = this.task(dep); return d && { id: d.id, title: d.title, status: d.status, result: d.result }; })
     };
@@ -165,7 +166,7 @@ export class Board {
   // readonly: the task only reads (research, review): it may run at the same time as others in the same folder.
   // conversation_id: the conversation that asked for it (its report goes back there); a subtask, a review or a join
   // task belongs to the one of the task it comes from.
-  createTask({ project, title, description, agent = 'any', account = null, model = null, reasoning, fast, launch = 'auto', priority = 2, depends_on = [], sensitivity = [], mode = 'carpeta', readonly = false, parent_id = null, review_of = null, schedule_id = null, level = null, fixedBrief = false, internal = false, conversation_id = null, autonomy, external = false, origin_session = null }, actor) {
+  createTask({ project, title, description, agent = 'any', account = null, model = null, reasoning, fast, launch = 'auto', priority = 2, depends_on = [], sensitivity = [], mode = 'carpeta', readonly = false, parent_id = null, review_of = null, schedule_id = null, level = null, fixedBrief = false, internal = false, conversation_id = null, autonomy, external = false, origin_session = null, publishAsked = false }, actor) {
     if (!MODES.includes(mode)) throw new Error(tr('sys.board.badMode'));
     const proj = this.project(project);
     if (!proj) throw new Error(tr('sys.board.unknownProject', { name: project }));
@@ -189,6 +190,12 @@ export class Board {
     // An account chosen on purpose: it must belong to the task's agent.
     if (account && !(ctx.config.accounts ?? []).some((a) => a.id === account && (agent === 'any' || a.agent === agent))) throw new Error(tr('sys.board.accountNotOf', { account, agent }));
     if (account && agent === 'any') agent = (ctx.config.accounts ?? []).find((a) => a.id === account).agent;
+    // A chat fixed to one account hands its tasks to that account: another account of the same agent is refused.
+    const fixed = conversation?.account_fixed && conversation.account ? (ctx.config.accounts ?? []).find((a) => a.id === conversation.account) : null;
+    if (fixed && agent === fixed.agent) {
+      if (account && account !== fixed.id) throw new Error(tr('msg.acct.taskOther', { account: fixed.label ?? fixed.id, agent: fixed.agent }));
+      account = fixed.id;
+    }
     this.checkAvailable(agent);
     if (!['auto', 'manual'].includes(launch)) throw new Error(tr('sys.board.badLaunch'));
     if (!Array.isArray(depends_on) || depends_on.length > 20) throw new Error(tr('sys.board.dependsMax'));
@@ -230,11 +237,19 @@ export class Board {
     if (auto) {
       const quiet = ['credential_access', 'destructive'];
       if (actor === 'orb' && !internal) { asked = askedByUser(this.currentRequest(convId)); if (asked.includes('publish')) quiet.push('publish'); }
-      if (actor === 'usuario') { asked = askedByUser(`${title}\n${description}`); if (asked.includes('publish')) quiet.push('publish'); }
+      if (actor === 'usuario') {
+        asked = askedByUser(`${title}\n${description}`);
+        // an approved schedule marked to publish: the owner's mark is the request
+        if (publishAsked && !asked.includes('publish')) asked = [...asked, 'publish'];
+        if (asked.includes('publish')) quiet.push('publish');
+      }
       for (const t of quiet) { const i = tags.indexOf(t); if (i >= 0) tags.splice(i, 1); }
       found = found.filter((t) => !quiet.includes(t));
       if (asked.includes('publish')) askedNote = eventKey('msg.board.askedByUser', { words: { k: 'msg.board.publishWords' } });
     }
+    // A publish tag the creator set itself (not one the keyword net found) is the only one whose approval may grant a push; the
+    // marker is its own column, covered by the approval signature, and old tasks without it grant nothing.
+    const publishTagged = sensitivity.includes('publish') ? 1 : 0;
     if (found.length) reasons.push(tr('msg.board.reasonKeywords', { words: tagWords(found) }));
     if (policy.approval && !auto) { tags.push('razonamiento_alto'); reasons.push(tr('msg.board.reasonHighReasoning', { who: model ?? agent })); }
     // A subtask an agent delegates from its own task (orb_delegate) goes straight to the queue when the user trusts
@@ -251,9 +266,9 @@ export class Board {
     if (actor !== 'orb' && actor !== 'usuario' && !trusted) { tags.push('creada_por_agente'); reasons.push(tr('msg.board.reasonByAgent', { actor, name: assistantName() })); }
     const status = tags.length ? 'awaiting_approval' : 'queued';
     const at = now();
-    const { lastInsertRowid } = this.run(`INSERT INTO tasks (project, title, description, agent, account, model, reasoning, fast, launch, priority, depends_on, sensitivity, status, created_by, project_path, created_at, updated_at, mode, readonly, parent_id, review_of, schedule_id, level, conversation_id, autonomy, user_asked)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, proj.name, title, String(description), agent, account || null, model, reasoning, Number(fast), launch, Math.min(Math.max(Number(priority) || 2, 1), 3),
-      JSON.stringify(depends_on.map(Number)), JSON.stringify([...new Set(tags)]), status, String(actor), proj.path, at, at, mode, Number(Boolean(readonly)), parent_id ? Number(parent_id) : null, review_of ? Number(review_of) : null, schedule_id ? Number(schedule_id) : null, ['simple', 'normal', 'complejo'].includes(level) ? level : null, convId ?? null, mine, asked.length ? JSON.stringify(asked) : null);
+    const { lastInsertRowid } = this.run(`INSERT INTO tasks (project, title, description, agent, account, model, reasoning, fast, launch, priority, depends_on, sensitivity, status, created_by, project_path, created_at, updated_at, mode, readonly, parent_id, review_of, schedule_id, level, conversation_id, autonomy, user_asked, publish_tagged)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, proj.name, title, String(description), agent, account || null, model, reasoning, Number(fast), launch, Math.min(Math.max(Number(priority) || 2, 1), 3),
+      JSON.stringify(depends_on.map(Number)), JSON.stringify([...new Set(tags)]), status, String(actor), proj.path, at, at, mode, Number(Boolean(readonly)), parent_id ? Number(parent_id) : null, review_of ? Number(review_of) : null, schedule_id ? Number(schedule_id) : null, ['simple', 'normal', 'complejo'].includes(level) ? level : null, convId ?? null, mine, asked.length ? JSON.stringify(asked) : null, publishTagged);
     const id = Number(lastInsertRowid);
     // A label only (the Ficha of a chat lists the tasks made from it): kept just for a chat of the task's own project, and
     // nothing reads it to decide about permissions or approval.
@@ -283,6 +298,10 @@ export class Board {
     const res = this.run(`UPDATE tasks SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?${expect ? ' AND status = ?' : ''}`,
       ...keys.map((k) => fields[k] ?? null), now(), Number(id), ...(expect ? [expect] : []));
     if (expect && !res.changes) throw new Error(tr('msg.board.notInState', { id, expect }));
+    // «Iniciar de todos modos» on a manual task is good for one start: leaving the queue (launch, cancel…) uses it up.
+    if (fields.status && fields.status !== 'queued' && this.setting(`start_now:${id}`)) this.setting(`start_now:${id}`, '');
+    // marked here, in the same step that makes it «done», so nothing that waits for it can start in between
+    if (fields.status || fields.result !== undefined) this.markVerdict(id);
     this.event(Number(id), actor, kind, fields.status ?? fields.result ?? '');
     this.changed('tasks');
     return this.task(id);
@@ -424,13 +443,25 @@ export class Board {
     return this.patch(task.id, { ...(status ? { status } : {}), approved_by: actor, project_path: approved.project_path, approval_hash: hash, approval_sig: sign(this.key, task.id, hash) }, actor, 'task.approved');
   }
 
+  // A manual task Orb itself launched (an «Iniciar de todos modos») that goes back to the queue by Orb's own doing (a limit,
+  // a followup it was already holding) starts again by itself: its single start was used up at the launch. One a chat
+  // claimed, or one the user or an agent put back, waits as any manual task does.
+  restartManual(id) {
+    const task = this.task(id);
+    if (task?.launch !== 'manual' || task.status !== 'queued') return;
+    const last = this.one("SELECT kind FROM events WHERE task_id = ? AND kind IN ('task.launched', 'task.claimed') ORDER BY id DESC LIMIT 1", Number(id))?.kind;
+    if (last === 'task.launched') this.setting(`start_now:${id}`, '1');
+  }
+
   // The user wrote to the agent of a stopped task: back to the queue, in the same copy and branch.
-  requeue(id, actor, kind = 'task.followup') {
+  // own: Orb continues the task by itself (not a request of the user), so a manual one that was started goes on.
+  requeue(id, actor, kind = 'task.followup', { own = false } = {}) {
     return this.transaction(() => {
       const task = this.task(id); if (!task) throw new Error(tr('msg.board.noTask', { id }));
       if (task.status === 'running') throw new Error(tr('msg.board.isRunning', { id }));
       if (task.status === 'awaiting_approval' && task.sensitivity.includes('razonamiento_alto')) return task;
       const out = this.patch(id, { status: 'queued', pid: null, assigned_to: task.agent === 'any' ? null : task.assigned_to }, actor, kind, task.status);
+      if (own) this.restartManual(id);
       return out.sensitivity.length ? this.signNow(out, actor) : out;
     });
   }
@@ -452,10 +483,24 @@ export class Board {
   // A dependency counts as done only once its process is gone too, so its automatic commit already happened.
   // and, for one that worked in its own copy alongside others, once its work is in the folder (integrate:<id>).
   depsDone(task) { return task.depends_on.every((dep) => this.depDone(this.task(dep))); }
-  depDone(d) { return d?.status === 'done' && d.pid == null && !this.setting(`integrate:${d.id}`); }
+  // A finished verification whose verdict is not «correct» (with failures, or none when it was asked for one) does not
+  // release what waits for it until the user accepts that task (tasks.accept: only the app). → 'failed' | 'none' | null
+  // Only a verification that finished with this rule in place holds (verdict_held, set by the engine on every finish
+  // with a verdict that is not «correct», cleared on a new result or when the user accepts it): older ones never do.
+  markVerdict(id) {
+    const d = this.task(id);
+    const bad = d?.status === 'done' && isVerification(d) && verdictOf(d.result) !== 'correcto';
+    if (bad !== (this.setting(`verdict_held:${id}`) === '1')) this.setting(`verdict_held:${id}`, bad ? '1' : '');
+  }
+  verdictHold(d) {
+    if (d?.status !== 'done' || !isVerification(d) || this.isAccepted(d.id) || this.setting(`verdict_held:${d.id}`) !== '1') return null;
+    const v = verdictOf(d.result);
+    return v === 'correcto' ? null : v === 'con fallos' ? 'failed' : 'none';
+  }
+  depDone(d) { return d?.status === 'done' && d.pid == null && !this.setting(`integrate:${d.id}`) && !this.verdictHold(d); }
   // why a queued task has not started, for the user (every list of tasks, PC and phone) and the coordinator.
   // → { kind: 'paused' } (the whole queue is paused) | { kind: 'manual' } (Ajustes: tasks do not start by themselves)
-  //   | { kind: 'deps', on: [{ id, status, held }] } (it waits for those)
+  //   | { kind: 'deps', on: [{ id, status, held, verdict? }] } (it waits for those; verdict: a verification that ended with failures or no verdict)
   //   | { kind: 'folder', by } (another task writes in its folder: `by` is that task's id)
   //   | { kind: 'notice', text, account?, until?, percent? } (what the scheduler said: usage limit, no agent…; for a
   //     usage limit also the account's label, when it comes back (ISO) and the usage percent, each null when unknown)
@@ -464,7 +509,7 @@ export class Board {
   waitReason(task, paused = this.setting('paused') === '1') {
     if (task?.status !== 'queued') return null;
     const deps = task.depends_on.map((id) => this.task(id)).filter((d) => d && !this.depDone(d));
-    const on = (list) => ({ kind: 'deps', on: list.map((d) => ({ id: d.id, status: d.status, held: Boolean(this.heldInfo(d)) })) });
+    const on = (list) => ({ kind: 'deps', on: list.map((d) => ({ id: d.id, status: d.status, held: Boolean(this.heldInfo(d)), ...(this.verdictHold(d) ? { verdict: this.verdictHold(d) } : {}) })) });
     const stuck = deps.filter((d) => ['failed', 'blocked', 'cancelled'].includes(d.status));
     if (stuck.length) return on(stuck);
     if (paused) return { kind: 'paused' };
@@ -475,7 +520,7 @@ export class Board {
     const notice = this.setting(`wait_notice:${task.id}`);
     if (!notice) return null;
     const info = this.noticeInfo.get(task.id);
-    return { kind: 'notice', text: notice, ...(info?.text === notice ? { account: info.account, until: info.until, percent: info.percent } : {}) };
+    return { kind: 'notice', text: notice, ...(info?.text === notice ? { account: info.account, until: info.until, percent: info.percent, ...(info.code ? { code: info.code } : {}) } : {}) };
   }
   // a task Orb stopped after it ran, for the user to review (a mass deletion, a changed remote, a read-only task
   // that wrote): blocked, with a «task.held» since its last launch. → { reasons, folder } or null. The reasons are the
@@ -515,6 +560,13 @@ export class Board {
     return this.all("SELECT * FROM tasks WHERE status = 'queued' AND launch = ? ORDER BY priority ASC, id ASC", launch).map(parse).filter((t) => this.approvalOk(t) && this.depsDone(t));
   }
 
+  // What the scheduler may start: the automatic tasks that are ready, plus the manual ones the user asked to start now
+  // (start_now, set by «Iniciar de todos modos»). Any other manual task waits for a conversation to claim it.
+  startable() {
+    const asked = this.readyTasks('manual').filter((t) => this.setting(`start_now:${t.id}`) === '1');
+    return asked.length ? [...this.readyTasks('auto'), ...asked].sort((a, b) => a.priority - b.priority || a.id - b.id) : this.readyTasks('auto');
+  }
+
   // session: the direct conversation that takes it (the only one that may work on it afterwards).
   claimNext(agent, project, session = null) {
     return this.transaction(() => {
@@ -528,7 +580,8 @@ export class Board {
   // manual tasks an agent took (running, claimed by no direct conversation) go back to the queue: only
   // the conversation that claimed a manual task may work on it, and these have none. Called when the engine starts.
   releaseUnclaimed() {
-    return this.all("SELECT id FROM tasks WHERE status = 'running' AND launch = 'manual' AND claimed_session IS NULL")
+    // One Orb launched itself («Iniciar de todos modos») is not an agent's: the scheduler continues it like an automatic task.
+    return this.all("SELECT id FROM tasks WHERE status = 'running' AND launch = 'manual' AND claimed_session IS NULL AND COALESCE((SELECT kind FROM events WHERE task_id = tasks.id AND kind IN ('task.launched', 'task.claimed') ORDER BY id DESC LIMIT 1), '') <> 'task.launched'")
       .map((t) => this.patch(t.id, { status: 'queued', assigned_to: null, pid: null }, 'orb', 'task.updated', 'running').id);
   }
 
@@ -539,7 +592,7 @@ export class Board {
     for (const id of taskIds) {
       const task = this.task(id);
       if (!task || task.status !== 'done' || this.isAccepted(id)) continue;
-      this.setting(`accepted:${task.id}`, '1');
+      this.setting(`accepted:${task.id}`, '1'); this.setting(`verdict_held:${task.id}`, '');
       this.event(task.id, actor, 'task.accepted', eventKey('sys.events.accepted'));
       done.push(task);
     }
@@ -554,7 +607,7 @@ export class Board {
   // a task's wait or hold in words for the agents' board (orb_board).
   explainForAgents(t) {
     const w = this.waitReason(t); const h = this.heldInfo(t);
-    const dep = (d) => `#${d.id} (${d.held ? `retenida: ${userName()} la tiene que aceptar o deshacer` : d.status})`;
+    const dep = (d) => `#${d.id} (${d.held ? `retenida: ${userName()} la tiene que aceptar o deshacer` : d.verdict ? `verificación ${d.verdict === 'failed' ? 'con fallos' : 'sin veredicto'}: solo ${userName()} puede soltar lo que espera (aceptarla, repetirla o cancelar)` : d.status})`;
     return { ...(w ? { waiting: w.kind === 'paused' ? `cola en pausa: no empieza hasta que ${userName()} pulse «Reanudar»` : w.kind === 'manual' ? `${userName()} inicia las tareas a mano (Ajustes): no empieza sola` : w.kind === 'deps' ? `espera a ${w.on.map(dep).join(', ')}` : w.kind === 'folder' ? tr('msg.board.waitFolder', { by: w.by }) : w.text } : {}),
       ...(h ? { held: `retenida para que ${userName()} la revise: ${h.reasons} en ${h.folder}` } : {}) };
   }

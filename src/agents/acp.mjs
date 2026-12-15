@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { IS_WIN, firstFile, inPath, npmPrefixes, userHome, readOutput, discoverDir, nodeRuntime } from '../platform/proc.mjs';
 import { clip } from './common.mjs';
-import { Turn, Approvals, JsonRpcPeer, spawnAgent, killTree, hidingEnvValues, maskingValues } from './live.mjs';
+import { Turn, Approvals, JsonRpcPeer, spawnAgent, killTree, hidingEnvValues, maskingValues, onProcessEnd } from './live.mjs';
 import { decide } from '../domain/security/guard.mjs';
+import { asOldGuard } from '../domain/security/native-modes.mjs';
 import { tr } from '../platform/context.mjs';
 import { AGENT_KEY_NAMES } from '../domain/security/agent-keys.mjs';
 
@@ -28,7 +29,18 @@ export function npmBin(pkg, bin) {
   return null;
 }
 
-// The ACP agents Orb knows. install: what the installer runs (official packages); acpArgs: ACP mode of the program;
+// OpenCode acts without asking anyone unless its `permission` setting says «ask»: then each tool call comes to Orb as a
+// permission request, which the guard answers (session/request_permission below). OPENCODE_PERMISSION is merged over
+// every settings file, the project's own included, so a project cannot switch it off; «*» first, as its last matching rule
+// wins. The second variable keeps the turn going after a denial instead of ending it. Read from OpenCode 1.19.6 itself.
+const OPENCODE_ASKS = { '*': 'ask', read: 'ask', edit: 'ask', glob: 'ask', grep: 'ask', list: 'ask', bash: 'ask', task: 'ask', external_directory: 'ask', webfetch: 'ask', websearch: 'ask', lsp: 'ask', skill: 'ask', doom_loop: 'ask', todowrite: 'allow', question: 'deny', plan_enter: 'deny', plan_exit: 'deny' };
+export function opencodeEnv(base = {}) {
+  let content = {};
+  try { const given = JSON.parse(base.OPENCODE_CONFIG_CONTENT ?? ''); if (given && typeof given === 'object' && !Array.isArray(given)) content = given; } catch { /* none, or not JSON */ }
+  return { OPENCODE_PERMISSION: JSON.stringify(OPENCODE_ASKS), OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...content, experimental: { ...(content.experimental ?? {}), continue_loop_on_deny: true } }) };
+}
+
+// The ACP agents Orb knows. env(base): variables the program must start with, whatever the account's own say. install: what the installer runs (official packages); acpArgs: ACP mode of the program;
 // login: files that show a saved login; loginArgs: the program's own login (opens in a console window).
 export const ACP_SPECS = {
   gemini: {
@@ -38,7 +50,7 @@ export const ACP_SPECS = {
   },
   opencode: {
     label: 'OpenCode', pkg: 'opencode-ai', bin: 'opencode', acpArgs: ['acp'], listArgs: ['models'],
-    login: ['.local/share/opencode/auth.json'], loginArgs: ['auth', 'login'], install: 'npm install -g opencode-ai',
+    login: ['.local/share/opencode/auth.json'], loginArgs: ['auth', 'login'], install: 'npm install -g opencode-ai', env: opencodeEnv,
     strengths: 'agente abierto con muchos proveedores y modelos', models: [], defaultModel: ''
   },
   qwen: {
@@ -99,6 +111,9 @@ const textOfContent = (content) => (Array.isArray(content) ? content : [content]
   return '';
 }).filter(Boolean).join('\n');
 
+// «Planificar» runs as read-only here until its native mode is wired.
+export const readOnlyMode = (permission, modes = []) => (asOldGuard(permission) === 'leer' ? modes.find((m) => /plan|read|ask/i.test(`${m.id} ${m.name}`)) : undefined);
+
 // the models an ACP agent offers in its answer to session/new (or session/load): the "model" config option
 // (options, maybe in groups, and its current value) or the older models field (availableModels, currentModelId).
 export function acpModels(res) {
@@ -129,7 +144,7 @@ export function acpAgent(id, spec) {
     const log = hidingEnvValues(o.log ?? (() => {}), o.mcpServers, o.secretValues);
     const mask = maskingValues(o.secretValues); // the agent's own API key (vault): never in an event, the chat or a log
     const approvals = new Approvals(onEvent);
-    let permission = o.permission ?? 'editar';
+    let permission = asOldGuard(o.permission ?? 'editar');
     let child = null; let peer = null; let sessionId = o.resumeId ?? null; let turn = null; let started = null; let closed = false;
     let agentCaps = {}; let loading = false; let text = ''; let thought = '';
     const live = { sessionId, caps, pid: null, get busy() { return Boolean(turn && !turn.done); } };
@@ -153,7 +168,8 @@ export function acpAgent(id, spec) {
         default: break;
       }
     };
-    const onRequest = async (method, p) => {
+    const onRequest = (method, p) => request(method, p).catch((error) => { if (method === 'session/request_permission') return { outcome: { outcome: 'cancelled' } }; throw error; });
+    const request = async (method, p) => {
       if (method === 'session/request_permission') {
         const tc = p.toolCall ?? {};
         const command = tc.rawInput?.command ? [].concat(tc.rawInput.command).join(' ') : '';
@@ -161,7 +177,7 @@ export function acpAgent(id, spec) {
         const verdict = decide({ permission, tool: tc.name ?? tc.title, kind: tc.kind, command, paths, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir, userAsked: o.userAsked?.() ?? [] });
         if (verdict.auto) onEvent({ type: 'auto', title: mask(command || tc.title || paths.join(', ')), reason: verdict.reason });
         let d = verdict.decision;
-        if (d === 'ask') d = await approvals.ask({ id: tc.toolCallId ?? `p-${Date.now()}`, tool: tc.title ?? tc.kind ?? tr('sys.agents.tool.action'), title: mask(command || tc.title || paths.join(', ')), reason: verdict.reason, input: mask(clip(tc.rawInput ?? tc.title, 400)) });
+        if (d === 'ask') d = await approvals.ask({ id: tc.toolCallId ?? `p-${Date.now()}`, tool: tc.title ?? tc.kind ?? tr('sys.agents.tool.action'), title: mask(command || tc.title || paths.join(', ')), raw: command, reason: verdict.reason, input: mask(clip(tc.rawInput ?? tc.title, 400)) });
         // In order of preference (not in the order the agent lists its options): "always" must pick allow_always even
         // when allow_once comes first, and a single "deny" must never pick reject_always.
         const pick = (kinds) => kinds.map((k) => (p.options ?? []).find((opt) => opt.kind === k)).find(Boolean);
@@ -175,11 +191,11 @@ export function acpAgent(id, spec) {
     // Starts the program in ACP mode and says hello. Versions change their flag (--acp / --experimental-acp): when the
     // first one makes the program quit before answering, the alternative is tried once.
     const connect = async (args) => {
-      const proc = spawnAgent(o.exe.cmd, [...o.exe.pre, ...args], { cwd: o.cwd, env: o.env, log });
+      const proc = spawnAgent(o.exe.cmd, [...o.exe.pre, ...args], { cwd: o.cwd, env: { ...(o.env ?? {}), ...(spec.env?.(o.env ?? {}) ?? {}) }, log });
       const p = new JsonRpcPeer(proc, { onNotification, onRequest, log });
       child = proc; peer = p; // known at once: close() during the start stops this process too
       const quit = new Promise((resolve) => {
-        proc.once('exit', (code) => resolve(new Error(tr('sys.agents.exitedAtStart', { name: spec.label, code, detail: mask(proc.stderrText()).trim().split('\n').slice(-2).join(' ') }).trim())));
+        onProcessEnd(proc, (code) => resolve(new Error(tr('sys.agents.exitedAtStart', { name: spec.label, code, detail: mask(proc.stderrText()).trim().split('\n').slice(-2).join(' ') }).trim())));
         proc.once('error', resolve);
       });
       const hello = p.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'orb-dev', title: 'Orb', version: '2.5.0' } }, { timeoutMs: 60000 });
@@ -196,7 +212,8 @@ export function acpAgent(id, spec) {
       gone();
       child = c.proc; peer = c.p; const init = c.init;
       live.pid = child.pid;
-      child.on('exit', (code) => {
+      child.on('exit', () => { closed = true; }); // nothing more can be sent, though its last lines may still arrive
+      onProcessEnd(child, (code) => {
         closed = true; approvals.clear(); peer.close();
         onEvent({ type: 'exit', code, stderr: mask(child.stderrText()) });
         if (turn && !turn.done) { flush(); turn.finish({ isError: true, final: turn.text || tr('sys.agents.exitedCode', { name: spec.label, code, detail: mask(child.stderrText()).trim().split('\n').slice(-2).join(' ') }).trim() }); }
@@ -218,7 +235,7 @@ export function acpAgent(id, spec) {
       gone();
       // Read-only: the agent's own read-only mode when it has one (the guard denies changes anyway).
       const modes = res?.modes?.availableModes ?? [];
-      const ro = permission === 'leer' && modes.find((m) => /plan|read|ask/i.test(`${m.id} ${m.name}`));
+      const ro = readOnlyMode(permission, modes);
       if (ro) peer.request('session/set_mode', { sessionId, modeId: ro.id }).catch(() => {});
       // the models this agent offers, for the brain selector.
       const modelOpt = (res?.configOptions ?? []).find((c) => c.category === 'model' || c.id === 'model');
@@ -256,7 +273,7 @@ export function acpAgent(id, spec) {
     live.interrupt = async () => { approvals.clear(); if (peer && sessionId) peer.notify('session/cancel', { sessionId }); };
     live.respond = (requestId, decision) => approvals.respond(requestId, decision);
     live.setModel = (m) => { o.model = m; };
-    live.setPermission = (p) => { permission = p; };
+    live.setPermission = (p) => { permission = asOldGuard(p); };
     live.close = () => { closed = true; approvals.clear(); peer?.close(); killTree(child); };
     live.isClosed = () => closed;
     return live;
@@ -269,7 +286,7 @@ export function acpAgent(id, spec) {
     const attempt = async (args) => {
       const proc = spawnAgent(exe.cmd, [...exe.pre, ...args], { cwd: discoverDir(), env });
       const p = new JsonRpcPeer(proc, { onRequest: async () => ({ outcome: { outcome: 'cancelled' } }) });
-      proc.on('exit', () => p.close()); proc.on('error', () => p.close());
+      onProcessEnd(proc, () => p.close()); proc.on('error', () => p.close());
       try {
         await p.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'orb-dev', title: 'Orb', version: '2.6.0' } }, { timeoutMs: 45000 });
         return acpModels(await p.request('session/new', { cwd: discoverDir(), mcpServers: [] }, { timeoutMs: 45000 }));

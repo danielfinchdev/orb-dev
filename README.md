@@ -2,8 +2,15 @@
 
 # Orb·e: Your pocket director
 
+<p align="center">
+  <a href="https://github.com/danielfinchdev/orb-dev/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/danielfinchdev/orb-dev?label=release" /></a>
+  <a href="https://github.com/danielfinchdev/orb-dev/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/danielfinchdev/orb-dev/total" /></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/danielfinchdev/orb-dev" /></a>
+  <img alt="Platform: Windows | Android" src="https://img.shields.io/badge/platform-Windows%20%7C%20Android-blue" />
+</p>
+
 **Orb** is a desktop app for Windows (Linux is planned) to build software with the AI coding agents you already pay for. You
-tell it what you need and its assistant, **Orb·e**, plans the work, splits it between Claude Code, Codex, Cursor,
+tell it what you need and its assistant, **Orbe** (drawn as the ORB·E wordmark), plans the work, splits it between Claude Code, Codex, Cursor,
 Gemini CLI, OpenCode, Qwen Code and GitHub Copilot, picks the right model for each task and reviews the result before
 asking for your OK. An Android app links to it so you can follow and approve the work from your phone.
 
@@ -13,14 +20,20 @@ One PC has one owner: you.
 This repository is **Orb.dev**, the app's source code. How it works, in detail: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 What's new in each version: [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
+**Contents:** [Three ways to work](#three-ways-to-work) · [Supported agents](#supported-agents) ·
+[Download and install](#download-and-install) · [Getting started](#getting-started) · [The workspace](#the-workspace) ·
+[Master password and secrets](#master-password-and-secrets) · [Your phone](#your-phone-magic-link) ·
+[Backups](#backups) · [Highlights](#highlights) · [Run it from source](#run-it-from-source-for-development) ·
+[License](#license)
+
 ## Three ways to work
 
-- **Orchestrator** (turn it on with the switch in the chat): Orb·e coordinates the other agents for you. It plans,
+- **Orchestrator** (turn it on with the switch in the chat): Orbe coordinates the other agents for you. It plans,
   writes a short, clear brief for each task, delegates, supervises and brings back checked results. Good if you do not
   want to think about which agent does what.
-- **Manual** (orchestrator off): you choose the agent, the model and the reasoning for each conversation and coordinate
+- **Direct chats** (orchestrator off): you choose the agent, the model and the reasoning for each conversation and coordinate
   them yourself, in as many conversations as you like.
-- **God mode** (Settings › Advanced): a view close to VS Code around the chat, with files, git changes, history,
+- **Expert mode** (Settings › Advanced): a view close to VS Code around the chat, with files, git changes, history,
   activity and a terminal in the project's folder (Ctrl+J), for those who also want to code by hand.
 
 ## Supported agents
@@ -28,7 +41,8 @@ What's new in each version: [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Qwen Code and GitHub Copilot, each with its own official program and
 your own subscription. You can add several accounts per agent: work is spread across the ones with usage left. On
 Windows, Orb installs any missing agent (and Git, Node.js, GitHub CLI, Tailscale) with the official installers, for
-your user only.
+your user only, and keeps Claude Code, Codex, Cursor and the agents installed with npm up to date by itself (it waits
+until the agent is not in use; a switch in Agents turns it off).
 
 **Cursor:** its free plan does not allow using the agent from other apps. If a task fails for that reason, Orb says so,
 pauses Cursor for a day and, if the task was for "any agent", assigns it to another one.
@@ -42,8 +56,8 @@ From [**Releases → latest**](https://github.com/danielfinchdev/orb-dev/release
   your data.
 - **`Orb-<version>-android.apk`**: the Android app. How to install and link it: [`docs/ANDROID.md`](docs/ANDROID.md).
 
-Windows 10 and 11, with Microsoft Edge WebView2 (already part of Windows 11 and of up-to-date Windows 10). Since the app
-is not signed yet, SmartScreen warns you the first time: "More info" → "Run anyway".
+Windows 10 and 11 (x64), with Microsoft Edge WebView2 (already part of Windows 11 and of up-to-date Windows 10). Since the app
+is not signed yet, SmartScreen warns you the first time: "More info" → "Run anyway". The Android app needs Android 7.0 or later.
 
 **Linux:** planned for a later version. Orb 3.7's Linux builds remain on its release page ([`docs/LINUX.md`](docs/LINUX.md)).
 
@@ -115,11 +129,17 @@ you can switch back later. After switching:
 - **Tasks under control.** Sensitive actions (publishing, deleting, credentials, payments, high reasoning) wait for your
   approval. Every task can be undone, run in an isolated copy with its own branch and end with an "OK" / "Request
   changes" report. Orb never pushes or publishes without you.
+- **Permission modes.** One "Mode" menu under the message box: **Automatic**, **Accept edits**, **Manual** and **Plan**,
+  plus "Skip permissions" kept apart (master password, this PC only). Claude Code and Codex run in their own native
+  modes, and Orb keeps two fixed limits in every mode: its own `core` folder and publishing.
 - **The right model for each task.** A fast model for simple things and the most capable one only when needed,
   according to the spending level you set.
 - **Independent review.** Task Review asks another model, from another provider when possible, to audit the work;
   Security Review looks for vulnerabilities and exposed secrets across the whole project.
 - **Per project:** a whiteboard to draw and attach references, memories, logbooks and scheduled tasks.
+- **Native Android app**, linked to your PC over Wi-Fi or Tailscale, to chat, approve and follow tasks.
+- **Optional greeting voice:** the home greeting can be read aloud with a local voice kit you install yourself (off by
+  default; see the licence credits below).
 - **GitHub integration** through `gh`: publish projects, push branches and create pull requests.
 - **In Spanish and English**, with themes, light and dark mode, and skills and MCP servers to extend the agents (Settings › Skills and MCP).
 
@@ -152,7 +172,7 @@ npm run icon            # renders every app icon (Windows, favicon, Android) fro
 | Folder | Contents |
 |---|---|
 | `src-tauri/` | The app (Tauri 2, Rust). Desktop: window, secure bridge, engine startup, sealed keys, the agents' browser with its mini window, notices, updates and the installer. Android: `gen/android` (the Kotlin plugin: keystore, share, QR, dictation, notifications) |
-| `src/engine/` | Engine (separate process): API, live sessions, scheduler, orchestrator, logbooks, GitHub, phone access, installer, God mode |
+| `src/engine/` | Engine (separate process): API, live sessions, scheduler, orchestrator, logbooks, GitHub, phone access, installer, Expert mode |
 | `src/core/` | Board, permissions, guard, master password and secrets, workspace and core, backups, usage, undo |
 | `src/agents/` | One adapter per agent: detect it, launch it and parse its events |
 | `src/mcp/` | MCP server used by the agents and the assistant |
@@ -162,3 +182,10 @@ npm run icon            # renders every app icon (Windows, favicon, Android) fro
 ## License
 
 [MIT](LICENSE)
+
+### Optional greeting voice
+
+Orb does not ship or download a voice. If you install the greeting voice kit yourself, its parts keep their own licenses:
+
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx): Apache-2.0. Its text-to-speech program includes [eSpeak NG](https://github.com/espeak-ng/espeak-ng), GPL-3.0-or-later, as does the kit's `espeak-ng-data` folder.
+- The Piper voice `es_ES-sharvard-medium` is trained on the [Sharvard corpus](https://doi.org/10.7488/ds/75) by Vincent Aubanel, Maria Luisa Garcia Lecumberri and Martin Cooke ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), starting from a base voice trained on [Hi-Fi TTS](https://www.openslr.org/109/) by Evelina Bakhturina, Vitaly Lavrukhin, Boris Ginsburg and Yang Zhang ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).

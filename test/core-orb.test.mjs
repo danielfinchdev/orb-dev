@@ -197,7 +197,7 @@ test('parar por su número el servidor que arrancó la propia tarea no pregunta;
 let t; let engine; let call;
 before(async () => {
   t = tempHome();
-  engine = await startEngine(t.home, { env: { ORB_APPROVAL_WAIT_MS: '1500', ORB_WATCH_MS: '300', ORB_RELEASE_MS: '1200' } });
+  engine = await startEngine(t.home, { env: { ORB_APPROVAL_WAIT_MS: '1500', ORB_WATCH_MS: '300', ORB_RELEASE_MS: '1200', ORB_APPROVAL_REMIND_MS: '4000' } });
   ({ call } = engine);
   await call('projects.create', { name: 'web' });
   await call('projects.setActive', { name: 'web' });
@@ -211,6 +211,9 @@ test('los ajustes nuevos del CORE se guardan desde la app y se validan', async (
   assert.equal(c.oneAtATime, true); assert.equal(c.approvalWaitMinutes, 3);
   await assert.rejects(call('config.save', { patch: { approvalWaitMinutes: 999 }, unlock: await railsToken(call) }), /approvalWaitMinutes/);
   await call('config.save', { patch: { oneAtATime: false, approvalWaitMinutes: 10 }, unlock: await railsToken(call) });
+  await assert.rejects(call('config.save', { patch: { approvalWaitAction: 'allow' } }), /approvalWaitAction/);
+  assert.equal((await call('config.save', { patch: { approvalWaitAction: 'deny' } })).approvalWaitAction, 'deny');
+  await call('config.save', { patch: { approvalWaitAction: 'wait' } });
 });
 
 test('solo agentes disponibles: una tarea para uno que no hay se rechaza, y la que se queda sin agente pasa a otro', async () => {
@@ -248,13 +251,35 @@ test('a la vez: la segunda tarea que escribe trabaja en su copia, Orb la une a l
   assert.ok(cDone.events.find((e) => e.kind === 'task.launched').at >= integratedAt, 'C empezó después de unir B');
 });
 
-test('un permiso que nadie responde se deniega solo, el agente sigue y el aviso del chat lo dice', async () => {
-  const task = await call('tasks.create', { project: 'web', title: 'Permiso sin respuesta', description: 'PIDE_PERMISO', agent: 'codex' });
+test('con «Denegar», un permiso que nadie responde se deniega solo, el agente sigue y el aviso del chat lo dice', async () => {
+  await call('config.save', { patch: { approvalWaitAction: 'deny' } });
+  try {
+    // ESCRIBE_NUEVO: the fake writes a file nobody wrote before, so the task counts as finished work (a writing task that changes nothing is held)
+    const task = await call('tasks.create', { project: 'web', title: 'Permiso sin respuesta', description: 'PIDE_PERMISO ESCRIBE_NUEVO', agent: 'codex' });
+    const done = await engine.taskDone(task.id, 20000);
+    assert.equal(done.status, 'done');
+    assert.match(done.result, /permiso denegado/);
+    const line = (await call('chat.list')).find((m) => m.meta?.kind === 'task-approval' && m.meta.task === task.id);
+    assert.equal(line?.meta?.status, 'timeout', 'la línea del chat ya no ofrece botones');
+  } finally { await call('config.save', { patch: { approvalWaitAction: 'wait' } }); }
+});
+
+test('por defecto un permiso que nadie responde no se deniega: la tarea espera, un solo aviso, y se puede contestar después', async () => {
+  assert.equal((await call('app.state')).approvalWaitAction, 'wait', 'por defecto espera');
+  const task = await call('tasks.create', { project: 'web', title: 'Espera al dueño', description: 'PIDE_PERMISO ESCRIBE_NUEVO', agent: 'codex' });
+  const reminders = async () => (await call('chat.list')).filter((m) => m.meta?.kind === 'task-permission-wait' && m.meta.task === task.id);
+  await until(async () => (await reminders()).length === 1, 'el aviso al pasar el tiempo', 20000);
+  await wait(2000); // another 2 s (several ticks): no second one before the 4 s between reminders
+  assert.equal((await reminders()).length, 1, 'un aviso, no uno por vuelta');
+  const x = await get(task.id);
+  assert.equal(x.status, 'running', 'la tarea sigue esperando, ni denegada ni cerrada');
+  const line = (await call('chat.list')).find((m) => m.meta?.kind === 'task-approval' && m.meta.task === task.id);
+  assert.equal(line?.meta?.status ?? 'pending', 'pending', 'el permiso sigue pendiente');
+  assert.equal(line.meta.once, undefined, 'lo que pregunta la guardia admite «siempre»; solo un límite fijo lleva once');
+  await call('sessions.approve', { id: line.meta.session, request: line.meta.request, decision: 'allow' });
   const done = await engine.taskDone(task.id, 20000);
   assert.equal(done.status, 'done');
-  assert.match(done.result, /permiso denegado/);
-  const line = (await call('chat.list')).find((m) => m.meta?.kind === 'task-approval' && m.meta.task === task.id);
-  assert.equal(line?.meta?.status, 'timeout', 'la línea del chat ya no ofrece botones');
+  assert.doesNotMatch(done.result ?? '', /permiso denegado/);
 });
 
 test('un agente que cierra su tarea y deja su programa abierto se libera solo', async () => {

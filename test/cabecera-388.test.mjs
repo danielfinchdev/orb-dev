@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (f) => fs.readFileSync(root + f, 'utf8');
 const css = read('src/ui/app.css');
-const rule = (selector) => { const m = css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`)); assert.ok(m, `app.css has the rule ${selector}`); return m[1]; };
+const rule = (selector) => { const m = css.match(new RegExp(`(?:^|\\n)[ ]*${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`)); assert.ok(m, `app.css has the rule ${selector}`); return m[1]; };
 
 test('every view shares one 56 px header: clock, title with its line, actions', () => {
   const page = read('src/ui/components/page.jsx');
@@ -49,7 +49,7 @@ test('the window buttons are 32 px, close turns red and the header keeps 120 px 
   assert.match(rule('.win-control'), /width: var\(--ctl\); height: var\(--ctl\); border-radius: var\(--r-ctl\)/);
   assert.match(rule('.win-control.win-close:hover'), /background-color: var\(--destructive\)/);
   assert.match(rule('.win-controls'), /height: 56px/);
-  assert.match(css, /html\.has-win-controls \.bar \{ padding-right: 120px; \}/);
+  assert.match(css, /html\.has-win-controls \.bar \{ --bar-pr: 120px; \}/);
   assert.match(css, /html\.has-win-controls \{ --wco-inset: 7\.5rem; \}/);
   assert.match(css, /\.app-titlebar \{ -webkit-app-region: drag/);
   assert.match(read('src/ui/components/window-controls.jsx'), /data-testid=\{`window-\$\{action\}`\}/);
@@ -60,14 +60,16 @@ test('the open chats strip is 56 px, carries the window buttons and keeps how ta
   assert.match(tabs, /className="tabs-strip theme-band app-titlebar" data-testid="chat-tabs"/);
   assert.match(tabs, /<WindowControlsSlot \/>/);
   assert.match(tabs, /<AgentIcon agent=\{item\.agent\} \/>/);
-  assert.match(tabs, /<LoaderCircle[^>]*animate-spin motion-reduce:animate-none/);
+  // since 3.8.18 the working mark is one of Orb's own four; it stands still by itself when the system asks for less motion
+  assert.match(tabs, /<WorkMark className="otab-spin shrink-0" seed=\{.+?\} size=\{14\} label=\{t\('tabs\.state\.working'\)\} \/>/);
+  assert.match(read('src/ui/components/work-mark.css'), /prefers-reduced-motion/);
   assert.match(tabs, /<IconButton small tabIndex=\{-1\} label=\{t\('tabs\.close'/);
   assert.match(tabs, /T\.toggleSplit/);
   assert.match(rule('.tabs-strip'), /height: 56px/);
   assert.match(rule('.tabs-strip'), /padding: 0 120px 0 10px/);
   assert.match(rule('.otab'), /height: var\(--ctl\)/);
   assert.match(rule('.otab[data-on="true"]'), /background: var\(--accent\)/);
-  assert.match(css, /html\.has-win-controls:has\(\.tabs-strip\) \.bar \{ padding-right: 10px; \}/);
+  assert.match(css, /html\.has-win-controls:has\(\.tabs-strip\) \.bar \{ --bar-pr: 10px; \}/);
 });
 
 test('«Normal» is the real 100 % and Ajustes offers four sizes', () => {
@@ -118,7 +120,7 @@ test('step 6C1: an agent chat is two full-height columns, so the panel strip car
   assert.match(panel, /chat-panel-tabs app-titlebar relative flex h-14/);
   assert.ok(panel.indexOf('data-testid="turn-changes-close"') < panel.indexOf('<WindowControlsSlot />'));
   // the header gives its 120 px up while the panel (not the header) holds the buttons; the strip makes room for them
-  assert.match(css, /html\.has-win-controls:has\(\.chat-panel\) \.bar \{ padding-right: 10px; \}/);
+  assert.match(css, /html\.has-win-controls:has\(\.chat-panel\) \.bar \{ --bar-pr: 10px; \}/);
   assert.match(css, /html\.has-win-controls \.chat-panel-tabs \{ padding-right: 118px; \}/);
   assert.match(css, /html\.has-win-controls:has\(\.tabs-strip\) \.chat-panel-tabs \{ padding-right: 10px; \}/);
   // two bars at the top: the panel's, being further right, wins the slot
@@ -130,8 +132,8 @@ test('step 6C1: the ⋯ menu is 250 px wide with the mock-up texts', async () =>
   assert.match(session, /<DropdownMenuContent align="end" className="w-\[250px\]">/);
   const { createT } = await import('../src/shared/i18n.mjs');
   const es = createT('es');
-  assert.equal(es('session.menu.switchAgent'), 'Cambiar de agente');
+  assert.equal(es('session.menu.continueAgent'), 'Continuar con otro agente…');
   assert.equal(es('session.menu.terminalShow'), 'Mostrar el terminal');
   assert.equal(es('session.menu.delete'), 'Eliminar el chat…');
-  for (const k of ['terminalShow', 'terminalHide', 'switchAgent', 'delete']) assert.notEqual(createT('en')(`session.menu.${k}`), `session.menu.${k}`);
+  for (const k of ['terminalShow', 'terminalHide', 'continueAgent', 'delete']) assert.notEqual(createT('en')(`session.menu.${k}`), `session.menu.${k}`);
 });

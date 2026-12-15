@@ -2,15 +2,17 @@
 // to the sidebar's search (the same search, lib/search.js) and never takes the key from what already uses it: a project
 // action with Ctrl+K, the whiteboard's own Ctrl+K or an open dialog keep it.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { History, Search, FileSearch, MessageSquarePlus, FolderPlus, ClipboardCheck, FolderGit2, CalendarSync, Presentation, NotebookPen, Orbit, LifeBuoy, SquareTerminal, Settings, MessageSquare, FileText, CornerDownLeft, Gauge } from 'lucide-react';
+import { History, FolderOutput, Search, FileSearch, MessageSquarePlus, FolderPlus, ClipboardCheck, FolderGit2, CalendarSync, Presentation, NotebookPen, Orbit, LifeBuoy, SquareTerminal, Settings, MessageSquare, FileText, CornerDownLeft, Gauge } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/overlay.jsx';
 import { Kbd } from '@/components/ui/basic.jsx';
 import { useOrbItems, openOrbItem, newProjectChat } from '@/views/orb/inbox.jsx';
 import { useSearch } from '@/lib/search.js';
 import { isPaletteKey, paletteGroups, PALETTE_EVENT, FINDER_EVENT, openFinder } from '@/lib/palette.js';
 import { ProjectFinder } from '@/components/project-finder.jsx';
+import { startChatFlow } from '@/components/project-actions.jsx';
 import { useShortcut } from '@/lib/keys.js';
-import { useStore, go, newChat, openSettings, openOrbInfo, fullPc } from '@/lib/store.js';
+import { useStore, go, openSettings, openOrbInfo, fullPc, getState } from '@/lib/store.js';
+import { askMoveToCopy, copyWhere } from '@/components/chat-copy.jsx';
 import { STATUS } from '@/lib/labels.js';
 import { useT } from '@/lib/i18n.js';
 import { cn } from '@/lib/utils.js';
@@ -18,7 +20,7 @@ import { cn } from '@/lib/utils.js';
 // The places and actions, in the sidebar's order.
 function commands(t, config) {
   return [
-    { key: 'new-chat', icon: MessageSquarePlus, label: t('nav.newChat'), run: () => newChat() },
+    { key: 'new-chat', icon: MessageSquarePlus, label: t('nav.newChat'), run: startChatFlow },
     { key: 'new-project', icon: FolderPlus, label: t('comp.projects.newTitle'), run: newProjectChat },
     { key: 'tasks', icon: ClipboardCheck, label: t('nav.tasks'), run: () => go({ view: 'tasks' }) },
     { key: 'projects', icon: FolderGit2, label: t('nav.projects'), run: () => go({ view: 'projects' }) },
@@ -34,6 +36,8 @@ function commands(t, config) {
       { key: 'find-file', icon: FileSearch, label: t('finder.filesTitle'), run: () => openFinder('files') },
       { key: 'find-text', icon: Search, label: t('finder.textTitle'), run: () => openFinder('text') }
     ] : []),
+    // only inside a chat of a git project on this PC that still works in its own folder (not in a copy already)
+    ...(fullPc() && getState().route?.view === 'session' && copyWhere(getState().route.id) === 'local' ? [{ key: 'copy-move', icon: FolderOutput, label: t('copy.menuMove'), run: () => askMoveToCopy(getState().route.id) }] : []),
     { key: 'settings', icon: Settings, label: t('nav.settings'), run: () => openSettings() }
   ];
 }
@@ -75,10 +79,10 @@ function Palette({ onClose }) {
       <DialogDescription className="sr-only">{t('palette.hint')}</DialogDescription>
       <label className="flex h-12 items-center gap-2.5 border-b px-4">
         <Search className="text-muted-foreground size-4 shrink-0" />
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('palette.placeholder')} aria-label={t('palette.placeholder')} className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-body compact:text-control outline-none" data-testid="palette-input" />
+        <input autoFocus enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('palette.placeholder')} aria-label={t('palette.placeholder')} className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-body compact:text-control outline-none" data-testid="palette-input" />
         <Kbd>Esc</Kbd>
       </label>
-      <div ref={list} className="max-h-[min(60vh,420px)] overflow-y-auto p-1.5" role="listbox" aria-label={t('palette.title')}>
+      <div ref={list} className="max-h-[min(60dvh,420px)] overflow-y-auto p-1.5" role="listbox" aria-label={t('palette.title')}>
         {groups.map((g) => (
           <div key={g.id}>
             <div className="text-muted-foreground px-2.5 pt-2 pb-1 text-micro font-medium tracking-wide uppercase">{t(TITLE[g.id])}</div>
@@ -89,7 +93,7 @@ function Palette({ onClose }) {
                 <button key={row.key} type="button" role="option" aria-selected={i === at} data-active={i === at} onMouseMove={() => setAt(i)} onClick={() => run(row)}
                   className={cn('flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-left text-control compact:text-control', i === at && 'bg-accent')} data-testid={`palette-${row.key}`}>
                   <Icon className="text-muted-foreground size-4 shrink-0" />
-                  <span className="min-w-0 flex-1"><span className="block truncate">{row.label}</span>{row.detail ? <span className="text-muted-foreground block truncate text-caption">{row.detail}</span> : null}</span>
+                  <span className="min-w-0 flex-1"><span className="block truncate" title={typeof row.label === 'string' ? row.label : undefined}>{row.label}</span>{row.detail ? <span className="text-muted-foreground block truncate text-caption">{row.detail}</span> : null}</span>
                   {i === at ? <CornerDownLeft className="text-muted-foreground size-3.5 shrink-0" /> : null}
                 </button>
               );

@@ -6,11 +6,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { IS_WIN, firstFile, inPath, appDataDirs, userHome, readOutput } from '../platform/proc.mjs';
-import { clip, describeInput, mcpEnvByRef } from './common.mjs';
-import { Turn, spawnAgent, killTree } from './live.mjs';
+import { clip, describeInput, mcpEnvByRef, isAuthFailure } from './common.mjs';
+import { Turn, spawnAgent, killTree, onProcessEnd } from './live.mjs';
 import { tr } from '../platform/context.mjs';
 import { isModelLimitText, parseReset, untilText } from '../domain/usage/budget.mjs';
 import { guardedRootsNow, appRootsNow, personalRootsNow } from '../domain/security/guard.mjs';
+import { asOldGuard } from '../domain/security/native-modes.mjs';
 
 export const id = 'cursor';
 export const label = 'Cursor';
@@ -41,10 +42,15 @@ export function detect(cfg = {}) {
   return found ? { cmd: found, pre: [] } : null;
 }
 
-// The CLI keeps its login in ~/.cursor (cli-config.json); the file is a good sign, not a proof.
+// The CLI writes ~/.cursor/cli-config.json on its first run, logged in or not; only the account it records there
+// (authInfo) says someone logged in. Without it the state stays unknown: the token itself lives outside that file.
 export function loginState() {
   const dir = path.join(userHome(), '.cursor');
-  if (firstFile([path.join(dir, 'cli-config.json')])) return 'si';
+  const file = firstFile([path.join(dir, 'cli-config.json')]);
+  if (file) {
+    try { if (JSON.parse(fs.readFileSync(file, 'utf8'))?.authInfo) return 'si'; } catch { /* unreadable: unknown */ }
+    return 'desconocido';
+  }
   return fs.existsSync(dir) ? 'desconocido' : 'no';
 }
 export const loginCommand = (exe) => ({ cmd: exe.cmd, args: [...exe.pre, 'login'] });
@@ -139,7 +145,8 @@ const RISKY_ANYWHERE = ['git push', 'git -C * push', 'git remote add', 'git remo
   'gh pr ', 'gh release', 'gh repo', 'gh api', 'gh secret', 'npm publish', 'pnpm publish', 'yarn publish', 'cargo publish', 'twine upload',
   'rm -rf', 'rm -fr', 'taskkill', 'Stop-Process', 'stop-process', 'Invoke-Expression', 'invoke-expression', 'Set-ExecutionPolicy',
   'schtasks', 'Restart-Computer', 'Stop-Computer', 'reg add', 'reg delete', 'diskpart', 'bcdedit', '-EncodedCommand', '-encodedcommand'];
-export function cursorRules(permission, internalDir, { android = false } = {}) {
+export function cursorRules(requested, internalDir, { android = false } = {}) {
+  const permission = asOldGuard(requested);
   // «total» drops the risky-command rules, never the protected folders below (Cursor cannot ask Orb's guard).
   const deny = permission === 'total' ? [] : [...RISKY_SHELL.map((c) => `Shell(${c})`), ...RISKY_ANYWHERE.map((c) => `Shell(*${c}*)`)];
   // adb by hand only with «total» and «Usar mi móvil Android» (the phone itself goes through Orb's tools, which check the chat's grant).
@@ -213,7 +220,7 @@ export function prepareCursorFolder(cwd, { mcpServers = {}, deny = [] } = {}) {
 export function createLive(o) {
   const onEvent = o.onEvent ?? (() => {});
   const log = o.log ?? (() => {});
-  let model = o.model || null; let permission = o.permission ?? 'editar';
+  let model = o.model || null; let permission = asOldGuard(o.permission ?? 'editar');
   let child = null; let turn = null; let closed = false;
   const live = { sessionId: o.resumeId ?? null, caps, pid: null, get busy() { return Boolean(turn && !turn.done); } };
 
@@ -324,16 +331,18 @@ export function createLive(o) {
       while ((nl = buffer.indexOf('\n')) >= 0) { const line = buffer.slice(0, nl).trim(); buffer = buffer.slice(nl + 1); if (line) handle(line); }
       if (buffer.length > 8 * 1024 * 1024) buffer = '';
     });
-    child.on('exit', (code) => {
+    onProcessEnd(child, (code) => {
       if (buffer.trim()) handle(buffer.trim());
       if (streamed.trim()) { onEvent({ type: 'item', role: 'assistant', kind: 'text', body: streamed }); current.addText(streamed); }
       const stderr = child.stderrText();
       if (!current.done) {
-        const msg = current.text || tr('sys.agents.exitedCode', { name: 'Cursor', code, detail: stderr.trim().split('\n').slice(-3).join(' ') }).trim();
-        // the CLI ends with the usage limit on its error output (ActionRequiredError), not as a result.
+        // the CLI ends with the usage limit on its error output (ActionRequiredError), not as a result. A limit wins over
+        // a sign-in hint in the same output: the task then waits for the reset instead of asking for a login.
         const limit = code !== 0 ? limitOf(stderr) : null;
+        const signedOut = code !== 0 && !limit && !current.text && isAuthFailure(stderr);
+        const msg = signedOut ? tr('sys.agents.notSignedIn', { name: 'Cursor' }) : current.text || tr('sys.agents.exitedCode', { name: 'Cursor', code, detail: stderr.trim().split('\n').slice(-3).join(' ') }).trim();
         if (code !== 0 && !current.text && !limit) onEvent({ type: 'item', role: 'error', kind: 'text', body: clip(msg, 3000) });
-        current.finish({ isError: code !== 0, final: limit && current.text ? `${current.text}\n${limit.text}` : msg, limit });
+        current.finish({ isError: code !== 0, ...(signedOut ? { notSignedIn: true } : {}), final: limit && current.text ? `${current.text}\n${limit.text}` : msg, limit });
       }
     });
     child.on('error', (error) => { if (!current.done) current.finish({ isError: true, final: tr('sys.agents.startFailed', { name: 'Cursor', error: error.message }) }); });
@@ -343,7 +352,7 @@ export function createLive(o) {
   live.interrupt = async () => { killTree(child); };
   live.respond = () => false;
   live.setModel = (m) => { model = m || null; };
-  live.setPermission = (p) => { permission = p; };
+  live.setPermission = (p) => { permission = asOldGuard(p); };
   live.close = () => { closed = true; killTree(child); };
   live.isClosed = () => closed;
   return live;

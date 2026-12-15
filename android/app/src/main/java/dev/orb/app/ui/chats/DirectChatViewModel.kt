@@ -112,7 +112,7 @@ class DirectChatViewModel(
     private val reloads = Channel<Unit>(Channel.CONFLATED)
     private val forkAsk = MutableStateFlow<ForkAsk?>(null)
 
-    /** The line a «Bifurcar desde aquí» was asked on, with what the PC answered. */
+    /** The line a «Duplicar chat desde aquí» was asked on, with what the PC answered. */
     val fork: StateFlow<ForkAsk?> = forkAsk
 
     /** Ids the last reload returned: the events held for them are dropped once the cache shows them. */
@@ -226,6 +226,8 @@ class DirectChatViewModel(
     }
 
     private fun onEvent(ev: LinkEvent) {
+        // The PC could not replay what was missed: the open conversation is read again whole.
+        if (ev.name == LinkEvent.RESYNC) { reloads.trySend(Unit); viewModelScope.launch { refreshApprovals() }; return }
         val o = ev.payload as? JsonObject ?: return
         when (ev.name) {
             "session:delta" -> if (o.str("id") == session) {
@@ -446,6 +448,14 @@ class DirectChatViewModel(
 
     fun archive() {
         viewModelScope.launch { backend.archive(session).fold({ _messages.trySend(ChatTexts.ASKED_ARCHIVE); _effects.trySend(DirectEffect.Leave) }, { say(it) }) }
+    }
+
+    /** The chat's mode, one of the four a phone may choose. The label changes at once and goes back if the PC refuses. */
+    fun setPermission(permission: String) {
+        val before = info.value
+        if (permission !in ChatTexts.CHAT_MODES || before?.permission == permission || ChatTexts.modeUnavailable(permission, before?.agent)) return
+        info.update { it?.copy(permission = permission) }
+        viewModelScope.launch { backend.setPermission(session, permission).onFailure { info.value = before; say(it) } }
     }
 
     fun rename(title: String) {

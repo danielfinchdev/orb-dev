@@ -53,7 +53,13 @@ test('a project dot is always the same for a name and differs between names', ()
   assert.equal(projectGradient('orb-dev'), projectGradient('orb-dev'));
   const names = ['orb-dev', 'erp-polo-group', 'kill', 'hello-world-destruccion', 'open-control-edge'];
   assert.equal(new Set(names.map(projectGradient)).size, names.length);
-  assert.match(projectGradient('orb-dev'), /^linear-gradient\(\d+deg,hsl\(\d+ 95% 58%\),hsl\(\d+ 90% 52%\)\)$/);
+  // a brush stroke: the bristles (an image), a soft light and four bands of paint, the two in the middle the project's own
+  const layers = projectGradient('orb-dev');
+  assert.match(layers, /^url\("data:image\/svg\+xml,[^"]+"\) center \/ 100% 100%,radial-gradient\(circle at 32% 26%,.*? 60%\),linear-gradient\(\d+deg,hsl\(\d+ 90% 62%\),hsl\(\d+ 95% 58%\) \d+%,hsl\(\d+ 90% 52%\) \d+%,hsl\(\d+ 88% 58%\)\)$/);
+  assert.match(decodeURIComponent(layers.match(/svg\+xml,([^"]+)"/)[1]), /<feTurbulence type='fractalNoise' baseFrequency='\.011 \.075'/);
+  assert.match(src, /export const PROJECT_BLEND = 'soft-light,normal,normal';/);
+  assert.match(src, /background: projectGradient\(name\), backgroundBlendMode: PROJECT_BLEND/);
+  assert.match(src, /\? 9 : 12;/, 'a little bigger than the 8 and 10 px of the mock-up');
   assert.match(src, /cn\('pj'/);
   assert.doesNotMatch(src, /initials\(name\)\}</, 'no initials inside the dot');
 });

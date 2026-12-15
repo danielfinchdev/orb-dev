@@ -102,13 +102,12 @@ object NewChatParams {
         )
     }
 
-    /** Without a project the PC only allows the read-only level; with one it keeps its own default. «total» is never asked for. */
+    /** The chat starts in the PC's mode for new chats, with or without a project; no permission is asked for from here. */
     fun session(agent: String, project: String?, model: String?, reasoning: String?) = buildJsonObject {
         put("agent", agent)
         if (project != null) put("project", project)
         model?.let { put("model", it) }
         reasoning?.let { put("reasoning", it) }
-        if (project == null) put("permission", "leer")
     }
 }
 

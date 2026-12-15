@@ -2,7 +2,7 @@
 // It keeps what was delivered, as it was delivered (preview setting applied): never an action token, a card or a path.
 // Cleaned when a notice is written (no timers): at most RECENT_MAX rows and RECENT_DAYS days.
 
-import { ctx, tr } from '../../platform/context.mjs';
+import { tr } from '../../platform/context.mjs';
 
 export const RECENT_MAX = 100;
 export const RECENT_DAYS = 7;
