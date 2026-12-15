@@ -32,7 +32,9 @@ const SHELL_CMD = /^(cmd|bash|sh|zsh|dash|powershell|pwsh|wsl)$/i;
 const RUN_FLAG = /^(\/c|\/k|-c|-command|-commandwithargs)$/i;
 // A Git Bash, Cygwin or WSL path of a Windows drive (/c/Users…, /cygdrive/c/…, /mnt/c/…) as Windows writes it.
 export const winPath = (p) => (process.platform === 'win32' ? String(p).replace(/^\/(?:cygdrive\/|mnt\/)?([a-z])(?=\/|$)/i, (_m, d) => `${d.toUpperCase()}:`) : String(p));
-export const bare = (w) => String(w ?? '').replace(/^["'`]+|["'`,;]+$/g, '').replace(/^\d*[<>]+&?/, '').replace(/^[^=\\/]*=(?=.)/, '');
+// `\Orb` is rooted on the drive of the folder the command runs in, not on the drive Orb itself was started from.
+export const onDrive = (dir, p) => (/^[\\/](?![\\/])/.test(p) && /^[a-z]:/i.test(dir ?? '') ? String(dir).slice(0, 2) + p : p);
+export const bare =(w) => String(w ?? '').replace(/^["'`]+|["'`,;]+$/g, '').replace(/^\d*[<>]+&?/, '').replace(/^[^=\\/]*=(?=.)/, '');
 // Besides the folder a part runs in when every cd worked (dir), each part says every folder it may really run in (alts: the
 // start folder always, then each one a cd may have left it in, since a cd can fail and a ; goes on after it, while one
 // after && only runs when it worked) and whether a cd it follows cannot be placed (unknown: $VAR, cd -, a substitution,
@@ -52,7 +54,7 @@ export function workDirs(command, cwd, read = words) {
     if (!t) return base;
     if (t === '-') return back;
     if (t === '~') return os.homedir();
-    if (path.isAbsolute(t) || path.win32.isAbsolute(t)) return path.resolve(t);
+    if (path.isAbsolute(t) || path.win32.isAbsolute(t)) return path.resolve(onDrive(base, t));
     return base ? path.resolve(base, t) : null;
   };
   const isAbs = (target) => { const t = winPath(bare(target)); return t === '~' || path.isAbsolute(t) || path.win32.isAbsolute(t); };

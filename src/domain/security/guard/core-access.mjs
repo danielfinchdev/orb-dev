@@ -1,7 +1,7 @@
 // Rules that keep commands away from the closed folders: names, globs, copies, searches, links and skill scripts.
 import os from 'node:os';
 import path from 'node:path';
-import { expandEnv, literalQuoteEscapes, maskQuoted, pathWords, psWords, unescaped, unquoted, unwrapShell, partDirs, winPath, words, workDirs } from './shell-text.mjs';
+import { expandEnv, literalQuoteEscapes, maskQuoted, pathWords, psWords, unescaped, unquoted, unwrapShell, partDirs, onDrive, winPath, words, workDirs } from './shell-text.mjs';
 import { ADB_TEXT, OPEN_TEXT, appRoots, guardedRoots, isOrbData, localPath, norm, personalRoots, readText, realOf, rootsOf } from './roots.mjs';
 
 // A word with a wildcard (`pers*`, `C:/Orb/*/x`, `p?rsonal`) that could expand into a closed folder (core, the owner's
@@ -33,7 +33,7 @@ export const globRe = (seg) => {
 function globReaches(word, dir, roots) {
   const w = winPath(String(word ?? '')).replace(/^~(?=[\\/]|$)/, os.homedir());
   if (!GLOB.test(w)) return false;
-  const abs = path.isAbsolute(w) || path.win32.isAbsolute(w) ? w : dir ? `${dir}\\${w}` : null;
+  const abs = path.isAbsolute(w) || path.win32.isAbsolute(w) ? onDrive(dir, w) : dir ? `${dir}\\${w}` : null;
   if (!abs) return false;
   const segs = []; // resolved by hand, segment by segment ('..' and '.' as a shell takes them)
   for (const s of abs.split(/[\\/]+/)) { if (!s || s === '.') continue; if (s === '..') segs.pop(); else segs.push(s); }
@@ -117,7 +117,7 @@ export function copiesClosedParent(command, internalDir, cwd) {
 function holds(word, dir, closed) {
   let p = winPath(String(word)).replace(/^~(?=[\\/]|$)/, os.homedir());
   const local = localPath(p); if (local === false) return true; if (local) p = local;
-  if (!path.isAbsolute(p) && !path.win32.isAbsolute(p)) { if (!dir) return false; p = path.resolve(dir, p); }
+  if (!path.isAbsolute(p) && !path.win32.isAbsolute(p)) { if (!dir) return false; p = path.resolve(dir, p); } else p = onDrive(dir, p);
   const full = norm(realOf(p));
   return closed.some((r) => r === full || r.startsWith(`${full}\\`) || (/^[a-z]:$/.test(full) && r.startsWith(`${full}\\`)));
 }
@@ -165,10 +165,10 @@ export function linkIntoCore(command, internalDir, cwd) {
   const named = (r) => { for (let i = t.indexOf(r); i >= 0; i = t.indexOf(r, i + 1)) if (sameFolder(t.slice(i + r.length))) return true; return false; };
   if (named(root) || named(realRoot)) return true;
   if (cwd && inCore(cwd)) return true;
-  if (pathWords(expandEnv(command)).some((w) => { const p = path.isAbsolute(w) || path.win32.isAbsolute(w) ? w : cwd ? path.resolve(cwd, w) : null; return p ? inCore(p) : false; })) return true;
+  if (pathWords(expandEnv(command)).some((w) => { const p = path.isAbsolute(w) || path.win32.isAbsolute(w) ? onDrive(cwd, winPath(w)) : cwd ? path.resolve(cwd, w) : null; return p ? inCore(p) : false; })) return true;
   // also after a `cd` (into core\preparacion, say): the folder it runs in, and what it names from there.
   return workDirs(expandEnv(command), cwd).some((part) => partDirs(part).some((d) => (d && inCore(d))
-    || part.words.some((w) => { const p = winPath(w); const full = path.isAbsolute(p) || path.win32.isAbsolute(p) ? p : d ? path.resolve(d, p) : null; return full ? inCore(full) : false; })));
+    || part.words.some((w) => { const p = winPath(w); const full = path.isAbsolute(p) || path.win32.isAbsolute(p) ? onDrive(d, p) : d ? path.resolve(d, p) : null; return full ? inCore(full) : false; })));
 }
 // running a script of a skill of core: one interpreter and one script file in core\skills, as a single plain command
 // (no -c / -e, no chaining, no redirection). It asks; any other command that touches core\skills is denied.
@@ -191,7 +191,7 @@ export function runsSkillScript(command, internalDir, cwd) {
   }
   const script = w[i];
   if (!script || !/\.(py|js|mjs|cjs|sh|ps1)$/i.test(script)) return false;
-  const full = path.isAbsolute(script) || path.win32.isAbsolute(script) ? script : cwd ? path.resolve(cwd, script) : null;
+  const full = path.isAbsolute(script) || path.win32.isAbsolute(script) ? onDrive(cwd, winPath(script)) : cwd ? path.resolve(cwd, script) : null;
   if (!full) return false;
   const f = norm(realOf(full));
   return rootsOf(path.join(internalDir, 'skills')).some((skills) => f.startsWith(`${skills}\\`) && !f.slice(skills.length + 1).startsWith('.'));

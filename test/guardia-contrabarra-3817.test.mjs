@@ -30,6 +30,10 @@ for (const tool of ['Bash', 'PowerShell']) {
     for (const c of ASK) for (const p of ['auto', 'editar']) assert.equal(run(p, c, tool), 'ask', `${p}: ${c}`);
   });
 }
+test('a rooted \\Orb uses the drive of the folder the command runs in, not the one Orb started from', WIN_ONLY, (t) => {
+  t.mock.method(process, 'cwd', () => 'D:\\a\\orb-dev\\orb-dev');
+  for (const tool of ['Bash', 'PowerShell']) for (const c of DENY) assert.equal(run('auto', c, tool), 'deny', `${tool}: ${c}`);
+});
 test('3.8.17 backslash: PowerShell by full path writing outside the project asks', () => {
   const c = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -Command Set-Content C:\\ext\\a.txt hi';
   for (const tool of ['Bash', 'PowerShell']) for (const p of ['auto', 'editar']) assert.equal(run(p, c, tool), 'ask', `${tool} ${p}`);
