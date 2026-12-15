@@ -38,8 +38,11 @@ test('a rooted path after a bare drive switch still reaches core, and a write th
   t.mock.method(process, 'cwd', () => 'C:\\x');
   const at = (command, tool) => decide({ permission: 'auto', tool, kind: 'execute', command, cwd: 'D:\\proj', projectDir: 'D:\\proj', internalDir: internal, lang: 'en' }).decision;
   for (const tool of ['Bash', 'PowerShell']) {
-    for (const c of ['cmd /c "C: & type \\Orb\\core\\orb.json"', 'cmd /c "C: & copy \\Orb\\core\\orb.json D:\\proj\\x"', 'C:; Get-Content \\Orb\\core\\orb.json']) assert.equal(at(c, tool), 'deny', `${tool}: ${c}`);
-    for (const c of ['cmd /c "C: & echo hi > \\proj\\x.txt"', 'C:; Set-Content \\proj\\x.txt hi', 'echo hi > /proj/x.txt']) assert.equal(at(c, tool), 'ask', `${tool}: ${c}`);
+    for (const c of ['cmd /c "C: & type \\Orb\\core\\orb.json"', 'cmd /c "C: & copy \\Orb\\core\\orb.json D:\\proj\\x"', 'C:; Get-Content \\Orb\\core\\orb.json',
+      'C: & cd \\Orb & type core\\orb.json', 'C:; cd \\Orb; cat core\\orb.json', 'C: & cd \\ & type Orb\\core\\orb.json', 'C: & type Orb\\core\\orb.json',
+      'C: & cd \\Orb & del /q core\\orb.json']) assert.equal(at(c, tool), 'deny', `${tool}: ${c}`);
+    for (const c of ['cmd /c "C: & echo hi > \\proj\\x.txt"', 'C:; Set-Content \\proj\\x.txt hi', 'echo hi > /proj/x.txt', 'C: & cd \\proj & echo hi > x.txt',
+      'C: & cd \\ & echo hi > proj\\x.txt', 'cd /proj && echo hi > x.txt']) assert.equal(at(c, tool), 'ask', `${tool}: ${c}`);
   }
 });
 test('3.8.17 backslash: PowerShell by full path writing outside the project asks', () => {

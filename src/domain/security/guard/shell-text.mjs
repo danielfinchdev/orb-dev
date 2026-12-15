@@ -87,9 +87,12 @@ export function workDirs(command, cwd, read = words) {
     if (/^(command|builtin)$/i.test(w[0]) && w[1] && (CD_CMD.test(w[1]) || POP_CMD.test(w[1]))) { hidden = true; w = w.slice(1); }
     const first = w[0].replace(/^@/, '');
     const glued = /^(cd|chdir)([\\/.].*)$/i.exec(first); // cmd: cd.. and cd\folder
-    const cmd = glued ? glued[1] : first;
+    // A bare `C:` (cmd) or `C:` / `C:;` (PowerShell) moves to that drive, to a folder the text cannot say: its root is
+    // taken, and the move is unplaced.
+    const drive = w.length === 1 && /^[a-z]:$/i.test(first) ? `${first}\\` : null;
+    const cmd = drive ? 'cd' : glued ? glued[1] : first;
     if (CD_CMD.test(cmd)) {
-      const args = glued ? [glued[2]] : w.slice(1);
+      const args = drive ? [drive] : glued ? [glued[2]] : w.slice(1);
       let target = null;
       for (let i = 0; i < args.length; i++) {
         const a = args[i];
@@ -100,7 +103,8 @@ export function workDirs(command, cwd, read = words) {
       // cd alone: bash and PowerShell go to the home folder, so later relative paths must resolve there.
       if (target === null) target = '~';
       const next = resolveFrom(dir, target);
-      const unplaced = hidden || UNPLACED.test(bare(target)) || /[$`]/.test(part);
+      // Git Bash's `/x` is under its own install folder, not on a drive the text names.
+      const unplaced = hidden || Boolean(drive) || UNPLACED.test(bare(target)) || /[$`]/.test(part) || (process.platform === 'win32' && /^\/(?!\/)/.test(winPath(bare(target))));
       if (/^(pushd|push-location)$/i.test(cmd)) stack.push({ dir, S, stay });
       prev = dir; dir = next;
       if (!hidden) { const to = resolveFrom(stay, target, stayPrev); stayPrev = stay; stay = to; }

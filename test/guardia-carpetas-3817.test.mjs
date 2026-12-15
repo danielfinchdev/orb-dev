@@ -60,6 +60,7 @@ test('3.8.17 folders: workDirs lists every folder a part may run in; && keeps on
   assert.equal(at('cd sub; cd ..; echo').alts.length, 3);
   assert.equal(at('cd sub; echo').unknown, false);
   assert.equal(at('cd $X; echo').unknown, true);
-  assert.equal(at('cd $X && cd /abs && echo').unknown, false);
+  assert.equal(at(`cd $X && cd ${path.resolve('/abs')} && echo`).unknown, false);
+  if (process.platform === 'win32') assert.equal(at('cd /abs && echo').unknown, true); // Git Bash's /abs is under its install folder
   assert.equal(at('cd -; echo').unknown, true);
 });

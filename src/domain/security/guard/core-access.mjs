@@ -33,7 +33,8 @@ export const globRe = (seg) => {
 function globReaches(word, dir, roots) {
   const w = winPath(String(word ?? '')).replace(/^~(?=[\\/]|$)/, os.homedir());
   if (!GLOB.test(w)) return false;
-  if (rootedNoDrive(w)) return readings(dir, w, roots).some((r) => globReaches(r, dir, roots));
+  const placed = rootedNoDrive(w) ? readings(dir, w, roots).filter((r) => r !== w) : [];
+  if (placed.length) return placed.some((r) => globReaches(r, dir, roots));
   const abs = path.isAbsolute(w) || path.win32.isAbsolute(w) ? w : dir ? `${dir}\\${w}` : null;
   if (!abs) return false;
   const segs = []; // resolved by hand, segment by segment ('..' and '.' as a shell takes them)
@@ -118,7 +119,8 @@ export function copiesClosedParent(command, internalDir, cwd) {
 function holds(word, dir, closed) {
   let p = winPath(String(word)).replace(/^~(?=[\\/]|$)/, os.homedir());
   const local = localPath(p); if (local === false) return true; if (local) p = local;
-  if (rootedNoDrive(p)) return readings(dir, p, closed).some((r) => holds(r, dir, closed));
+  const placed = rootedNoDrive(p) ? readings(dir, p, closed).filter((r) => r !== p) : [];
+  if (placed.length) return placed.some((r) => holds(r, dir, closed));
   if (!path.isAbsolute(p) && !path.win32.isAbsolute(p)) { if (!dir) return false; p = path.resolve(dir, p); }
   const full = norm(realOf(p));
   return closed.some((r) => r === full || r.startsWith(`${full}\\`) || (/^[a-z]:$/.test(full) && r.startsWith(`${full}\\`)));

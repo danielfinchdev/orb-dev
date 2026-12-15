@@ -164,7 +164,8 @@ export function isOrbData(target, internalDir, cwd, { read = false, coreOnly = f
   const local = localPath(p);
   if (local === false) return true;
   if (local) p = local;
-  if (rootedNoDrive(p)) return readings(cwd, p, [internalDir, ...guardedRoots, ...appRoots]).some((r) => isOrbData(r, internalDir, cwd, { read, coreOnly }));
+  const placed = rootedNoDrive(p) ? readings(cwd, p, [internalDir, ...guardedRoots, ...appRoots, ...personalRoots]).filter((r) => r !== p) : [];
+  if (placed.length) return placed.some((r) => isOrbData(r, internalDir, cwd, { read, coreOnly }));
   if (!path.isAbsolute(p) && !path.win32.isAbsolute(p)) { if (!cwd) return false; p = path.resolve(cwd, p); }
   const full = norm(realOf(p));
   const within = (root) => full === root || full.startsWith(`${root}\\`);
