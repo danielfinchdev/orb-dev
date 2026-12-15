@@ -35,7 +35,8 @@ function texts(command, cwd, core) {
     .replace(/\\\\[?.]\\(?=[a-z]:)/gi, '').replace(new RegExp(String.raw`${noScheme}\\\\(?:[?.]\\unc\\)?(?:${host})\\([a-z])\$`, 'gi'), '$1:')
     .replace(new RegExp(String.raw`\\\\[?.]\\(?:volume\{|globalroot)|${noScheme}\\\\(?:${host})\\(?=[^\s"'\\])(?![a-z]\$)`, 'gi'), () => `${core}\\`)
     .replace(/\\{2,}/g, '\\').toLowerCase()
-    .replace(/(^|[^\w.\\~-])\\(?:proc\\)?(?:cygdrive\\|mnt\\)?([a-z])(?=\\|$|\W)/g, '$1$2:').replace(/\\\.(?=\\|$)/g, ''));
+    // A Git Bash drive starts a path; right after `d:` the `\a` is a folder (`d:\a\_temp`), not the drive a:
+    .replace(/(^|[^\w.\\~-])(?<!(?<![\w.~-])[a-z]:)\\(?:proc\\)?(?:cygdrive\\|mnt\\)?([a-z])(?=\\|$|\W)/g, '$1$2:').replace(/\\\.(?=\\|$)/g, ''));
 }
 // Where a path may start: every drive path (up to a separator, so `C,src` and `C*` name C), every quoted string whole and
 // the drive paths inside it, each fragment with `..` (from each `..`), and every other fragment, bare words included.
