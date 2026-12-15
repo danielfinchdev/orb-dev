@@ -35,7 +35,8 @@ export const winPath = (p) => (process.platform === 'win32' ? String(p).replace(
 // A path rooted with no drive (`\Orb`) lands on whatever drive the shell is on at that point: the folder the command
 // started in, the drive Orb runs from, or one a bare `C:` switched to. It cannot be placed from the text, so every
 // drive it may land on is a reading: the folder's, Orb's own and those of the folders being guarded (extra).
-export const rootedNoDrive = (p) => /^[\\/](?![\\/])/.test(String(p));
+// Only Windows has drives: on Linux and macOS `/x` is simply absolute.
+export const rootedNoDrive = (p) => process.platform === 'win32' && /^[\\/](?![\\/])/.test(String(p));
 export const readings = (dir, p, extra = []) => {
   if (!rootedNoDrive(p)) return [p];
   const drives = [dir, process.cwd(), ...extra].map((d) => /^[a-z]:/i.exec(String(d ?? ''))?.[0]?.toUpperCase()).filter(Boolean);
