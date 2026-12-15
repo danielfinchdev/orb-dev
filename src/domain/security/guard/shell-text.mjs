@@ -32,8 +32,15 @@ const SHELL_CMD = /^(cmd|bash|sh|zsh|dash|powershell|pwsh|wsl)$/i;
 const RUN_FLAG = /^(\/c|\/k|-c|-command|-commandwithargs)$/i;
 // A Git Bash, Cygwin or WSL path of a Windows drive (/c/Users…, /cygdrive/c/…, /mnt/c/…) as Windows writes it.
 export const winPath = (p) => (process.platform === 'win32' ? String(p).replace(/^\/(?:cygdrive\/|mnt\/)?([a-z])(?=\/|$)/i, (_m, d) => `${d.toUpperCase()}:`) : String(p));
-// `\Orb` is rooted on the drive of the folder the command runs in, not on the drive Orb itself was started from.
-export const onDrive = (dir, p) => (/^[\\/](?![\\/])/.test(p) && /^[a-z]:/i.test(dir ?? '') ? String(dir).slice(0, 2) + p : p);
+// A path rooted with no drive (`\Orb`) lands on whatever drive the shell is on at that point: the folder the command
+// started in, the drive Orb runs from, or one a bare `C:` switched to. It cannot be placed from the text, so every
+// drive it may land on is a reading: the folder's, Orb's own and those of the folders being guarded (extra).
+export const rootedNoDrive = (p) => /^[\\/](?![\\/])/.test(String(p));
+export const readings = (dir, p, extra = []) => {
+  if (!rootedNoDrive(p)) return [p];
+  const drives = [dir, process.cwd(), ...extra].map((d) => /^[a-z]:/i.exec(String(d ?? ''))?.[0]?.toUpperCase()).filter(Boolean);
+  return drives.length ? [...new Set(drives)].map((d) => d + p) : [p];
+};
 export const bare =(w) => String(w ?? '').replace(/^["'`]+|["'`,;]+$/g, '').replace(/^\d*[<>]+&?/, '').replace(/^[^=\\/]*=(?=.)/, '');
 // Besides the folder a part runs in when every cd worked (dir), each part says every folder it may really run in (alts: the
 // start folder always, then each one a cd may have left it in, since a cd can fail and a ; goes on after it, while one
@@ -54,7 +61,7 @@ export function workDirs(command, cwd, read = words) {
     if (!t) return base;
     if (t === '-') return back;
     if (t === '~') return os.homedir();
-    if (path.isAbsolute(t) || path.win32.isAbsolute(t)) return path.resolve(onDrive(base, t));
+    if (path.isAbsolute(t) || path.win32.isAbsolute(t)) return path.resolve(readings(base, t)[0]);
     return base ? path.resolve(base, t) : null;
   };
   const isAbs = (target) => { const t = winPath(bare(target)); return t === '~' || path.isAbsolute(t) || path.win32.isAbsolute(t); };

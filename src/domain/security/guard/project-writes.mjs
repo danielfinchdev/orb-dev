@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { STAGING_DIR } from '../../../platform/paths.mjs';
 import { gitReadsOnly, parseGit } from './git-elsewhere.mjs';
-import { bare, expandEnv, lastName, onDrive, pathWords, unq, unwrapShell, winPath, workDirs } from './shell-text.mjs';
+import { bare, expandEnv, lastName, pathWords, rootedNoDrive, unq, unwrapShell, winPath, workDirs } from './shell-text.mjs';
 import { localPath, norm, realOf, rootsOf } from './roots.mjs';
 import { GLOB, globRe } from './core-access.mjs';
 
@@ -57,7 +57,9 @@ export function resolveTarget(word, dir) {
   else if (p.startsWith('\\\\') || p.startsWith('//')) return null;
   if (/[$%]/.test(p)) return null; // a variable the shell would expand
   if (/^[A-Za-z]:$/.test(p)) p += '\\'; // /c is the root of C:, not the folder this drive was last left in
-  if (!path.isAbsolute(p) && !path.win32.isAbsolute(p)) { if (!dir) return null; p = path.resolve(dir, p); } else p = onDrive(dir, p);
+  // `\x` may land on any drive (see readings) and Git Bash's `/x` under its own install folder: neither can be placed.
+  if (rootedNoDrive(p)) return null;
+  if (!path.isAbsolute(p) && !path.win32.isAbsolute(p)) { if (!dir) return null; p = path.resolve(dir, p); }
   return norm(realOf(p));
 }
 export function insideProject(word, dir, roots) {

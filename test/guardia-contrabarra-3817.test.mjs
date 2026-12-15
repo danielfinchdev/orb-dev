@@ -34,6 +34,14 @@ test('a rooted \\Orb uses the drive of the folder the command runs in, not the o
   t.mock.method(process, 'cwd', () => 'D:\\a\\orb-dev\\orb-dev');
   for (const tool of ['Bash', 'PowerShell']) for (const c of DENY) assert.equal(run('auto', c, tool), 'deny', `${tool}: ${c}`);
 });
+test('a rooted path after a bare drive switch still reaches core, and a write there asks', WIN_ONLY, (t) => {
+  t.mock.method(process, 'cwd', () => 'C:\\x');
+  const at = (command, tool) => decide({ permission: 'auto', tool, kind: 'execute', command, cwd: 'D:\\proj', projectDir: 'D:\\proj', internalDir: internal, lang: 'en' }).decision;
+  for (const tool of ['Bash', 'PowerShell']) {
+    for (const c of ['cmd /c "C: & type \\Orb\\core\\orb.json"', 'cmd /c "C: & copy \\Orb\\core\\orb.json D:\\proj\\x"', 'C:; Get-Content \\Orb\\core\\orb.json']) assert.equal(at(c, tool), 'deny', `${tool}: ${c}`);
+    for (const c of ['cmd /c "C: & echo hi > \\proj\\x.txt"', 'C:; Set-Content \\proj\\x.txt hi', 'echo hi > /proj/x.txt']) assert.equal(at(c, tool), 'ask', `${tool}: ${c}`);
+  }
+});
 test('3.8.17 backslash: PowerShell by full path writing outside the project asks', () => {
   const c = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -Command Set-Content C:\\ext\\a.txt hi';
   for (const tool of ['Bash', 'PowerShell']) for (const p of ['auto', 'editar']) assert.equal(run(p, c, tool), 'ask', `${tool} ${p}`);

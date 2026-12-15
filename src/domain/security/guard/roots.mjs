@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { onDrive, winPath } from './shell-text.mjs';
+import { readings, rootedNoDrive, winPath } from './shell-text.mjs';
 import { kitDirs } from '../../../shared/voice-kit.mjs';
 
 // Orb's data folder (core, src/platform/paths.mjs › paths().internal) is never an agent's business: what a tool
@@ -164,7 +164,8 @@ export function isOrbData(target, internalDir, cwd, { read = false, coreOnly = f
   const local = localPath(p);
   if (local === false) return true;
   if (local) p = local;
-  if (!path.isAbsolute(p) && !path.win32.isAbsolute(p)) { if (!cwd) return false; p = path.resolve(cwd, p); } else p = onDrive(cwd, p);
+  if (rootedNoDrive(p)) return readings(cwd, p, [internalDir, ...guardedRoots, ...appRoots]).some((r) => isOrbData(r, internalDir, cwd, { read, coreOnly }));
+  if (!path.isAbsolute(p) && !path.win32.isAbsolute(p)) { if (!cwd) return false; p = path.resolve(cwd, p); }
   const full = norm(realOf(p));
   const within = (root) => full === root || full.startsWith(`${root}\\`);
   const root = rootsOf(internalDir).find(within);
