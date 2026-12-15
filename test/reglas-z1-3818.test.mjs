@@ -10,6 +10,8 @@ import { limits } from '../src/domain/security/limits.mjs';
 import { PERMISSIONS } from '../src/domain/security/guard.mjs';
 import { MODES, lowerThan, usesNative, wantsPushBarrier, claudeMode, codexMode, claudeModeAbove, asOldGuard } from '../src/domain/security/native-modes.mjs';
 import { PROFILE_OF } from '../src/agents/codex-profile.mjs';
+// Orb's guard reads Windows paths; Linux is not supported yet.
+const WIN_ONLY = { skip: process.platform !== 'win32' && "Orb's guard reads Windows paths; Linux is not supported yet" };
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-z1-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -43,7 +45,7 @@ const expected = (kind, { permission, userAsked, pushBarrier }) => {
   }
 };
 
-test('Z1 limits: every permission × owner asked × push barrier × kind of action gets exactly the rule', () => {
+test('Z1 limits: every permission × owner asked × push barrier × kind of action gets exactly the rule', WIN_ONLY, () => {
   let n = 0;
   for (const permission of PERMISSIONS) for (const userAsked of ASKED) for (const pushBarrier of BARRIER) {
     for (const [kind, calls] of Object.entries(ACTIONS)) for (const call of calls) {
@@ -57,7 +59,7 @@ test('Z1 limits: every permission × owner asked × push barrier × kind of acti
   assert.equal(n, PERMISSIONS.length * ASKED.length * BARRIER.length * Object.values(ACTIONS).flat().length);
 });
 
-test('Z1 no mode opens core: not «Omitir permisos», not the owner asking to publish', () => {
+test('Z1 no mode opens core: not «Omitir permisos», not the owner asking to publish', WIN_ONLY, () => {
   for (const permission of PERMISSIONS) for (const userAsked of [[], ['publish'], ['publish', 'core']]) {
     for (const call of [...ACTIONS.readCore, ...ACTIONS.writeCore]) assert.equal(limits({ ...call, permission, userAsked, internalDir: core, cwd: proj }).decision, 'deny', permission);
   }

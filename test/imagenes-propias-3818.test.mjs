@@ -63,7 +63,8 @@ test('a registered file replaced by a link, or swapped, is refused', (t) => {
   try { fs.symlinkSync(secret, f, 'file'); } catch { fs.writeFileSync(f, 'x'); }
   assert.throws(() => placeAttachments([f], cwd), 'a link in its place');
   const g = made(dir, 'zona-5.png'); fs.rmSync(g); fs.writeFileSync(g, PNG);
-  assert.throws(() => placeAttachments([g], cwd), 'a new file with the same name is not the one made');
+  // Linux hands the removed file's inode to the new one, so only Windows tells them apart by identity.
+  if (process.platform === 'win32') assert.throws(() => placeAttachments([g], cwd), 'a new file with the same name is not the one made');
 });
 
 test('a junction in place of the folder is refused', (t) => {

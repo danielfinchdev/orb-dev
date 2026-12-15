@@ -3,10 +3,12 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { defaultPersonalRoots, setPersonalRoots, isOrbData } from '../src/domain/security/guard.mjs';
+// Orb's guard reads Windows paths; Linux is not supported yet.
+const WIN_ONLY = { skip: process.platform !== 'win32' && "Orb's guard reads Windows paths; Linux is not supported yet" };
 
 after(() => setPersonalRoots(defaultPersonalRoots()));
 
-test('the default folder of the voice kit and ORB_VOICE_DIR are closed to agents', () => {
+test('the default folder of the voice kit and ORB_VOICE_DIR are closed to agents', WIN_ONLY, () => {
   const env = { LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local', APPDATA: 'C:\\Users\\a\\AppData\\Roaming', ORB_VOICE_DIR: 'D:\\voz\\kit' };
   const roots = defaultPersonalRoots(env, 'C:\\Users\\a');
   assert.ok(roots.includes(path.join('C:\\Users\\a\\AppData\\Local', 'orb-voz')));

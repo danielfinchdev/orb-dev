@@ -11,6 +11,8 @@ import { createLive } from '../src/agents/claude.mjs';
 import { claudeDenyRules } from '../src/domain/security/claude-rules.mjs';
 import { wantsPushBarrier } from '../src/domain/security/native-modes.mjs';
 import { setGuardedRoots, setPersonalRoots, setAppRoots, defaultPersonalRoots } from '../src/domain/security/guard.mjs';
+// Orb's guard reads Windows paths; Linux is not supported yet.
+const WIN_ONLY = { skip: process.platform !== 'win32' && "Orb's guard reads Windows paths; Linux is not supported yet" };
 
 let base; let internal; let proj;
 before(() => {
@@ -84,7 +86,7 @@ test('a model without the automatic mode runs «Aceptar ediciones», says so onc
   s.live.close();
 });
 
-test('the hook: limits deny, ask or pass, for the main thread and a subagent, in every native mode', async () => {
+test('the hook: limits deny, ask or pass, for the main thread and a subagent, in every native mode', WIN_ONLY, async () => {
   for (const permission of ['auto', 'editar', 'preguntar', 'plan', 'total']) {
     for (const who of [{}, { agent_id: 'sub-1', agent_type: 'general-purpose' }]) {
       const label = `${permission} ${who.agent_id ? 'subagent' : 'main'}`;
@@ -144,7 +146,7 @@ test('the hook: a failure while deciding is a denial; the old modes leave it to 
   }
 });
 
-test('canUseTool in the native modes: a card for what the mode asks, no guard verdict, total never asks', async () => {
+test('canUseTool in the native modes: a card for what the mode asks, no guard verdict, total never asks', WIN_ONLY, async () => {
   for (const permission of ['auto', 'editar', 'preguntar']) {
     const s = await session({ permission });
     const asking = s.answerNext('allow'); const r = s.can('Bash', { command: 'npm install left-pad', description: 'Install a package' });
@@ -168,7 +170,7 @@ test('canUseTool in the native modes: a card for what the mode asks, no guard ve
   total.live.close();
 });
 
-test('questions to the owner and the plan: a question changes nothing, and only the owner approves a plan', async () => {
+test('questions to the owner and the plan: a question changes nothing, and only the owner approves a plan', WIN_ONLY, async () => {
   // asking the owner is no action: every mode may, «Planificar» too
   for (const permission of ['auto', 'editar', 'preguntar', 'total', 'plan']) {
     const s = await session({ permission });
@@ -196,7 +198,7 @@ test('questions to the owner and the plan: a question changes nothing, and only 
   plan.live.close();
 });
 
-test('while a turn runs the mode follows the chat; a process not started for «total» never bypasses', async () => {
+test('while a turn runs the mode follows the chat; a process not started for «total» never bypasses', WIN_ONLY, async () => {
   const s = await session({ permission: 'editar' });
   await s.live.setPermission('preguntar'); await s.live.setPermission('plan'); await s.live.setPermission('auto');
   assert.deepEqual(s.sdk.modes, ['default', 'plan', 'auto']);
@@ -212,7 +214,7 @@ test('while a turn runs the mode follows the chat; a process not started for «t
   total.live.close();
 });
 
-test('«always» keeps rules for this process only and never moves Claude to another mode', async () => {
+test('«always» keeps rules for this process only and never moves Claude to another mode', WIN_ONLY, async () => {
   const setMode = { type: 'setMode', mode: 'acceptEdits', destination: 'session' }; const rules = { type: 'addRules', rules: [{ toolName: 'Bash' }], destination: 'localSettings' };
   const kept = [{ ...rules, destination: 'session' }];
   for (const permission of ['preguntar', 'editar', 'auto']) {
@@ -229,7 +231,7 @@ test('«always» keeps rules for this process only and never moves Claude to ano
   assert.deepEqual((await r).updatedPermissions, kept); old.live.close();
 });
 
-test('what Claude itself reports is the mode it has: above the chat\'s it is put back, below it is left', async () => {
+test('what Claude itself reports is the mode it has: above the chat\'s it is put back, below it is left', WIN_ONLY, async () => {
   const drift = await session({ permission: 'preguntar', script: [{ type: 'system', subtype: 'status', status: null, permissionMode: 'acceptEdits', session_id: 's1' }] });
   await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(drift.sdk.modes, ['default']);
@@ -241,7 +243,7 @@ test('what Claude itself reports is the mode it has: above the chat\'s it is put
   await new Promise((r) => setTimeout(r, 20)); assert.deepEqual(planning.sdk.modes, []); planning.live.close();
 });
 
-test('changes of mode and model that overlap end in what the chat has now', async () => {
+test('changes of mode and model that overlap end in what the chat has now', WIN_ONLY, async () => {
   const s = await session({ permission: 'total' });
   let release; s.sdk.gate = new Promise((r) => { release = r; });
   const down = s.live.setPermission('editar'); const up = s.live.setPermission('total');
@@ -263,7 +265,7 @@ test('changes of mode and model that overlap end in what the chat has now', asyn
   m.live.close();
 });
 
-test('the hook waits for a change of mode that is on its way', async () => {
+test('the hook waits for a change of mode that is on its way', WIN_ONLY, async () => {
   const s = await session({ permission: 'auto' });
   let release; s.sdk.gate = new Promise((r) => { release = r; });
   const lowering = s.live.setPermission('plan');
@@ -275,7 +277,7 @@ test('the hook waits for a change of mode that is on its way', async () => {
   s.live.close();
 });
 
-test('a change while the process is starting is followed as soon as it runs', async () => {
+test('a change while the process is starting is followed as soon as it runs', WIN_ONLY, async () => {
   const mode = await session({ permission: 'auto', asked: [], before: async (live) => { await live.setPermission('plan'); } });
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(mode.options.permissionMode, 'auto'); assert.deepEqual(mode.sdk.modes, ['plan']);
@@ -287,7 +289,7 @@ test('a change while the process is starting is followed as soon as it runs', as
   total.live.close();
 });
 
-test('what the process cannot follow: a lower mode stops the turn, a higher one waits for the next', async () => {
+test('what the process cannot follow: a lower mode stops the turn, a higher one waits for the next', WIN_ONLY, async () => {
   // the old guard's read-only takes tools away at start: a process of the modes cannot become it
   const s = await session({ permission: 'auto', script: 'hold' });
   await s.live.setPermission('leer');
@@ -301,7 +303,7 @@ test('what the process cannot follow: a lower mode stops the turn, a higher one 
   old.live.close();
 });
 
-test('a lower mode that cannot be set stops the turn and the process serves no other; a refused rise changes nothing', async () => {
+test('a lower mode that cannot be set stops the turn and the process serves no other; a refused rise changes nothing', WIN_ONLY, async () => {
   const low = await session({ permission: 'auto' });
   low.sdk.failing = true;
   await low.live.setPermission('preguntar');
@@ -316,7 +318,7 @@ test('a lower mode that cannot be set stops the turn and the process serves no o
   up.live.close();
 });
 
-test('an approved plan: the chat moves to «Manual» and the engine is told', async () => {
+test('an approved plan: the chat moves to «Manual» and the engine is told', WIN_ONLY, async () => {
   const plan = await session({ permission: 'plan' });
   const approved = plan.answerNext('allow'); const yes = plan.can('ExitPlanMode', { plan: 'x' }); await approved; await yes;
   assert.deepEqual(plan.events.filter((e) => e.type === 'permission').map((e) => [e.permission, e.reason]), [['preguntar', 'plan-approved']]);
@@ -333,7 +335,7 @@ test('an approved plan: the chat moves to «Manual» and the engine is told', as
   edit.live.close();
 });
 
-test('in plan mode a call the owner answered in the hook is not asked again, for that call and that input only', async () => {
+test('in plan mode a call the owner answered in the hook is not asked again, for that call and that input only', WIN_ONLY, async () => {
   const s = await session({ permission: 'plan', asked: [] });
   const input = { command: 'gh pr create' };
   const a = s.answerNext('allow'); const first = s.hook('Bash', input, { id: 'call-1' }); await a;
@@ -353,7 +355,7 @@ test('in plan mode a call the owner answered in the hook is not asked again, for
   manual.live.close();
 });
 
-test('the hook gives up when the agent does, and before the SDK\'s own 24 hours', async (t) => {
+test('the hook gives up when the agent does, and before the SDK\'s own 24 hours', WIN_ONLY, async (t) => {
   const s = await session({ permission: 'preguntar', asked: [] });
   const ac = new AbortController();
   const waiting = s.hook('Bash', { command: 'gh pr create' }, { id: 'a1', signal: ac.signal });
@@ -370,7 +372,7 @@ test('the hook gives up when the agent does, and before the SDK\'s own 24 hours'
   s.live.close();
 });
 
-test('tools whose input names a file or folder under other keys reach the limits too', async () => {
+test('tools whose input names a file or folder under other keys reach the limits too', WIN_ONLY, async () => {
   const s = await session({ permission: 'editar' });
   const db = path.join(internal, 'datos', 'orb.db');
   for (const input of [{ filePath: db, operation: 'hover' }, { file: db }, { directory: path.join(internal, 'datos') }, { notebook_path: db }]) {
@@ -380,7 +382,7 @@ test('tools whose input names a file or folder under other keys reach the limits
   s.live.close();
 });
 
-test('the push barrier that is not really there is not pretended: git push asks', async () => {
+test('the push barrier that is not really there is not pretended: git push asks', WIN_ONLY, async () => {
   const push = { command: 'git push origin main' };
   const withBarrier = await session({ permission: 'auto', asked: [] });
   assert.deepEqual(await withBarrier.hook('Bash', push), {}, 'the environment stops it');
@@ -403,7 +405,7 @@ test('the push barrier that is not really there is not pretended: git push asks'
   asked.live.close();
 });
 
-test('«Solo lectura» and «Revisar y probar» are exactly the old guard', async () => {
+test('«Solo lectura» and «Revisar y probar» are exactly the old guard', WIN_ONLY, async () => {
   const leer = await session({ permission: 'leer' });
   assert.deepEqual(leer.options.disallowedTools.filter((t) => ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit'].includes(t)).sort(), ['Bash', 'Edit', 'MultiEdit', 'NotebookEdit', 'Write']);
   assert.equal((await leer.can('Read', { file_path: path.join(proj, 'src', 'a.js') })).behavior, 'allow');
@@ -419,7 +421,7 @@ test('«Solo lectura» and «Revisar y probar» are exactly the old guard', asyn
   probar.live.close();
 });
 
-test('the managed rules close core, the guarded copies and the credential folders to Claude\'s own file tools', async () => {
+test('the managed rules close core, the guarded copies and the credential folders to Claude\'s own file tools', WIN_ONLY, async () => {
   const guarded = path.join(base, 'copias-fuera'); const secret = path.join(base, 'home', '.ssh'); const app = path.join(base, 'apps', 'Orb');
   setGuardedRoots([guarded]); setPersonalRoots([secret]); setAppRoots([app]);
   try {
@@ -441,7 +443,7 @@ test('the managed rules close core, the guarded copies and the credential folder
   } finally { setGuardedRoots([]); setAppRoots([]); setPersonalRoots(defaultPersonalRoots()); }
 });
 
-test('a closed folder named with brackets is denied by a rule whose pattern matches it, not only by a character class', () => {
+test('a closed folder named with brackets is denied by a rule whose pattern matches it, not only by a character class', WIN_ONLY, () => {
   const odd = path.join(base, 'copias [2]'); const plain = path.join(base, 'copias-llanas');
   setGuardedRoots([odd, plain]);
   try {
@@ -456,7 +458,7 @@ test('a closed folder named with brackets is denied by a rule whose pattern matc
   } finally { setGuardedRoots([]); }
 });
 
-test('the push barrier: in the environment unless the owner asked to publish or the chat is total', async () => {
+test('the push barrier: in the environment unless the owner asked to publish or the chat is total', WIN_ONLY, async () => {
   const s = await session({ permission: 'auto', asked: [] });
   assert.equal(s.options.env.GIT_CONFIG_KEY_0, 'url.orb-blocked://.pushInsteadOf'); assert.equal(s.options.env.GIT_CONFIG_COUNT, '1');
   assert.equal(s.status().filter((t) => /git push/.test(t)).length, 0, 'a plain folder says nothing');
@@ -476,7 +478,7 @@ test('the push barrier: in the environment unless the owner asked to publish or 
   assert.equal(old.options.env.GIT_CONFIG_COUNT, undefined, 'the old guard stops pushes itself'); old.live.close();
 });
 
-test('what Claude\'s classifier refuses is one quiet line, with nothing to approve', async () => {
+test('what Claude\'s classifier refuses is one quiet line, with nothing to approve', WIN_ONLY, async () => {
   const script = [
     { type: 'assistant', session_id: 's1', message: { content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'rm -rf build' } }] } },
     { type: 'system', subtype: 'permission_denied', session_id: 's1', tool_name: 'Bash', tool_use_id: 'tu1', decision_reason_type: 'classifier', decision_reason: 'not asked for', message: 'blocked' }

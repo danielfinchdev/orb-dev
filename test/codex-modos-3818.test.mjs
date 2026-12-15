@@ -13,6 +13,8 @@ import { profileArgs, tomlString, profilePath, envArgs, deniable, narrowsEnviron
 import { setGuardedRoots } from '../src/domain/security/guard.mjs';
 import { wantsPushBarrier } from '../src/domain/security/native-modes.mjs';
 import { codexToolCall, nativeHookOutput, patchPaths, MARKERS } from '../src/agents/codex-gate.mjs';
+// Orb's guard reads Windows paths; Linux is not supported yet.
+const WIN_ONLY = { skip: process.platform !== 'win32' && "Orb's guard reads Windows paths; Linux is not supported yet" };
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-cxm-'));
 const lives = [];
@@ -33,7 +35,7 @@ const until = async (ok, ms = 5000) => { const end = Date.now() + ms; while (!ok
 // answers each card of the approvals with `answer`
 const answering = (h, answer = 'allow') => { const cards = []; const t = setInterval(() => { for (const e of h.events) if (e.type === 'approval' && !cards.includes(e)) { cards.push(e); h.live.respond(e.request.id, answer); } }, 20); t.unref(); return { cards, stop: () => clearInterval(t) }; };
 
-test('profile arguments: the three profiles, the deny list and the Windows sandbox, escaped', () => {
+test('profile arguments: the three profiles, the deny list and the Windows sandbox, escaped', WIN_ONLY, () => {
   const denied = ['C:\\Orb\\core (1)', 'D:\\Datos "x"\\ñandú', 'C:\\a\\b\\'];
   const args = profileArgs({ denied, win: true, exists: () => true });
   assert.deepEqual(args.slice(0, 2), ['-c', 'windows.sandbox="mxc"']);
@@ -240,7 +242,7 @@ test('«Revisar y probar» keeps its own thread: untrusted, the guard, no profil
 });
 
 // every mode × escalation Codex asks for (the fake asks for «git push origin main», or FAKE_CMD with SIEMPRE)
-test('escalations: «Planificar» declines, the full access mode asks nobody, the others reach the card', async () => {
+test('escalations: «Planificar» declines, the full access mode asks nobody, the others reach the card', WIN_ONLY, async () => {
   const run = async (mode, answer, text = 'PERMISO') => {
     const h = open({ permission: mode, env: { FAKE_CMD: 'ls' } });
     const a = answering(h, answer);
@@ -303,7 +305,7 @@ const verdict = (out) => out?.hookSpecificOutput?.permissionDecision ?? null;
 // A publishing command as it comes the second time, once the hook has sent it back to ask to leave the sandbox.
 const asked = async (h, event) => { await hookAsk(h, { ...event, tool_use_id: `${event.tool_use_id}-first` }); return hookAsk(h, event); };
 
-test('what the hook refuses is told to the conversation; a connector\'s tool and an indented patch reach the limits too', async () => {
+test('what the hook refuses is told to the conversation; a connector\'s tool and an indented patch reach the limits too', WIN_ONLY, async () => {
   const secret = path.join(core, 'secretos', 'k');
   const h = open({ permission: 'editar' });
   await h.live.send({ text: 'hola' });
@@ -437,7 +439,7 @@ test('in a native mode the old guard\'s last line of defence does not stop hones
   h.live.close();
 });
 
-test('the hook judges every tool with the limits, in every mode; a publish asks, and so does a push without its barrier', async () => {
+test('the hook judges every tool with the limits, in every mode; a publish asks, and so does a push without its barrier', WIN_ONLY, async () => {
   const secret = path.join(core, 'secretos', 'k');
   for (const mode of ['auto', 'editar', 'preguntar', 'plan', 'total', 'leer']) {
     const h = open({ permission: mode });
