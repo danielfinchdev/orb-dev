@@ -359,3 +359,12 @@ test('a core under a one-letter first folder is still core', WIN_ONLY, () => {
     assert.equal(L({ tool: 'Bash', command }, at)?.decision, 'deny', command);
   }
 });
+
+test('a git bash core after a one-letter entry of a colon list is still core', WIN_ONLY, () => {
+  const core = 'D:\\a\\_temp\\x\\Orb\\core';
+  const at = { internalDir: core, cwd: 'D:\\a\\_temp\\x\\proj', projectDir: 'D:\\a\\_temp\\x\\proj' };
+  for (const command of ['CDPATH=x:/d/a/_temp/x/Orb/core cd datos && cat orb.db', 'export CDPATH=x:/d/a/_temp/x/Orb/core; cd datos',
+    'CDPATH=/x:/d/a/_temp/x/Orb/core cd datos', 'PATH=x:/d/a/_temp/x/Orb/core/datos cmd', 'PATH=/b:/d/a/_temp/x/Orb/core/datos cmd']) {
+    assert.equal(L({ tool: 'Bash', command }, at)?.decision, 'deny', command);
+  }
+});

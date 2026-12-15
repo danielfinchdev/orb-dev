@@ -30,13 +30,16 @@ function texts(command, cwd, core) {
   // `http://localhost/api` is a URL, not the share of this PC; any other word before the colon (`-src:\\localhost\c$`) is not a scheme
   const noScheme = String.raw`(?<!\b(?:https?|ftps?|sftp|ssh|wss?|git|svn|smb|nfs|ldaps?|redis|rediss|amqps?|mqtts?|mongodb|postgres(?:ql)?|mysql|mariadb|telnet|rsync):)`;
   const bare = command.replace(/['"`^]/g, '');
-  return [...new Set([command, bare, bare.replace(/(?<=[\w.-])\\(?=[\w.-])/g, '')])].map((v) => expandEnv(v)
+  const gitBash = /(^|[^\w.\\~-])\\(?:proc\\)?(?:cygdrive\\|mnt\\)?([a-z])(?=\\|$|\W)/g;
+  // After a lone `x:` the `\a` may be a folder (`d:\a\_temp`) or a Git Bash drive in a colon list (`CDPATH=x:/c/...`):
+  // text cannot tell them apart, so both readings are kept.
+  const afterColon = /(^|[^\w.\\~-])(?<!(?<![\w.~-])[a-z]:)\\(?:proc\\)?(?:cygdrive\\|mnt\\)?([a-z])(?=\\|$|\W)/g;
+  return [...new Set([command, bare, bare.replace(/(?<=[\w.-])\\(?=[\w.-])/g, '')].map((v) => expandEnv(v)
     .replace(/\$\{?pwd\}?|%cd%|\$\(pwd\)/gi, () => cwd ?? '').replace(/file:\/\/(?:localhost)?\//gi, '/').replace(/\//g, '\\')
     .replace(/\\\\[?.]\\(?=[a-z]:)/gi, '').replace(new RegExp(String.raw`${noScheme}\\\\(?:[?.]\\unc\\)?(?:${host})\\([a-z])\$`, 'gi'), '$1:')
     .replace(new RegExp(String.raw`\\\\[?.]\\(?:volume\{|globalroot)|${noScheme}\\\\(?:${host})\\(?=[^\s"'\\])(?![a-z]\$)`, 'gi'), () => `${core}\\`)
-    .replace(/\\{2,}/g, '\\').toLowerCase()
-    // A Git Bash drive starts a path; right after `d:` the `\a` is a folder (`d:\a\_temp`), not the drive a:
-    .replace(/(^|[^\w.\\~-])(?<!(?<![\w.~-])[a-z]:)\\(?:proc\\)?(?:cygdrive\\|mnt\\)?([a-z])(?=\\|$|\W)/g, '$1$2:').replace(/\\\.(?=\\|$)/g, ''));
+    .replace(/\\{2,}/g, '\\').toLowerCase())
+    .flatMap((v) => [gitBash, afterColon].map((re) => v.replace(re, '$1$2:').replace(/\\\.(?=\\|$)/g, ''))))];
 }
 // Where a path may start: every drive path (up to a separator, so `C,src` and `C*` name C), every quoted string whole and
 // the drive paths inside it, each fragment with `..` (from each `..`), and every other fragment, bare words included.
