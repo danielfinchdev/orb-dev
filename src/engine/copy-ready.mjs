@@ -27,7 +27,12 @@ const real = (p) => { try { return fs.realpathSync.native(p); } catch { return n
 
 export const settingsKey = (name) => `projcopy:${String(name).toLowerCase()}`;
 const approvalsKey = (name) => `projcopyok:${String(name).toLowerCase()}`;
-const readyKey = (copyPath) => `copyready:${sha(lower(copyPath)).slice(0, 24)}`;
+// A copy is known by its worktree's top folder, so a project in a subfolder of its repo has one key however it is named.
+const keyOf = (copyPath) => {
+  try { const top = git(copyPath, 'rev-parse', '--show-toplevel').stdout.trim(); if (top) return lower(real(top) ?? top); } catch { /* not a repository (any more) */ }
+  return lower(real(copyPath) ?? copyPath);
+};
+const readyKey = (copyPath) => `copyready:${sha(keyOf(copyPath)).slice(0, 24)}`;
 
 // ---- the project's settings
 
@@ -111,12 +116,18 @@ export function verdict(command, copyPath, guard = decide) {
   return guard({ permission: 'editar', tool: 'Bash', kind: 'execute', command, internalDir: ctx.paths?.internal, cwd: copyPath, lang: ctx.config?.language, projectDir: copyPath, userAsked: [] });
 }
 
+const scriptsOf = (dir) => { try { return JSON.stringify(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))?.scripts ?? {}); } catch { return ''; } };
+
 // May this command run? → { run: true } | { run: false, why: 'deny'|'ask', reason }. «ask» is let through only for a
 // command the owner approved with exactly this text for this project.
 export function permit(board, project, command, copyPath, guard = decide) {
   const v = verdict(command, copyPath, guard);
   if (v.decision === 'allow') return { run: true };
-  if (v.decision === 'ask' && approvedHashes(board, project.name).includes(commandHash(project, command))) return { run: true };
+  if (v.decision === 'ask' && approvedHashes(board, project.name).includes(commandHash(project, command))) {
+    // The owner approved a text, not what a script behind it does: if the copy's package.json scripts differ from the project's, ask again.
+    if (lower(copyPath) !== lower(project.path) && scriptsOf(copyPath) !== scriptsOf(project.path)) return { run: false, why: 'ask', reason: tr('msg.copyReady.scriptsChanged') };
+    return { run: true };
+  }
   return { run: false, why: v.decision === 'ask' ? 'ask' : 'deny', reason: v.reason ?? '' };
 }
 
@@ -146,10 +157,11 @@ const states = new Map(); // copy path -> { status: 'preparing' | 'ready' | 'fai
 const running = new Map(); // copy path -> the setup command's process
 const previews = new Map(); // copy path -> { child, port, url }
 const reserved = new Set(); // ports given to previews
+const busy = new Set(); // copies with a setup or a preview being started: a second request waits for it, never doubles it
 
-export const stateOf = (copyPath) => ({ ...(states.get(lower(copyPath)) ?? { status: 'none' }), preview: previews.has(lower(copyPath)) ? { port: previews.get(lower(copyPath)).port, url: previews.get(lower(copyPath)).url } : null });
+export const stateOf = (copyPath) => ({ ...(states.get(keyOf(copyPath)) ?? { status: 'none' }), preview: previews.has(keyOf(copyPath)) ? { port: previews.get(keyOf(copyPath)).port, url: previews.get(keyOf(copyPath)).url } : null });
 const setState = (board, copyPath, patch) => {
-  const key = lower(copyPath);
+  const key = keyOf(copyPath);
   states.set(key, { ...(states.get(key) ?? { status: 'none' }), ...patch });
   board.changed('copies');
 };
@@ -197,6 +209,10 @@ export function copyFiles(projectPath, copyPath, patterns) {
         if (git(projectPath, 'check-ignore', '-q', '--', rel).status !== 0) { skipped.push(rel); continue; }
         const dest = path.join(copyPath, ...rel.split('/'));
         if (!within(dstRoot, path.resolve(dest)) || fs.existsSync(dest)) { skipped.push(rel); continue; }
+        // the nearest folder that exists must be the copy's own before anything is made below it (a link could lead out)
+        let up = path.dirname(dest); while (!fs.existsSync(up)) up = path.dirname(up);
+        const upReal = real(up);
+        if (!upReal || !within(dstRoot, upReal)) { skipped.push(rel); continue; }
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         // the folder just made (or found) must still be the copy's own: a link in the copy could lead out of it
         const parent = real(path.dirname(dest));
@@ -212,7 +228,7 @@ export function copyFiles(projectPath, copyPath, patterns) {
 
 // ---- running commands
 
-const logFile = (copyPath) => path.join(ctx.paths.runs, 'copias', `${sha(lower(copyPath)).slice(0, 16)}.log`);
+const logFile = (copyPath) => path.join(ctx.paths.runs, 'copias', `${sha(keyOf(copyPath)).slice(0, 16)}.log`);
 function shellRun(command, { cwd, env = {}, log, timeoutMs, onChild }) {
   return new Promise((resolve) => {
     let child;
@@ -228,11 +244,17 @@ function shellRun(command, { cwd, env = {}, log, timeoutMs, onChild }) {
 }
 
 // Setup commands, one after the other, in the copy; stops at the first one that is refused, waits for approval or fails.
-async function runSetup({ board, project, copyPath, commands, guard, emit, timeoutMs, run }) {
+async function runSetup(args) {
+  const k = keyOf(args.copyPath);
+  if (busy.has(`setup:${k}`)) return;
+  busy.add(`setup:${k}`);
+  try { await runSetupNow(args); } finally { busy.delete(`setup:${k}`); }
+}
+async function runSetupNow({ board, project, copyPath, commands, guard, emit, timeoutMs, run }) {
   const log = logFile(copyPath);
   fs.mkdirSync(path.dirname(log), { recursive: true }); fs.writeFileSync(log, '');
   setState(board, copyPath, { status: 'preparing', message: '', log });
-  const key = lower(copyPath);
+  const key = keyOf(copyPath);
   const fail = (message, status = 'failed', extra = {}) => { setState(board, copyPath, { status, message, log, ...extra }); try { board.notice?.(message, 'warning'); } catch { /* a notice is a courtesy */ } emit?.('copy:ready', { path: copyPath, status }); };
   for (const command of commands) {
     const ok = permit(board, project, command, copyPath, guard);
@@ -301,9 +323,14 @@ const answers = (port) => new Promise((resolve) => {
 
 // Starts the preview of this copy (once; asked again it returns the one running). → { port, url }; opening it is the caller's.
 export async function startPreview({ board, project, copyPath, guard = decide, waitMs = PREVIEW_WAIT_MS, ready = answers, start = null }) {
-  const key = lower(copyPath);
+  const key = keyOf(copyPath);
   const have = previews.get(key);
   if (have) return { port: have.port, url: have.url, reused: true };
+  if (busy.has(`preview:${key}`)) throw userError('msg.copyReady.busy');
+  busy.add(`preview:${key}`);
+  try { return await startPreviewNow({ board, project, copyPath, key, guard, waitMs, ready, start }); } finally { busy.delete(`preview:${key}`); }
+}
+async function startPreviewNow({ board, project, copyPath, key, guard, waitMs, ready, start }) {
   const s = readSettings(board, project.name);
   if (!s.preview.command) throw userError('msg.copyReady.noPreview');
   const ok = permit(board, project, s.preview.command, copyPath, guard);
@@ -329,9 +356,9 @@ export async function startPreview({ board, project, copyPath, guard = decide, w
 }
 
 export function stopPreview(copyPath) {
-  const e = previews.get(lower(copyPath));
+  const e = previews.get(keyOf(copyPath));
   if (!e) return false;
-  previews.delete(lower(copyPath)); reserved.delete(e.port);
+  previews.delete(keyOf(copyPath)); reserved.delete(e.port);
   killTree(e.child);
   return true;
 }
@@ -339,11 +366,11 @@ export function stopPreview(copyPath) {
 // The copy is about to go (removed or closed): only what Orb started in it stops, so a program does not hold its folder.
 export function stopCopy(copyPath) {
   stopPreview(copyPath);
-  const setup = running.get(lower(copyPath)); if (setup) { running.delete(lower(copyPath)); killTree(setup); }
+  const setup = running.get(keyOf(copyPath)); if (setup) { running.delete(keyOf(copyPath)); killTree(setup); }
 }
 // The copy is gone: its records go with it.
 export function forgetCopy(board, copyPath) {
-  states.delete(lower(copyPath));
+  states.delete(keyOf(copyPath));
   try { board?.settingJson(readyKey(copyPath), null); } catch { /* a closed board */ }
 }
 export function stopAllCopies() { for (const key of [...previews.keys()]) stopPreview(key); for (const c of running.values()) killTree(c); running.clear(); }

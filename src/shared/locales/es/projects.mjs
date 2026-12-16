@@ -320,6 +320,8 @@ export default {
   'projects.ext.reserved': 'Dejará de estar reservado para: {names}.',
   'projects.ext.blocked': 'Para añadir {names}, actívalo antes en Ajustes › Extensiones.',
   "msg.copyReady.noPublish": "Un comando de copia nunca publica (push, publish…): no se ejecuta.",
+  "msg.copyReady.busy": "Ya se está haciendo; espera a que termine.",
+  "msg.copyReady.scriptsChanged": "Los scripts de package.json de la copia han cambiado: hay que aprobar el comando otra vez.",
   "msg.copyReady.tooMany": "Demasiadas entradas en «Copias» (máximo {n}).",
   "msg.copyReady.badPattern": "Esa ruta no vale para «Copias»: {pattern}. Debe ser relativa al proyecto, sin «..» y sin apuntar a core ni a .git.",
   "msg.copyReady.badCommand": "Un comando de «Copias» debe ser de una sola línea y de 500 caracteres como máximo.",
