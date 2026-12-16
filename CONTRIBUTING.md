@@ -15,6 +15,13 @@ The README has the prerequisites and the commands to run Orb from source
 Run the tests of the area you touched, for example `node --test test/guard*.test.mjs`, and `npm test` before opening
 a pull request.
 
+## Good first issues
+
+Look for the [`good first issue`](https://github.com/danielfinchdev/orb-dev/labels/good%20first%20issue) label. Good
+places to start: a clearer UI text in plain language (see [`docs/WRITING-GUIDE.md`](docs/WRITING-GUIDE.md)), a new
+interface language ([`docs/TRANSLATING.md`](docs/TRANSLATING.md)), an accessibility fix, or a test for behaviour that has
+none. Ask in the issue before starting something big; the [`ROADMAP.md`](ROADMAP.md) shows where the project is going.
+
 ## Pull requests
 
 - Keep each pull request focused on one change.
