@@ -11,6 +11,8 @@ import { ctx, tr } from '../platform/context.mjs';
 import { git } from '../platform/git.mjs';
 import { cleanEnv, killTree } from '../platform/proc.mjs';
 import { decide } from '../domain/security/guard.mjs';
+import { gitPushBarrier } from '../domain/security/git-barrier.mjs';
+import { pushBarrierEnv } from '../domain/security/native-modes.mjs';
 import { riskCategories } from '../domain/security/guard/risks.mjs';
 import { ownPorts } from './host/host.mjs';
 
@@ -240,10 +242,23 @@ export function copyFiles(projectPath, copyPath, patterns) {
 // ---- running commands
 
 const logFile = (copyPath) => path.join(ctx.paths.runs, 'copias', `${sha(keyOf(copyPath)).slice(0, 16)}.log`);
-function shellRun(command, { cwd, env = {}, log, timeoutMs, onChild }) {
+// The environment that makes every `git push` of the program fail (the copy's scripts are the project's, not the owner's words);
+// when the remotes cannot be listed the base barrier still holds.
+async function barrierFor(dir, env = {}) {
+  const base = cleanEnv(env);
+  try { return (await gitPushBarrier(dir, { base })).env ?? pushBarrierEnv({ base }); } catch { return pushBarrierEnv({ base }); }
+}
+// Bumped whenever a copy (or every copy) is told to stop: work that was still getting ready to start then does not start,
+// and a setup that was killed leaves its record as «preparing» so the next start takes it up again.
+const stops = new Map(); let allStops = 0;
+const stamp = (copyPath) => `${allStops}:${stops.get(keyOf(copyPath)) ?? 0}`;
+async function shellRun(command, { cwd, env = {}, log, timeoutMs, onChild }) {
+  const before = stamp(cwd);
+  const barrier = await barrierFor(cwd, env);
+  if (stamp(cwd) !== before) return { code: null, error: 'stopped' };
   return new Promise((resolve) => {
     let child;
-    try { child = spawn(command, { cwd, env: cleanEnv(env), shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (error) { resolve({ code: null, error: error.message }); return; }
+    try { child = spawn(command, { cwd, env: cleanEnv({ ...env, ...barrier }), shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (error) { resolve({ code: null, error: error.message }); return; }
     onChild?.(child);
     let size = 0; let timedOut = false;
     const sink = (chunk) => { if (size < LOG_MAX) { size += chunk.length; try { fs.appendFileSync(log, chunk); } catch { /* the log is a courtesy */ } } };
@@ -276,8 +291,10 @@ async function runSetupNow({ board, project, copyPath, commands, guard, emit, ti
       return fail(tr('msg.copyReady.denied', { command: command.slice(0, 120), reason: ok.reason }));
     }
     fs.appendFileSync(log, `\n$ ${command}\n`);
+    const at = stamp(copyPath);
     const r = await run(command, { cwd: copyPath, log, timeoutMs, onChild: (c) => running.set(key, c) });
     running.delete(key);
+    if (stamp(copyPath) !== at) return; // stopped on purpose (the copy goes, or Orb closes): nothing to report
     if (r.timedOut) return fail(tr('msg.copyReady.timeout', { command: command.slice(0, 120), minutes: Math.round(timeoutMs / 60_000) }));
     if (r.error || r.code !== 0) return fail(tr('msg.copyReady.failed', { command: command.slice(0, 120), code: r.error ?? r.code ?? '?', log }));
   }
@@ -354,6 +371,8 @@ export const lanAnswers = async (port) => {
 export async function startPreview({ board, project, copyPath, guard = decide, waitMs = PREVIEW_WAIT_MS, ready = answers, start = null, exposed = lanAnswers }) {
   const key = keyOf(copyPath);
   const have = previews.get(key);
+  // still starting: the page is not answering yet, so it is not offered
+  if (have && have.ready === false) throw userError('msg.copyReady.busy');
   if (have) return { port: have.port, url: have.url, reused: true };
   if (busy.has(`preview:${key}`)) throw userError('msg.copyReady.busy');
   busy.add(`preview:${key}`);
@@ -368,11 +387,14 @@ async function startPreviewNow({ board, project, copyPath, key, guard, waitMs, r
   reserved.add(port);
   const command = s.preview.command.replace(/\$\{?PORT\}?|%PORT%/g, String(port));
   const url = `http://localhost:${port}${s.preview.path}`;
+  const stampBefore = stamp(copyPath);
+  const barrier = start ? {} : await barrierFor(copyPath);
+  if (stamp(copyPath) !== stampBefore) { reserved.delete(port); throw userError('msg.copyReady.busy'); }
   const log = logFile(`${copyPath}#preview`);
   fs.mkdirSync(path.dirname(log), { recursive: true }); fs.writeFileSync(log, '');
   let exited = false;
-  const child = start ? start(command, { cwd: copyPath, port }) : spawn(command, { cwd: copyPath, env: cleanEnv({ PORT: String(port), HOST: '127.0.0.1', HOSTNAME: '127.0.0.1' }), shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  const entry = { child, port, url };
+  const child = start ? start(command, { cwd: copyPath, port }) : spawn(command, { cwd: copyPath, env: cleanEnv({ PORT: String(port), HOST: '127.0.0.1', HOSTNAME: '127.0.0.1', ...barrier }), shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const entry = { child, port, url, ready: false };
   previews.set(key, entry);
   const forget = () => { exited = true; reserved.delete(port); if (previews.get(key) === entry) previews.delete(key); board.changed('copies'); };
   child.on?.('exit', forget); child.on?.('error', forget);
@@ -382,7 +404,7 @@ async function startPreviewNow({ board, project, copyPath, key, guard, waitMs, r
   while (!exited && Date.now() < end) { if (await ready(port)) {
       // listening beyond this PC (the program ignored HOST): never kept
       if (await exposed(port)) { stopPreview(copyPath); throw userError('msg.copyReady.exposed'); }
-      board.changed('copies'); return { port, url };
+      entry.ready = true; board.changed('copies'); return { port, url };
     } await new Promise((r) => setTimeout(r, 400)); }
   stopPreview(copyPath);
   throw userError('msg.copyReady.previewFailed', { log });
@@ -398,6 +420,7 @@ export function stopPreview(copyPath) {
 
 // The copy is about to go (removed or closed): only what Orb started in it stops, so a program does not hold its folder.
 export function stopCopy(copyPath) {
+  stops.set(keyOf(copyPath), (stops.get(keyOf(copyPath)) ?? 0) + 1);
   stopPreview(copyPath);
   const setup = running.get(keyOf(copyPath)); if (setup) { running.delete(keyOf(copyPath)); killTree(setup); }
 }
@@ -409,5 +432,5 @@ export function forgetCopy(board, copyPath) {
   try { board?.settingJson(`copyready:${sha(key).slice(0, 24)}`, null); } catch { /* a closed board */ }
   keys.delete(lower(copyPath));
 }
-export function stopAllCopies() { for (const key of [...previews.keys()]) stopPreview(key); for (const c of running.values()) killTree(c); running.clear(); }
+export function stopAllCopies() { allStops++; for (const key of [...previews.keys()]) stopPreview(key); for (const c of running.values()) killTree(c); running.clear(); }
 process.once('exit', stopAllCopies);

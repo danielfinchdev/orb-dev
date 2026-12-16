@@ -67,11 +67,11 @@ export async function askNewTask(tr, projects, current, origin = null, prefill =
     ok: tr('tasks.new.ok'),
     onOk: async (v) => {
       if (v.compare) {
-        const group = await call('tasks.compare', { project: v.project, title: v.title.trim(), description: v.description.trim(), judge: v.judge, attempts: v.attempts.map((r) => ({ agent: r.agent, ...(r.model !== AUTO_MODEL ? { model: r.model } : {}) })) });
+        const group = await call('tasks.compare', { project: v.project, title: v.title.trim(), description: v.description.trim(), judge: v.judge, attempts: v.attempts.map((r) => ({ agent: r.agent, ...(r.model !== AUTO_MODEL ? { model: r.model } : {}) })), ...(prefill ? { prefill: true } : {}) });
         notifyOk(tr('tasks.compare.started'));
         go({ view: 'tasks', compare: group.id });
         return { compare: group.id };
       }
-      const made = await call('tasks.create', { project: v.project, title: v.title.trim(), description: v.description.trim(), agent: v.agent, ...(inherited(v.agent) || v.account !== 'auto' ? { account: inherited(v.agent) ?? v.account } : {}), ...(origin != null ? { origin_session: origin } : {}) }); notifyOk(tr('tasks.new.done')); return made; }
+      const made = await call('tasks.create', { project: v.project, title: v.title.trim(), description: v.description.trim(), agent: v.agent, ...(inherited(v.agent) || v.account !== 'auto' ? { account: inherited(v.agent) ?? v.account } : {}), ...(origin != null ? { origin_session: origin } : {}), ...(prefill ? { prefill: true } : {}) }); notifyOk(tr('tasks.new.done')); return made; }
   });
 }

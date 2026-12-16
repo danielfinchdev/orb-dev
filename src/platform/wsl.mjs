@@ -2,7 +2,7 @@
 // starts a program in a distro, and the pieces of the git-push barrier a Linux agent gets in its environment.
 // Nothing here starts a distro: `wsl.exe -l -v` only reads the list, and Orb never installs WSL or a distro.
 import { execFile } from 'node:child_process';
-import { pushBarrierEnv } from '../domain/security/native-modes.mjs';
+import { pushBarrierEnv } from './push-barrier-env.mjs';
 
 // Distros that are not for the user's own work (Docker's), and names wsl.exe could never give.
 const HIDDEN = /^docker-desktop(-data)?$/i;

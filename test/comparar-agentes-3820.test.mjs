@@ -290,3 +290,22 @@ test('a group left shut by a close in the middle of a choice is open again at th
   c.sched.recoverCompares();
   assert.equal(c.board.settingJson(`compare:${g.id}`).status, 'ready');
 });
+
+test('an attempt cannot be joined or discarded alone: the group closes with it', async () => {
+  const c = setup();
+  // discarding one attempt's branch discards the whole group
+  const g = await c.compare();
+  const A = await c.finish(g.tasks[0], 'b.txt', 'A\n'); const B = await c.finish(g.tasks[1], 'c.txt', 'B\n');
+  assert.equal((await c.call('tasks.get', { id: g.tasks[0] })).compareOf, g.id, 'the task detail says it is an attempt');
+  await c.call('tasks.discardBranch', { id: g.tasks[0] });
+  assert.equal((await c.call('tasks.compareInfo', { group: g.id })).status, 'discarded');
+  for (const x of [A, B]) assert.equal(fs.existsSync(x.workdir), false);
+  // joining one attempt's branch by the engine's own path closes the group as chosen and removes the other copy
+  const h = await c.compare();
+  const A2 = await c.finish(h.tasks[0], 'd.txt', 'A\n'); const B2 = await c.finish(h.tasks[1], 'e.txt', 'B\n');
+  await c.sched.branchMerged(c.name, A2.branch);
+  const info = await c.call('tasks.compareInfo', { group: h.id });
+  assert.equal(info.status, 'chosen'); assert.equal(info.chosen, h.tasks[0]);
+  assert.equal(fs.existsSync(B2.workdir), false, 'the other attempt cannot be joined afterwards');
+  await assert.rejects(c.call('tasks.compareChoose', { group: h.id, task: h.tasks[1] }), /elegid|chosen|chose/i);
+});

@@ -1,8 +1,8 @@
 # The `orb` command
 
 `orb` starts work in Orb from a terminal and reads how it goes. It is a thin client of the local MCP server that Orb offers on
-`127.0.0.1`; it opens no door of its own. Everything it starts runs in an isolated copy with the «Ask» permission and the same guard
-as any task, and **waits for you to approve it in Orb**. It cannot approve, delete, pick a result or publish.
+`127.0.0.1`; it opens no door of its own. Tasks and comparisons it asks for run in an isolated copy and **wait for you to approve them in Orb**; a chat it opens
+starts at once, also in a separate copy, in «Ask» mode and under the same guard as any task. It cannot approve, delete, pick a result or publish.
 
 ## Set up
 1. In Orb: Settings › Advanced › «Control Orb from outside»: turn it on (asks for the master password), then **Create token**.

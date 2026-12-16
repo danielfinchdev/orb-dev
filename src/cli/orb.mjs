@@ -60,7 +60,7 @@ const localUrl = (u) => { try { return ['127.0.0.1', 'localhost'].includes(new U
 export function locate(env = process.env) {
   if (env.ORB_URL) {
     const url = new URL(env.ORB_URL);
-    if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) throw new Stop(EXIT.error, 'ORB_URL must point to this PC (127.0.0.1)');
+    if (!['127.0.0.1', 'localhost'].includes(url.hostname)) throw new Stop(EXIT.error, 'ORB_URL must point to this PC (127.0.0.1)');
     return { url: url.href };
   }
   for (const home of homeCandidates(env)) {

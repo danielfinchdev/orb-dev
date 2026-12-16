@@ -188,7 +188,7 @@ export function CompareView({ id, project }) {
             : <div className="grid gap-3.5" data-testid="compare-view">
               {waiting && owner ? (
                 <Note tone="warning" icon={ShieldAlert} data-testid="compare-approval">
-                  <p className="m-0">{t('tasks.compare.awaiting')}</p>
+                  <p className="m-0">{t(info.external ? 'tasks.compare.awaitingExternal' : 'tasks.compare.awaiting')}</p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <Button size="sm" disabled={busy} onClick={() => decide('approved')} data-testid="compare-approve"><Check />{t('tasks.compare.approve')}</Button>
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => decide('rejected')} data-testid="compare-reject">{t('tasks.compare.reject')}</Button>

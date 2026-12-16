@@ -178,7 +178,7 @@ function TaskDetail({ id, live }) {
         {!['running', 'done'].includes(t.status) ? <A onClick={reassign}><Shuffle />{tr('tasks.reassign.btn')}</A> : null}
         {/* (A held task has «Deshacer» on its card below, next to «Aceptar».) */}
         {t.hasCheckpoint && t.status !== 'running' && !t.held ? <A onClick={undo}><Undo2 />{tr('tasks.undo.btn')}</A> : null}
-        {t.branch && t.status === 'done' ? (<>
+        {t.branch && t.status === 'done' && !t.compareOf ? (<>
           <A onClick={merge}><GitMerge />{tr('tasks.merge')}</A>
           <A onClick={createPr}><GitPullRequest />{tr('tasks.pr.title')}</A>
           <Button size="sm" variant="danger" onClick={discard}><Trash2 />{tr('tasks.discard')}</Button>
@@ -398,7 +398,7 @@ function TaskPanelDetail({ t, live, diff, onChanges }) {
       {t.status === 'done' && (t.branch || !t.review_of) ? (
         <div className="pacts mt-3 flex flex-wrap gap-1.5">
           {!t.review_of ? <BubbleTip title={tr('tasks.review.btn')} text={tr('projects.reviewTip')}><Button variant="outline" onClick={() => askReview({ task: t })} data-testid="task-review"><ScanSearch className="size-3.5" />{tr('tasks.reviewTask')}</Button></BubbleTip> : null}
-          {t.branch ? (<>
+          {t.branch && !t.compareOf ? (<>
             <Button variant="outline" disabled={busy} onClick={run(merge)}><GitMerge className="size-3.5" />{tr('tasks.merge')}</Button>
             <Button variant="outline" onClick={createPr}><GitPullRequest className="size-3.5" />{tr('tasks.pr.title')}</Button>
             <Button variant="danger" disabled={busy} onClick={run(discard)}><Trash2 className="size-3.5" />{tr('tasks.discard')}</Button>
@@ -485,7 +485,7 @@ function TaskPanelChanges({ t, diff, raw }) {
       <div className="acts-r my-2.5 flex flex-wrap items-center justify-end gap-1.5">
         {canUndo ? <Button variant="ghost" disabled={busy} onClick={() => undoTask(tr, t, (fn) => run(fn)())}><Undo2 className="size-3.5" />{tr('tasks.undo.btn')}</Button> : null}
         {t.session_id ? <Button variant="outline" onClick={() => go({ view: 'session', id: t.session_id })} data-testid="task-request-changes"><MessageSquarePlus className="size-3.5" />{comments ? tr('tasks.changes.askN', { n: comments }) : tr('tasks.changes.ask')}</Button> : null}
-        {t.branch && t.status === 'done' ? (<>
+        {t.branch && t.status === 'done' && !t.compareOf ? (<>
           <Button variant="outline" onClick={createPr}><GitPullRequest className="size-3.5" />{tr('tasks.pr.title')}</Button>
           <Button disabled={busy} onClick={run(merge)}><GitMerge className="size-3.5" />{tr('tasks.merge')}</Button>
         </>) : null}

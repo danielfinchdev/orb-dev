@@ -776,10 +776,10 @@ export class Sessions {
     return [...placeAttachments(files.filter((f) => !placed(f)), cwd, this.recordedImages(id, files)).map((f) => f.path), ...files.filter(placed)];
   }
   // front: a message that was taken from the queue and could not go yet returns to the first place.
-  enqueue(id, text, images = [], { front = false } = {}) {
+  enqueue(id, text, images = [], { front = false, external = false } = {}) {
     images = this.settle(id, images);
     const pos = Number(this.board.one(front ? 'SELECT COALESCE(MIN(position), 1) - 1 AS p FROM session_queue WHERE session_id = ?' : 'SELECT COALESCE(MAX(position), 0) + 1 AS p FROM session_queue WHERE session_id = ?', id).p);
-    this.board.run('INSERT INTO session_queue (session_id, text, images, position, created_at) VALUES (?, ?, ?, ?, ?)', id, String(text).slice(0, 20000), JSON.stringify(images), pos, now());
+    this.board.run('INSERT INTO session_queue (session_id, text, images, position, created_at, external) VALUES (?, ?, ?, ?, ?, ?)', id, String(text).slice(0, 20000), JSON.stringify(images), pos, now(), external ? 1 : 0);
     this.emit('session:queue', { id, queue: this.queue(id) });
   }
   editQueued(id, queueId, { text, remove, move } = {}) {
@@ -813,10 +813,11 @@ export class Sessions {
     const gone = next.images.filter((f) => !fs.existsSync(f));
     if (gone.length) this.addItem(id, 'system', 'status', tr('msg.sessions.queuedFileGone', { files: gone.map((f) => path.basename(f)).join(', ') }));
     const kept = next.images.filter((f) => !gone.includes(f));
-    try { return this.send(id, next.text, { images: kept, fromQueue: true }); }
+    // an external client's message keeps its protection: its words never count as the owner asking to publish
+    try { return this.send(id, next.text, { images: kept, fromQueue: true, ...(next.external ? { asked: [] } : {}) }); }
     catch (error) {
       // back to the front with the files that are still there: a file gone meanwhile must not throw into the turn that just ended
-      try { this.enqueue(id, next.text, kept.filter((f) => fs.existsSync(f)), { front: true }); } catch (again) { this.log?.(`cola de ${id}: ${again?.message ?? again}`); }
+      try { this.enqueue(id, next.text, kept.filter((f) => fs.existsSync(f)), { front: true, external: Boolean(next.external) }); } catch (again) { this.log?.(`cola de ${id}: ${again?.message ?? again}`); }
       this.addItem(id, 'error', 'text', error.message); return null;
     }
   }
@@ -827,13 +828,13 @@ export class Sessions {
     // context: what @ attached (another task, conversation or log), added for the agent but not shown as typed.
     if (!this.running.has(id)) { const run = this.send(id, text, { images, asked, prompt: context ? `${text}${context}` : undefined }); return run ? { sent: true } : { queued: true, held: true }; }
     const entry = this.lives.get(id);
-    const onFail = () => { this.addItem(id, 'system', 'status', tr('msg.sessions.steerLate')); this.enqueue(id, text, []); };
+    const onFail = () => { this.addItem(id, 'system', 'status', tr('msg.sessions.steerLate')); this.enqueue(id, text, [], { external: Array.isArray(asked) }); };
     if (mode !== 'queue' && !images.length && !this.running.get(id)?.compacting && entry?.live.caps.steer && entry.live.steer({ text: context ? `${text}${context}` : text, onFail })) {
       this.addItem(id, 'user', 'text', { text, steer: true });
       goalSteered(this, id);
       return { steered: true };
     }
-    this.enqueue(id, text, images);
+    this.enqueue(id, text, images, { external: Array.isArray(asked) });
     return { queued: true };
   }
 
@@ -954,8 +955,8 @@ export class Sessions {
       const sig = `${res.problem.kind}:${res.problem.account}:${Math.round((res.problem.until ?? 0) / 600_000)}`;
       // what the user typed is not lost: it waits in the chat's queue until the account can take it or the chat is changed
       // Only a plain message can wait: the queue keeps text and pictures, not a prompt, a «/plan» level or what the user asked for.
-      const held = showUser && !onFinish && s.kind === 'chat' && prompt === undefined && !turnPermission && !Array.isArray(asked);
-      if (held) this.enqueue(id, text, images, { front: fromQueue });
+      const held = showUser && !onFinish && s.kind === 'chat' && prompt === undefined && !turnPermission && (!Array.isArray(asked) || (fromQueue && asked.length === 0));
+      if (held) this.enqueue(id, text, images, { front: fromQueue, external: Array.isArray(asked) });
       if (this.holds.get(id)?.sig !== sig) {
         const old = this.holds.get(id); if (old?.timer) clearTimeout(old.timer);
         if (held) this.holds.set(id, { problem: res.problem, sig, timer: null });

@@ -324,7 +324,9 @@ const ADDED = [['tasks', 'account', 'TEXT'], ['tasks', 'run_account', 'TEXT'], [
   ['conversations', 'notes', 'TEXT'], ['chat', 'pinned_at', 'TEXT'],
   // 1 = the chat only ever uses its `account` (fixed); 0 = automatic: `account` is the one in use now and may change to
   // another of the same agent between turns (src/domain/usage/budget.mjs › resolveAccount).
-  ['conversations', 'account_fixed', 'INTEGER NOT NULL DEFAULT 0'], ['sessions', 'account_fixed', 'INTEGER NOT NULL DEFAULT 0']];
+  ['conversations', 'account_fixed', 'INTEGER NOT NULL DEFAULT 0'], ['sessions', 'account_fixed', 'INTEGER NOT NULL DEFAULT 0'],
+  // a queued message that did not come from the owner's own words (an external client): sent later with asked: [].
+  ['session_queue', 'external', 'INTEGER NOT NULL DEFAULT 0']];
 // (3.6-3.7's person_id columns and chat.uid are no longer added: only a 3.7 database has them, emptied by the 3.8
 // migration (src/domain/data/legacy/migrate-38.mjs) and dropped in 3.9.)
 export function migrate(db) {

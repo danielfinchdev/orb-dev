@@ -64,6 +64,7 @@ import { readActivity, buildReport, hidePcPaths } from '../../domain/activity/ac
 import { snapshotBefore, recordUserCall } from '../../domain/activity/record.mjs';
 import { listRecent } from '../../domain/notes/recent.mjs';
 import { pushPreview } from '../transport/remote-calls.mjs';
+import { stopAllCopies } from '../copy-ready.mjs';
 
 export { fail, str, int, oneOf } from './common.mjs';
 
@@ -222,7 +223,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
   mcpExt.startup();
   const data = dataApi(shared); // backups
   // «Restablecer» / «Desinstalar»: everything of Orb stops (the agents, the terminals, the servers, the phone access) before core is deleted.
-  const uninstall = uninstallApi({ board, emit, log, remoteRef, backupNow: () => data.run('manual'), quiesce: async () => { secrets.wipe('stopped'); terminals.closeAll(); scheduler.closing = true; orchestrator.closing = true; sessions.stopAll(); orchestrator.stopAll(); orchestrator.closeLive(); await Promise.allSettled([android.stopServer(), mcpExt.stop(), onQuiesce()]); await scheduler.drain().catch(() => {}); } });
+  const uninstall = uninstallApi({ board, emit, log, remoteRef, backupNow: () => data.run('manual'), quiesce: async () => { secrets.wipe('stopped'); terminals.closeAll(); stopAllCopies(); scheduler.closing = true; orchestrator.closing = true; sessions.stopAll(); orchestrator.stopAll(); orchestrator.closeLive(); await Promise.allSettled([android.stopServer(), mcpExt.stop(), onQuiesce()]); await scheduler.drain().catch(() => {}); } });
   let usageAskedAt = 0; // usage.refresh
 
   const trash = trashTools({ board, sessions, orchestrator, scheduler, emit, log, conversationId });
@@ -531,7 +532,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
       if (proceed === true) {
         try { sessions.send(sid, tr('sys.copy.continue'), { asked: [] }); } catch (error) {
           if (!sessions.running.has(sid)) throw error;
-          sessions.enqueue(sid, tr('sys.copy.continue'));
+          sessions.enqueue(sid, tr('sys.copy.continue'), [], { external: true });
         }
       }
       return out;
@@ -621,7 +622,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     // Running tasks stay "running": the next start continues them (scheduler.finish does not close them while closing).
     // adb's server goes with Orb (no phone reachable from this PC while Orb is closed).
     // Returns what is still to be waited for: a task being closed or a copy being joined finishes writing its state first.
-    shutdown() { secrets.wipe('stopped'); terminals.closeAll(); scheduler.closing = true; orchestrator.closing = true; sessions.stopAll(); orchestrator.stopAll(); orchestrator.closeLive(); android.stopServer().catch(() => {}); stopGreetingVoice(); mcpExt.stop().catch(() => {}); log('motor detenido'); return scheduler.drain().catch(() => {}); }
+    shutdown() { secrets.wipe('stopped'); terminals.closeAll(); stopAllCopies(); scheduler.closing = true; orchestrator.closing = true; sessions.stopAll(); orchestrator.stopAll(); orchestrator.closeLive(); android.stopServer().catch(() => {}); stopGreetingVoice(); mcpExt.stop().catch(() => {}); log('motor detenido'); return scheduler.drain().catch(() => {}); }
   };
 }
 

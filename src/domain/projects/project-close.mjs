@@ -167,7 +167,8 @@ export function reopenProject(board, key, actor) {
 function dropCompareGroups(board, name) {
   for (const row of board.all("SELECT key, value FROM settings WHERE key >= 'compare:' AND key < 'compare;' AND value <> ''")) {
     let g = null; try { g = JSON.parse(row.value); } catch { /* broken: dropped with the rest */ }
-    if (g && g.project !== name) continue;
+    // a group with broken JSON cannot be told from another project's: it is left alone
+    if (!g || g.project !== name) continue;
     for (const id of g?.tasks ?? []) board.settingJson(`compareOf:${id}`, null);
     if (g?.judgeTask) board.settingJson(`compareJudge:${g.judgeTask}`, null);
     board.settingJson(row.key, null);

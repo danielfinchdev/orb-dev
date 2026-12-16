@@ -50,7 +50,7 @@ test('la Ficha de un chat con un agente lista sus tareas y deja encargar una des
   assert.match(jsx, /\{s\.project \? \(\s*<>[\s\S]*data-testid="info-new-task"/);
   assert.match(jsx, /askNewTask\(t, \[s\.project\], s\.project, String\(s\.id\)\)/);
   const dialog = read('src/ui/components/new-task.jsx');
-  assert.match(dialog, /export async function askNewTask\(tr, projects, current, origin = null\)/);
+  assert.match(dialog, /export async function askNewTask\(tr, projects, current, origin = null, prefill = null\)/);
   assert.match(dialog, /origin_session: origin/);
   assert.match(read('src/ui/views/tasks.jsx'), /import \{ askNewTask \} from '@\/components\/new-task\.jsx'/);
 });

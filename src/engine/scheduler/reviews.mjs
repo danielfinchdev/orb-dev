@@ -106,8 +106,11 @@ En result pon, en este orden: VEREDICTO: SEGURO o CON RIESGOS; los hallazgos por
 
   // Deletes the isolated copy and branch of a finished task (the user decided not to keep it). It goes through dropCopy,
   // which also empties the task's branch, so Tareas stops offering «Unir / PR / Descartar» for a branch that is gone.
-  async discardBranch(taskId) {
+  // An attempt of an open comparison cannot be discarded alone: the whole group is discarded, so no half-open group is left.
+  async discardBranch(taskId, { fromGroup = false } = {}) {
     const task = this.board.task(taskId); if (!task?.branch) throw new Error(tr('msg.scheduler.noBranch'));
+    const group = fromGroup ? null : this.openGroupOfAttempt(task.id);
+    if (group) { await this.discardCompare({ group: group.id }, 'usuario'); return { ok: true }; }
     if (this.running.has(task.id)) throw new Error(tr('msg.scheduler.taskRunning'));
     // Being closed or joined into the folder right now: its copy is not taken away from under that.
     if (this.finishing.has(task.id) || this.joining.has(task.id)) throw new Error(tr('msg.scheduler.projectBusy'));
@@ -124,6 +127,8 @@ En result pon, en este orden: VEREDICTO: SEGURO o CON RIESGOS; los hallazgos por
     if (!row || this.running.has(row.id)) return;
     if (this.finishing.has(row.id) || this.joining.has(row.id)) throw new Error(tr('msg.scheduler.projectBusy'));
     const task = this.board.task(row.id);
+    const group = this.openGroupOfAttempt(task.id);
+    if (group) await this.closeGroupChosen(group, task.id);
     this.board.event(task.id, 'usuario', 'branch.merged', branch);
     await this.dropCopy(task, project);
   }

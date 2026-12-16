@@ -6,9 +6,12 @@ const listeners = new Set();
 
 // The line for the message box. Pure (tested).
 export function pointLine({ selector, text, url, description } = {}) {
-  if (typeof description === 'string' && description) return description.slice(0, 2000); // the engine's fuller description (browser-point.mjs › describePoint)
-  const what = [selector ? `\`${String(selector).replace(/`/g, '')}\`` : null, text ? `«${String(text).slice(0, 300)}»` : null].filter(Boolean).join(' ');
-  return [what, url ? `(${url})` : null].filter(Boolean).join(' ');
+  // Every line is quoted (`> `): what the page says is not the owner's own words (the guard ignores quoted lines).
+  const quote = (s) => s.split('\n').map((l) => (l.startsWith('> ') ? l : `> ${l}`)).join('\n');
+  if (typeof description === 'string' && description) return quote(description.slice(0, 2000)); // the engine's fuller description (browser-point.mjs › describePoint)
+  const what = [selector ? `\`${String(selector).replace(/`/g, '')}\`` : null, text ? `«${String(text).slice(0, 300).replace(/\s+/g, ' ')}»` : null].filter(Boolean).join(' ');
+  const line = [what, url ? `(${url})` : null].filter(Boolean).join(' ');
+  return line ? quote(line) : '';
 }
 
 // Registered once by the window (main.jsx). open(id): go to that chat.

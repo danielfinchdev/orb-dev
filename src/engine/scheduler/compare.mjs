@@ -32,7 +32,7 @@ export class ComparePart {
   // ---- create
   // attempts: [{ agent, model?, reasoning? }]; judge: whether a read-only judge recommends a winner once all have ended.
   // external: made for an agent outside Orb (mcp-external.mjs): every attempt is signed by that client and waits for the owner.
-  createCompare({ project: projectName, title, description, attempts: raw, judge = true, external = false }, actor = 'usuario') {
+  createCompare({ project: projectName, title, description, attempts: raw, judge = true, external = false, prefill = false }, actor = 'usuario') {
     const { board } = this;
     const project = board.project(projectName);
     if (!project) throw new Error(tr('msg.scheduler.noProject', { projectName }));
@@ -50,14 +50,14 @@ export class ComparePart {
     try {
       for (const a of checked.attempts) {
         const who = `${label(a.agent)}${a.model ? ` · ${a.model}` : ''}`;
-        created.push(board.createTask({ project: project.name, title: tr('msg.compare.attemptTitle', { title: oneLine(title, 150), who }), description, agent: a.agent, model: a.model, reasoning: a.reasoning, mode: 'aislada', external }, actor));
+        created.push(board.createTask({ project: project.name, title: tr('msg.compare.attemptTitle', { title: oneLine(title, 150), who }), description, agent: a.agent, model: a.model, reasoning: a.reasoning, mode: 'aislada', external, prefill }, actor));
       }
     } catch (error) {
       for (const t of created) { try { board.cancel(t.id, actor); } catch { /* already gone */ } }
       throw error;
     }
     const id = created[0].id;
-    const g = { id, project: project.name, title: oneLine(title, 200), tasks: created.map((t) => t.id), judge: judge !== false && !external, judgeTask: null, winner: null, base, status: 'running', chosen: null, stats: {}, created_at: new Date().toISOString() };
+    const g = { id, project: project.name, title: oneLine(title, 200), tasks: created.map((t) => t.id), judge: judge !== false && !external, judgeTask: null, winner: null, base, external: Boolean(external), status: 'running', chosen: null, stats: {}, created_at: new Date().toISOString() };
     for (const t of created) board.settingJson(attemptKey(t.id), id);
     git(repo, 'update-ref', this.compareRef(id), base);
     this.saveCompare(g);
@@ -73,7 +73,7 @@ export class ComparePart {
   }
 
   compareSummary(g) {
-    return { id: g.id, project: g.project, title: g.title, status: g.status, tasks: g.tasks, judge: g.judge, judgeTask: g.judgeTask, winner: g.winner, chosen: g.chosen, base: g.base ?? null, awaitingApproval: g.tasks.filter((id) => this.board.task(id)?.status === 'awaiting_approval'), created_at: g.created_at };
+    return { id: g.id, project: g.project, title: g.title, status: g.status, external: Boolean(g.external), tasks: g.tasks, judge: g.judge, judgeTask: g.judgeTask, winner: g.winner, chosen: g.chosen, base: g.base ?? null, awaitingApproval: g.tasks.filter((id) => this.board.task(id)?.status === 'awaiting_approval'), created_at: g.created_at };
   }
   listCompares({ project = null } = {}) {
     return this.board.all("SELECT value FROM settings WHERE key >= 'compare:' AND key < 'compare;' AND value <> ''")
@@ -139,6 +139,7 @@ export class ComparePart {
     if (jid != null) {
       const g = board.settingJson(groupKey(jid));
       if (!g || !['done', 'failed', 'blocked'].includes(task.status) || SHUT.includes(g.status)) return;
+      if (g.judgeTask !== task.id) return; // an old judge (the group was restarted): its answer is about an old result
       g.winner = task.status === 'done' ? winnerOf(task.result, g.tasks) : null;
       this.saveCompare(g);
       if (g.winner) board.event(g.id, 'orb', 'compare.winner', `#${g.winner}`);
@@ -171,7 +172,7 @@ export class ComparePart {
   recoverCompares() {
     for (const g of this.board.all("SELECT value FROM settings WHERE key >= 'compare:' AND key < 'compare;' AND value <> ''").map((r) => { try { return JSON.parse(r.value); } catch { return null; } })) {
       if (!g || !['choosing', 'discarding'].includes(g.status)) continue;
-      const joined = g.status === 'choosing' ? g.tasks.find((id) => this.board.settingJson(`integrate:${id}`) || this.board.settingJson(`checkpoint:${id}`)?.joined) : null;
+      const joined = g.status === 'choosing' ? (g.chosen ?? g.tasks.find((id) => this.board.settingJson(`integrate:${id}`) || this.board.settingJson(`checkpoint:${id}`)?.joined)) : null;
       if (joined != null) {
         g.status = 'chosen'; g.chosen = joined;
         // the copies of the other attempts and the anchor ref were not removed when the engine closed
@@ -186,6 +187,9 @@ export class ComparePart {
     const g = gid == null ? null : this.board.settingJson(groupKey(gid));
     if (!g || SHUT.includes(g.status) || (g.status !== 'ready' && !g.stats?.[taskId])) return;
     if (g.stats?.[taskId]) delete g.stats[taskId];
+    // the judge's recommendation was about the old result: a new judge is made when the group is ready again
+    if (g.judgeTask) { const j = this.board.task(g.judgeTask); if (j && !ENDED.includes(j.status)) { try { this.cancel(j.id, 'usuario'); } catch { /* ended meanwhile */ } } }
+    g.winner = null; g.judgeTask = null;
     g.status = 'running';
     this.saveCompare(g);
   }
@@ -213,6 +217,25 @@ export class ComparePart {
   }
 
   // ---- choose / discard
+  // The open group a task is an attempt of (null for any other task, or once the group is shut).
+  openGroupOfAttempt(taskId) {
+    const gid = this.board.settingJson(attemptKey(taskId)); if (gid == null) return null;
+    const g = this.board.settingJson(groupKey(Number(gid)));
+    return g && !SHUT.includes(g.status) ? g : null;
+  }
+  // An attempt's branch was joined by some path other than «choose» (the engine's own «merge»): the group closes as chosen with it,
+  // so a second attempt can never be joined too. The other copies go the way chooseAttempt removes them.
+  async closeGroupChosen(g, id) {
+    const before = g.status;
+    g.status = 'choosing'; g.chosen = id; this.saveCompare(g); // the choice is on record before any await, so a close in the middle is recovered as made
+    let left = [];
+    try { left = await this.dropAttempts(this.compareGroup(g.id), id); } catch (error) { this.log(`comparar #${g.id}: ${error.message}`); }
+    let fresh; try { fresh = this.compareGroup(g.id); } catch { return left; }
+    fresh.status = 'chosen'; fresh.chosen = id;
+    this.dropCompareRef(fresh); this.saveCompare(fresh);
+    this.board.event(id, 'usuario', 'compare.chosen', `grupo #${g.id}: joined outside the group (was ${before})`);
+    return left;
+  }
   // Waits (briefly) for a cancelled attempt to be over: its copy cannot be removed while its process still holds it.
   async attemptStopped(id) {
     for (let i = 0; i < 50 && (this.running.has(id) || this.finishing.has(id)); i++) await new Promise((r) => setTimeout(r, 200));
@@ -229,7 +252,7 @@ export class ComparePart {
       // The project's folder may be gone: nothing can be removed from it, and it is said instead of failing the whole group.
       if (!project || !fs.existsSync(project.path)) { left.push({ id, branch, reason: tr('msg.compare.folderGone') }); continue; }
       try {
-        await this.discardBranch(id);
+        await this.discardBranch(id, { fromGroup: true });
         // dropCopy logs a failed `git branch -D` and goes on: check the branch is really gone.
         const alive = async () => (await gitAsync(project.path, {}, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`)).status === 0;
         if (await alive()) { await gitAsync(project.path, {}, 'branch', '-D', branch); if (await alive()) left.push({ id, branch, reason: tr('msg.compare.branchStays') }); }

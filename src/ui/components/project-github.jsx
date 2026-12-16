@@ -7,7 +7,7 @@ import { BubbleTip } from '@/components/ui/overlay.jsx';
 import { GithubIcon } from '@/components/agent-icon.jsx';
 import { call, act, bridge, go } from '@/lib/store.js';
 import { askNewTask } from '@/components/new-task.jsx';
-import { issueBrief } from '../../shared/issue-brief.mjs';
+import { issueBrief, prCommentsBrief } from '../../shared/issue-brief.mjs';
 import { useT, useLocale } from '@/lib/i18n.js';
 
 // project: the project's name; when given, the card also lists its open PRs and issues (read-only, through gh).
@@ -53,7 +53,7 @@ function ProjectGithubLists({ project }) {
     try { setOpen({ number: pr.number, comments: await call('projects.prReviewComments', { name: project, number: pr.number }) }); } catch (e) { setError(e?.message ?? String(e)); }
   };
   const toTask = async (prefill) => { const made = await askNewTask(t, [project], project, null, prefill); if (made?.id) go({ view: 'tasks', id: made.id }); };
-  const prTask = (o) => toTask({ title: t('projects.gh.prTaskTitle', { n: o.number }), description: o.comments.map((c) => `${c.path}:${c.line}${c.author ? ` (@${c.author})` : ''}\n${c.body.split('\n').map((l) => `> ${l}`).join('\n')}`).join('\n\n') });
+  const prTask = (o) => toTask({ title: t('projects.gh.prTaskTitle', { n: o.number }), description: prCommentsBrief(o.comments) });
   if (prs === null && issues === null) return null;
   const row = 'flex items-center gap-2 border-t px-1 py-1.5 text-control first:border-t-0';
   return (

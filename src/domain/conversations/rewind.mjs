@@ -65,11 +65,13 @@ export async function previewRewind(cwd, sid, itemId, { messageAt = 0, moves = [
   if (!now?.commit) throw new Error(tr('msg.scheduler.cannotReadFolder'));
   const before = { kind: 'git', repo, commit: target, raw: true };
   // between the photo and the last finished turn's end: what the user changed after that answer is not in the plan
-  const end = (await lastTurnEnd(cwd, sid))?.commit ?? now.commit;
+  // Without that photo the end is the folder as it is: its commit differs at rewind time, so the fingerprint uses '' for both.
+  const turnEnd = (await lastTurnEnd(cwd, sid))?.commit;
+  const end = turnEnd ?? now.commit;
   const out = await undoCheckpointAsync(before, { commit: end }, { safe: true, madeAfter: await madeAfterOf(repo, target, messageAt), dry: true });
   const files = await undoPreviewFiles(before, out.plan);
   const counts = {}; for (const p of out.plan) counts[p.action] = (counts[p.action] ?? 0) + 1;
-  return { hash: await rewindPlanHash(repo, target, out.plan, now.commit, end), files, counts, noDiff: files.filter((x) => x.noDiff).length };
+  return { hash: await rewindPlanHash(repo, target, out.plan, now.commit, turnEnd ?? ''), files, counts, noDiff: files.filter((x) => x.noDiff).length };
 }
 
 // onlyTurns: go back only over what the chat's turns did, up to its last finished turn (the rewind without resending); the
@@ -89,12 +91,13 @@ export async function rewindFiles(cwd, sid, itemId, { messageAt = 0, moves = [],
   // seconds plus a margin that leans toward keeping files.
   const madeAfter = await madeAfterOf(repo, target, messageAt);
   const before = { kind: 'git', repo, commit: target, raw: true };
-  const end = onlyTurns ? ((await lastTurnEnd(cwd, sid))?.commit ?? rescue.commit) : rescue.commit;
+  const turnEnd = onlyTurns ? (await lastTurnEnd(cwd, sid))?.commit : undefined;
+  const end = turnEnd ?? rescue.commit;
   // With the fingerprint of a preview the plan is worked out again against the rescue copy (the folder as it is now) and
   // nothing is written if it changed: what the dialog showed is what happens. The rescue copy is dropped again then.
   if (hash !== undefined) {
     const again = await undoCheckpointAsync(before, { commit: end }, { safe: true, madeAfter, dry: true });
-    if (await rewindPlanHash(repo, target, again.plan, rescue.commit, onlyTurns ? end : rescue.commit) !== hash) {
+    if (await rewindPlanHash(repo, target, again.plan, rescue.commit, onlyTurns ? (turnEnd ?? '') : rescue.commit) !== hash) {
       await gitAsync(repo, {}, 'update-ref', '-d', ref);
       throw new Error(tr('msg.undo.previewStale'));
     }

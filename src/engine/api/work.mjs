@@ -126,7 +126,7 @@ export function workMethods({ trash, project, cut, accept, taskRejected, modelLa
       const who = d.assigned_to ?? d.agent; const acc = d.run_account ?? d.account ?? null;
       const now = board.projectPathNow(d) ?? null;
       const folderMoved = Boolean(now) && Boolean(d.project_path) && sameFolder(now, d.project_path) === false;
-      return { ...d, folderMoved, folderOutside: outsideHome(now), checkpointId: checkpointIdOf(board, d.id), ...joinStateOf(board, d.id), finalPhoto: finalPhotoOf(board, d.id), waiting: board.waitReason(d), held: board.heldInfo(d), accepted: board.isAccepted(d.id), previewHash: board.previewHash(d), folderNow: board.projectPathNow(d) ?? null, approval: board.approvalInfo(d), hasCheckpoint: Boolean(board.settingJson(`checkpoint:${d.id}`)?.before), review: board.settingJson(`review:${d.id}`), children,
+      return { ...d, compareOf: board.settingJson(`compareOf:${d.id}`) ?? null, folderMoved, folderOutside: outsideHome(now), checkpointId: checkpointIdOf(board, d.id), ...joinStateOf(board, d.id), finalPhoto: finalPhotoOf(board, d.id), waiting: board.waitReason(d), held: board.heldInfo(d), accepted: board.isAccepted(d.id), previewHash: board.previewHash(d), folderNow: board.projectPathNow(d) ?? null, approval: board.approvalInfo(d), hasCheckpoint: Boolean(board.settingJson(`checkpoint:${d.id}`)?.before), review: board.settingJson(`review:${d.id}`), children,
         undone: board.settingJson(`undone:${d.id}`), modelLabel: d.model ? modelLabelOf(who, acc ?? who, d.model) : null, accountLabel: acc && accountsOf(who).length > 1 ? accountLabel(acc) : null };
     },
     'tasks.create': (p) => board.createTask({
@@ -134,7 +134,7 @@ export function workMethods({ trash, project, cut, accept, taskRejected, modelLa
       agent: oneOf(p.agent, [...AGENT_IDS, 'any'], 'agente', 'any'), model: str(p.model, 'modelo', 80, { optional: true }) || null,
       reasoning: oneOf(p.reasoning, ['low', 'medium', 'high'], 'razonamiento', 'medium'), mode: oneOf(p.mode, ['carpeta', 'aislada'], 'modo', 'carpeta'),
       readonly: Boolean(p.readonly), account: str(p.account, 'cuenta', 40, { optional: true }) || null, level: oneOf(p.level, ['simple', 'normal', 'complejo'], 'nivel', null), depends_on: Array.isArray(p.depends_on) ? p.depends_on.map((d) => int(d, 'dependencia')) : [],
-      origin_session: p.origin_session == null ? null : str(p.origin_session, 'sesión', 64)
+      origin_session: p.origin_session == null ? null : str(p.origin_session, 'sesión', 64), prefill: p.prefill === true
     }, 'usuario'),
     'tasks.approve': ({ id, decision, hash }) => {
       const out = board.approve(int(id, 'tarea'), decision === 'approved' ? 'approved' : 'rejected', 'usuario', str(hash, 'huella', 100));
@@ -263,7 +263,7 @@ export function workMethods({ trash, project, cut, accept, taskRejected, modelLa
     // «Compare agents»: the same request to 2-3 agents or models, each in its own isolated copy (src/engine/scheduler/compare.mjs).
     // compare: { project, title, description, attempts: [{ agent, model?, reasoning? }], judge? } → the group { id, status, tasks, … }.
     'tasks.compare': (p) => scheduler.createCompare({ project: project(p.project).name, title: str(p.title, 'título', 200), description: str(p.description, 'descripción', 12000),
-      attempts: Array.isArray(p.attempts) ? p.attempts.map((a) => ({ agent: str(a?.agent, 'agente', 40), model: str(a?.model, 'modelo', 80, { optional: true }) || null, reasoning: a?.reasoning })) : null, judge: p.judge !== false }, 'usuario'),
+      attempts: Array.isArray(p.attempts) ? p.attempts.map((a) => ({ agent: str(a?.agent, 'agente', 40), model: str(a?.model, 'modelo', 80, { optional: true }) || null, reasoning: a?.reasoning })) : null, judge: p.judge !== false, prefill: p.prefill === true }, 'usuario'),
     'tasks.compareInfo': ({ group }) => scheduler.compareInfo(int(group, 'comparación')),
     'tasks.compareList': ({ project: name } = {}) => scheduler.listCompares({ project: name ? project(name).name : null }),
     'tasks.compareChoose': ({ group, task }) => scheduler.chooseAttempt({ group: int(group, 'comparación'), task: int(task, 'tarea') }, 'usuario'),
