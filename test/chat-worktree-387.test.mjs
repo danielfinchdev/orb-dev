@@ -196,7 +196,7 @@ test('a folder is only touched when it is inside Orb\'s chats folder; a fork sha
 
 test('discarding a chat that has no worktree says so; the startup cleanup of task copies leaves the chats folder alone', async () => {
   const local = await call('sessions.create', { agent: 'claude', project: 'arbol', permission: 'editar', title: 'l' });
-  await assert.rejects(() => call('worktrees.discard', { id: local.id }), /worktree/i);
+  await assert.rejects(() => call('worktrees.discard', { id: local.id }), /copia aparte/);
   const s = await mk();
   const sched = new Scheduler(board, sessions, { orchestrator: new Orchestrator(board, { emit() {} }), emit() {} });
   sched.pruneCopies(); await sched.swept;
