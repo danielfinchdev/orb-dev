@@ -22,11 +22,12 @@ import { ctx, tr } from '../../platform/context.mjs';
 import { sdkRoots } from '../../platform/dev-tools.mjs';
 import { isOrbData } from '../../domain/security/guard.mjs';
 
-// Platform-tools r37.0.2 (Google's repository2-3.xml, checked 2026-11-08). A newer version needs a new pin here.
+// Platform-tools r37.0.3 (Google's repository2-3.xml, stable channel). Google deletes old archives, so when the pinned URL
+// answers 404/410 the download falls back to the manifest's current stable release (manifestPin), checked by size and SHA-1.
 const PLATFORM_TOOLS = Object.freeze({
-  win32: { url: 'https://dl.google.com/android/repository/platform-tools_r37.0.2-win.zip', size: 8239125, sha1: 'd7ee482b3874f1e0d6d5dca135f6bd58f5716db0', sha256: '6d93a5e63bc1654b70b7b94bec5c6ab46db113df0265beb314055dd253772b58' },
-  darwin: { url: 'https://dl.google.com/android/repository/platform-tools_r37.0.2-darwin.zip', size: 16516152, sha1: '6f86aa58ba42dd4bfe27477f3f11c09edc3ebe3f' },
-  linux: { url: 'https://dl.google.com/android/repository/platform-tools_r37.0.2-linux.zip', size: 9541228, sha1: '736a08af10515674e40d8b754fe87390d698da2b' }
+  win32: { url: 'https://dl.google.com/android/repository/platform-tools_r37.0.3-win.zip', size: 8188601, sha1: '7fea85bc18d0480bc81d3603952d666f49496e5a', sha256: '89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d' },
+  darwin: { url: 'https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip', size: 16597626, sha1: 'd48920e2650321710b4d15d3acd9e277d59cd55b' },
+  linux: { url: 'https://dl.google.com/android/repository/platform-tools_r37.0.3-linux.zip', size: 9571024, sha1: 'e1579b288a7ae4e9bc28dedec6a154d78b3c04ed' }
 });
 const exe = (name) => (process.platform === 'win32' ? `${name}.exe` : name);
 let state = { state: 'idle', error: null };
@@ -61,6 +62,30 @@ function wipeAdb() {
   try { fs.rmSync(adbPrints(), { force: true }); } catch { /* not there */ }
 }
 
+const REPO = 'https://dl.google.com/android/repository/';
+const MANIFEST_OS = { win32: 'windows', darwin: 'macosx', linux: 'linux' };
+const ARCHIVE_NAME = /^platform-tools_r[0-9.]+-(win|darwin|linux)\.zip$/;
+// The stable platform-tools of Google's manifest for this OS → a pin without SHA-256 (the manifest only has SHA-1).
+// Strict on purpose: the URL is always REPO + a file name of the expected shape, never anything the manifest supplies whole.
+export async function manifestPin(fetchImpl, platform = process.platform) {
+  const res = await fetchImpl(`${REPO}repository2-3.xml`, { signal: AbortSignal.timeout(30_000), redirect: 'error' });
+  if (!res.ok) throw new Error(tr('sys.android.downloadHttp', { status: res.status }));
+  const declared = Number(res.headers?.get?.('content-length'));
+  if (declared > 8_000_000) throw new Error(tr('sys.android.badManifest'));
+  const xml = Buffer.from(await res.arrayBuffer()).toString('utf8');
+  if (xml.length > 8_000_000) throw new Error(tr('sys.android.badManifest'));
+  const block = [...xml.matchAll(/<remotePackage\b[^>]*\bpath="platform-tools"[^>]*>[\s\S]*?<\/remotePackage>/g)].map((m) => m[0]).find((b) => /<channelRef\s+ref="channel-0"/.test(b));
+  const os = MANIFEST_OS[platform];
+  const arch = os && [...(block ?? '').matchAll(/<archive>([\s\S]*?)<\/archive>/g)].map((m) => m[1]).find((a) => new RegExp(`<host-os>${os}</host-os>`).test(a));
+  const url = arch && /<url>([^<]*)<\/url>/.exec(arch)?.[1].trim();
+  const size = arch && Number(/<size>(\d+)<\/size>/.exec(arch)?.[1]);
+  const sha1 = arch && /<checksum[^>]*>([0-9a-fA-F]{40})<\/checksum>/.exec(arch)?.[1].toLowerCase();
+  const wanted = { win32: 'win', darwin: 'darwin', linux: 'linux' }[platform];
+  const m = url && ARCHIVE_NAME.exec(url);
+  if (!m || m[1] !== wanted || !size || !sha1) throw new Error(tr('sys.android.badManifest'));
+  return { url: REPO + url, size, sha1 };
+}
+
 // The downloaded archive against its pin. → null when it matches, or why not.
 export function checkArchive(buf, pin) {
   if (!pin) return tr('sys.android.noDownload', { platform: process.platform });
@@ -91,7 +116,13 @@ async function download(pin, log, fetchImpl) {
   const work = path.join(ctx.paths.internal, 'descargas', `adb-${crypto.randomBytes(4).toString('hex')}`);
   try {
     fs.mkdirSync(work, { recursive: true });
-    const res = await fetchImpl(pin.url, { signal: AbortSignal.timeout(300_000), redirect: 'error' });
+    let res = await fetchImpl(pin.url, { signal: AbortSignal.timeout(300_000), redirect: 'error' });
+    if (res.status === 404 || res.status === 410) {
+      // Google withdrew the pinned archive: the manifest names the current stable one, checked by size and SHA-1.
+      log('android: la versión fijada ya no está; se usa la estable del manifiesto de Google');
+      pin = await manifestPin(fetchImpl);
+      res = await fetchImpl(pin.url, { signal: AbortSignal.timeout(300_000), redirect: 'error' });
+    }
     if (!res.ok) throw new Error(tr('sys.android.downloadHttp', { status: res.status }));
     const declared = Number(res.headers?.get?.('content-length'));
     if (declared && declared !== pin.size) throw new Error(tr('sys.android.badSize'));
@@ -268,6 +299,32 @@ const PACKAGE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
 const ACTIVITY = /^\.?[A-Za-z][A-Za-z0-9_$]*(\.[A-Za-z][A-Za-z0-9_$]*)*$/;
 const SERIAL = /^[A-Za-z0-9._:\-[\]%]{1,120}$/;
 const ADDRESS = /^[A-Za-z0-9._[\]%-]{1,80}(:[A-Za-z0-9._[\]%-]{1,80})*:\d{2,5}$/;
+// «host[:port]» for adb connect: an IPv4, a bracketed IPv6 or a hostname; port 1-65535, 5555 when missing. → 'host:port' or null
+export function parseConnectAddress(input) {
+  const m = /^(\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:.]{2,45}\]|[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)(?::(\d{1,5}))?$/.exec(String(input ?? '').trim());
+  if (!m) return null;
+  if (/^\d+(\.\d+){3}$/.test(m[1]) && m[1].split('.').some((n) => Number(n) > 255)) return null;
+  if (m[1].startsWith('[') && !m[1].includes(':')) return null;
+  const port = m[2] === undefined ? 5555 : Number(m[2]);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return `${m[1]}:${port}`;
+}
+
+// The Android phones of `tailscale status --json` that are online → [{ name, address }] (adb tcpip's port, 5555).
+export function parseTailscale(json) {
+  let data; try { data = typeof json === 'string' ? JSON.parse(json) : json; } catch { return []; }
+  const peers = data && typeof data === 'object' && data.Peer && typeof data.Peer === 'object' ? Object.values(data.Peer) : [];
+  const out = [];
+  for (const p of peers) {
+    if (!p || String(p.OS).toLowerCase() !== 'android' || p.Online === false) continue;
+    const ip = (Array.isArray(p.TailscaleIPs) ? p.TailscaleIPs : []).find((x) => /^\d{1,3}(\.\d{1,3}){3}$/.test(String(x)));
+    if (ip) out.push({ name: String(p.HostName || p.DNSName || ip).slice(0, 60), address: `${ip}:5555` });
+  }
+  return out;
+}
+const tailscaleExe = () => (process.platform === 'win32' ? path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Tailscale', 'tailscale.exe') : 'tailscale');
+// `tailscale status --json` when the CLI exists; '' otherwise (not installed, not running, too slow). Nothing else of Tailscale is used.
+const tailscaleStatus = () => new Promise((ok) => execFile(tailscaleExe(), ['status', '--json'], { timeout: 8000, windowsHide: true, maxBuffer: 4_000_000 }, (e, out) => ok(e ? '' : String(out))));
 const KEYS = ['HOME', 'BACK', 'ENTER', 'DEL', 'FORWARD_DEL', 'TAB', 'ESCAPE', 'APP_SWITCH', 'MENU', 'SEARCH', 'SPACE', 'DPAD_UP', 'DPAD_DOWN', 'DPAD_LEFT', 'DPAD_RIGHT', 'DPAD_CENTER', 'VOLUME_UP', 'VOLUME_DOWN', 'VOLUME_MUTE', 'POWER', 'WAKEUP', 'SLEEP', 'MOVE_HOME', 'MOVE_END', 'PAGE_UP', 'PAGE_DOWN', 'NOTIFICATION'];
 const LEVELS = ['V', 'D', 'I', 'W', 'E', 'F'];
 const clipEnd = (s, n) => (s.length > n ? `…${s.slice(-n)}` : s);
@@ -284,7 +341,7 @@ const userError = (key, vars) => Object.assign(new Error(tr(key, vars)), { userF
 
 // The engine's phone. board: settings (the devices Orb paired, what each chat installed); exe(): adb's path (the tests: a
 // fake adb script); ensure(): the download.
-export function createAndroid({ board, log = () => {}, exe = adbPath, emulator = () => sdkEmulator(),ensure = () => ensureAdb({ log }), verify = () => verifyAdb(), now = () => Date.now(), pollMs = 1500, pairMs = 120_000 } = {}) {
+export function createAndroid({ board, log = () => {}, exe = adbPath, emulator = () => sdkEmulator(),ensure = () => ensureAdb({ log }), verify = () => verifyAdb(), now = () => Date.now(), pollMs = 1500, pairMs = 120_000, linkMs = 60_000, tailscale = tailscaleStatus } = {}) {
   let pairing = null; // { name, password, qr, state, error, until, device, timer }
   const off = () => exe === adbPath && adbDisabled(); // tests and ORB_NO_ADB: Orb's own adb never runs
   // every adb binary runs only as Orb downloaded it (verify); only the tests' fake adb script does not.
@@ -307,6 +364,7 @@ export function createAndroid({ board, log = () => {}, exe = adbPath, emulator =
   const known = () => { const v = board?.settingJson('android_devices'); return Array.isArray(v) ? v : []; };
   const remember = (list) => board?.settingJson('android_devices', list.slice(0, 20));
 
+  let linking = { state: 'idle' }; // the last «connect by address»: { state: 'idle'|'connecting'|'unauthorized'|'done'|'error', address, error?, device? }
   async function connected() { const r = await adb(['devices', '-l'], { timeout: 15_000 }); return parseDevices(text(r)); }
 
   // After pairing: the connection service of the very phone that paired (its exact name, the guid adb
@@ -335,6 +393,49 @@ export function createAndroid({ board, log = () => {}, exe = adbPath, emulator =
     remember([entry, ...known().filter((d) => !(guid && d.guid === guid) && d.host !== host)]);
     log(`android: móvil emparejado (${entry.model ?? host})`);
     return entry;
+  }
+
+  // Connects to a phone by its address (adb tcpip, or the wireless-debugging port) and waits until it trusts this PC.
+  async function connectAddress(input) {
+    const address = parseConnectAddress(input);
+    if (!address) throw userError('msg.android.badAddress');
+    if (linking.state === 'connecting' || linking.state === 'unauthorized') throw userError('msg.android.linkBusy');
+    linking = { state: 'connecting', address };
+    try {
+      const r = await adb(['connect', address], { timeout: 20_000 });
+      const said = `${text(r)}\n${r.err}`;
+      if (!/connected to|already connected/i.test(said)) throw userError('msg.android.connectFailed', { error: said.trim().split(/\r?\n/).pop()?.slice(0, 160) ?? '' });
+      const until = now() + linkMs;
+      for (;;) {
+        const dev = (await connected()).find((d) => d.serial === address);
+        if (dev?.state === 'device') {
+          const entry = { guid: null, host: address.replace(/:\d+$/, ''), serial: address, model: dev.model, pairedAt: new Date(now()).toISOString(), via: 'address' };
+          remember([entry, ...known().filter((d) => d.host !== entry.host)]);
+          log(`android: móvil conectado por dirección (${entry.model ?? entry.host})`);
+          linking = { state: 'done', address, device: entry };
+          return entry;
+        }
+        linking = { state: dev?.state === 'unauthorized' ? 'unauthorized' : 'connecting', address };
+        if (now() > until) throw userError(dev?.state === 'unauthorized' ? 'msg.android.unauthorized' : 'msg.android.linkTimeout');
+        await new Promise((ok) => setTimeout(ok, pollMs));
+      }
+    } catch (error) { linking = { state: 'error', address, error: error.message }; throw error; }
+  }
+
+  // Phones that could be connected: Tailscale's android peers and the wireless-debugging services of the LAN, minus the ones already connected.
+  async function discover() {
+    const found = [];
+    let live = [];
+    try { live = await connected(); } catch { live = []; }
+    const seen = new Set(live.filter((d) => d.state === 'device').map((d) => d.serial));
+    let ts = ''; try { ts = await tailscale(); } catch { ts = ''; }
+    for (const p of parseTailscale(ts)) found.push({ ...p, source: 'tailscale' });
+    try {
+      for (const x of parseMdns(text(await adb(['mdns', 'services'], { timeout: 10_000 }))).filter((y) => /_adb-tls-connect/.test(y.type))) found.push({ name: x.name, address: x.address, source: 'wifi' });
+    } catch { /* no adb or no mdns: the other source still counts */ }
+    const done = new Set(); const out = [];
+    for (const c of found) { if (seen.has(c.address) || done.has(c.address)) continue; done.add(c.address); out.push(c); }
+    return out;
   }
 
   async function poll() {
@@ -501,6 +602,9 @@ export function createAndroid({ board, log = () => {}, exe = adbPath, emulator =
       return view(pairing);
     },
     pairState: () => view(pairing),
+    connectAddress: ({ address }) => connectAddress(address),
+    connectState: () => ({ ...linking }),
+    discover,
     pairCancel() { if (pairing) { clearTimeout(pairing.timer); pairing = null; } return true; },
     async pairCode({ address, code, connect }) {
       if (!ADDRESS.test(String(address ?? ''))) throw userError('msg.android.badAddress');

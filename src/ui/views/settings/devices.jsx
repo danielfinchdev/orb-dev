@@ -56,6 +56,48 @@ function PairPanel({ v, set }) {
 
 // Ajustes › Android: the phone the agents test apps on (paired here, used in a chat with «Usar mi móvil Android») and
 // Google's platform-tools, downloaded into core\herramientas\adb the first time.
+// Phones this PC can find by itself (Tailscale, the wifi) and a way to connect to one; the address by hand stays behind a disclosure.
+function FindPhones({ onLinked }) {
+  const t = useT();
+  const [list, setList] = useState(null);
+  const [link, setLink] = useState({ state: 'idle' });
+  const [hand, setHand] = useState('');
+  const search = () => { setList(null); call('android.discover').then(setList).catch(() => setList([])); };
+  useEffect(search, []);
+  useEffect(() => {
+    if (link.state !== 'connecting' && link.state !== 'unauthorized') return undefined;
+    const id = setInterval(() => { call('android.connectState').then((r) => { if (r.state === 'connecting' || r.state === 'unauthorized') setLink(r); }).catch(quiet); }, 1000);
+    return () => clearInterval(id);
+  }, [link.state]);
+  const busy = link.state === 'connecting' || link.state === 'unauthorized';
+  const connect = async (address) => {
+    const unlock = await unlockCore('androidPair'); if (!unlock) return;
+    setLink({ state: 'connecting', address });
+    try { await call('android.connectAddress', { address, unlock }); setLink({ state: 'done', address }); onLinked(); search(); } catch (e) { setLink({ state: 'error', address, error: e.message }); }
+  };
+  const status = link.state === 'unauthorized' ? t('settings.android.waitPhone') : link.state === 'connecting' ? t('settings.android.connecting') : link.state === 'done' ? t('settings.android.linked') : link.state === 'error' ? link.error : null;
+  return (
+    <div className="border-border border-t" data-testid="android-found">
+      <Stack>
+        <div className="flex items-center justify-between gap-2"><span className="text-control font-medium">{t('settings.android.found')}</span><button type="button" className="text-muted-foreground text-xs underline" onClick={search} data-testid="android-search">{t('settings.android.searchAgain')}</button></div>
+        {list === null ? <Hint>{t('settings.android.searching')}</Hint> : list.length ? list.map((c) => (
+          <ListRow key={c.address} className="border-border rounded-none not-first:border-t" leading={<Smartphone className="text-muted-foreground size-4 shrink-0" />} title={c.name}
+            meta={<span>{t(c.source === 'tailscale' ? 'settings.android.viaTailscale' : 'settings.android.viaWifi')}</span>}
+            trailing={<Button size="xs" variant="outline" disabled={busy} onClick={() => connect(c.address)}>{t('settings.android.connect')}</Button>} />
+        )) : <Hint>{t('settings.android.noneFound')}</Hint>}
+        <details className="text-control">
+          <summary className="text-muted-foreground cursor-pointer text-xs">{t('settings.android.byHand')}</summary>
+          <div className="mt-2 flex items-center gap-2">
+            <Input value={hand} onChange={(e) => setHand(e.target.value.trim())} placeholder={t('settings.android.addressPlaceholder')} data-testid="android-connect-address" />
+            <Button size="sm" disabled={busy || !hand} onClick={() => connect(hand)} data-testid="android-connect">{t('settings.android.connect')}</Button>
+          </div>
+        </details>
+        {status ? <Hint className={cn(link.state === 'error' && 'text-destructive')} data-testid="android-link-status">{status}</Hint> : null}
+      </Stack>
+    </div>
+  );
+}
+
 export function AndroidCard() {
   const t = useT();
   const [st, setSt] = useState(null);
@@ -115,6 +157,7 @@ export function AndroidCard() {
             )) : <Stack><Hint>{t('settings.android.noDevices')}</Hint></Stack>}
           </div>
           <Setting label={t('settings.android.pair')} hint={t('settings.android.pairSteps')} className="border-t"><Button size="sm" onClick={pair} data-testid="android-pair"><QrCode />{t('settings.android.pair')}</Button></Setting>
+          {st.ready ? <FindPhones onLinked={loadPhones} /> : null}
           {emus ? (
             <div className="border-border border-t" data-testid="android-emulators">
               {!emus.sdk ? <Stack><Hint>{t('settings.android.noEmulator')}</Hint></Stack>
