@@ -35,14 +35,14 @@ becomes more than "an agent with no permissions of its own": whatever it starts 
 | --- | --- | --- | --- |
 | `orb_projects`, `orb_list`, `orb_status`, `orb_task_status`, `orb_wait` | yes | yes | Only things the client started; another client's id is «unknown». `orb_wait`: up to 25 s per call. |
 | `orb_create_task` | | yes | Isolated copy, `Preguntar`, waits for the owner (`creada_por_agente`). |
-| `orb_create_compare` | | yes | 2-3 attempts, one approval for the group; the client cannot choose a winner. |
+| `orb_create_compare` | | yes | 2-3 attempts, one approval for the group, no judge (it would run in the owner's folder); the client cannot choose a winner. |
 | `orb_start_chat` | | yes | Own copy (worktree) and permission `min(Preguntar, owner's default for new chats)`; no `total`, no folder, no account. |
 | `orb_send_message` | | yes | Only to a chat the client started; the text cannot start with `/`; max 12 000 characters. |
 | `orb_stop` | | yes | Cancels or interrupts only; never deletes, never approves. |
 
 Never exposed: approving or rejecting, answering an agent's question, choosing or discarding a comparison, joining, deleting,
 settings, the vault, guard or permission changes, publishing. Tools outside the token's scope are not listed and cannot be called.
-A token made before scopes existed keeps working as `work`; the window makes new ones as `read` unless told otherwise.
+A token made before scopes existed keeps working as `work` without chats; the window makes new ones as `read` unless told otherwise.
 
 ## What an agent wrote is data
 `orb_status` and `orb_wait` return agent text only in fields named `*_untrusted`, cut (4 KB), without terminal escapes, control,

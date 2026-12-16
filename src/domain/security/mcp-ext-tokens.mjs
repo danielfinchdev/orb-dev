@@ -11,7 +11,7 @@ const MAX_TOKENS = 20;
 const MAX_NAME = 60;
 const MAX_PROJECTS = 50;
 export const SCOPES = Object.freeze(['read', 'work']);
-// a token made before scopes existed could create tasks, and keeps doing so
+// a token made before scopes existed could create tasks (which wait for the owner), and keeps doing so; it gets no chats (checkToken marks it legacy)
 export const DEFAULT_SCOPE = 'work';
 const scopeOf = (v) => (SCOPES.includes(v) ? v : DEFAULT_SCOPE);
 export const DEFAULT_DAYS = 30;
@@ -93,6 +93,6 @@ export function checkToken(master, header, now = Date.now()) {
     const given = sha(t[2]); const kept = Buffer.from(typeof rec?.hash === 'string' && /^[0-9a-f]{64}$/.test(rec.hash) ? rec.hash : '0'.repeat(64), 'hex');
     const same = crypto.timingSafeEqual(given, kept);
     if (!rec || !same || rec.revoked || !(rec.expires > now) || rec.id !== t[1]) return null;
-    return { id: rec.id, name: rec.name, projects: Array.isArray(rec.projects) ? rec.projects.map(String) : [], scope: scopeOf(rec.scope) };
+    return { id: rec.id, name: rec.name, projects: Array.isArray(rec.projects) ? rec.projects.map(String) : [], scope: scopeOf(rec.scope), ...(SCOPES.includes(rec.scope) ? {} : { legacy: true }) };
   } catch { return null; }
 }

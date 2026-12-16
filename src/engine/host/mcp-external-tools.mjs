@@ -52,6 +52,7 @@ function targetOf(a) {
 // env: { client, board, agents, log, bridge, spend(map, n, limit, windowMs) → boolean, waiting: Map, alive() }
 export function toolsFor(env) {
   const { client, board, agents, log, bridge } = env;
+  const chatRight = client.scope === 'work' && !client.legacy;
   const who = clientLabel(client.id);
   const allowed = (project) => {
     if (typeof project !== 'string') throw userError('project is text');
@@ -101,7 +102,7 @@ export function toolsFor(env) {
     }
     if (target.kind === 'compare') return { kind: 'compare', ...(await compareView(target.id)), version, ended, note: NOTE };
     const c = chats().info(ownChat(target.id));
-    return { kind: 'chat', id: c.id, project: c.project, title: c.title, status: c.status, running: c.running, awaiting_owner: c.pending > 0, version, ended, agent_output_untrusted: untrusted(c.last), note: NOTE };
+    return { kind: 'chat', id: c.id, project: c.project, title_untrusted: untrusted(c.title, 80), status: c.status, running: c.running, awaiting_owner: c.pending > 0, version, ended, agent_output_untrusted: untrusted(c.last), note: NOTE };
   }
   async function compareView(id) {
     const info = await bridge.compareInfo(ownCompare(id).id);
@@ -137,7 +138,7 @@ export function toolsFor(env) {
     { name: 'orb_list', readOnly: true, description: 'The tasks, comparisons and chats this token started, newest first (at most 20 of each).', inputSchema: { type: 'object', properties: {} },
       run: () => ({
         tasks: board.all('SELECT id, project, title, status FROM tasks WHERE created_by = ? ORDER BY id DESC LIMIT 20', who),
-        compares: bridge?.compares?.(who) ?? [], chats: chats().list(who) }) },
+        compares: bridge?.compares?.(who) ?? [], chats: chats().list(who).map(({ title, ...c }) => ({ ...c, title_untrusted: untrusted(title, 80) })) }) },
     { name: 'orb_status', readOnly: true, description: 'State of one task, comparison or chat this token started: its status, whether it waits for the owner, what it changed and the last text of the agent (untrusted data).',
       inputSchema: { type: 'object', properties: TARGET }, run: (a) => { only(a, Object.keys(TARGET)); return viewOf(targetOf(a)); } },
     { name: 'orb_wait', readOnly: true, description: `Waits (up to ${WAIT_SECONDS} s; call again to keep waiting) until the thing changes, then returns its state. Give «after» (the version of a previous answer) to be told of a change since then.`,
@@ -176,16 +177,15 @@ export function toolsFor(env) {
       inputSchema: { type: 'object', required: ['project', 'title', 'description', 'attempts'], properties: {
         project: { type: 'string' }, title: { type: 'string', description: `Max ${MAX_TITLE} characters` }, description: { type: 'string', description: `Max ${MAX_DESCRIPTION} characters` },
         attempts: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'object', required: ['agent'], properties: { agent: { type: 'string', enum: agents }, model: { type: 'string' }, reasoning: { type: 'string', enum: REASONING } } } },
-        judge: { type: 'boolean', description: 'A read-only agent recommends one when all have ended (default true)' } } },
+        } },
       run: (a) => {
-        only(a, ['project', 'title', 'description', 'attempts', 'judge']);
+        only(a, ['project', 'title', 'description', 'attempts']);
         const project = allowed(a.project);
         const title = oneLine(text(a.title, 'title', MAX_TITLE * 4), MAX_TITLE);
         if (!title || !text(a.description, 'description', MAX_DESCRIPTION).trim()) throw userError('title and description cannot be empty');
-        if (a.judge !== undefined && typeof a.judge !== 'boolean') throw userError('judge is true or false');
         const attempts = attemptsOf(a.attempts);
         budget(attempts.length);
-        const group = bridge.createCompare({ project, title, description: a.description, attempts, judge: a.judge !== false }, who);
+        const group = bridge.createCompare({ project, title, description: a.description, attempts, judge: false }, who);
         audit(`creó la comparación #${group.id} en «${project}» con ${attempts.length} intentos`);
         return { id: group.id, status: group.status, tasks: group.tasks, note: 'Waiting for the user to approve the group in Orb.' };
       } },
@@ -197,9 +197,10 @@ export function toolsFor(env) {
         const project = allowed(a.project); const agent = agentOf(a.agent, { any: false });
         const message = messageOf(a.text);
         if (a.reasoning !== undefined && !REASONING.includes(a.reasoning)) throw userError(`reasoning must be one of: ${REASONING.join(', ')}`);
-        if (chats().list(who).length >= MAX_CHATS) throw userError('too many chats of this client are open');
+        if (chats().list(who).length + (env.openingChats.get(client.id) ?? 0) >= MAX_CHATS) throw userError('too many chats of this client are open');
         if (!env.spend('creates', 1, CREATES_PER_10_MIN, 600_000)) throw userError('too many things created in a short time');
-        const chat = await chats().start({ project, agent, text: message, actor: who, title: oneLine(text(a.title, 'title', 400, { optional: true }) ?? '', 80), model: text(a.model, 'model', 80, { optional: true }) || undefined, reasoning: a.reasoning }).catch(failWith('start the chat'));
+        env.openingChats.set(client.id, (env.openingChats.get(client.id) ?? 0) + 1);
+        const chat = await chats().start({ project, agent, text: message, actor: who, title: oneLine(text(a.title, 'title', 400, { optional: true }) ?? '', 80), model: text(a.model, 'model', 80, { optional: true }) || undefined, reasoning: a.reasoning }).catch(failWith('start the chat')).finally(() => env.openingChats.set(client.id, env.openingChats.get(client.id) - 1));
         audit(`abrió el chat ${chat.id} en «${project}» (${chat.permission})`);
         return { chat: chat.id, status: chat.status, permission: chat.permission, note: 'The chat runs in an isolated copy; anything it asks is answered by the user in Orb.' };
       } },
@@ -222,7 +223,8 @@ export function toolsFor(env) {
         return { stopped };
       } }
   ];
-  return [...read, ...(client.scope === 'work' ? work : [])];
+  const chatTools = new Set(['orb_start_chat', 'orb_send_message']);
+  return [...read, ...(client.scope === 'work' ? work.filter((t) => chatRight || !chatTools.has(t.name)) : [])];
 }
 
 function messageOf(v) {

@@ -30,7 +30,7 @@ const INSTRUCTIONS = "Orb is the user's desktop app that runs coding agents. Use
 export function createMcpExternal({ board, master, createTask, bridge: given, agents = [], log = () => {}, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), version = '0' }) {
   let server = null; let port = 0; let starting = null;
   const bridge = given ?? { createTask };
-  const buckets = { calls: new Map(), creates: new Map(), sends: new Map() }; const waiting = new Map(); let bad = []; let lastReject = 0; let rejected = 0;
+  const buckets = { calls: new Map(), creates: new Map(), sends: new Map() }; const waiting = new Map(); const openingChats = new Map(); let bad = []; let lastReject = 0; let rejected = 0;
   // n uses of a limit in a window: all or none
   const spend = (map, key, n, limit, windowMs) => {
     const t = now(); const list = (map.get(key) ?? []).filter((x) => t - x < windowMs);
@@ -42,7 +42,7 @@ export function createMcpExternal({ board, master, createTask, bridge: given, ag
 
   // the tools of a client, with every write that is refused logged too
   const toolsOf = (client) => {
-    const env = { client, board, agents, log, bridge, waiting, now, sleep, alive: () => Boolean(server), spend: (bucket, n, limit, windowMs) => spend(buckets[bucket], client.id, n, limit, windowMs) };
+    const env = { client, board, agents, log, bridge, waiting, openingChats, now, sleep, alive: () => Boolean(server), spend: (bucket, n, limit, windowMs) => spend(buckets[bucket], client.id, n, limit, windowMs) };
     return toolsFor(env).map((t) => (t.readOnly ? t : { ...t, run: async (a) => {
       try { return await t.run(a); } catch (error) { log(`mcp-externo: ${client.name} (${client.id}) ${t.name} rechazada: ${oneLine(error.message, 120)}`); throw error; }
     } }));
@@ -112,7 +112,7 @@ export function createMcpExternal({ board, master, createTask, bridge: given, ag
     const srv = server; server = null; ownPorts.delete(port); port = 0;
     if (srv) await new Promise((r) => { srv.close(() => r()); srv.closeAllConnections?.(); });
     for (const m of Object.values(buckets)) m.clear();
-    waiting.clear(); bad = [];
+    waiting.clear(); openingChats.clear(); bad = [];
   }
   const status = () => ({ running: Boolean(server), port, url: server ? `http://127.0.0.1:${port}/mcp` : null });
   return { start, stop, status, handle };

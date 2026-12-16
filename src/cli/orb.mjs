@@ -18,7 +18,7 @@ const HELP = `orb: control Orb from a terminal (Orb must be open, with «Control
   orb projects                                  projects this token may use
   orb list                                      what this token started
   orb task new --project P --title T --description D [--agent A]
-  orb compare --project P --title T --description D --agents claude,codex[:model][,...] [--no-judge]
+  orb compare --project P --title T --description D --agents claude,codex[:model][,...]
   orb chat --project P --agent A --text T [--title T]
   orb send <chat> <text...>
   orb status <ref>                              ref: 12 | task:12 | compare:12 | chat:<id>
@@ -30,7 +30,7 @@ Output is readable; --json prints the raw answer. The token goes in the ORB_TOKE
 ORB_URL (http://127.0.0.1:<port>/mcp) or ORB_HOME (Orb's folder) say where Orb is when it is not found by itself.
 Exit codes: 0 done, 1 error, 2 refused, 3 waiting for your approval in Orb, 4 Orb is not open.`;
 
-const FLAGS = new Set(['json', 'stdin', 'no-judge']);
+const FLAGS = new Set(['json', 'stdin']);
 const OPTIONS = new Set(['project', 'title', 'description', 'agent', 'agents', 'text', 'timeout', 'after', 'token-file']);
 function parse(argv) {
   const pos = []; const opt = {};
@@ -56,6 +56,7 @@ function homeCandidates(env) {
   list.push('C:\\Orb', path.join(os.homedir(), 'Documents', 'Orb'), path.join(os.homedir(), 'Orb'));
   return [...new Set(list.filter((h) => typeof h === 'string' && h))];
 }
+const localUrl = (u) => { try { return ['127.0.0.1', 'localhost'].includes(new URL(u).hostname); } catch { return false; } };
 export function locate(env = process.env) {
   if (env.ORB_URL) {
     const url = new URL(env.ORB_URL);
@@ -66,7 +67,7 @@ export function locate(env = process.env) {
     if (!isHome(home)) continue;
     let info = null; try { info = JSON.parse(fs.readFileSync(path.join(paths(home).data, DISCOVERY_FILE), 'utf8')); } catch { continue; }
     // a file left by an Orb that closed names a pid that no longer runs
-    if (info?.url && Number.isInteger(info.pid) && alive(info.pid)) return { url: info.url, app: info.app };
+    if (info?.protocol === CONTROL_PROTOCOL && localUrl(info.url) && Number.isInteger(info.pid) && alive(info.pid)) return { url: info.url, app: info.app };
   }
   throw new Stop(EXIT.closed, 'Orb is not open (or «Controlar Orb desde fuera» is off in Ajustes › Avanzado)');
 }
@@ -142,7 +143,7 @@ async function run(conn, [cmd, sub, ...rest], opt) {
     case 'compare': {
       need(opt, 'project', 'title', 'agents'); const description = await textOf(opt, 'description');
       if (!description) throw new Stop(EXIT.error, '--description is needed (or --stdin)');
-      const out = await callTool(conn, 'orb_create_compare', { project: opt.project, title: opt.title, description, attempts: attemptsOf(opt.agents), judge: !opt['no-judge'] });
+      const out = await callTool(conn, 'orb_create_compare', { project: opt.project, title: opt.title, description, attempts: attemptsOf(opt.agents) });
       return { out, waiting: true };
     }
     case 'chat': {

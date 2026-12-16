@@ -49,16 +49,16 @@ async function rig({ ownerMode = 'auto', now = () => Date.now() } = {}) {
   const other = path.join(home.home, 'web', `y${Date.now()}-${n++}`); fs.mkdirSync(other, { recursive: true }); board.addProject({ name: path.basename(other), path: other }, 'usuario');
   const sched = new Scheduler(board, { closeLive() {}, stop() {} }, { log: () => {} });
   ctx.config.permissions = { ...(ctx.config.permissions ?? {}), chatMode: ownerMode };
-  const sessions = new Map(); const calls = []; let failSend = false; const removed = [];
+  const sessions = new Map(); const messages = []; const calls = []; let failSend = false; const removed = [];
   const fakeSessions = {
+    message: (id, text, o) => { messages.push([id, text, o]); if (failSend) throw new Error('boom'); return { sent: true }; },
     get: (id) => sessions.get(id) ?? null, items: () => [], isRunning: () => false, pendingApprovals: () => [], stop: () => true,
     remove: (id) => { removed.push(id); sessions.delete(id); }
   };
   const call = async (method, p) => {
     calls.push([method, p]);
-    if (method === 'sessions.create') { const s = { id: `s${sessions.size + 1}`, kind: 'chat', project: p.project, title: p.title ?? 't', status: 'idle', permission: p.permission, archived: 0 }; sessions.set(s.id, s); return s; }
-    if (method === 'sessions.send') { if (failSend) throw new Error('boom'); return { sent: true }; }
-    throw new Error(`unexpected ${method}`);
+    if (method === 'sessions.create') { const s = { id: `s${sessions.size + 1}`, kind: 'chat', cwd: path.join(ctx.paths.chatTrees, 'x'), project: p.project, title: p.title ?? 't', status: 'idle', permission: p.permission, archived: 0 }; sessions.set(s.id, s); return s; }
+        throw new Error(`unexpected ${method}`);
   };
   const bridge = createBridge({ board, link: () => ({ scheduler: sched, sessions: fakeSessions, call }) });
   const logs = []; const master = fakeMaster();
@@ -73,7 +73,7 @@ async function rig({ ownerMode = 'auto', now = () => Date.now() } = {}) {
     const text = r.result.content[0].text;
     return r.result.isError ? { error: text } : { ok: JSON.parse(text) };
   };
-  return { board, sched, name, other: path.basename(other), s, port, master, logs, mk, rpc, run, calls, sessions, removed, setFailSend: (v) => { failSend = v; } };
+  return { messages, board, sched, name, other: path.basename(other), s, port, master, logs, mk, rpc, run, calls, sessions, removed, setFailSend: (v) => { failSend = v; } };
 }
 const THREE = [{ agent: 'claude' }, { agent: 'codex' }, { agent: 'claude', model: 'haiku' }];
 const mcpTasks = (r) => r.board.all("SELECT id FROM tasks WHERE project = ? AND created_by LIKE 'mcp:%'", r.name);
@@ -220,7 +220,7 @@ test('chats: isolated copy, «Preguntar» at most and never above the owner\'s d
     assert.equal(chat.permission, expected);
     const create = r.calls.find(([m]) => m === 'sessions.create')[1];
     assert.equal(create.permission, expected); assert.equal(create.workspace, 'worktree'); assert.equal(create.project, r.name);
-    assert.deepEqual(r.calls.map(([m]) => m), ['sessions.create', 'sessions.send']);
+    assert.deepEqual(r.calls.map(([m]) => m), ['sessions.create']); assert.deepEqual(r.messages[0][2], { asked: [] }, 'nothing of the text counts as the owner\'s words');
   }
   const r = await rig(); const a = r.mk('a', [r.name]); const b = r.mk('b', [r.name]);
   const chat = (await r.run(a, 'orb_start_chat', { project: r.name, agent: 'codex', text: 'hello' })).ok.chat;
@@ -238,6 +238,30 @@ test('chats: isolated copy, «Preguntar» at most and never above the owner\'s d
   assert.match((await r.run(a, 'orb_start_chat', { project: r.name, agent: 'any', text: 'x' })).error, /agent must be/);
   assert.equal((await r.run(a, 'orb_status', { chat })).ok.kind, 'chat');
   assert.ok(r.logs.some((l) => /abrió el chat/.test(l)) && !r.logs.join('\n').includes('hello'));
+});
+
+test('chats: no «@» attachments, no more messages once the owner raised the chat, legacy tokens get no chats, titles are untrusted', async () => {
+  const r = await rig(); const a = r.mk('a', [r.name]);
+  const chat = (await r.run(a, 'orb_start_chat', { project: r.name, agent: 'claude', text: 'sum up @tarea:1 @conversacion:abc @bitacora:general' })).ok.chat;
+  assert.deepEqual(r.messages[0].slice(0, 2), [chat, 'sum up @tarea:1 @conversacion:abc @bitacora:general'], 'the text goes as written, with no context argument');
+  assert.equal(r.messages[0][2].context, undefined);
+  r.sessions.get(chat).permission = 'auto';
+  assert.match((await r.run(a, 'orb_send_message', { chat, text: 'go' })).error, /no longer takes messages/);
+  r.sessions.get(chat).permission = 'preguntar'; r.sessions.get(chat).cwd = home.home;
+  assert.match((await r.run(a, 'orb_send_message', { chat, text: 'go' })).error, /no longer takes messages/);
+  const legacy = createToken(r.master, { name: 'old', projects: [r.name] }); const key = `mcpext/${legacy.id}`; const rec = JSON.parse(r.master.get(key)); delete rec.scope; r.master.set(key, JSON.stringify(rec));
+  const names2 = await names(r, legacy.token); assert.ok(names2.includes('orb_create_task') && !names2.includes('orb_start_chat') && !names2.includes('orb_send_message'));
+  assert.ok(!('title' in (await r.run(a, 'orb_status', { chat })).ok) && 'title_untrusted' in (await r.run(a, 'orb_status', { chat })).ok);
+  // parallel starts cannot pass the cap together
+  const many = await Promise.all(Array.from({ length: 5 }, (_, i) => r.run(r.mk(`p${i}`, [r.name]), 'orb_start_chat', { project: r.name, agent: 'claude', text: 'x' })));
+  assert.equal(many.filter((x) => x.ok).length, 5);
+});
+
+test('a comparison made from outside has no judge (it would run in the owner\'s folder)', async () => {
+  const r = await rig(); const a = r.mk('a', [r.name]);
+  const made = (await r.run(a, 'orb_create_compare', { project: r.name, title: 't', description: 'd', attempts: [{ agent: 'claude' }, { agent: 'codex' }] })).ok;
+  assert.equal(r.sched.compareGroup(made.id).judge, false);
+  assert.match((await r.run(a, 'orb_create_compare', { project: r.name, title: 't', description: 'd', judge: true, attempts: [{ agent: 'claude' }, { agent: 'codex' }] })).error, /unexpected arguments/);
 });
 
 test('a chat whose first message fails is removed and forgotten (all or nothing)', async () => {

@@ -53,7 +53,7 @@ export class ComparePart {
       throw error;
     }
     const id = created[0].id;
-    const g = { id, project: project.name, title: oneLine(title, 200), tasks: created.map((t) => t.id), judge: judge !== false, judgeTask: null, winner: null, base, status: 'running', chosen: null, stats: {}, created_at: new Date().toISOString() };
+    const g = { id, project: project.name, title: oneLine(title, 200), tasks: created.map((t) => t.id), judge: judge !== false && !external, judgeTask: null, winner: null, base, status: 'running', chosen: null, stats: {}, created_at: new Date().toISOString() };
     for (const t of created) board.settingJson(attemptKey(t.id), id);
     git(repo, 'update-ref', this.compareRef(id), base);
     this.saveCompare(g);
