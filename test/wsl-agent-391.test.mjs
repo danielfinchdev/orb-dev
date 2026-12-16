@@ -16,7 +16,7 @@ const LIST = '  NAME      STATE   VERSION\r\n* Ubuntu    Running 2\r\n  Old     
 const CWD = '\\\\wsl.localhost\\Ubuntu\\home\\dan\\app';
 
 // A wsl.exe that answers like a distro: `has` says what the distro lacks or does wrong.
-function fakeWsl({ claude = '/home/dan/.nvm/bin/claude', git = '/usr/bin/git', clears = true, remotes = 'origin\n', repo = true, uid = '1000', conf = '[interop]\nenabled = false\n', winRuns = false, links = {} } = {}) {
+function fakeWsl({ claude = '/home/dan/.nvm/bin/claude', git = '/usr/bin/git', clears = true, remotes = 'origin\n', repo = true, uid = '1000', conf = '[interop]\nenabled = false\n', winRuns = false, winOut = null, links = {} } = {}) {
   const calls = [];
   const exec = async (file, args) => {
     calls.push([file, ...args]);
@@ -25,7 +25,7 @@ function fakeWsl({ claude = '/home/dan/.nvm/bin/claude', git = '/usr/bin/git', c
     const at = args.indexOf('--exec'); const cmd = args.slice(at + 1);
     if (cmd[0] === 'sh' && cmd[1] === '-lc') return out(`${claude ? `claude=${claude}` : 'claude='}\ngit=${git ?? ''}\nhome=/home/dan\nuid=${uid}\npath=/usr/local/bin:/usr/bin:/mnt/c/Windows/System32:/home/dan/bin\ninterop=1\n`);
     if (cmd[0] === 'cat') return conf === null ? out('', 1) : out(conf);
-    if (cmd[0] === '/mnt/c/Windows/System32/whoami.exe' || (cmd[0] === '/init' && cmd[1] === '/mnt/c/Windows/System32/whoami.exe')) return winRuns ? out('desktop\\dan\n') : out('', 1);
+    if (cmd[0] === '/mnt/c/Windows/System32/whoami.exe' || (cmd[0] === '/init' && cmd[1] === '/mnt/c/Windows/System32/whoami.exe')) return winOut ? out(winOut.stdout, winOut.code) : winRuns ? out('desktop\\dan\n') : out('', 1);
     if (cmd[0] === 'realpath') { let p = normLinux(cmd.at(-1)); for (const [from, to] of Object.entries(links)) if (p === from || p.startsWith(`${from}/`)) p = to + p.slice(from.length); return links.__fail ? out('', 1) : out(`${p}\n`); }
     if (cmd[0] === 'sh' && cmd[1] === '-c') return clears ? out('orb-blocked://blocked\n') : out('https://example.invalid/first\n');
     if (cmd[0] === 'env' && cmd.includes('remote')) return repo ? out(remotes) : out('', 128, 'fatal: not a git repository');
@@ -62,6 +62,8 @@ test('interop must be really off, and the default user must not be root: anythin
   assert.equal(await why(fakeWsl({ conf: '[interop]\nenabled=true\n' })), 'interop');
   assert.equal(await why(fakeWsl({ conf: '[automount]\nenabled=false\n' })), 'interop', 'another section');
   assert.equal(await why(fakeWsl({ winRuns: true })), 'interop', 'the conf says off but a Windows program still runs');
+  assert.equal(await why(fakeWsl({ winOut: { code: 0, stdout: '' } })), 'interop', 'exit 0 without output: not proven to fail');
+  assert.equal(await why(fakeWsl({ winOut: { code: 1, stdout: 'pc\\dan' } })), 'interop', 'a failing exit that still printed a user');
   assert.equal(await why(fakeWsl({ uid: '0' })), 'root');
   assert.equal(await why(fakeWsl({ uid: '' })), 'root');
   assert.equal(await why(fakeWsl()), null);

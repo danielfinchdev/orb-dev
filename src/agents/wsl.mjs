@@ -94,7 +94,8 @@ export async function prepareWsl({ distro, cwd, exec = runWsl, win = process.pla
   if (conf.code !== 0 || !interopOffInConf(text(conf))) throw refuse('interop', { distro: d.name });
   const direct = await inDistro(exec, d.name, [WHOAMI]);
   const viaInit = await inDistro(exec, d.name, ['/init', WHOAMI]);
-  if (direct.code === 0 || viaInit.code === 0) throw refuse('interop', { distro: d.name });
+  // proof of failure is a non-zero exit AND no output at all: anything printed may be a Windows user name
+  if ([direct, viaInit].some((r) => r.code === 0 || text(r).trim() !== '')) throw refuse('interop', { distro: d.name });
   const home = SAFE_PATH.test(probe.home ?? '') ? probe.home : null;
   if (!home) throw refuse('noHome', { distro: d.name });
   // Windows folders (/mnt/c/…, appended by interop) never lead the agent's PATH, and an odd segment is dropped rather than quoted
