@@ -73,7 +73,7 @@ test('«Continuar con otro agente…» offers this chat or a new one; a task ses
   assert.match(body, /isChat = s\.kind === 'chat'/);
   assert.match(body, /where: isChat \? 'here' : 'new'/);
   assert.match(body, /\{isChat \? <Segmented/);
-  assert.match(body, /isChat && v\.where === 'here' \? call\('sessions\.handoff', \{ id: s\.id, agent: v\.agent \}\) : call\('sessions\.fork', \{ id: s\.id, agent: v\.agent \}\)/);
+  assert.match(body, /isChat && v\.where === 'here' \? call\('sessions\.handoff', \{ id: s\.id, agent: v\.agent, history: v\.history \}\) : call\('sessions\.fork', \{ id: s\.id, agent: v\.agent \}\)/);
   assert.match(body, /!\(isChat && out\.id === s\.id\)\) go\(/);
   assert.match(session, /disabled=\{running\} onSelect=\{continueAgent\} data-testid="continue-agent"/);
   for (const lg of ['es', 'en']) {
@@ -100,7 +100,8 @@ test('every data-testid the files had before is still there', () => {
   for (const f of files) {
     const old = before(f); if (old == null) continue; // not a git checkout
     // the panel's ✕ now lives in the panel's own tab strip
-    const now = read(f) + (f.endsWith('turn-changes.jsx') ? panel : '');
+    // the comment box is now shared by the turn and task views
+    const now = read(f) + (f.endsWith('turn-changes.jsx') ? panel : '') + (/(turn|task)-changes\.jsx$/.test(f) ? read('src/ui/components/diff-comments.jsx') : '');
     for (const id of new Set([...old.matchAll(/testid="([^"]+)"/g)].map((m) => m[1]))) assert.ok(now.includes(`testid="${id}"`), `${f}: ${id}`);
   }
   for (const id of ['turn-changes-toggle', 'session-more', 'commit-open']) assert.ok(session.includes(id) || read('src/ui/components/commit-dialog.jsx').includes(id), id);
@@ -133,8 +134,8 @@ test('«anterior / siguiente cambio» goes on across the files of the turn, and 
   assert.match(changes, /e\.altKey && \(e\.key === 'ArrowDown' \|\| e\.key === 'ArrowUp'\)/);
   assert.match(changes, /data-testid="turn-tray-go"/);
   assert.match(changes, /onClick=\{\(\) => show\(c\)\}/);
-  // the tray still lists every comment, not only those of the file on screen
-  assert.match(changes, /comments\.map\(\(c\) => \(\s*<li key=\{c\.key\}/);
+  // the tray still lists every unresolved comment, not only those of the file on screen
+  assert.match(changes, /comments\.filter\(\(c\) => !c\.resolved\)\.map\(\(c\) => \(\s*<li key=\{c\.key\}/);
   assert.match(changes, /<FileBlock key=\{`\$\{scope\}:\$\{current\.path\}`\} f=\{current\} sessionId=\{id\} comments=\{comments\} \/>/);
   for (const lang of ['es', 'en']) assert.notEqual(createT(lang)('turns.trayGo'), 'turns.trayGo');
 });
