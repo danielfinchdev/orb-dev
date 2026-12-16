@@ -16,6 +16,10 @@ import { pushBarrierEnv } from '../domain/security/native-modes.mjs';
 import { riskCategories } from '../domain/security/guard/risks.mjs';
 import { ownPorts } from './host/host.mjs';
 
+// On Unix the setup and preview commands run through `sh -c`, so the real server is a grandchild: they start as
+// leaders of their own process group, which lets killTree stop the whole group and not just the shell.
+const IS_WIN = process.platform === 'win32';
+
 export const SETUP_MS = 10 * 60_000; // a setup that runs longer is stopped
 export const PREVIEW_WAIT_MS = 90_000;
 export const MAX_FILES = 40; // files copied per pattern list
@@ -258,7 +262,7 @@ async function shellRun(command, { cwd, env = {}, log, timeoutMs, onChild }) {
   if (stamp(cwd) !== before) return { code: null, error: 'stopped' };
   return new Promise((resolve) => {
     let child;
-    try { child = spawn(command, { cwd, env: cleanEnv({ ...env, ...barrier }), shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (error) { resolve({ code: null, error: error.message }); return; }
+    try { child = spawn(command, { cwd, env: cleanEnv({ ...env, ...barrier }), shell: true, detached: !IS_WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (error) { resolve({ code: null, error: error.message }); return; }
     onChild?.(child);
     let size = 0; let timedOut = false;
     const sink = (chunk) => { if (size < LOG_MAX) { size += chunk.length; try { fs.appendFileSync(log, chunk); } catch { /* the log is a courtesy */ } } };
@@ -393,7 +397,7 @@ async function startPreviewNow({ board, project, copyPath, key, guard, waitMs, r
   const log = logFile(`${copyPath}#preview`);
   fs.mkdirSync(path.dirname(log), { recursive: true }); fs.writeFileSync(log, '');
   let exited = false;
-  const child = start ? start(command, { cwd: copyPath, port }) : spawn(command, { cwd: copyPath, env: cleanEnv({ PORT: String(port), HOST: '127.0.0.1', HOSTNAME: '127.0.0.1', ...barrier }), shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = start ? start(command, { cwd: copyPath, port }) : spawn(command, { cwd: copyPath, env: cleanEnv({ PORT: String(port), HOST: '127.0.0.1', HOSTNAME: '127.0.0.1', ...barrier }), shell: true, detached: !IS_WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const entry = { child, port, url, ready: false };
   previews.set(key, entry);
   const forget = () => { exited = true; reserved.delete(port); if (previews.get(key) === entry) previews.delete(key); board.changed('copies'); };

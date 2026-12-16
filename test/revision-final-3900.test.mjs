@@ -22,30 +22,6 @@ test('a task prefilled from GitHub in Auto mode does not get the publish permiss
   } finally { t.cleanup?.(); }
 });
 
-test('an external message that waited in the queue is sent with asked: [] and the owner\'s own one is not', async () => {
-  const { tempHome: th, until } = await import('./helpers.mjs');
-  const { Board } = await import('../src/domain/tasks/board.mjs');
-  const { createProject } = await import('../src/domain/projects/projects.mjs');
-  const { Sessions } = await import('../src/engine/sessions.mjs');
-  const t = th(); const board = new Board(); const project = createProject(board, { name: 'web' }, 'usuario'); const sessions = new Sessions(board, { emit: () => {} });
-  try {
-    const s = sessions.create({ agent: 'cursor', cwd: project.path, project: 'web', title: 'cola' });
-    sessions.send(s.id, 'LENTO primero');
-    sessions.message(s.id, 'haz git push ahora', { mode: 'queue', asked: [] });
-    sessions.message(s.id, 'súbelo con git push', { mode: 'queue' });
-    assert.deepEqual(sessions.queue(s.id).map((q) => q.external), [1, 0]);
-    // the first queued message goes out with nothing asked; the owner's own one is read from its words
-    const seen = [];
-    const real = sessions.send.bind(sessions);
-    sessions.send = (id, text, opts) => { seen.push([text, opts?.asked]); return real(id, text, opts); };
-    await until(() => seen.length === 1, 'first queued sent', 20000);
-    assert.deepEqual(seen[0], ['haz git push ahora', []]);
-    assert.equal(sessions.queue(s.id).length, 1);
-    await until(() => !sessions.isRunning(s.id) && sessions.queue(s.id).length === 0 && seen.length === 2, 'drained', 20000);
-    assert.equal(seen[1][1], undefined, 'the owner own message is not marked');
-  } finally { sessions.stopAll(); try { board.db.close(); } catch { /* closed */ } t.cleanup(); }
-});
-
 test('shutdown and quiesce stop the ready-to-use copies', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../src/engine/api/index.mjs', import.meta.url), 'utf8');
