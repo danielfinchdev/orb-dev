@@ -51,6 +51,10 @@ export const STATE_KEYS = Object.freeze({
     'pending_questions:': 'conversation', 'report_queue:': 'conversation', 'inbox_since:': 'conversation', 'assistant_cwd:': 'conversation', 'brake_told:': 'conversation', 'pending_brain:': 'conversation',
     // a project's
     'actions:': 'project', 'wb_seen:': 'project', 'pr_review:': 'project',
+    // a project's settings for its isolated copies and the commands the owner approved for them (src/engine/copy-ready.mjs)
+    'projcopy:': 'project', 'projcopyok:': 'project',
+    // a copy already made ready (by a hash of its folder), with the files copied into it
+    'copyready:': 'session',
     // a chat's own worktree (src/engine/chat-worktrees.mjs, by session id)
     'chatwt:': 'session', 'chatmoves:': 'session', 'chatcp:': 'session', 'chatres:': 'session', 'chatcopy_next:': 'session', 'folder_note:': 'session', 'chatresume:': 'session',
     // an HTML page a chat shows (src/engine/host/html-pages.mjs, by page id; the value names its session and goes with it)

@@ -45,6 +45,8 @@ export const METHODS = Object.freeze({
   'projects.list': 'remote', 'projects.icons': 'remote', 'projects.create': 'remote', 'projects.import': 'pc', 'projects.clone': 'pc',
   'projects.remove': 'pc', 'projects.rename': 'pc', 'projects.setCategory': 'pc', 'projects.layoutPlan': 'pc', 'projects.layoutApply': 'pc', 'projects.setActive': 'remote', 'projects.setIcon': 'pc', 'projects.clearIcon': 'pc',
   'projects.branch': 'remote', 'projects.info': 'remote', 'projects.prs': 'remote', 'projects.prCounts': 'remote', 'projects.pr': 'remote', 'projects.branchPr': 'remote', 'projects.mergePr': 'remote', 'projects.prComment': 'remote', 'notes.markRead': 'remote', 'notes.list': 'remote', 'projects.commit': 'pc', 'projects.commitFiles': 'pc', 'projects.commitSuggest': 'pc', 'projects.prFix': 'pc', 'ciWatch.list': 'pc', 'ciWatch.set': 'pc', 'projects.merge': 'pc', 'projects.push': 'pc', 'projects.sync': 'pc', 'projects.syncPlan': 'pc', 'projects.prReview': 'pc', 'logs.addEntry': 'pc',
+  'projects.copySettings': 'pc', 'projects.setCopySettings': 'pc', 'projects.copySuggest': 'pc', 'projects.copyApprove': 'pc',
+  'copies.state': 'pc', 'copies.preview': 'pc', 'copies.stopPreview': 'pc', 'copies.retry': 'pc',
   'projects.createPr': 'pc', 'projects.createRepo': 'pc', 'projects.review': 'remote', 'projects.securityReview': 'remote',
   // finishing a project (its folder stays) also from the phone; deleting it (its folder too) only here.
   'projects.finish': 'remote', 'projects.finished': 'remote', 'projects.reopen': 'remote', 'projects.deleteCheck': 'pc', 'projects.delete': 'pc', 'projects.deleteAbort': 'pc',
@@ -53,7 +55,7 @@ export const METHODS = Object.freeze({
   // tasks
   'tasks.list': 'remote', 'tasks.live': 'remote', 'tasks.get': 'remote', 'tasks.create': 'remote', 'tasks.approve': 'remote',
   'tasks.retry': 'remote', 'tasks.cancel': 'remote', 'tasks.reassign': 'remote', 'tasks.followup': 'remote', 'tasks.undo': 'remote', 'tasks.undoPreview': 'pc', 'tasks.diff': 'remote', 'sessions.turns': 'remote', 'sessions.turnDiff': 'remote',
-  'tasks.launchAnyway': 'remote', 'tasks.search': 'remote', 'tasks.accept': 'remote', 'tasks.review': 'remote', 'tasks.discardBranch': 'pc', 'tasks.undoJoin': 'remote', 'tasks.retryJoin': 'remote',
+  'tasks.launchAnyway': 'remote', 'tasks.search': 'remote', 'tasks.accept': 'remote', 'tasks.review': 'remote', 'tasks.discardBranch': 'pc', 'tasks.compare': 'pc', 'tasks.compareInfo': 'remote', 'tasks.compareList': 'remote', 'tasks.compareChoose': 'pc', 'tasks.compareDiscard': 'pc', 'tasks.undoJoin': 'remote', 'tasks.retryJoin': 'remote',
   // direct conversations with an agent and the tasks' sessions
   'sessions.list': 'remote', 'sessions.create': 'remote', 'sessions.items': 'remote', 'sessions.send': 'remote', 'sessions.queue': 'remote',
   'sessions.editQueued': 'remote', 'sessions.approve': 'remote', 'sessions.resume': 'remote', 'sessions.fork': 'remote', 'sessions.handoff': 'remote', 'sessions.edit': 'remote', 'sessions.rewindInfo': 'remote', 'sessions.editRewind': 'pc', 'sessions.rewindUndo': 'pc', 'sessions.settle': 'remote',

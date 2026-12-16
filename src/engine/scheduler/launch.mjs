@@ -20,6 +20,7 @@ import { autonomyOf, permissionOfAutonomy } from '../../domain/security/guard.mj
 import { askedByUser, approvalGrantsPublish } from '../../domain/security/approval.mjs';
 import { groupNote, contractNote, label, mainStatus } from './common.mjs';
 import { ruleSet } from '../../domain/rules/rules.mjs';
+import { readyCopy } from '../copy-ready.mjs';
 
 export class LaunchPart {
   // asked: what the user's own words allow this turn (board user_asked / approval.mjs askedByUser), e.g. ['publish'].
@@ -110,6 +111,8 @@ ${deps ? `\n## Hecho antes (ya está en ${folder ? 'la carpeta' : 'tu copia'})\n
       else {
         const deps = task.depends_on.map((id) => board.task(id)).filter((d) => d?.branch).map((d) => ({ id: d.id, branch: d.branch, workdir: d.workdir }));
         workspace = prepareWorkdir(task, project, ctx.paths.worktrees, deps);
+        // only a copy of its own is made ready: a task in the project's folder has what the project has
+        if (workspace.branch && workspace.workdir) readyCopy({ board, project, copyPath: workspace.cwd ?? workspace.workdir, projectPath: project.path });
         // a "carpeta" task working in a copy because the folder was busy: where its copy started, so its work can be
         // joined into the folder when it ends (integratePending). Kept from its first launch (retries reuse the copy).
         if (isolate && workspace.branch && !board.settingJson(`isolated:${task.id}`)) {

@@ -7,6 +7,7 @@ import { NotificationBell } from '@/components/notification-center.jsx';
 import { BarPause } from '@/components/conversation/bar.jsx';
 import { ProjectIcon } from '@/components/project-icon.jsx';
 import { ProjectExtensionsCard } from '@/components/project-extensions.jsx';
+import { ProjectCopiesCard } from '@/components/project-copies.jsx';
 import { AgentIcon } from '@/components/agent-icon.jsx';
 import { ProjectOpenMenu } from '@/components/project-tools.jsx';
 import { GithubCard, ContributionGraph } from '@/components/project-github.jsx';
@@ -417,6 +418,7 @@ export function ProjectPage({ p }) {
                   </div>
                 </PjCard>
                 <ProjectExtensionsCard p={p} Shell={PjCard} />
+                <ProjectCopiesCard p={p} Shell={PjCard} />
               </div>
             </div>
           ) : null}

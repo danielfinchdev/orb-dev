@@ -4,7 +4,7 @@
 //   by the box, or by itself when the engine says a switch asked for during a turn (or proposed by the agent) is ready;
 // - CopyAskCards: the agent's proposal «¿Lo hago en una copia aparte?». Only this PC's window.
 import { useCallback, useEffect, useState } from 'react';
-import { GitBranch, GitMerge, FolderOpen, Trash2, Undo2, FolderOutput, TriangleAlert } from 'lucide-react';
+import { GitBranch, GitMerge, FolderOpen, Trash2, Undo2, FolderOutput, TriangleAlert, Globe } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
 import { Dialog, DialogContent, DialogHeader, DialogBody, DialogFooter, DialogTitle, DialogDescription, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, BubbleTip } from '@/components/ui/overlay.jsx';
 import { confirm } from '@/components/dialogs.jsx';
@@ -100,11 +100,21 @@ function List({ title, list, total, empty, testid }) {
   );
 }
 
+// What the copy's own preparation is doing (files, setup commands) and whether it has a web to show. Asked again while it works.
+function useReady(id, active) {
+  const [r, setR] = useState({ status: 'none', hasPreview: false });
+  const load = useCallback(() => call('copies.state', { session: String(id) }).then(setR).catch((e) => { quiet(e); setR({ status: 'none', hasPreview: false }); }), [id]);
+  useEffect(() => { if (active && fullPc()) load(); }, [active, load]);
+  useEffect(() => { if (!active || r.status !== 'preparing') return undefined; const timer = setInterval(load, 2000); return () => clearInterval(timer); }, [active, r.status, load]);
+  return [r, load];
+}
+
 // The header of a chat that works in a copy, «Deshacer la unión» after a join and the conflict line.
 export function CopyBar({ s, running, onChanged }) {
   const t = useT();
   const [state, reload] = useCopyState(s.id, `${s.cwd}|${s.updated_at}`);
   const [conflicts, setConflicts] = useState([]);
+  const [ready, reloadReady] = useReady(s.id, state.where === 'copy');
   const changed = () => { reload(); onChanged?.(); };
   if (!fullPc() || !state.where) return null;
   const merge = async () => {
@@ -134,6 +144,14 @@ export function CopyBar({ s, running, onChanged }) {
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
+      {state.where === 'copy' && ready.status === 'preparing' ? <span className="text-muted-foreground" data-testid="copy-preparing">{t('copy.preparing')}</span> : null}
+      {state.where === 'copy' && (ready.status === 'failed' || ready.status === 'approval') ? <>
+        <span className="text-warning-ink" data-testid="copy-prep-note">{ready.status === 'approval' ? t('copy.prepApproval') : t('copy.prepFailed', { message: ready.message ?? '' })}</span>
+        <Button size="xs" variant="ghost" onClick={async () => { await act(call('copies.retry', { session: String(s.id) })); reloadReady(); }} data-testid="copy-prep-retry">{t('copy.prepRetry')}</Button>
+      </> : null}
+      {state.where === 'copy' && ready.hasPreview ? (ready.preview
+        ? <Button size="xs" variant="ghost" onClick={async () => { await act(call('copies.stopPreview', { session: String(s.id) })); reloadReady(); }} data-testid="copy-web-stop"><Globe />{t('copy.stopWeb')}</Button>
+        : <Button size="xs" variant="outline" disabled={ready.status === 'preparing'} onClick={async () => { await act(call('copies.preview', { session: String(s.id) })); reloadReady(); }} data-testid="copy-web"><Globe />{t('copy.viewWeb')}</Button>) : null}
       {state.undo ? <>
         <span className="text-muted-foreground" data-testid="copy-joined">{t('copy.joined')}</span>
         <Button size="xs" variant="ghost" disabled={running} onClick={undo} data-testid="copy-undo"><Undo2 />{t('copy.undoJoin')}</Button>
