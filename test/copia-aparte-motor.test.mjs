@@ -116,9 +116,10 @@ test('moving: the chatâ€™s files go to the copy and out of the folder; the userâ
   await turn(p, s.id, 'write b.txt=new');
   fs.writeFileSync(path.join(p.dir, 'u.txt'), 'user edit\n');
   const headBefore = g(p.dir, 'rev-parse', 'HEAD');
-  const out = await move(s.id);
+  const plan = await planOf(s.id); // kept to explain a failure: the Ubuntu CI flaked here once (moved 1, not 2) and left no trace of why
+  const out = await copy.toCopy(s.id, { fingerprint: plan.fingerprint, ack: true, ...(plan.mixedTotal ? { mixed: 'leave' } : {}) });
   const info = chatTrees.info(s.id);
-  assert.equal(out.moved, 2);
+  assert.equal(out.moved, 2, `plan: ${JSON.stringify({ files: plan.files, mixed: plan.mixed, others: plan.others, stay: plan.stay })}`);
   assert.equal(read(info.path, 'a.txt'), 'two\n'); assert.equal(read(info.path, 'b.txt'), 'new\n');
   // the user's files in the copy are as in HEAD: they were never carried
   assert.equal(read(info.path, 'u.txt'), 'user\n'); assert.equal(read(info.path, 'o.txt'), 'other\n');
