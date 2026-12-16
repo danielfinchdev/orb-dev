@@ -506,16 +506,22 @@ export function SessionView({ route }) {
   const continueAgent = async () => {
     const isChat = s.kind === 'chat';
     const out = await form(t('session.switchAgent'), {
-      initial: { agent: others[0], where: isChat ? 'here' : 'new' },
+      initial: { agent: others[0], where: isChat ? 'here' : 'new', history: 'short' },
       body: (v, set) => (
         <div className="flex flex-col gap-3">
           <Select className="w-full" value={v.agent} onValueChange={(agent) => set({ agent })} options={others.map((a) => ({ value: a, label: AGENT[a] }))} title={t('session.continueAgentPick')} data-testid="continue-agent-pick" />
           {isChat ? <Segmented aria-label={t('session.continueWhere')} value={v.where} onChange={(where) => set({ where })} options={[{ value: 'here', label: t('session.continueHere'), testid: 'continue-agent-here' }, { value: 'new', label: t('session.continueNew'), testid: 'continue-agent-new' }]} /> : null}
           <p className="text-muted-foreground text-sm" data-testid="continue-agent-desc">{t(v.where === 'here' ? 'session.handoffDesc' : 'session.switchAgentDesc')}</p>
+          {isChat && v.where === 'here' ? (
+            <div className="flex flex-col gap-1.5">
+              <Segmented aria-label={t('session.history')} value={v.history} onChange={(history) => set({ history })} options={[{ value: 'short', label: t('session.historyShort'), testid: 'continue-history-short' }, { value: 'more', label: t('session.historyMore'), testid: 'continue-history-more' }, { value: 'mine', label: t('session.historyMine'), testid: 'continue-history-mine' }]} />
+              <p className="text-muted-foreground text-xs" data-testid="continue-history-desc">{t(`session.history${{ short: 'Short', more: 'More', mine: 'Mine' }[v.history]}Desc`)}</p>
+            </div>
+          ) : null}
         </div>
       ),
       ok: t('session.switchAgentOk'),
-      onOk: (v) => (isChat && v.where === 'here' ? call('sessions.handoff', { id: s.id, agent: v.agent }) : call('sessions.fork', { id: s.id, agent: v.agent }))
+      onOk: (v) => (isChat && v.where === 'here' ? call('sessions.handoff', { id: s.id, agent: v.agent, history: v.history }) : call('sessions.fork', { id: s.id, agent: v.agent }))
     });
     if (!out?.id) return;
     await refresh().catch(quiet);
