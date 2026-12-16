@@ -174,7 +174,8 @@ test('step 7C2: what the mock-up draws and Orb already had is connected: +N −M
   assert.match(pc, /e\.kind === 'checkpoint'/);
   assert.match(pc, /data-testid="task-request-changes"/);
   assert.match(pc, /go\(\{ view: 'session', id: t\.session_id \}\)/);
-  assert.match(changes, /addComment\(sessionId, \{ path: f\.path/);
+  assert.match(changes, /<Writer chatId=\{sessionId\} at=\{\{ path: f\.path, line: r\.line, side: r\.side \}\}/);
+  assert.match(read('src/ui/components/diff-comments.jsx'), /addComment\(chatId, \{ \.\.\.at, text \}\)/);
   assert.match(changes, /data-testid="task-change-seen"/);
   // cancelling a running task: the row's button and the panel's, and «Más acciones» for the rest
   assert.match(pc, /data-testid="task-row-cancel"/);

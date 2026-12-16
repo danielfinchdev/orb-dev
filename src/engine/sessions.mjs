@@ -1212,7 +1212,7 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
   // summary (handoff.mjs) in front of the next message. The chat's permission is kept, never raised: «total» (given with
   // the master password to the agent that had it) is not handed to another one. Refused while a turn runs or a permission
   // waits. → the chat
-  handoff(id, { agent } = {}) {
+  handoff(id, { agent, history = 'short' } = {}) {
     const s = this.must(id);
     if (s.kind !== 'chat') throw new Error(tr('msg.sessions.compactNotHere'));
     if (!agent || agent === s.agent) throw new Error(tr('msg.sessions.handoffSame'));
@@ -1224,7 +1224,7 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
     if (!acc || acc.agent !== agent) throw new Error(tr('msg.sessions.accountNotOf', { account: agent, agent }));
     const rows = this.board.all("SELECT role, kind, body, at FROM session_items WHERE session_id = ? AND kind = 'text' AND role IN ('user', 'assistant') ORDER BY id DESC LIMIT ?", id, HANDOFF_LOOKBACK).reverse().map(parseItem);
     const from = AGENT_LABELS[s.agent] ?? s.agent; const to = AGENT_LABELS[agent] ?? agent;
-    const summary = buildHandoff(rows, { fromLabel: from, toLabel: to });
+    const summary = buildHandoff(rows, { fromLabel: from, toLabel: to, history });
     // «total» goes back to what the chat had before it (as grants.mjs does when it is taken back); never above that.
     const prev = this.board.settingJson(`grant_prev:${id}`);
     const permission = s.permission !== 'total' ? s.permission : permissionAfterTotal(prev, Boolean(s.project));

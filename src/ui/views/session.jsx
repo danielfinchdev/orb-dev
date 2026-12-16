@@ -23,7 +23,7 @@ import { TaskChanges } from '@/components/task-changes.jsx';
 import { TurnChanges } from '@/components/turn-changes.jsx';
 import { ChatPanel } from '@/components/chat-panel.jsx';
 import { SessionInfo } from '@/views/orb/info.jsx';
-import { takeComments, putBackComments, useComments } from '@/lib/turn-comments.js';
+import { takeComments, putBackComments, useComments, unresolvedCount } from '@/lib/turn-comments.js';
 import { SecretCards } from '@/components/secret-card.jsx';
 import { PrCards, PrPanel, usePr } from '@/components/pr-card.jsx';
 import { CommitDialog, CommitMenuItem } from '@/components/commit-dialog.jsx';
@@ -382,7 +382,7 @@ export function SessionView({ route }) {
   useEffect(() => onOpenChanges(({ session, turn }) => { if (session === route.id) { setChangesTurn({ turn, at: Date.now() }); openTab('changes'); } }), [route.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // «Información» in a chat's row menu opens this chat on its Ficha (only where the panel exists: a chat with a project, on the PC).
   useEffect(() => onOpenPanel(({ session, tab }) => { if (session === route.id && s?.kind === 'chat' && Boolean(s?.project) && fullPc()) openTab(tab); }), [route.id, s?.kind, s?.project]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pendingComments = useComments(route.id);
+  const pendingComments = useComments(route.id); const pendingCount = unresolvedCount(pendingComments);
   const hasPanel = s?.kind === 'chat' && Boolean(s?.project) && fullPc(); // s is missing while a deleted chat's route is still open
   const pr = usePr(s);
   useEffect(() => { setPanel(null); setChangesTurn(null); setCommitOpen(false); }, [route.id]);
@@ -506,16 +506,22 @@ export function SessionView({ route }) {
   const continueAgent = async () => {
     const isChat = s.kind === 'chat';
     const out = await form(t('session.switchAgent'), {
-      initial: { agent: others[0], where: isChat ? 'here' : 'new' },
+      initial: { agent: others[0], where: isChat ? 'here' : 'new', history: 'short' },
       body: (v, set) => (
         <div className="flex flex-col gap-3">
           <Select className="w-full" value={v.agent} onValueChange={(agent) => set({ agent })} options={others.map((a) => ({ value: a, label: AGENT[a] }))} title={t('session.continueAgentPick')} data-testid="continue-agent-pick" />
           {isChat ? <Segmented aria-label={t('session.continueWhere')} value={v.where} onChange={(where) => set({ where })} options={[{ value: 'here', label: t('session.continueHere'), testid: 'continue-agent-here' }, { value: 'new', label: t('session.continueNew'), testid: 'continue-agent-new' }]} /> : null}
           <p className="text-muted-foreground text-sm" data-testid="continue-agent-desc">{t(v.where === 'here' ? 'session.handoffDesc' : 'session.switchAgentDesc')}</p>
+          {isChat && v.where === 'here' ? (
+            <div className="flex flex-col gap-1.5">
+              <Segmented aria-label={t('session.history')} value={v.history} onChange={(history) => set({ history })} options={[{ value: 'short', label: t('session.historyShort'), testid: 'continue-history-short' }, { value: 'more', label: t('session.historyMore'), testid: 'continue-history-more' }, { value: 'mine', label: t('session.historyMine'), testid: 'continue-history-mine' }]} />
+              <p className="text-muted-foreground text-xs" data-testid="continue-history-desc">{t(`session.history${{ short: 'Short', more: 'More', mine: 'Mine' }[v.history]}Desc`)}</p>
+            </div>
+          ) : null}
         </div>
       ),
       ok: t('session.switchAgentOk'),
-      onOk: (v) => (isChat && v.where === 'here' ? call('sessions.handoff', { id: s.id, agent: v.agent }) : call('sessions.fork', { id: s.id, agent: v.agent }))
+      onOk: (v) => (isChat && v.where === 'here' ? call('sessions.handoff', { id: s.id, agent: v.agent, history: v.history }) : call('sessions.fork', { id: s.id, agent: v.agent }))
     });
     if (!out?.id) return;
     await refresh().catch(quiet);
@@ -625,7 +631,7 @@ export function SessionView({ route }) {
       <PrCards sessionId={s.id} />
       {s.kind === 'chat' && s.project && fullPc() ? <><CopyAskCards sessionId={s.id} /><CopyBar s={s} running={running} onChanged={refresh} /><MoveToCopyDialog sessionId={s.id} onMoved={refresh} /></> : null}
       {terminal && fullPc() ? <TerminalPanel dir={s.cwd} draft={termDraft} onDraftTaken={() => setTermDraft('')} onClose={() => setTerminal(false)} /> : null}
-      {pendingComments.length ? <div className="text-muted-foreground mx-auto w-full max-w-[calc(var(--chat-max-width)+2.5rem)] shrink-0 px-5 pb-1.5 text-xs" data-testid="pending-comments">{t('turns.pending', { n: pendingComments.length })}</div> : null}
+      {pendingCount ? <div className="text-muted-foreground mx-auto w-full max-w-[calc(var(--chat-max-width)+2.5rem)] shrink-0 px-5 pb-1.5 text-xs" data-testid="pending-comments">{t('turns.pending', { n: pendingCount })}</div> : null}
       <Composer draft={draft} onSend={send} suggestion={suggestion} onSuggestionDone={dropSuggestion} attached={images.length > 0} notice={s.kind === 'chat' && CAN_COMPACT[s.agent] === true ? <ColdNotice id={`s${s.id}`} agent={s.agent} used={s.context?.used} lastAt={s.updated_at} busy={running} compacting={compacting} onCompact={compact} onFresh={() => newChat(s.project ?? undefined)} /> : null} onStop={() => act(call('sessions.stop', { id: s.id }))} busy={running} testid="session-input"
         placeholder={running ? (AGENT_CAN_STEER[s.agent] ? t('session.phSteer', { agent: AGENT[s.agent] }) : t('session.phWait', { agent: AGENT[s.agent] })) : s.kind === 'task' ? t('session.phTask') : t('session.phChat')}
         onPaste={(e) => { fromTransfer(e.clipboardData).then((f) => { if (f.length) addImages(f); }); }}

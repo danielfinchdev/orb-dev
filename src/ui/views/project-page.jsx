@@ -455,7 +455,7 @@ export function ProjectPage({ p }) {
           {tab === 'git' ? (<>
             <GitPanel p={p} info={info} reload={reload} />
             {/* Orb's own, not drawn by the mock-up: under «Más opciones», at the end of the tab. */}
-            <div className="grid gap-3" data-testid="project-git-more"><h2 className={H3}>{t('settings.moreOptions')}</h2><GithubCard /><ContributionGraph /></div>
+            <div className="grid gap-3" data-testid="project-git-more"><h2 className={H3}>{t('settings.moreOptions')}</h2><GithubCard project={p.name} /><ContributionGraph /></div>
           </>) : null}
           {tab === 'bitacora' ? <LogCard p={p} full /> : null}
 

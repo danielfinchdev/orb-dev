@@ -17,6 +17,7 @@ import { autoTitle } from '../titles.mjs';
 import { diffBetween, fileBetween, statBetweenAsync } from '../../domain/tasks/checkpoints.mjs';
 import { listTurns, turnDiff, commentsBlock } from '../../domain/conversations/turns.mjs';
 import { editMessage, undoRewind, rewindInfo, rewindPreview, rewindOnly } from '../edit-message.mjs';
+import { HISTORY_MODES } from '../handoff.mjs';
 import { fail, str, int, oneOf, images, DECISION } from './common.mjs';
 import { createDedupe, conversationKey } from './dedupe.mjs';
 import { abandonSettled, joinAbandoned, partialJoin, joinedByHand, lastLaunchId, runIdentifier, runOfAfter } from '../scheduler/run-id.mjs';
@@ -374,11 +375,11 @@ ${block}` : ''}` });
       return sessions.fork(str(id, 'conversación', 64), { title: str(title, 'título', 80, { optional: true }) || undefined, agent: other, from: from === undefined || from === null ? undefined : int(from, 'mensaje') });
     },
     // the same chat goes on with another agent (a bounded summary travels; the chat's permission is kept, never raised).
-    'sessions.handoff': ({ id, agent }) => {
+    'sessions.handoff': ({ id, agent, history }) => {
       const other = oneOf(agent, AGENT_IDS, 'agente');
       if (!(board.availableAgents() ?? AGENT_IDS).includes(other)) fail(tr('msg.api.agentUnavailable', { agent: other }));
       const s = sessions.must(str(id, 'conversación', 64)); trash.assertSessionNotTrashed(s);
-      return sessions.handoff(s.id, { agent: other });
+      return sessions.handoff(s.id, { agent: other, history: oneOf(history, HISTORY_MODES, 'historial', 'short') });
     },
     // «Editar» a message of a chat: the conversation goes on from it; editRewind also puts the project's files back (only from the PC).
     'sessions.edit': ({ id, item, text }) => { const s = sessions.must(str(id, 'conversación', 64)); trash.assertSessionNotTrashed(s); return editMessage(sessions, s.id, int(item, 'mensaje'), str(text, 'mensaje', 20000)); },

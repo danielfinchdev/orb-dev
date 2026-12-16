@@ -214,7 +214,7 @@ test('correcciones 7C-a: margen, enlaces, icono grande, tareas de una línea y G
   assert.ok(page.includes('nums={f.add != null'), 'cada archivo con sus +/−');
   // GitHub's account card is not in the list of the mock-up: it lives in the Git y PR tab
   assert.doesNotMatch(list, /GithubCard|ContributionGraph/);
-  assert.ok(page.includes('<GithubCard />'));
+  assert.ok(page.includes('<GithubCard project={p.name} />'));
   assert.ok(page.includes("'projects.prs.thread'"));
   assert.ok(list.includes("plural(t, 'projects.tasks'"), 'Terminados dice cuántas tareas tuvo');
 });
