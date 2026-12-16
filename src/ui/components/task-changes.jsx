@@ -2,11 +2,11 @@
 // from the task's undo checkpoint). Shown in the task's detail and at the end of its agent's conversation; nothing when
 // there is nothing to show (running, undone, a folder without git).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Check, ChevronRight, Copy, Ellipsis, FileEdit, FileMinus2, FilePlus2, FileDiff, MessageSquarePlus, X } from 'lucide-react';
+import { Check, ChevronRight, Copy, Ellipsis, FileEdit, FileMinus2, FilePlus2, FileDiff } from 'lucide-react';
 import { notifyError, notifyOk } from '@/lib/notify.js';
 import { DiffLines } from '@/components/diff-view.jsx';
 import { Button } from '@/components/ui/button.jsx';
-import { Card, Textarea } from '@/components/ui/basic.jsx';
+import { Card } from '@/components/ui/basic.jsx';
 import { SearchInput, Segmented } from '@/components/ui/primitives.jsx';
 import { PatchView, FileView } from '@/components/patch-view.jsx';
 import { firstChangeLine, fileTooLong } from '@/lib/patch-rows.js';
@@ -15,7 +15,8 @@ import { OpenInItems, OpenFileButton } from '@/components/project-tools.jsx';
 import { Collapsible, CollapsibleTrigger, CollapsibleContent, Tip, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuSeparator } from '@/components/ui/overlay.jsx';
 import { call, useStore } from '@/lib/store.js';
 import { useT, currentLocale } from '@/lib/i18n.js';
-import { addComment, removeComment, useComments } from '@/lib/turn-comments.js';
+import { useComments, unresolvedCount } from '@/lib/turn-comments.js';
+import { Writer, CommentCard, pendingDrafts } from '@/components/diff-comments.jsx';
 import { cn } from '@/lib/utils.js';
 
 const ICON = { A: FilePlus2, D: FileMinus2 };
@@ -177,41 +178,22 @@ export function ChangesMeta({ data, reviewer, photoAt, canUndo, className }) {
 }
 
 const LETTER = { A: 'text-success', D: 'text-destructive' };
-// The comment box of a line (the same words as the chat's Cambios).
-function Writer({ onAdd, onCancel }) {
-  const t = useT(); const [text, setText] = useState('');
-  return (
-    <div className="bg-card mx-2 my-1.5 grid gap-1.5 rounded-lg border p-2 whitespace-normal" data-testid="diff-comment-box">
-      <Textarea autoFocus rows={2} value={text} placeholder={t('turns.commentPlaceholder')} onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && text.trim()) onAdd(text); if (e.key === 'Escape') onCancel(); }} />
-      <div className="flex justify-end gap-1.5">
-        <Button size="sm" variant="ghost" onClick={onCancel}>{t('turns.commentCancel')}</Button>
-        <Button size="sm" disabled={!text.trim()} onClick={() => onAdd(text)} data-testid="diff-comment-save">{t('turns.commentAdd')}</Button>
-      </div>
-    </div>
-  );
-}
-
 // The diff of the file chosen: its name and numbers, «Visto», copying its path and, when the task has a conversation of its
 // own, a «+» on each line to write a comment that goes with the next message there (lib/turn-comments.js).
 function PanelDiff({ f, seen, onSeen, sessionId, project, fileProject, taskId }) {
   const t = useT();
   const [lay] = useDiffLayout();
   const comments = useComments(sessionId ?? '');
-  const [writing, setWriting] = useState(null);
+  const [open, setOpen] = useState(() => (sessionId ? pendingDrafts(sessionId, f.path) : [])); // boxes open, those with a saved draft included
+  const setWriting = (at) => setOpen((o) => (o.some((x) => x.line === at.line && x.side === at.side) ? o : [...o, { line: at.line, side: at.side }]));
   const [whole, setWhole] = useState(false);
   const copy = () => navigator.clipboard?.writeText(f.path).then(() => notifyOk(t('tasks.changes.copied'))).catch(() => notifyError(t('app.copyFailed')));
   const note = f.binary ? t('tasks.changes.binary') : f.cut ? t('tasks.changes.tooBig') : !f.patch ? t('tasks.changes.noText') : null;
   const mine = sessionId ? comments.filter((c) => c.path === f.path) : [];
   const same = (a, r) => a.line === r.line && a.side === r.side;
   const below = (r) => (<>
-    {mine.filter((c) => same(c, r)).map((c) => (
-      <div key={c.key} data-comment={c.key} className="bg-accent/40 mx-2 my-1 flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-xs whitespace-normal" data-testid="diff-comment">
-        <MessageSquarePlus className="text-primary-text mt-0.5 size-3.5 shrink-0" /><span className="min-w-0 flex-1 break-words">{c.text}</span>
-        <button type="button" className="text-muted-foreground cursor-pointer" aria-label={t('turns.trayRemove')} onClick={() => removeComment(sessionId, c.key)}><X className="size-3.5" /></button>
-      </div>
-    ))}
-    {writing && same(writing, r) ? <Writer onCancel={() => setWriting(null)} onAdd={(text) => { addComment(sessionId, { path: f.path, ...writing, text }); setWriting(null); }} /> : null}
+    {mine.filter((c) => same(c, r)).map((c) => <CommentCard key={c.key} chatId={sessionId} c={c} />)}
+    {open.some((x) => same(x, r)) ? <Writer chatId={sessionId} at={{ path: f.path, line: r.line, side: r.side }} onDone={() => setOpen((o) => o.filter((x) => !same(x, r)))} /> : null}
   </>);
   const side = lay.side;
   // «Antes» (and «Después» with «Archivo entero») ask for the whole file, only now that this file is open in that mode.
@@ -263,6 +245,7 @@ export function ChangesFiles({ data, sessionId, project, taskId, workdir, classN
   const [query, setQuery] = useState('');
   const [pick, setPick] = useState(null);
   const [seen, setSeen] = useState(() => new Set());
+  const unsent = unresolvedCount(useComments(sessionId ?? ''));
   const q = query.trim().toLowerCase();
   const files = q ? data.files.filter((f) => f.path.toLowerCase().includes(q)) : data.files;
   const current = files.find((f) => f.path === pick) ?? files[0] ?? null;
@@ -271,6 +254,7 @@ export function ChangesFiles({ data, sessionId, project, taskId, workdir, classN
     <div className={cn('grid gap-2', className)} data-testid="task-changes">
       <div className="flex items-center gap-2">
         <b className="text-control font-medium">{t('tasks.changes.files')}</b>
+        {sessionId && unsent ? <span className="text-primary-text text-caption font-medium" data-testid="unsent-comments">{t(unsent === 1 ? 'turns.unsentOne' : 'turns.unsent', { n: unsent })}</span> : null}
         <span className="text-faint-foreground text-caption">{t('tasks.changes.seenCount', { n: seen.size, total: data.files.length })}</span>
         <SearchInput className="ml-auto w-auto min-w-0 flex-1" value={query} onChange={setQuery} placeholder={t('tasks.changes.search')} data-testid="task-changes-search" />
       </div>

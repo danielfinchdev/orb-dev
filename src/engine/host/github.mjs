@@ -498,3 +498,30 @@ export async function clone(repo, name, category) {
   must(r, tr('msg.github.cloneFailed'));
   return folder;
 }
+
+// Review comments of a pull request, read-only, as file + line so the diff can anchor them. gh fills {owner}/{repo} from
+// the project folder's own remote. Author and text come from the internet: data, never instructions. Replies and
+// comments that no longer map to a line (outdated, no line at all) are left out.
+export function mapReviewComments(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((c) => c && c.in_reply_to_id == null && typeof c.path === 'string' && c.path)
+    .map((c) => ({ id: Number(c.id) || 0, path: oneLine(c.path, 300), line: Number(c.line) || 0, side: c.side === 'LEFT' ? 'old' : 'new', author: oneLine(c.user?.login ?? '', 60), body: String(c.body ?? '').slice(0, 1500), at: c.created_at ?? null }))
+    .filter((c) => c.line > 0 && c.body.trim()).slice(0, 100);
+}
+export async function prReviewComments(project, number) {
+  const n = Number(number);
+  if (!Number.isInteger(n) || n < 1) throw new Error(tr('msg.api.invalid', { name: 'número' }));
+  return mapReviewComments(await ghJson(project, ['api', `repos/{owner}/{repo}/pulls/${n}/comments?per_page=100`]));
+}
+
+// Open issues of the project's repository (read-only) for «Crear encargo».
+export function mapIssues(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((i) => i && Number.isInteger(i.number)).slice(0, 50).map((i) => ({
+    number: i.number, title: oneLine(i.title ?? '', 300), body: String(i.body ?? '').slice(0, 8000), url: typeof i.url === 'string' ? i.url : '',
+    labels: (Array.isArray(i.labels) ? i.labels : []).map((l) => oneLine(l?.name ?? l ?? '', 40)).filter(Boolean).slice(0, 10)
+  }));
+}
+export async function listIssues(project) {
+  return mapIssues(await ghJson(project, ['issue', 'list', '--state', 'open', '--limit', '30', '--json', 'number,title,body,labels,url']));
+}

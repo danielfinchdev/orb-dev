@@ -2,53 +2,34 @@
 // Orb's light photos of the folder, never from the user's tree) and a «+» on every line to write a comment. The comments
 // wait in a tray (lib/turn-comments.js) and travel with the next message.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, FileEdit, FileMinus2, FilePlus2, MessageSquarePlus, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, FileEdit, FileMinus2, FilePlus2, X } from 'lucide-react';
 import { DiffLines } from '@/components/diff-view.jsx';
-import { Button } from '@/components/ui/button.jsx';
-import { Kbd, Textarea } from '@/components/ui/basic.jsx';
+import { Kbd } from '@/components/ui/basic.jsx';
 import { IconButton, ListCard } from '@/components/ui/primitives.jsx';
 import { Select, Tip } from '@/components/ui/overlay.jsx';
 import { call } from '@/lib/store.js';
 import { useTurns } from '@/lib/turn-data.js';
 import { useT } from '@/lib/i18n.js';
-import { addComment, removeComment, useComments } from '@/lib/turn-comments.js';
+import { removeComment, useComments, unresolvedCount } from '@/lib/turn-comments.js';
+import { Writer, CommentCard, PrCommentsButton, pendingDrafts } from '@/components/diff-comments.jsx';
 import { cn } from '@/lib/utils.js';
 import { scrollBehavior } from '@/lib/motion.js';
 
 const ICON = { A: FilePlus2, D: FileMinus2 };
 const TONE = { A: 'text-success', D: 'text-destructive' };
 
-function Writer({ onAdd, onCancel }) {
-  const t = useT(); const [text, setText] = useState('');
-  return (
-    <div className="bg-card mx-2 my-1.5 grid gap-1.5 rounded-lg border p-2 whitespace-normal" data-testid="diff-comment-box">
-      <Textarea autoFocus rows={2} value={text} placeholder={t('turns.commentPlaceholder')} onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && text.trim()) onAdd(text); if (e.key === 'Escape') onCancel(); }} />
-      <div className="flex justify-end gap-1.5">
-        <Button size="sm" variant="ghost" onClick={onCancel}>{t('turns.commentCancel')}</Button>
-        <Button size="sm" disabled={!text.trim()} onClick={() => onAdd(text)} data-testid="diff-comment-save">{t('turns.commentAdd')}</Button>
-      </div>
-    </div>
-  );
-}
-
 // a removed line is told apart from the new line with the same number by its side
 const sameLine = (a, r) => a.line === r.line && a.side === r.side;
 
 function FileBlock({ f, sessionId, comments }) {
   const t = useT(); const Icon = ICON[f.status] ?? FileEdit;
-  const [writing, setWriting] = useState(null); // { line, side } being written
+  const [open, setOpen] = useState(() => pendingDrafts(sessionId, f.path)); // boxes open: { line, side }, those with a saved draft included
+  const setWriting = (at) => setOpen((o) => (o.some((x) => sameLine(x, at)) ? o : [...o, { line: at.line, side: at.side }]));
   const mine = comments.filter((c) => c.path === f.path);
   const below = (r) => (
     <>
-      {mine.filter((c) => sameLine(c, r)).map((c) => (
-        <div key={c.key} data-comment={c.key} className="bg-accent/40 mx-2 my-1 flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-xs whitespace-normal" data-testid="diff-comment">
-          <MessageSquarePlus className="text-primary-text mt-0.5 size-3.5 shrink-0" /><span className="min-w-0 flex-1 break-words">{c.text}</span>
-          <button type="button" className="text-muted-foreground cursor-pointer" aria-label={t('turns.trayRemove')} onClick={() => removeComment(sessionId, c.key)}><X className="size-3.5" /></button>
-        </div>
-      ))}
-      {writing && sameLine(writing, r)
-        ? <Writer onCancel={() => setWriting(null)} onAdd={(text) => { addComment(sessionId, { path: f.path, ...writing, text }); setWriting(null); }} /> : null}
+      {mine.filter((c) => sameLine(c, r)).map((c) => <CommentCard key={c.key} chatId={sessionId} c={c} />)}
+      {open.some((x) => sameLine(x, r)) ? <Writer chatId={sessionId} at={{ path: f.path, line: r.line, side: r.side }} onDone={() => setOpen((o) => o.filter((x) => !sameLine(x, r)))} /> : null}
     </>
   );
   const note = f.binary ? t('tasks.changes.binary') : f.cut ? t('tasks.changes.tooBig') : !f.patch ? t('tasks.changes.noText') : null;
@@ -141,6 +122,7 @@ export function TurnChanges({ session, turn, turnAt }) {
           <span className="text-muted-foreground">{t('turns.scope')}</span>
           <Select caret="solid" className="min-w-0" value={scope} onValueChange={setScope} options={options} data-testid="turn-scope" />
           <span className="ml-auto flex items-center gap-1">
+            <PrCommentsButton session={session} />
             <Tip label={t('turns.prev')}><IconButton small label={t('turns.prev')} onClick={() => jump(-1)}><ChevronUp /></IconButton></Tip>
             <Tip label={t('turns.next')}><IconButton small label={t('turns.next')} onClick={() => jump(1)}><ChevronDown /></IconButton></Tip>
             <Kbd>Ctrl+D</Kbd>
@@ -166,11 +148,11 @@ export function TurnChanges({ session, turn, turnAt }) {
               {current ? <FileBlock key={`${scope}:${current.path}`} f={current} sessionId={id} comments={comments} /> : null}
             </>) : null}
       {data?.more ? <p className="text-muted-foreground text-xs">{t('turns.partial')}</p> : null}
-      {comments.length ? (
+      {unresolvedCount(comments) ? (
         <div className="bg-primary-soft rounded-card px-2.5 py-2 text-control" data-testid="turn-tray">
-          <div className="mb-1 font-medium">{t('turns.tray', { n: comments.length })} <span className="text-muted-foreground font-normal">· {t('turns.trayNote')}</span></div>
+          <div className="mb-1 font-medium">{t(unresolvedCount(comments) === 1 ? 'turns.unsentOne' : 'turns.unsent', { n: unresolvedCount(comments) })} <span className="text-muted-foreground font-normal">· {t('turns.trayNote')}</span></div>
           <ul className="grid max-h-32 gap-1 overflow-y-auto text-xs">
-            {comments.map((c) => (
+            {comments.filter((c) => !c.resolved).map((c) => (
               <li key={c.key} className="flex items-start gap-2">
                 <span className="min-w-0 flex-1 break-words"><button type="button" className="text-primary-text cursor-pointer font-mono underline-offset-2 hover:underline" onClick={() => show(c)} title={t('turns.trayGo')} data-testid="turn-tray-go">{c.path}:{c.line}</button> {c.text}</span>
                 <button type="button" className="text-muted-foreground cursor-pointer" aria-label={t('turns.trayRemove')} onClick={() => removeComment(id, c.key)}><X className="size-3.5" /></button>
