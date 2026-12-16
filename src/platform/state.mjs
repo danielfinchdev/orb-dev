@@ -56,6 +56,8 @@ export const STATE_KEYS = Object.freeze({
     // a copy already made ready (by a hash of its folder), with the files copied into it
     'copyready:': 'session',
     // a chat's own worktree (src/engine/chat-worktrees.mjs, by session id)
+    // the client outside Orb that started a chat (src/engine/host/mcp-external-bridge.mjs; dropped with the chat)
+    'mcpext_chat:': 'session',
     'chatwt:': 'session', 'chatmoves:': 'session', 'chatcp:': 'session', 'chatres:': 'session', 'chatcopy_next:': 'session', 'folder_note:': 'session', 'chatresume:': 'session',
     // an HTML page a chat shows (src/engine/host/html-pages.mjs, by page id; the value names its session and goes with it)
     'htmlpage:': 'session',

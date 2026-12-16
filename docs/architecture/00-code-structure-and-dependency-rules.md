@@ -20,6 +20,7 @@ src-tauri (Rust): independent; its contract with the engine is protocol.rs and t
 | agents | `src/agents/` | One adapter per CLI (Claude, Codex, Cursor, ACP agents), the live process, login | shared, platform, domain |
 | engine | `src/engine/` | The long-lived services: `engine.mjs` (entry point, started by the app by this path), `orchestrator.mjs`, `sessions.mjs`, `scheduler/` (the class in `index.mjs`, its parts beside it), `api/` (the window's methods), `transport/` (stdio, the phone server, Web Push), `browser/` (the agents' browser), `host/` (what starts this PC's programs and tools), `security/` (grants, secret requests), `usage/` (models and plans) | everything above |
 | mcp | `src/mcp/` | Orb's MCP server for the agents and its launchers (separate processes) | shared, platform, domain, agents |
+| cli | `src/cli/` | The `orb` command (a separate process: an HTTP client of the engine's local MCP server, `docs/CLI.md`) | shared, platform |
 | ui | `src/ui/` | The window: `app/` (wiring such as the engine events hook), `lib/` (state in `state.js`, actions in `store.js`, bridges, pure helpers), `components/` (`conversation/` holds what the chat and an agent's conversation share), `views/` (`settings/` is one file per group of sections) | shared and itself |
 
 One way to do each thing:

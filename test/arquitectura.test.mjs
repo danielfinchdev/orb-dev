@@ -32,6 +32,7 @@ const ALLOWED = {
   domain: ['shared', 'platform', 'domain'],
   agents: ['shared', 'platform', 'domain', 'agents'],
   mcp: ['shared', 'platform', 'domain', 'mcp', 'agents'],
+  cli: ['shared', 'platform', 'cli'],
   engine: ['shared', 'platform', 'domain', 'agents', 'engine'],
   ui: ['shared', 'ui'],
 };
