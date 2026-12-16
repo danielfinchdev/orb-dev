@@ -14,7 +14,7 @@ import { METHODS, REMOTE_METHODS } from '../src/domain/security/permissions.mjs'
 import { detectEngines } from '../src/engine/host/dictation.mjs';
 import { handyDirs } from '../src/shared/handy-dirs.mjs';
 import { defaultPersonalRoots, setPersonalRoots, isOrbData } from '../src/domain/security/guard.mjs';
-import { handyPress, handyKey, suggestHandy, handyEnterBlocked } from '../src/shared/dictation.mjs';
+import { handyPress, handyKey, suggestHandy, handyEnterBlocked, handyPasteLike } from '../src/shared/dictation.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-handytest-'));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -217,4 +217,10 @@ test('Enter right after Handy pasted is swallowed, later or unarmed it is not', 
   assert.equal(handyEnterBlocked({ armedUntil: now + 5000, lastChange: now - 2000, now }), false);
   assert.equal(handyEnterBlocked({ armedUntil: now - 1, lastChange: now - 10, now }), false);
   assert.equal(handyEnterBlocked({}), false);
+});
+
+test('only a paste-like change arms the Enter guard, not single keystrokes', () => {
+  assert.equal(handyPasteLike(10, 11), false); assert.equal(handyPasteLike(10, 13), false);
+  assert.equal(handyPasteLike(10, 14), true); assert.equal(handyPasteLike(0, 25), true);
+  assert.equal(handyPasteLike(10, 11, 'insertFromPaste'), true); assert.equal(handyPasteLike(10, 5), false);
 });

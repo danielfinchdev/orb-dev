@@ -6,7 +6,7 @@ import { useDraftValue, useDraftBlocks } from '@/lib/draft.js';
 import { isLongPaste, countLines, MAX_MESSAGE_CHARS } from '../../../shared/chat-compose.mjs';
 import { micMode } from '@/lib/mic.js';
 import { startRecording } from '@/lib/recorder.js';
-import { dictationChoice, resolveDictation, handyPress, handyKey, suggestHandy, handyEnterBlocked, HANDY_LISTEN_LIMIT_MS, HANDY_PASTE_WAIT_MS } from '../../../shared/dictation.mjs';
+import { dictationChoice, resolveDictation, handyPress, handyKey, suggestHandy, handyEnterBlocked, handyPasteLike, HANDY_LISTEN_LIMIT_MS, HANDY_PASTE_WAIT_MS } from '../../../shared/dictation.mjs';
 import { ArrowUp, Square, AtSign, Mic, ChevronRight, ClipboardPaste, X } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
 import { Tip } from '@/components/ui/overlay.jsx';
@@ -144,7 +144,8 @@ export function Composer({ draft, onSend, onStop, busy, placeholder, suggestion,
   const handyTimer = useRef(null);
   const handyArmed = useRef(0); // until when Handy may still paste text; the box's last change inside that time is tracked
   const handyChanged = useRef(0);
-  useEffect(() => { if (Date.now() < handyArmed.current) handyChanged.current = Date.now(); }, [value]);
+  const handyLen = useRef(0);
+  useEffect(() => { if (Date.now() < handyArmed.current && handyPasteLike(handyLen.current, value.length)) handyChanged.current = Date.now(); handyLen.current = value.length; }, [value]);
   const endHandy = () => { clearTimeout(handyTimer.current); handyOn.current = false; handyArmed.current = Date.now() + HANDY_PASTE_WAIT_MS; setPhase(null); };
   useEffect(() => () => { rec.current?.cancel(); if (handyOn.current) bridge.dictateHandy?.('cancel')?.catch?.(() => {}); clearTimeout(handyTimer.current); }, []);
   useEffect(() => {
