@@ -203,3 +203,15 @@ test('one approval for the whole group; a model the owner picked is never replac
   assert.equal(c.board.task(g.tasks[0]).model, 'opus');
   assert.deepEqual((await c.call('tasks.compareInfo', { group: g.id })).awaitingApproval, []);
 });
+
+test('copies.state answers for an attempt\'s own copy by task id, and refuses a task without one', async () => {
+  const c = setup();
+  const g = await c.compare({ judge: false });
+  const [a] = g.tasks;
+  assert.equal((await c.call('copies.state', { task: a })).status, 'none', 'no copy yet: nothing to show');
+  await assert.rejects(c.call('copies.preview', { task: a }));
+  await c.finish(a, 'b.txt', 'A\n');
+  const st = await c.call('copies.state', { task: a });
+  assert.ok(['none', 'preparing', 'ready', 'failed', 'approval'].includes(st.status));
+  assert.equal(st.hasPreview, false, 'the project declares no web preview');
+});

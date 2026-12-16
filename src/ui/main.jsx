@@ -118,7 +118,7 @@ const VIEWS = bridge.mobile
   ? { chat: ChatView, session: SessionView, tasks: TasksView, projects: ProjectsView, logs: MemoriesView, activity: MemoriesView, rules: MemoriesView, schedules: SchedulesView, usage: UsageView, phone: PhoneView, tutorials: TutorialsView, chats: ChatsView, more: MoreView, board: WhiteboardView }
   : { chat: ChatView, session: SessionView, tasks: TasksView, projects: ProjectsView, agents: AgentsView, history: HistoryView, logs: MemoriesView, activity: MemoriesView, rules: MemoriesView, schedules: SchedulesView, usage: UsageView, phone: PhoneView, tutorials: TutorialsView, board: WhiteboardView, expert: ExpertView };
 setViews(Object.keys(VIEWS));
-const routeKey = (route) => `${route.view}:${route.id ?? ''}:${route.project ?? ''}`;
+const routeKey = (route) => `${route.view}:${route.id ?? ''}:${route.project ?? ''}:${route.compare ?? ''}`;
 
 // the floating tab bar hides while the on-screen keyboard is up (it rose over the keyboard): a text field has the
 // focus and the window lost height (lib/phone-nav.js › keyboardOpen).
