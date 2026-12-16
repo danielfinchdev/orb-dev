@@ -50,6 +50,11 @@ export function fingerprints(dir) {
   walk(dir, '');
   return out;
 }
+// Where the installed copy came from ('pin' = the compiled-in fingerprint, 'manifest' = Google's manifest fallback) and the
+// compiled pin URL of the Orb that installed it. null when there is no readable record.
+export function installMeta(prints = adbPrints()) {
+  try { const m = JSON.parse(fs.readFileSync(prints, 'utf8')); return { source: m.source === 'manifest' ? 'manifest' : 'pin', pinUrl: typeof m.pinUrl === 'string' ? m.pinUrl : null }; } catch { return null; }
+}
 export function verifyAdb(dir = ctx.paths.adb, prints = adbPrints()) {
   let want; try { want = JSON.parse(fs.readFileSync(prints, 'utf8')).files; } catch { return false; }
   if (!want || typeof want !== 'object') return false;
@@ -64,7 +69,29 @@ function wipeAdb() {
 
 const REPO = 'https://dl.google.com/android/repository/';
 const MANIFEST_OS = { win32: 'windows', darwin: 'macosx', linux: 'linux' };
-const ARCHIVE_NAME = /^platform-tools_r[0-9.]+-(win|darwin|linux)\.zip$/;
+const ARCHIVE_NAME = /^platform-tools_r([0-9]+(?:\.[0-9]+)*)-(win|darwin|linux)\.zip$/;
+// The manifest is no stronger than the host it is read from, so it may never move Orb to an older release or to a huge file.
+const MIN_MANIFEST_VERSION = '37.0.3';
+const MAX_MANIFEST_SIZE = 64 * 1024 * 1024;
+const versionAtLeast = (v, min) => {
+  const a = v.split('.').map(Number); const b = min.split('.').map(Number);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] ?? 0) - (b[i] ?? 0); if (d) return d > 0; }
+  return true;
+};
+// The body of a response with a hard byte limit: aborts as soon as the stream passes it, so a body without content-length is never unbounded.
+async function readCapped(res, max) {
+  const tooBig = () => new Error(tr('sys.android.badSize'));
+  if (!res.body?.getReader) { const b = Buffer.from(await res.arrayBuffer()); if (b.length > max) throw tooBig(); return b; }
+  const reader = res.body.getReader(); const parts = []; let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) { try { await reader.cancel(); } catch { /* already closed */ } throw tooBig(); }
+    parts.push(Buffer.from(value));
+  }
+  return Buffer.concat(parts);
+}
 // The stable platform-tools of Google's manifest for this OS → a pin without SHA-256 (the manifest only has SHA-1).
 // Strict on purpose: the URL is always REPO + a file name of the expected shape, never anything the manifest supplies whole.
 export async function manifestPin(fetchImpl, platform = process.platform) {
@@ -72,8 +99,7 @@ export async function manifestPin(fetchImpl, platform = process.platform) {
   if (!res.ok) throw new Error(tr('sys.android.downloadHttp', { status: res.status }));
   const declared = Number(res.headers?.get?.('content-length'));
   if (declared > 8_000_000) throw new Error(tr('sys.android.badManifest'));
-  const xml = Buffer.from(await res.arrayBuffer()).toString('utf8');
-  if (xml.length > 8_000_000) throw new Error(tr('sys.android.badManifest'));
+  const xml = (await readCapped(res, 8_000_000)).toString('utf8');
   const block = [...xml.matchAll(/<remotePackage\b[^>]*\bpath="platform-tools"[^>]*>[\s\S]*?<\/remotePackage>/g)].map((m) => m[0]).find((b) => /<channelRef\s+ref="channel-0"/.test(b));
   const os = MANIFEST_OS[platform];
   const arch = os && [...(block ?? '').matchAll(/<archive>([\s\S]*?)<\/archive>/g)].map((m) => m[1]).find((a) => new RegExp(`<host-os>${os}</host-os>`).test(a));
@@ -82,8 +108,8 @@ export async function manifestPin(fetchImpl, platform = process.platform) {
   const sha1 = arch && /<checksum[^>]*>([0-9a-fA-F]{40})<\/checksum>/.exec(arch)?.[1].toLowerCase();
   const wanted = { win32: 'win', darwin: 'darwin', linux: 'linux' }[platform];
   const m = url && ARCHIVE_NAME.exec(url);
-  if (!m || m[1] !== wanted || !size || !sha1) throw new Error(tr('sys.android.badManifest'));
-  return { url: REPO + url, size, sha1 };
+  if (!m || m[2] !== wanted || !size || !sha1 || size > MAX_MANIFEST_SIZE || !versionAtLeast(m[1], MIN_MANIFEST_VERSION)) throw new Error(tr('sys.android.badManifest'));
+  return { url: REPO + url, size, sha1, source: 'manifest' };
 }
 
 // The downloaded archive against its pin. → null when it matches, or why not.
@@ -101,9 +127,11 @@ export function checkArchive(buf, pin) {
 export function ensureAdb({ log = () => {}, fetchImpl = null, pin = PLATFORM_TOOLS[process.platform] } = {}) {
   if (adbDisabled() && !fetchImpl) { state = { state: 'off', error: null }; return Promise.resolve({ ...adbStatus(), ready: false }); }
   if (fs.existsSync(adbPath())) {
-    if (verifyAdb()) { state = { state: 'ready', error: null }; return Promise.resolve(adbStatus()); }
+    const meta = installMeta();
+    // A copy trusted only through the manifest is replaced as soon as this build has a different compiled pin.
+    if (verifyAdb() && !(meta?.source === 'manifest' && pin && meta.pinUrl !== pin.url)) { state = { state: 'ready', error: null, source: meta?.source ?? 'pin' }; return Promise.resolve(adbStatus()); }
     // not what Orb downloaded (changed, a file added, or from before the fingerprints): again.
-    log('android: adb no coincide con lo descargado; se descarga de nuevo');
+    log('android: adb no coincide con lo descargado (o vino del manifiesto); se descarga de nuevo');
     wipeAdb();
   }
   if (!pin) { state = { state: 'error', error: tr('sys.android.noDownload', { platform: process.platform }) }; return Promise.resolve(adbStatus()); }
@@ -116,17 +144,19 @@ async function download(pin, log, fetchImpl) {
   const work = path.join(ctx.paths.internal, 'descargas', `adb-${crypto.randomBytes(4).toString('hex')}`);
   try {
     fs.mkdirSync(work, { recursive: true });
+    const pinUrl = pin.url; let source = 'pin';
     let res = await fetchImpl(pin.url, { signal: AbortSignal.timeout(300_000), redirect: 'error' });
     if (res.status === 404 || res.status === 410) {
       // Google withdrew the pinned archive: the manifest names the current stable one, checked by size and SHA-1.
       log('android: la versión fijada ya no está; se usa la estable del manifiesto de Google');
-      pin = await manifestPin(fetchImpl);
+      pin = await manifestPin(fetchImpl); source = 'manifest';
+      log(`android: se usa ${pin.url} sin huella fijada en Orb (solo tamaño y SHA-1 del manifiesto)`);
       res = await fetchImpl(pin.url, { signal: AbortSignal.timeout(300_000), redirect: 'error' });
     }
     if (!res.ok) throw new Error(tr('sys.android.downloadHttp', { status: res.status }));
     const declared = Number(res.headers?.get?.('content-length'));
     if (declared && declared !== pin.size) throw new Error(tr('sys.android.badSize'));
-    const buf = Buffer.from(await res.arrayBuffer());
+    const buf = await readCapped(res, pin.size);
     const bad = checkArchive(buf, pin);
     if (bad) throw new Error(bad);
     const zip = path.join(work, 'platform-tools.zip');
@@ -145,9 +175,9 @@ async function download(pin, log, fetchImpl) {
     for (const name of fs.readdirSync(from)) fs.cpSync(path.join(from, name), path.join(ctx.paths.adb, name), { recursive: true, force: true });
     // The fingerprint of every file, kept in core\datos (closed to agents): checked before each use (verifyAdb).
     fs.mkdirSync(ctx.paths.data, { recursive: true });
-    fs.writeFileSync(adbPrints(), JSON.stringify({ version: pin.url, files: fingerprints(ctx.paths.adb) }));
+    fs.writeFileSync(adbPrints(), JSON.stringify({ version: pin.url, source, pinUrl, files: fingerprints(ctx.paths.adb) }));
     if (process.platform !== 'win32') for (const name of ['adb', 'fastboot']) { try { fs.chmodSync(path.join(ctx.paths.adb, name), 0o755); } catch { /* not there */ } }
-    state = { state: 'ready', error: null };
+    state = { state: 'ready', error: null, source };
     log(`android: platform-tools descargadas y comprobadas en ${ctx.paths.adb}`);
   } catch (error) {
     state = { state: 'error', error: error.message };
@@ -322,7 +352,12 @@ export function parseTailscale(json) {
   }
   return out;
 }
-const tailscaleExe = () => (process.platform === 'win32' ? path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Tailscale', 'tailscale.exe') : 'tailscale');
+// Known install locations first, so a tailscale on PATH can only stand in when none of them exists.
+const tailscaleExe = () => {
+  const known = process.platform === 'win32' ? [path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Tailscale', 'tailscale.exe')]
+    : process.platform === 'darwin' ? ['/Applications/Tailscale.app/Contents/MacOS/Tailscale'] : ['/usr/bin/tailscale', '/usr/local/bin/tailscale'];
+  return known.find((p) => fs.existsSync(p)) ?? (process.platform === 'win32' ? known[0] : 'tailscale');
+};
 // `tailscale status --json` when the CLI exists; '' otherwise (not installed, not running, too slow). Nothing else of Tailscale is used.
 const tailscaleStatus = () => new Promise((ok) => execFile(tailscaleExe(), ['status', '--json'], { timeout: 8000, windowsHide: true, maxBuffer: 4_000_000 }, (e, out) => ok(e ? '' : String(out))));
 const KEYS = ['HOME', 'BACK', 'ENTER', 'DEL', 'FORWARD_DEL', 'TAB', 'ESCAPE', 'APP_SWITCH', 'MENU', 'SEARCH', 'SPACE', 'DPAD_UP', 'DPAD_DOWN', 'DPAD_LEFT', 'DPAD_RIGHT', 'DPAD_CENTER', 'VOLUME_UP', 'VOLUME_DOWN', 'VOLUME_MUTE', 'POWER', 'WAKEUP', 'SLEEP', 'MOVE_HOME', 'MOVE_END', 'PAGE_UP', 'PAGE_DOWN', 'NOTIFICATION'];
@@ -399,7 +434,7 @@ export function createAndroid({ board, log = () => {}, exe = adbPath, emulator =
   async function connectAddress(input) {
     const address = parseConnectAddress(input);
     if (!address) throw userError('msg.android.badAddress');
-    if (linking.state === 'connecting' || linking.state === 'unauthorized') throw userError('msg.android.linkBusy');
+    if (linking.state === 'connecting' || linking.state === 'unauthorized') throw Object.assign(userError('msg.android.linkBusy'), { code: 'linkBusy' });
     linking = { state: 'connecting', address };
     try {
       const r = await adb(['connect', address], { timeout: 20_000 });
@@ -409,7 +444,9 @@ export function createAndroid({ board, log = () => {}, exe = adbPath, emulator =
       for (;;) {
         const dev = (await connected()).find((d) => d.serial === address);
         if (dev?.state === 'device') {
-          const entry = { guid: null, host: address.replace(/:\d+$/, ''), serial: address, model: dev.model, pairedAt: new Date(now()).toISOString(), via: 'address' };
+          const host = address.replace(/:\d+$/, '');
+        // The same phone paired with a QR code keeps its guid: it is what ties the mDNS service to it.
+        const entry = { guid: known().find((d) => d.host === host)?.guid ?? null, host, serial: address, model: dev.model, pairedAt: new Date(now()).toISOString(), via: 'address' };
           remember([entry, ...known().filter((d) => d.host !== entry.host)]);
           log(`android: móvil conectado por dirección (${entry.model ?? entry.host})`);
           linking = { state: 'done', address, device: entry };
@@ -429,9 +466,10 @@ export function createAndroid({ board, log = () => {}, exe = adbPath, emulator =
     try { live = await connected(); } catch { live = []; }
     const seen = new Set(live.filter((d) => d.state === 'device').map((d) => d.serial));
     let ts = ''; try { ts = await tailscale(); } catch { ts = ''; }
+    const guids = new Set(known().map((d) => d.guid).filter(Boolean));
     for (const p of parseTailscale(ts)) found.push({ ...p, source: 'tailscale' });
     try {
-      for (const x of parseMdns(text(await adb(['mdns', 'services'], { timeout: 10_000 }))).filter((y) => /_adb-tls-connect/.test(y.type))) found.push({ name: x.name, address: x.address, source: 'wifi' });
+      for (const x of parseMdns(text(await adb(['mdns', 'services'], { timeout: 10_000 }))).filter((y) => /_adb-tls-connect/.test(y.type) && guids.has(y.name) && parseConnectAddress(y.address))) found.push({ name: x.name, address: x.address, source: 'wifi' });
     } catch { /* no adb or no mdns: the other source still counts */ }
     const done = new Set(); const out = [];
     for (const c of found) { if (seen.has(c.address) || done.has(c.address)) continue; done.add(c.address); out.push(c); }

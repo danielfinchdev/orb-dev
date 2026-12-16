@@ -137,8 +137,9 @@ test('discover: tailscale peers (android, online only) and mdns phones, connecte
   Object.assign(process.env, { FAKE_ADB_DIR: work, FAKE_ADB_LOG: '' });
   try {
     useHome(t.home);
-    const mk = (tailscale) => createAndroid({ board: null, exe: () => fake('fake-adb-link.mjs'), pollMs: 10, ensure: async () => ({}), tailscale });
-    fs.writeFileSync(path.join(work, 'mdns.txt'), 'adb-R5-x\t_adb-tls-connect._tcp\t192.168.1.20:41000\nadb-R5-y\t_adb-tls-pairing._tcp\t192.168.1.20:37000\n');
+    const board = { settingJson: (k, v) => (v === undefined ? (k === 'android_devices' ? [{ guid: 'adb-R5-x', host: '192.168.1.20', serial: 'adb-R5-x' }] : null) : v) };
+    const mk = (tailscale) => createAndroid({ board, exe: () => fake('fake-adb-link.mjs'), pollMs: 10, ensure: async () => ({}), tailscale });
+    fs.writeFileSync(path.join(work, 'mdns.txt'), 'adb-R5-x\t_adb-tls-connect._tcp\t192.168.1.20:41000\nadb-R5-stranger\t_adb-tls-connect._tcp\t192.168.1.99:41000\nadb-R5-x\t_adb-tls-connect._tcp\tfe80::1%eth0:41000\nadb-R5-y\t_adb-tls-pairing._tcp\t192.168.1.20:37000\n');
     assert.deepEqual(await mk(async () => sample).discover(), [
       { name: 'sm-s911b', address: '100.67.131.107:5555', source: 'tailscale' },
       { name: 'adb-R5-x', address: '192.168.1.20:41000', source: 'wifi' }]);
@@ -147,6 +148,68 @@ test('discover: tailscale peers (android, online only) and mdns phones, connecte
     // already connected: dropped
     fs.writeFileSync(path.join(work, 'state'), 'device');
     assert.deepEqual((await mk(async () => sample).discover()).map((c) => c.address), ['192.168.1.20:41000']);
+  } finally {
+    for (const [k, v] of [['FAKE_ADB_DIR', keep.d], ['FAKE_ADB_LOG', keep.l]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    fs.rmSync(work, { recursive: true, force: true }); t.cleanup();
+  }
+});
+
+const streamed = (chunks, status = 200) => ({ ok: status === 200, status, headers: new Map(), body: { getReader: () => { let i = 0; return { read: async () => (i < chunks.length ? { done: false, value: chunks[i++] } : { done: true }), cancel: async () => { streamed.cancelled = true; } }; } } });
+
+test('adb: the manifest install is marked, replaced by a build with another pin, and capped', async () => {
+  const t = tempHome();
+  try {
+    useHome(t.home);
+    const buf = makeZip();
+    const pin = { url: 'https://dl.google.com/android/repository/platform-tools_r1.0.0-x.zip', size: buf.length, sha1: sha1(buf) };
+    const file = `platform-tools_r37.0.9-${SUFFIX}.zip`;
+    const asked = [];
+    const mk = (over = {}) => async (u) => {
+      asked.push(u);
+      if (u === pin.url) return reply('gone', 404);
+      if (u.endsWith('repository2-3.xml')) return reply(manifest({ file, sum: sha1(buf), size: buf.length, ...over }));
+      return reply(buf);
+    };
+    let r = await ensureAdb({ fetchImpl: mk(), pin });
+    assert.equal(r.state, 'ready', r.error); assert.equal(r.source, 'manifest');
+    // same build again: trusted as it is
+    asked.length = 0;
+    r = await ensureAdb({ fetchImpl: mk(), pin });
+    assert.equal(r.source, 'manifest'); assert.deepEqual(asked, []);
+    // a build with a different pin that serves its archive: downloads again and records the pin
+    const pin2 = { ...pin, url: 'https://dl.google.com/android/repository/platform-tools_r2.0.0-x.zip' };
+    r = await ensureAdb({ fetchImpl: async (u) => { asked.push(u); return reply(buf); }, pin: pin2 });
+    assert.equal(r.state, 'ready', r.error); assert.equal(r.source, 'pin'); assert.deepEqual(asked, [pin2.url]);
+    fs.rmSync(ctx.paths.adb, { recursive: true, force: true });
+
+    // downgrade and oversize are refused
+    await assert.rejects(manifestPin(async () => reply(manifest({ file: `platform-tools_r37.0.2-${SUFFIX}.zip`, sum: sha1(buf), size: 1000 }))), /Google/);
+    await assert.rejects(manifestPin(async () => reply(manifest({ file: `platform-tools_r36.9.9-${SUFFIX}.zip`, sum: sha1(buf), size: 1000 }))), /Google/);
+    await assert.rejects(manifestPin(async () => reply(manifest({ file, sum: sha1(buf), size: 64 * 1024 * 1024 + 1 }))), /Google/);
+    assert.equal((await manifestPin(async () => reply(manifest({ file: `platform-tools_r37.0.3-${SUFFIX}.zip`, sum: sha1(buf), size: 1000 })))).size, 1000);
+    assert.equal((await manifestPin(async () => reply(manifest({ file: `platform-tools_r100.0.0-${SUFFIX}.zip`, sum: sha1(buf), size: 1000 })))).source, 'manifest');
+
+    // a streamed body without content-length is cut as soon as it passes the expected size
+    streamed.cancelled = false;
+    r = await ensureAdb({ fetchImpl: async () => streamed([Buffer.alloc(buf.length), Buffer.alloc(10)]), pin });
+    assert.equal(r.state, 'error'); assert.ok(streamed.cancelled);
+  } finally { t.cleanup(); }
+});
+
+test('connect by address keeps the guid of a phone already paired at that host', async () => {
+  const t = tempHome();
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-adb392g-'));
+  const keep = { d: process.env.FAKE_ADB_DIR, l: process.env.FAKE_ADB_LOG };
+  Object.assign(process.env, { FAKE_ADB_DIR: work, FAKE_ADB_LOG: '' });
+  try {
+    useHome(t.home);
+    fs.writeFileSync(path.join(work, 'state'), 'device');
+    const settings = new Map([['android_devices', [{ guid: 'adb-QR-1', host: '100.67.131.107', serial: 'old', model: 'x', pairedAt: 'z' }]]]);
+    const board = { settingJson: (k, v) => { if (v !== undefined) { settings.set(k, v); return v; } return settings.get(k) ?? null; } };
+    const android = createAndroid({ board, exe: () => fake('fake-adb-link.mjs'), pollMs: 10, ensure: async () => ({}), tailscale: async () => '' });
+    const dev = await android.connectAddress({ address: '100.67.131.107' });
+    assert.equal(dev.guid, 'adb-QR-1');
+    assert.equal(settings.get('android_devices').length, 1);
   } finally {
     for (const [k, v] of [['FAKE_ADB_DIR', keep.d], ['FAKE_ADB_LOG', keep.l]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     fs.rmSync(work, { recursive: true, force: true }); t.cleanup();

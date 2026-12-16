@@ -73,7 +73,11 @@ function FindPhones({ onLinked }) {
   const connect = async (address) => {
     const unlock = await unlockCore('androidPair'); if (!unlock) return;
     setLink({ state: 'connecting', address });
-    try { await call('android.connectAddress', { address, unlock }); setLink({ state: 'done', address }); onLinked(); search(); } catch (e) { setLink({ state: 'error', address, error: e.message }); }
+    try { await call('android.connectAddress', { address, unlock }); setLink({ state: 'done', address }); onLinked(); search(); } catch (e) {
+      // Another connection is already running: follow it instead of reporting an error.
+      if (/linkBusy/.test(e.code ?? '') || e.message === t('msg.android.linkBusy')) setLink({ state: 'connecting', address });
+      else setLink({ state: 'error', address, error: e.message });
+    }
   };
   const status = link.state === 'unauthorized' ? t('settings.android.waitPhone') : link.state === 'connecting' ? t('settings.android.connecting') : link.state === 'done' ? t('settings.android.linked') : link.state === 'error' ? link.error : null;
   return (
