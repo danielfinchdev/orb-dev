@@ -181,9 +181,10 @@ ${START_DIRTY}${Buffer.from(JSON.stringify(dirty)).toString('base64')}` : ''}` }
   }
   const n = have.length ? lastN + 1 : 0;
   const ref = `${refDir(sid)}/${n}`;
+  // The overlap mark goes first: whoever sees the photo's ref (a reader polling for it) must also see its mark.
+  if (overlap) await gitAsync(repo, {}, 'update-ref', `${refDir(sid)}/mezcla/${n}`, snap.commit);
   const r = await gitAsync(repo, {}, 'update-ref', ref, snap.commit);
   if (r.status === 0) lastPhoto.set(sid, { repo, ref, n });
-  if (r.status === 0 && overlap) await gitAsync(repo, {}, 'update-ref', `${refDir(sid)}/mezcla/${n}`, snap.commit);
   return r.status === 0 ? { n, commit: snap.commit } : null;
 }
 
