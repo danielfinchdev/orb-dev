@@ -15,7 +15,9 @@ export function copyMethods({ board, chatTrees, project, emit, log }) {
       const t = board.task(Number(taskId));
       if (!t?.workdir || !t.branch || !fs.existsSync(t.workdir)) fail(tr('msg.chatWt.noCopy'));
       const p = board.project(t.project) ?? fail(tr('msg.api.noProject', { name: t.project }));
-      return { project: p, copyPath: t.workdir };
+      // the folder the agent works in (a project in a subfolder of its repository has the same subfolder in the copy)
+      const at = board.setting(`copycwd:${t.id}`);
+      return { project: p, copyPath: at && fs.existsSync(at) ? at : t.workdir };
     }
     const sid = str(id, 'conversación', 64);
     const info = chatTrees.info(sid);

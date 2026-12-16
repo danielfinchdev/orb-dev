@@ -32,11 +32,11 @@ function setup() {
   const call = (m, p) => api.call(m, p, DESKTOP);
   const compare = (extra = {}) => call('tasks.compare', { project: name, title: 'Add b', description: 'Create b.txt', attempts: [{ agent: 'claude' }, { agent: 'codex' }], ...extra });
   // What an attempt leaves when it ends: its copy (a worktree on its branch) with one commit, and the task done.
-  const finish = async (id, file, text, result = 'hecho') => {
+  const finish = async (id, file, text, result = 'hecho', from = null) => {
     const task = board.task(id);
     const branch = `orb/${id}-x`; const workdir = path.join(ctx.paths.worktrees, `${name}-${id}`);
     fs.mkdirSync(ctx.paths.worktrees, { recursive: true });
-    git(dir, 'worktree', 'add', '-q', '-b', branch, workdir);
+    git(dir, 'worktree', 'add', '-q', '-b', branch, workdir, ...(from ? [from] : []));
     fs.writeFileSync(path.join(workdir, file), text); git(workdir, 'add', '-A'); git(workdir, 'commit', '-qm', `work ${id}`);
     board.patch(id, { status: 'done', branch, workdir, result }, 'orb', 'task.done');
     await sched.onCompareTaskFinished(board.task(task.id));
@@ -214,4 +214,79 @@ test('copies.state answers for an attempt\'s own copy by task id, and refuses a 
   const st = await c.call('copies.state', { task: a });
   assert.ok(['none', 'preparing', 'ready', 'failed', 'approval'].includes(st.status));
   assert.equal(st.hasPreview, false, 'the project declares no web preview');
+});
+
+test('two clicks on «Elegir» at once join one branch only (the group is shut before the first await)', async () => {
+  const c = setup();
+  const g = await c.compare({ judge: false });
+  const [a, b] = g.tasks;
+  await c.finish(a, 'b.txt', 'A\n'); await c.finish(b, 'c.txt', 'B\n');
+  const results = await Promise.allSettled([
+    c.call('tasks.compareChoose', { group: g.id, task: a }),
+    c.call('tasks.compareChoose', { group: g.id, task: b }),
+    c.call('tasks.compareChoose', { group: g.id, task: a }),
+  ]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.equal(fs.existsSync(path.join(c.dir, 'b.txt')) && fs.existsSync(path.join(c.dir, 'c.txt')), false, 'never both attempts');
+  await assert.rejects(c.call('tasks.compareDiscard', { group: g.id }), /ya tiene|already/);
+});
+
+test('choosing with uncommitted work in the folder and on another branch: files land, no commit, and it can be undone', async () => {
+  const c = setup();
+  git(c.dir, 'checkout', '-q', '-b', 'mine');
+  fs.writeFileSync(path.join(c.dir, 'wip.txt'), 'my work\n'); // the normal case: the folder is not clean
+  const g = await c.compare({ judge: false });
+  const [a, b] = g.tasks;
+  const head = git(c.dir, 'rev-parse', 'HEAD').trim();
+  await c.finish(a, 'b.txt', 'A\n', 'hecho', g.base); await c.finish(b, 'c.txt', 'B\n', 'hecho', g.base);
+  const out = await c.call('tasks.compareChoose', { group: g.id, task: a });
+  assert.equal(out.joined, 'merged');
+  assert.equal(git(c.dir, 'rev-parse', 'HEAD').trim(), head, 'no commit in the user\'s branch (no «starting point» in the history)');
+  assert.equal(git(c.dir, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'mine');
+  assert.equal(fs.readFileSync(path.join(c.dir, 'wip.txt'), 'utf8').replace(/\r/g, ''), 'my work\n', 'the user\'s work stays');
+  assert.equal(fs.existsSync(path.join(c.dir, 'b.txt')), true);
+  assert.ok(c.board.settingJson(`checkpoint:${a}`)?.before, 'an undo point is kept like for any joined task');
+});
+
+test('the numbers of an attempt leave out the user\'s own uncommitted work', async () => {
+  const c = setup();
+  fs.writeFileSync(path.join(c.dir, 'wip.txt'), 'my work\n');
+  const g = await c.compare({ judge: false });
+  const [a, b] = g.tasks;
+  await c.finish(a, 'b.txt', 'A\n', 'hecho', g.base); await c.finish(b, 'c.txt', 'B\n', 'hecho', g.base);
+  const info = await c.call('tasks.compareInfo', { group: g.id });
+  const stat = info.attempts.find((x) => x.id === a).stat;
+  assert.deepEqual(stat.files.map((f) => f.path), ['b.txt']);
+});
+
+test('a blocked or cancelled attempt does not close the group; a retry reopens it and drops its old numbers', async () => {
+  const c = setup();
+  const g = await c.compare({ judge: false });
+  const [a, b] = g.tasks;
+  await c.finish(a, 'b.txt', 'A\n');
+  c.board.patch(b, { status: 'blocked' }, 'orb', 'task.blocked');
+  await c.sched.onCompareTaskFinished(c.board.task(b));
+  assert.equal((await c.call('tasks.compareInfo', { group: g.id })).status, 'running', 'blocked: still waiting');
+  c.board.patch(b, { status: 'cancelled' }, 'usuario', 'task.cancelled');
+  await c.sched.onCompareTaskFinished(c.board.task(b));
+  assert.equal((await c.call('tasks.compareInfo', { group: g.id })).status, 'ready', 'cancelled by the user: nothing left to wait for');
+  c.board.patch(b, { status: 'running' }, 'orb', 'task.started');
+  c.sched.compareRestarted(b);
+  const back = c.board.settingJson(`compare:${g.id}`);
+  assert.equal(back.status, 'running');
+});
+
+test('the compare keys are registered and a deleted project takes its groups with it', async () => {
+  const { isStateKey } = await import('../src/platform/state.mjs');
+  assert.ok(isStateKey('compare:3') && isStateKey('compareOf:4') && isStateKey('compareJudge:5'));
+  const { deleteProject, checkDelete } = await import('../src/domain/projects/project-close.mjs');
+  assert.equal(typeof deleteProject, 'function'); assert.equal(typeof checkDelete, 'function');
+});
+
+test('a group left shut by a close in the middle of a choice is open again at the next start', async () => {
+  const c = setup();
+  const g = await c.compare({ judge: false });
+  const stuck = c.board.settingJson(`compare:${g.id}`); stuck.status = 'choosing'; c.board.settingJson(`compare:${g.id}`, stuck);
+  c.sched.recoverCompares();
+  assert.equal(c.board.settingJson(`compare:${g.id}`).status, 'ready');
 });

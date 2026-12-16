@@ -297,6 +297,7 @@ export default {
   'sys.android.noDownload': 'no hay descarga para {platform}',
   'sys.android.downloadHttp': 'descarga: HTTP {status}',
   'sys.android.noAdb': 'el paquete no incluye adb',
+  'sys.scheduler.copyInstalling': '\n\n## La copia aún se está preparando\nOrb está instalando las dependencias de esta copia en segundo plano ({n} comando(s)). Hasta que acabe, no instales paquetes, no ejecutes pruebas ni edites package.json o los lockfiles: empieza leyendo y planificando. Si falla, se verá en la ficha de la copia.',
   'sys.scheduler.launchFailed': 'no se pudo iniciar {name}: {error}',
   'sys.scheduler.finishError': 'Error interno al cerrar la tarea: {error}',
   'sys.sessions.starting': 'iniciando…',

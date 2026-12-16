@@ -84,6 +84,17 @@ export function localPath(p) {
   if (!s.startsWith('\\\\')) return null;
   let m = /^\\\\[?.]\\([a-z]:)(\\.*)?$/i.exec(s);
   if (m) return `${m[1]}${m[2] ?? '\\'}`;
+  // A distro's own view of a Windows drive (\\wsl.localhost\Ubuntu\mnt\c\Orb\core is C:\Orb\core): the same folder, so the same zones apply.
+  // Windows reads these paths its own ways (`..`, doubled slashes, a dot or space ending a name are dropped or collapsed, and
+  // `\\?\` ones are not cleaned at all), so only the plain spelling is placed; any other is closed (false), never guessed.
+  const wsl = /^\\\\(?:[?.]\\UNC\\)?wsl(?:\$|\.localhost)\\(.*)$/i.exec(s);
+  if (wsl) {
+    const parts = wsl[1].split('\\');
+    if (parts.length < 1 || !parts[0] || parts.some((x, i) => (x === '' && i !== parts.length - 1) || x === '.' || x === '..' || /[. ]$/.test(x) || /[:*?"<>|]/.test(x))) return false;
+    const mnt = /^[a-z]$/i.test(parts[2] ?? '') && parts[1] === 'mnt' ? parts[2] : null;
+    if (mnt) return `${mnt.toUpperCase()}:\\${parts.slice(3).filter(Boolean).join('\\')}`;
+    return null; // the distro's own files: not Windows folders (the guard asks)
+  }
   m = /^\\\\(?:[?.]\\UNC\\)?([^\\]+)\\([^\\]+)(\\.*)?$/i.exec(s);
   if (!m) return null;
   const host = m[1].toLowerCase();

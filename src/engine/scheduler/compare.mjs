@@ -10,6 +10,10 @@ import { oneLine } from '../../shared/text.mjs';
 import { label } from './common.mjs';
 
 const ENDED = ['done', 'failed', 'blocked', 'cancelled'];
+// What closes an attempt for the group: a blocked one (its copy could not be made) may still be retried, so the group waits.
+const SETTLED = ['done', 'failed', 'cancelled'];
+// A group that is being chosen from or discarded (the phases take awaits) or already closed: nothing else may change it.
+const SHUT = ['chosen', 'discarded', 'choosing', 'discarding'];
 const STAT_FILES = 40;
 
 export class ComparePart {
@@ -79,11 +83,15 @@ export class ComparePart {
   }
 
   // What changed in an attempt's branch, from where it started: files with their line counts. null when its branch is gone.
-  async attemptStat(task, project) {
+  async attemptStat(task, project, groupBase = null) {
     if (!task.branch) return null;
     try {
       const repo = await repoRootAsync(project.path);
-      const base = (await gitAsync(repo, {}, 'merge-base', task.branch, 'HEAD')).stdout.trim();
+      // The group's starting point (the folder as it was, the user's uncommitted work included) when it is known: against HEAD
+      // the user's own work would count as the agent's.
+      let base = '';
+      if (groupBase && (await gitAsync(repo, {}, 'merge-base', '--is-ancestor', groupBase, task.branch)).status === 0) base = groupBase;
+      if (!base) base = (await gitAsync(repo, {}, 'merge-base', task.branch, 'HEAD')).stdout.trim();
       if (!base) return null;
       const stat = await statBetweenAsync(repo, base, task.branch, { maxFiles: STAT_FILES });
       const files = stat.files ?? stat;
@@ -100,7 +108,7 @@ export class ComparePart {
     for (const tid of g.tasks) {
       const t = board.task(tid);
       if (!t) { attempts.push({ id: tid, status: 'gone' }); continue; }
-      const stat = g.stats?.[tid] ?? (project && t.status === 'done' ? await this.attemptStat(t, project) : null);
+      const stat = g.stats?.[tid] ?? (project && t.status === 'done' ? await this.attemptStat(t, project, g.base) : null);
       let usage = null; try { usage = this.runUsage(t); } catch { /* no usage data */ }
       attempts.push({ id: t.id, status: t.status, agent: t.assigned_to ?? t.agent, model: t.model ?? null, reasoning: t.reasoning ?? null, branch: t.branch ?? stat?.branch ?? null, result: oneLine(t.result ?? '', 600),
         stat, usage: usage ? { minutes: Math.round(usage.minutes * 10) / 10, tokens: usage.tokens, costUsd: usage.costUsd } : null, review: board.settingJson(`review:${t.id}`) ?? null, held: Boolean(board.heldInfo(t)),
@@ -115,7 +123,7 @@ export class ComparePart {
   approveCompare({ group, decision }, actor = 'usuario') {
     const { board } = this;
     const g = this.compareGroup(group);
-    if (['chosen', 'discarded'].includes(g.status)) throw new Error(tr(g.status === 'chosen' ? 'msg.compare.alreadyChosen' : 'msg.compare.alreadyDiscarded'));
+    if (SHUT.includes(g.status)) throw new Error(tr(['chosen', 'choosing'].includes(g.status) ? 'msg.compare.alreadyChosen' : 'msg.compare.alreadyDiscarded'));
     const waiting = g.tasks.filter((id) => board.task(id)?.status === 'awaiting_approval');
     for (const id of waiting) board.approve(id, decision === 'approved' ? 'approved' : 'rejected', actor, board.previewHash(board.task(id)));
     board.changed('compare', { group: g.id });
@@ -130,7 +138,7 @@ export class ComparePart {
     const jid = board.settingJson(judgeKey(task.id));
     if (jid != null) {
       const g = board.settingJson(groupKey(jid));
-      if (!g || !['done', 'failed', 'blocked'].includes(task.status) || ['chosen', 'discarded'].includes(g.status)) return;
+      if (!g || !['done', 'failed', 'blocked'].includes(task.status) || SHUT.includes(g.status)) return;
       g.winner = task.status === 'done' ? winnerOf(task.result, g.tasks) : null;
       this.saveCompare(g);
       if (g.winner) board.event(g.id, 'orb', 'compare.winner', `#${g.winner}`);
@@ -140,21 +148,45 @@ export class ComparePart {
     const { board } = this;
     if (!ENDED.includes(task.status)) return;
     const first = board.settingJson(groupKey(gid));
-    if (!first || ['chosen', 'discarded'].includes(first.status)) return;
+    if (!first || SHUT.includes(first.status)) return;
     const project = board.project(first.project);
     // Read before the group is read again: the group is changed with no await between that read and its write.
-    const stat = task.status === 'done' && project ? await this.attemptStat(task, project) : null;
+    const stat = task.status === 'done' && project ? await this.attemptStat(task, project, first.base) : null;
     const g = board.settingJson(groupKey(gid));
-    if (!g || ['chosen', 'discarded'].includes(g.status)) return;
+    if (!g || SHUT.includes(g.status)) return;
     if (stat) g.stats = { ...g.stats, [task.id]: stat };
     const tasks = g.tasks.map((id) => board.task(id));
-    if (tasks.every((t) => !t || ENDED.includes(t.status))) {
+    if (tasks.every((t) => !t || SETTLED.includes(t.status) || (t.status === 'blocked' && t.branch))) {
       g.status = 'ready';
       const done = tasks.filter((t) => t?.status === 'done');
       if (g.judge && !g.judgeTask && done.length >= 2) {
         try { g.judgeTask = this.createJudge(g, done).id; board.settingJson(judgeKey(g.judgeTask), g.id); } catch (error) { this.log(`juez de la comparación #${g.id}: ${error.message}`); }
       }
     }
+    else g.status = 'running';
+    this.saveCompare(g);
+  }
+  // A choice or a discard the engine was closed in the middle of: a group is never left shut for good. A choice whose
+  // attempt was already joined (or is waiting to be) counts as made; anything else is open again.
+  recoverCompares() {
+    for (const g of this.board.all("SELECT value FROM settings WHERE key >= 'compare:' AND key < 'compare;' AND value <> ''").map((r) => { try { return JSON.parse(r.value); } catch { return null; } })) {
+      if (!g || !['choosing', 'discarding'].includes(g.status)) continue;
+      const joined = g.status === 'choosing' ? g.tasks.find((id) => this.board.settingJson(`integrate:${id}`) || this.board.settingJson(`checkpoint:${id}`)?.joined) : null;
+      if (joined != null) {
+        g.status = 'chosen'; g.chosen = joined;
+        // the copies of the other attempts and the anchor ref were not removed when the engine closed
+        this.dropAttempts(g, joined).then(() => this.dropCompareRef(g)).catch((error) => this.log(`comparar #${g.id}: ${error.message}`));
+      } else g.status = 'ready';
+      this.saveCompare(g);
+    }
+  }
+  // An attempt was started again (a retry or a follow-up): the group is not ready any more and its numbers are old.
+  compareRestarted(taskId) {
+    const gid = this.board.settingJson(attemptKey(taskId));
+    const g = gid == null ? null : this.board.settingJson(groupKey(gid));
+    if (!g || SHUT.includes(g.status) || (g.status !== 'ready' && !g.stats?.[taskId])) return;
+    if (g.stats?.[taskId]) delete g.stats[taskId];
+    g.status = 'running';
     this.saveCompare(g);
   }
 
@@ -207,13 +239,14 @@ export class ComparePart {
     return left;
   }
 
-  // The user chose an attempt: its branch is joined into the project's folder (a merge commit; with conflicts, the usual
-  // hand-join task is created) and the other copies are removed.
+  // The user chose an attempt: its work is joined into the project's folder the way every isolated task's is (the files land
+  // in the folder, no commit and no history of its own, with the same «Deshacer»; with conflicts, the usual hand-join task is
+  // created) and the other copies are removed.
+  // The group is shut (`choosing`, saved) before the first await: a second click, on this attempt or another, finds it shut.
   async chooseAttempt({ group, task: taskId }, actor = 'usuario') {
     const { board } = this;
     const g = this.compareGroup(group);
-    if (g.status === 'chosen') throw new Error(tr('msg.compare.alreadyChosen'));
-    if (g.status === 'discarded') throw new Error(tr('msg.compare.alreadyDiscarded'));
+    if (SHUT.includes(g.status)) throw new Error(tr(['chosen', 'choosing'].includes(g.status) ? 'msg.compare.alreadyChosen' : 'msg.compare.alreadyDiscarded'));
     const id = Number(taskId);
     if (!g.tasks.includes(id)) throw new Error(tr('msg.compare.notInGroup', { id }));
     const task = board.task(id);
@@ -222,28 +255,27 @@ export class ComparePart {
     const project = board.project(g.project);
     if (!project) throw new Error(tr('msg.scheduler.noProject', { projectName: g.project }));
     if (this.held(project.name)) throw new Error(tr('msg.scheduler.projectBusy'));
-    const github = await import('../host/github.mjs');
-    let joined = 'merged'; let joinTask = null;
-    const release = this.hold(project.name);
+    const before = g.status;
+    g.status = 'choosing'; this.saveCompare(g);
+    let joined = 'merged'; let joinTask = null; let left = []; let landed = false;
     try {
-      try { await github.mergeBranch(project, task.branch); } catch (error) {
-        // A dirty folder is the user's to settle; anything else is a conflict (the merge was undone) that goes the way of
-        // every copy that conflicts: a task joins it by hand.
-        if ((await gitAsync(project.path, {}, 'status', '--porcelain')).stdout.trim()) throw error;
-        const base = (await gitAsync(project.path, {}, 'merge-base', task.branch, 'HEAD')).stdout.trim();
-        board.settingJson(`integrate:${id}`, { base, at: new Date().toISOString() });
-        joined = 'pending';
-      }
-    } finally { release(); }
-    if (joined === 'pending') {
-      await this.integratePending({ own: id });
+      // The attempt started from the group's base (the folder with the user's work then), so that is what its changes are joined from.
+      let base = g.base;
+      if (!base || (await gitAsync(project.path, {}, 'merge-base', '--is-ancestor', base, task.branch)).status !== 0) base = (await gitAsync(project.path, {}, 'merge-base', task.branch, 'HEAD')).stdout.trim();
+      board.settingJson(`integrate:${id}`, { base, at: new Date().toISOString() });
+      try { await this.integratePending({ own: id }); } catch (error) { board.settingJson(`integrate:${id}`, null); throw error; }
       const info = board.settingJson(`integrate:${id}`);
       joinTask = info?.by ?? null;
       joined = info ? (info.by ? 'conflict' : 'pending') : 'merged';
-    } else await this.branchMerged(project.name, task.branch);
-    // Re-read: another attempt may have ended while the join was under way.
-    const fresh = this.compareGroup(g.id);
-    const left = await this.dropAttempts(fresh, id);
+      landed = true; // from here the choice is made: a later failure never opens the group again (a second join would pile on the first)
+      // Re-read: another attempt may have ended while the join was under way.
+      const fresh = this.compareGroup(g.id);
+      left = await this.dropAttempts(fresh, id);
+    } catch (error) {
+      if (!landed) { const back = this.compareGroup(g.id); back.status = before; this.saveCompare(back); throw error; }
+      this.log(`comparar #${g.id}: la unión está hecha, pero no se pudieron quitar las demás copias: ${error.message}`);
+    }
+    let fresh; try { fresh = this.compareGroup(g.id); } catch { return { ok: true, group: g.id, chosen: id, joined, joinTask, leftover: left }; } // the project (and its groups) went meanwhile
     fresh.status = 'chosen'; fresh.chosen = id;
     this.dropCompareRef(fresh);
     this.saveCompare(fresh);
@@ -253,9 +285,11 @@ export class ComparePart {
 
   async discardCompare({ group }, actor = 'usuario') {
     const g = this.compareGroup(group);
-    if (g.status === 'chosen') throw new Error(tr('msg.compare.alreadyChosen'));
-    if (g.status === 'discarded') throw new Error(tr('msg.compare.alreadyDiscarded'));
-    const left = await this.dropAttempts(g);
+    if (SHUT.includes(g.status)) throw new Error(tr(['chosen', 'choosing'].includes(g.status) ? 'msg.compare.alreadyChosen' : 'msg.compare.alreadyDiscarded'));
+    const before = g.status;
+    g.status = 'discarding'; this.saveCompare(g);
+    let left;
+    try { left = await this.dropAttempts(g); } catch (error) { const back = this.compareGroup(g.id); back.status = before; this.saveCompare(back); throw error; }
     const fresh = this.compareGroup(g.id);
     fresh.status = 'discarded';
     this.dropCompareRef(fresh);

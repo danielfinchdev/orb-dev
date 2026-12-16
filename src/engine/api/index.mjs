@@ -52,6 +52,7 @@ import { appMethods, stopGreetingVoice } from './app.mjs';
 import { sealConnectors } from '../../domain/security/connector-secrets.mjs';
 import { createFeeds } from '../feeds.mjs';
 import { copyMethods } from './copies.mjs';
+import { wslMethods } from './wsl.mjs';
 import { projectMethods } from './projects.mjs';
 import { chatMethods } from './chat.mjs';
 import { trashTools } from './trash.mjs';
@@ -318,6 +319,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
 
     ...projectMethods(hooks),
     ...copyMethods({ board, chatTrees, project, emit, log }),
+    ...wslMethods(),
 
     ...chatMethods(hooks),
     ...historyMethods(),

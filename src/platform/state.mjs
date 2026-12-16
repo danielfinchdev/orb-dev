@@ -39,8 +39,10 @@ export const STATE_KEYS = Object.freeze({
     // a task's (by its id)
     'accepted:': 'task', 'auto_retry:': 'task', 'budget_ok:': 'task', 'checkpoint:': 'task', 'followup:': 'task', 'integrate:': 'task',
     'integrate_error:': 'task', 'integrate_error_at:': 'task', 'isolated:': 'task', 'join_task:': 'task', 'joinpartial:': 'task', 'engine_task:': 'task', 'leftovers_pending:': 'task',
-    'orphan_copy:': 'task', 'pause_offer:': 'task', 'progress:': 'task', 'quiet_notice:': 'task', 'readonly_bitacora:': 'task',
+    'orphan_copy:': 'task', 'copycwd:': 'task', 'pause_offer:': 'task', 'progress:': 'task', 'quiet_notice:': 'task', 'readonly_bitacora:': 'task',
     'resumed_run:': 'task', 'start_now:': 'task', 'review:': 'task', 'unblock_asked:': 'task', 'undone:': 'task', 'wait_notice:': 'task', 'verdict_held:': 'task',
+    // «Compare agents» (src/engine/scheduler/compare.mjs): the group by its first task's id, the attempts and the judge by their task's
+    'compare:': 'group', 'compareOf:': 'task', 'compareJudge:': 'task',
     // an account's or an agent's
     'cooldown:': 'account', 'cooldown_at:': 'account', 'cooldown_reason:': 'account', 'models:': 'account', 'models_at:': 'account',
     'models_try:': 'account', 'model_limit:': 'account', 'model_limit_at:': 'account', 'plan:': 'account', 'plan_try:': 'account',
