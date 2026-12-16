@@ -702,3 +702,17 @@ html.window-idle .wordmark::after, html.window-idle .orb-ball > i { animation-pl
 /* Still, and still good-looking, when the system or Orb asks for less motion. */
 html[data-motion="minima"] .orb-ball > i { animation: none; }
 @media (prefers-reduced-motion: reduce) { .orb-ball > i { animation: none; } }
+
+/* ---- Accessibility (3.8.24) ---- */
+/* Skip link: the first stop of the keyboard, hidden until it is focused. */
+.skip-link { position: fixed; top: 8px; left: 8px; z-index: 100; transform: translateY(-200%); padding: 8px 14px; border-radius: var(--r-ctl); background: var(--primary); color: var(--primary-foreground); font-size: 13px; font-weight: 500; text-decoration: none; }
+.skip-link:focus-visible { transform: none; outline: 2px solid var(--ring); outline-offset: 2px; }
+/* Less motion asked by the system: nothing slides or fades on its own; spinners keep turning because they are the only sign that something is working. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin), *:not(.animate-spin)::before, *:not(.animate-spin)::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+/* Windows contrast themes (forced colours): the choice that is on and the focused control keep a visible mark. */
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  [aria-checked="true"], [aria-pressed="true"], [aria-selected="true"], [data-active="true"] { outline: 2px solid Highlight; }
+}

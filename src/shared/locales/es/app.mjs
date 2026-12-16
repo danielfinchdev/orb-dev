@@ -23,6 +23,7 @@ export default {
   'app.sharedImage': "Imagen compartida: {path}",
   'app.pushDeniedApp': "Las notificaciones de Orb están desactivadas. Actívalas en los ajustes de Android.",
   'app.menu': 'Menú',
+  'app.skip': 'Saltar al contenido',
   'app.window.controls': 'Ventana',
   'app.window.minimize': 'Minimizar',
   'app.window.maximize': 'Maximizar',

@@ -216,7 +216,7 @@ export default {
   'panel.info.rename': 'Renombrar',
   'panel.info.project': 'Proyecto',
   'panel.info.folder': 'Carpeta',
-  'panel.info.worktree': 'Worktree',
+  'panel.info.worktree': 'Copia aparte',
   'panel.info.branch': 'Rama',
   'panel.info.notify': 'Avisos',
   'panel.info.notifyTip': 'Te avisa cuando este chat termina algo o necesita tu aprobación.',

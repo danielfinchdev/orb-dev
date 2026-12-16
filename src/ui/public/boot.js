@@ -4,7 +4,7 @@
 // Anything that goes wrong leaves the page exactly as if this file did not exist.
 try {
   var root = document.documentElement;
-  var NAMES = ['data-skin', 'data-palette', 'data-font', 'data-code-font', 'data-code-theme', 'data-motion'];
+  var NAMES = ['data-skin', 'data-palette', 'data-font', 'data-code-font', 'data-code-theme', 'data-motion', 'data-contrast'];
   var snap = null;
   try { snap = JSON.parse(localStorage.getItem('orb.boot')); } catch (e) { snap = null; }
   var dark = matchMedia('(prefers-color-scheme: dark)').matches;
