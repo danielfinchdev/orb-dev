@@ -20,8 +20,8 @@ android {
         applicationId = "dev.orb.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3008019
-        versionName = "3.8.19"
+        versionCode = 3009000
+        versionName = "3.9.0"
         // The only native code is SQLCipher: arm64 for phones, x86_64 for the emulator (debug only).
         ndk { abiFilters += "arm64-v8a" }
         // The optional Orb account: empty (the default) means not configured and the account UI is not offered at all.

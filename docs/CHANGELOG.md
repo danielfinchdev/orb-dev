@@ -1,15 +1,52 @@
 ## Download
 
-### [Download for Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.19/Orb-3.8.19-instalador.exe)
+### [Download for Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.0/Orb-3.9.0-instalador.exe)
 
-`Orb-3.8.19-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
+`Orb-3.9.0-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
 It needs Microsoft Edge WebView2, which Windows 11 and an up-to-date Windows 10 already have (if it is missing, the
 installer gets it). Since it isn't signed yet, SmartScreen warns you the first time: "More info" → "Run anyway".
 
-### [Download for Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.8.19/Orb-3.8.19-android.apk)
+### [Download for Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.0/Orb-3.9.0-android.apk)
 
-`Orb-3.8.19-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
+`Orb-3.9.0-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
 the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](docs/ANDROID.md).
+
+## What's new in 3.9.0
+
+### Added
+
+- Compare agents: send one request to two or three agents or models, each in its own isolated copy, and see their results side by side with the files, time and cost of each; an optional judge recommends one, and you choose which to join or discard them all.
+- Ready-to-use copies: an isolated copy can receive the files you list (such as `.env.local`), run setup commands and open a web preview of its own, only reachable from this PC. Commands you approved for copies before are asked again, because an approval is now tied to the exact command.
+- Control Orb from outside (off until you turn it on): the `orb` command, Claude Code and Claude Desktop can start tasks, comparisons and chats from this PC with scoped tokens. Tasks and comparisons wait for your approval; a chat starts at once in a separate copy in Ask mode. Nothing they write counts as you asking to publish.
+- Go back to before a message without sending it again: the files return to how they were at that point, with a preview and a rescue copy.
+- Point and ask in the agents' browser describes the element you pointed at (selector, text, attributes, nearby text, box) as quoted data.
+- Comments on a diff can be resolved and reopened, unsent drafts survive a reload, and the review comments of a pull request can be brought into the chat.
+- When you hand a chat over to another agent you choose how much of the history passes.
+- Tasks from GitHub: the project's card lists open pull requests and issues, and an issue or the comments of a PR become a new task in one click.
+- A high-contrast theme that follows the system's contrast setting.
+- Grok Build is detected, logged in and updated like the other agents.
+- Orb understands WSL: it detects it and maps the paths of a distribution, ready for agents that run there.
+- Privacy: a section in the settings states what Orb sends and stores (nothing leaves the PC for telemetry, and a test keeps it that way), plus a translation guide (`docs/TRANSLATING.md`) and a roadmap.
+- The phone shows comparisons and the GitHub card; choosing, discarding and approving are done from the PC.
+
+### Changed
+
+- The Spanish of the chat copy dialogs and other texts is plainer.
+- Keyboard and screen-reader fixes from an accessibility audit: focus order, labels, landmarks and motion.
+- The guard closes the whole `~/.grok` folder to agents and understands WSL paths.
+- Text that comes from outside (a GitHub issue, a PR comment, an element of a web page, a message from another program) is quoted and never counts as you asking an agent to publish.
+
+### Fixed
+
+- A message from an outside program that waited in a chat's queue could lift the publishing barrier when it was sent; it keeps its protection now.
+- A task created from a GitHub issue could start with permission to publish in Auto mode; it no longer does.
+- Closing, resetting or uninstalling Orb now stops the web previews and setups of the copies.
+- An attempt of a comparison could be joined from its own page and a second attempt joined afterwards; an attempt can now only be joined by choosing it, which closes the group.
+- Copy setup commands and previews run with `git push` blocked, like the agents.
+- A second click on a copy's web preview while it started opened the page before it answered.
+- Going back to before a message could refuse a preview it had just shown when the turn had no end photo.
+- Deleting a project could also delete another project's comparison with unreadable data.
+- Retrying an attempt left the judge's old recommendation in place.
 
 ## What's new in 3.8.19
 
