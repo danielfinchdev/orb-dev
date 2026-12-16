@@ -259,6 +259,15 @@ export function workMethods({ trash, project, cut, accept, taskRejected, modelLa
       return accept([tid]);
     },
     'tasks.discardBranch': ({ id }) => scheduler.discardBranch(int(id, 'tarea')),
+    // «Compare agents»: the same request to 2-3 agents or models, each in its own isolated copy (src/engine/scheduler/compare.mjs).
+    // compare: { project, title, description, attempts: [{ agent, model?, reasoning? }], judge? } → the group { id, status, tasks, … }.
+    'tasks.compare': (p) => scheduler.createCompare({ project: project(p.project).name, title: str(p.title, 'título', 200), description: str(p.description, 'descripción', 12000),
+      attempts: Array.isArray(p.attempts) ? p.attempts.map((a) => ({ agent: str(a?.agent, 'agente', 40), model: str(a?.model, 'modelo', 80, { optional: true }) || null, reasoning: a?.reasoning })) : null, judge: p.judge !== false }, 'usuario'),
+    'tasks.compareInfo': ({ group }) => scheduler.compareInfo(int(group, 'comparación')),
+    'tasks.compareList': ({ project: name } = {}) => scheduler.listCompares({ project: name ? project(name).name : null }),
+    'tasks.compareChoose': ({ group, task }) => scheduler.chooseAttempt({ group: int(group, 'comparación'), task: int(task, 'tarea') }, 'usuario'),
+    'tasks.compareApprove': ({ group, decision }) => scheduler.approveCompare({ group: int(group, 'comparación'), decision: decision === 'approved' ? 'approved' : 'rejected' }, 'usuario'),
+    'tasks.compareDiscard': ({ group }) => scheduler.discardCompare({ group: int(group, 'comparación') }, 'usuario'),
     // A hand join left half-done (tasks.get › joinState 'partial'): put the folder back as it was before it, and optionally try again.
     // They undo the join task's own writes, so they get the guards of a remote «tasks.undo» on that task.
     // An optional `checkpoint` (the checkpointId the caller saw) is refused when the task has run again since, as in tasks.accept;

@@ -55,7 +55,7 @@ export const METHODS = Object.freeze({
   // tasks
   'tasks.list': 'remote', 'tasks.live': 'remote', 'tasks.get': 'remote', 'tasks.create': 'remote', 'tasks.approve': 'remote',
   'tasks.retry': 'remote', 'tasks.cancel': 'remote', 'tasks.reassign': 'remote', 'tasks.followup': 'remote', 'tasks.undo': 'remote', 'tasks.undoPreview': 'pc', 'tasks.diff': 'remote', 'sessions.turns': 'remote', 'sessions.turnDiff': 'remote',
-  'tasks.launchAnyway': 'remote', 'tasks.search': 'remote', 'tasks.accept': 'remote', 'tasks.review': 'remote', 'tasks.discardBranch': 'pc', 'tasks.compare': 'pc', 'tasks.compareInfo': 'remote', 'tasks.compareList': 'remote', 'tasks.compareChoose': 'pc', 'tasks.compareDiscard': 'pc', 'tasks.undoJoin': 'remote', 'tasks.retryJoin': 'remote',
+  'tasks.launchAnyway': 'remote', 'tasks.search': 'remote', 'tasks.accept': 'remote', 'tasks.review': 'remote', 'tasks.discardBranch': 'pc', 'tasks.compare': 'pc', 'tasks.compareInfo': 'remote', 'tasks.compareList': 'remote', 'tasks.compareChoose': 'pc', 'tasks.compareDiscard': 'pc', 'tasks.compareApprove': 'pc', 'tasks.undoJoin': 'remote', 'tasks.retryJoin': 'remote',
   // direct conversations with an agent and the tasks' sessions
   'sessions.list': 'remote', 'sessions.create': 'remote', 'sessions.items': 'remote', 'sessions.send': 'remote', 'sessions.queue': 'remote',
   'sessions.editQueued': 'remote', 'sessions.approve': 'remote', 'sessions.resume': 'remote', 'sessions.fork': 'remote', 'sessions.handoff': 'remote', 'sessions.edit': 'remote', 'sessions.rewindInfo': 'remote', 'sessions.editRewind': 'pc', 'sessions.rewindUndo': 'pc', 'sessions.settle': 'remote',

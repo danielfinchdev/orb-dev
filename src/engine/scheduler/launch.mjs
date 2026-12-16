@@ -8,6 +8,7 @@ import { assistantName, ofUser, eventKey, userName } from '../../domain/tasks/bo
 import { checkDevTools, devToolsBrief, needsDevTools } from '../../platform/dev-tools.mjs';
 import { git } from '../../platform/git.mjs';
 import { prepareWorkdir } from '../../domain/tasks/checkpoints.mjs';
+import { attemptKey, groupKey } from '../../domain/tasks/compare.mjs';
 import { taskBudgetUsd } from '../../domain/usage/budget.mjs';
 import { account as findAccount, fixedAccountOf } from '../../domain/usage/accounts.mjs';
 import { oneLine, MAX_DEP_RESULT } from '../../shared/text.mjs';
@@ -90,7 +91,9 @@ ${deps ? `\n## Hecho antes (ya está en ${folder ? 'la carpeta' : 'tu copia'})\n
     // «Orb elige el modelo»: a task without a model gets, on the agent and account it runs on, the most efficient
     // model (and, when the assistant said how hard it is, reasoning) for it (catalog.chooseModel); kept on the task, so a
     // retry or a follow-up uses the same one, and explained in its history.
-    if (!fresh.model && ctx.config.budget?.autoModel !== false) {
+    // An attempt of a comparison runs exactly with what the owner picked: no model of Orb's choosing there.
+    const compareGroup = board.settingJson(attemptKey(task.id));
+    if (!fresh.model && compareGroup == null && ctx.config.budget?.autoModel !== false) {
       const pick = chooseModel(board, agent, fresh.level ?? 'normal', accountId, { writes: !fresh.readonly });
       const reasoning = fresh.level ? pick.reasoning : fresh.reasoning;
       if (pick.model || reasoning !== fresh.reasoning) {
@@ -110,7 +113,7 @@ ${deps ? `\n## Hecho antes (ya está en ${folder ? 'la carpeta' : 'tu copia'})\n
       } else if (task.mode === 'carpeta' && !task.branch && !isolate) workspace = this.folderWorkspace(task, project);
       else {
         const deps = task.depends_on.map((id) => board.task(id)).filter((d) => d?.branch).map((d) => ({ id: d.id, branch: d.branch, workdir: d.workdir }));
-        workspace = prepareWorkdir(task, project, ctx.paths.worktrees, deps);
+        workspace = prepareWorkdir(task, project, ctx.paths.worktrees, deps, compareGroup == null ? null : board.settingJson(groupKey(compareGroup))?.base ?? null);
         // only a copy of its own is made ready: a task in the project's folder has what the project has
         if (workspace.branch && workspace.workdir) readyCopy({ board, project, copyPath: workspace.cwd ?? workspace.workdir, projectPath: project.path });
         // a "carpeta" task working in a copy because the folder was busy: where its copy started, so its work can be

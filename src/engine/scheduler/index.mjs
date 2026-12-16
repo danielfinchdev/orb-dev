@@ -25,6 +25,7 @@ import { ReportsPart } from './reports.mjs';
 import { ReviewsPart } from './reviews.mjs';
 import { LaunchPart } from './launch.mjs';
 import { FinishPart } from './finish.mjs';
+import { ComparePart } from './compare.mjs';
 export { contractNote } from './common.mjs';
 
 export class Scheduler {
@@ -499,4 +500,4 @@ Díselo a ${userName()} en 1-2 líneas, con esa hora, y ofrécele pasarla a otro
 
 
 }
-mixin(Scheduler, SafetyPart, FoldersPart, LeftoversPart, ReportsPart, ReviewsPart, LaunchPart, FinishPart);
+mixin(Scheduler, SafetyPart, FoldersPart, LeftoversPart, ReportsPart, ReviewsPart, LaunchPart, FinishPart, ComparePart);
