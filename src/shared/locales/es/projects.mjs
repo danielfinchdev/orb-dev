@@ -334,6 +334,7 @@ export default {
   "msg.copyReady.failedAll": "No se ha podido preparar la copia: {error}",
   "msg.copyReady.noPreview": "Este proyecto no tiene comando de vista previa. Ponlo en la ficha del proyecto, en «Copias».",
   "msg.copyReady.noPort": "No hay ningún puerto libre para la vista previa.",
+  "msg.copyReady.exposed": "La vista previa escuchaba también en la red local y se ha parado. Arranca el servidor web solo en 127.0.0.1 (por ejemplo con --host 127.0.0.1).",
   "msg.copyReady.previewFailed": "La vista previa no ha respondido a tiempo. Registro: {log}",
   "projects.copies.title": "Copias",
   "projects.copies.desc": "Lo que necesita cada copia aparte (de un chat o de una tarea) para estar lista al crearla.",

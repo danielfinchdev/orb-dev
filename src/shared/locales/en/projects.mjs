@@ -334,6 +334,7 @@ export default {
   "msg.copyReady.failedAll": "The copy could not be prepared: {error}",
   "msg.copyReady.noPreview": "This project has no preview command. Set it in the project page, under «Copies».",
   "msg.copyReady.noPort": "There is no free port for the preview.",
+  "msg.copyReady.exposed": "The preview listened on the local network too, so it was stopped. Start the web server on 127.0.0.1 only (for example with --host 127.0.0.1).",
   "msg.copyReady.previewFailed": "The preview did not answer in time. Log: {log}",
   "projects.copies.title": "Copies",
   "projects.copies.desc": "What each separate copy (of a chat or a task) needs to be ready as soon as it is made.",

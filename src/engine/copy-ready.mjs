@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { ctx, tr } from '../platform/context.mjs';
@@ -28,8 +29,13 @@ const real = (p) => { try { return fs.realpathSync.native(p); } catch { return n
 export const settingsKey = (name) => `projcopy:${String(name).toLowerCase()}`;
 const approvalsKey = (name) => `projcopyok:${String(name).toLowerCase()}`;
 // A copy is known by its worktree's top folder, so a project in a subfolder of its repo has one key however it is named.
+// Asked to git once per folder (a call costs ~90 ms on Windows and the window asks often); forgetCopy drops it, so a folder
+// made again under the same name is asked again, and the key of a copy that is already gone is still known when it is forgotten.
+const keys = new Map();
 const keyOf = (copyPath) => {
-  try { const top = git(copyPath, 'rev-parse', '--show-toplevel').stdout.trim(); if (top) return lower(real(top) ?? top); } catch { /* not a repository (any more) */ }
+  const at = lower(copyPath);
+  if (keys.has(at)) return keys.get(at);
+  try { const top = git(copyPath, 'rev-parse', '--show-toplevel').stdout.trim(); if (top) { const k = lower(real(top) ?? top); keys.set(at, k); return k; } } catch { /* not a repository (any more) */ }
   return lower(real(copyPath) ?? copyPath);
 };
 const readyKey = (copyPath) => `copyready:${sha(keyOf(copyPath)).slice(0, 24)}`;
@@ -106,7 +112,10 @@ export function suggestSettings(projectPath) {
 
 // ---- the guard
 
-const commandHash = (project, command) => sha(`${String(project.name).toLowerCase()}\0${lower(project.path)}\0${command}`);
+// What a command may run besides its own text: the package.json scripts and the .npmrc of the folder it runs in.
+const contentOf = (dir) => { let npmrc = ''; try { npmrc = fs.readFileSync(path.join(dir, '.npmrc'), 'utf8'); } catch { /* none */ } return sha(`${scriptsOf(dir)}\0${npmrc}`); };
+// What the owner approves is the text AND that content: the same text over other scripts is another command.
+const commandHash = (project, command, dir = project.path) => sha(`${String(project.name).toLowerCase()}\0${lower(project.path)}\0${command}\0${contentOf(dir)}`);
 const approvedHashes = (board, name) => { const l = board.settingJson(approvalsKey(name)); return Array.isArray(l) ? l : []; };
 
 // The guard's word on a command as an agent in «Aceptar ediciones» would get it, inside the copy.
@@ -123,10 +132,12 @@ const scriptsOf = (dir) => { try { return JSON.stringify(JSON.parse(fs.readFileS
 export function permit(board, project, command, copyPath, guard = decide) {
   const v = verdict(command, copyPath, guard);
   if (v.decision === 'allow') return { run: true };
-  if (v.decision === 'ask' && approvedHashes(board, project.name).includes(commandHash(project, command))) {
-    // The owner approved a text, not what a script behind it does: if the copy's package.json scripts differ from the project's, ask again.
-    if (lower(copyPath) !== lower(project.path) && scriptsOf(copyPath) !== scriptsOf(project.path)) return { run: false, why: 'ask', reason: tr('msg.copyReady.scriptsChanged') };
-    return { run: true };
+  if (v.decision === 'ask') {
+    const approved = approvedHashes(board, project.name);
+    // approved for the content this folder has now
+    if (approved.includes(commandHash(project, command, copyPath))) return { run: true };
+    // approved for what the project had, and the copy's scripts differ from it: said apart
+    if (approved.includes(commandHash(project, command, project.path))) return { run: false, why: 'ask', reason: tr('msg.copyReady.scriptsChanged') };
   }
   return { run: false, why: v.decision === 'ask' ? 'ask' : 'deny', reason: v.reason ?? '' };
 }
@@ -250,14 +261,16 @@ async function runSetup(args) {
   busy.add(`setup:${k}`);
   try { await runSetupNow(args); } finally { busy.delete(`setup:${k}`); }
 }
-async function runSetupNow({ board, project, copyPath, commands, guard, emit, timeoutMs, run }) {
+async function runSetupNow({ board, project, copyPath, commands, guard, emit, timeoutMs, run, again = false }) {
   const log = logFile(copyPath);
   fs.mkdirSync(path.dirname(log), { recursive: true }); fs.writeFileSync(log, '');
   setState(board, copyPath, { status: 'preparing', message: '', log });
   const key = keyOf(copyPath);
-  const fail = (message, status = 'failed', extra = {}) => { setState(board, copyPath, { status, message, log, ...extra }); try { board.notice?.(message, 'warning'); } catch { /* a notice is a courtesy */ } emit?.('copy:ready', { path: copyPath, status }); };
+  const fail = (message, status = 'failed', extra = {}) => { settled(board, copyPath); setState(board, copyPath, { status, message, log, ...extra }); try { board.notice?.(message, 'warning'); } catch { /* a notice is a courtesy */ } emit?.('copy:ready', { path: copyPath, status }); };
   for (const command of commands) {
-    const ok = permit(board, project, command, copyPath, guard);
+    // A setup taken up again after Orb closed in the middle of it ran beside an agent that may have changed what it runs
+    // (a dependency with an install script): only what the guard lets through on its own runs; the owner starts the rest.
+    const ok = again ? (verdict(command, copyPath, guard).decision === 'allow' ? { run: true } : { run: false, why: 'ask', reason: tr('msg.copyReady.scriptsChanged') }) : permit(board, project, command, copyPath, guard);
     if (!ok.run) {
       if (ok.why === 'ask') return fail(tr('msg.copyReady.needsApproval', { command: command.slice(0, 120), reason: ok.reason }), 'approval', { command });
       return fail(tr('msg.copyReady.denied', { command: command.slice(0, 120), reason: ok.reason }));
@@ -268,8 +281,14 @@ async function runSetupNow({ board, project, copyPath, commands, guard, emit, ti
     if (r.timedOut) return fail(tr('msg.copyReady.timeout', { command: command.slice(0, 120), minutes: Math.round(timeoutMs / 60_000) }));
     if (r.error || r.code !== 0) return fail(tr('msg.copyReady.failed', { command: command.slice(0, 120), code: r.error ?? r.code ?? '?', log }));
   }
+  settled(board, copyPath);
   setState(board, copyPath, { status: 'ready', message: '', log });
   emit?.('copy:ready', { path: copyPath, status: 'ready' });
+}
+// The record of a copy says `preparing` from the moment its setup starts until it ends (well or not): Orb closed in
+// between leaves it so, and the next start prepares the copy again instead of taking it for ready.
+function settled(board, copyPath) {
+  try { const rec = board.settingJson(readyKey(copyPath)); if (rec?.preparing) board.settingJson(readyKey(copyPath), { ...rec, preparing: false }); } catch { /* a closed board */ }
 }
 
 // The one entry point. projectPath: the project's folder; copyPath: where the agent works in the copy (the same subfolder).
@@ -281,13 +300,15 @@ export function readyCopy({ board, project, copyPath, projectPath = project?.pat
     if (!board || !project || !copyPath || !projectPath || !fs.existsSync(copyPath) || lower(copyPath) === lower(projectPath)) return none;
     const s = readSettings(board, project.name);
     if (!s.copyFiles.length && !s.setup.length) return none;
-    if (board.settingJson(readyKey(copyPath))) return none;
-    const { copied, skipped } = s.copyFiles.length ? copyFiles(projectPath, copyPath, s.copyFiles) : { copied: {}, skipped: [] };
-    board.settingJson(readyKey(copyPath), { at: new Date().toISOString(), project: project.name, copied });
+    const rec = board.settingJson(readyKey(copyPath));
+    // made ready before: left as it is, unless its setup was cut short (Orb closed) and nothing in this run has taken it up
+    if (rec && !(rec.preparing && !states.has(keyOf(copyPath)))) return none;
+    const { copied, skipped } = rec ? { copied: rec.copied ?? {}, skipped: [] } : s.copyFiles.length ? copyFiles(projectPath, copyPath, s.copyFiles) : { copied: {}, skipped: [] };
+    board.settingJson(readyKey(copyPath), { at: rec?.at ?? new Date().toISOString(), project: project.name, copied, ...(s.setup.length ? { preparing: true } : {}) });
     const inside = { ...project, path: projectPath };
     if (!s.setup.length) { setState(board, copyPath, { status: 'ready', message: '', files: Object.keys(copied) }); return { files: Object.keys(copied), skipped, setup: 0, done: Promise.resolve() }; }
     setState(board, copyPath, { status: 'preparing', message: '', files: Object.keys(copied) });
-    const done = runSetup({ board, project: inside, copyPath, commands: s.setup, guard, emit, timeoutMs, run }).catch((error) => {
+    const done = runSetup({ board, project: inside, copyPath, commands: s.setup, guard, emit, timeoutMs, run, again: Boolean(rec) }).catch((error) => {
       setState(board, copyPath, { status: 'failed', message: error.message });
     });
     return { files: Object.keys(copied), skipped, setup: s.setup.length, done };
@@ -321,16 +342,24 @@ const answers = (port) => new Promise((resolve) => {
   for (const host of ['127.0.0.1', '::1']) { const c = net.connect({ port, host, timeout: 800 }); c.on('connect', () => { up = true; c.destroy(); done(); }); c.on('error', () => { c.destroy(); done(); }); c.on('timeout', () => { c.destroy(); done(); }); }
 });
 
+// True when something answers on this PC's address in the local network (a dev server that ignored the request to listen on
+// 127.0.0.1 only): the copy, with its copied .env files, would be served to everyone on the network.
+export const lanAnswers = async (port) => {
+  const addrs = Object.values(os.networkInterfaces()).flat().filter((i) => i && !i.internal && (i.family === 'IPv4' || (i.family === 'IPv6' && !/^fe80/i.test(i.address)))).map((i) => i.address);
+  for (const host of addrs) if (await new Promise((resolve) => { const c = net.connect({ port, host, timeout: 800 }); c.on('connect', () => { c.destroy(); resolve(true); }); c.on('error', () => { c.destroy(); resolve(false); }); c.on('timeout', () => { c.destroy(); resolve(false); }); })) return true;
+  return false;
+};
+
 // Starts the preview of this copy (once; asked again it returns the one running). → { port, url }; opening it is the caller's.
-export async function startPreview({ board, project, copyPath, guard = decide, waitMs = PREVIEW_WAIT_MS, ready = answers, start = null }) {
+export async function startPreview({ board, project, copyPath, guard = decide, waitMs = PREVIEW_WAIT_MS, ready = answers, start = null, exposed = lanAnswers }) {
   const key = keyOf(copyPath);
   const have = previews.get(key);
   if (have) return { port: have.port, url: have.url, reused: true };
   if (busy.has(`preview:${key}`)) throw userError('msg.copyReady.busy');
   busy.add(`preview:${key}`);
-  try { return await startPreviewNow({ board, project, copyPath, key, guard, waitMs, ready, start }); } finally { busy.delete(`preview:${key}`); }
+  try { return await startPreviewNow({ board, project, copyPath, key, guard, waitMs, ready, start, exposed }); } finally { busy.delete(`preview:${key}`); }
 }
-async function startPreviewNow({ board, project, copyPath, key, guard, waitMs, ready, start }) {
+async function startPreviewNow({ board, project, copyPath, key, guard, waitMs, ready, start, exposed }) {
   const s = readSettings(board, project.name);
   if (!s.preview.command) throw userError('msg.copyReady.noPreview');
   const ok = permit(board, project, s.preview.command, copyPath, guard);
@@ -342,7 +371,7 @@ async function startPreviewNow({ board, project, copyPath, key, guard, waitMs, r
   const log = logFile(`${copyPath}#preview`);
   fs.mkdirSync(path.dirname(log), { recursive: true }); fs.writeFileSync(log, '');
   let exited = false;
-  const child = start ? start(command, { cwd: copyPath, port }) : spawn(command, { cwd: copyPath, env: cleanEnv({ PORT: String(port) }), shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = start ? start(command, { cwd: copyPath, port }) : spawn(command, { cwd: copyPath, env: cleanEnv({ PORT: String(port), HOST: '127.0.0.1', HOSTNAME: '127.0.0.1' }), shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const entry = { child, port, url };
   previews.set(key, entry);
   const forget = () => { exited = true; reserved.delete(port); if (previews.get(key) === entry) previews.delete(key); board.changed('copies'); };
@@ -350,7 +379,11 @@ async function startPreviewNow({ board, project, copyPath, key, guard, waitMs, r
   let size = 0; const sink = (chunk) => { if (size < LOG_MAX) { size += chunk.length; try { fs.appendFileSync(log, chunk); } catch { /* courtesy */ } } };
   child.stdout?.on('data', sink); child.stderr?.on('data', sink);
   const end = Date.now() + waitMs;
-  while (!exited && Date.now() < end) { if (await ready(port)) { board.changed('copies'); return { port, url }; } await new Promise((r) => setTimeout(r, 400)); }
+  while (!exited && Date.now() < end) { if (await ready(port)) {
+      // listening beyond this PC (the program ignored HOST): never kept
+      if (await exposed(port)) { stopPreview(copyPath); throw userError('msg.copyReady.exposed'); }
+      board.changed('copies'); return { port, url };
+    } await new Promise((r) => setTimeout(r, 400)); }
   stopPreview(copyPath);
   throw userError('msg.copyReady.previewFailed', { log });
 }
@@ -369,9 +402,12 @@ export function stopCopy(copyPath) {
   const setup = running.get(keyOf(copyPath)); if (setup) { running.delete(keyOf(copyPath)); killTree(setup); }
 }
 // The copy is gone: its records go with it.
+// Called after the folder is gone: its key is the one asked while it existed (keyOf's memory), never a guess from a path git cannot read.
 export function forgetCopy(board, copyPath) {
-  states.delete(keyOf(copyPath));
-  try { board?.settingJson(readyKey(copyPath), null); } catch { /* a closed board */ }
+  const key = keyOf(copyPath);
+  states.delete(key);
+  try { board?.settingJson(`copyready:${sha(key).slice(0, 24)}`, null); } catch { /* a closed board */ }
+  keys.delete(lower(copyPath));
 }
 export function stopAllCopies() { for (const key of [...previews.keys()]) stopPreview(key); for (const c of running.values()) killTree(c); running.clear(); }
 process.once('exit', stopAllCopies);
