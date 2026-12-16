@@ -108,7 +108,9 @@ pub fn init(app: &AppHandle) {
   let local = feed().is_some();
   let portable = fake.is_none() && !installed && !local;
   // Only a release build updates (from the code there is nothing to replace).
-  let enabled = fake.is_some() || ((!cfg!(debug_assertions) || local) && std::env::var("ORB_NO_UPDATE").as_deref() != Ok("1"));
+  // Linux and macOS: no signed update feed exists for them (the feed holds the Windows installer only), so the updater stays
+  // off there, whatever the build; the user installs a new package by hand (RELEASES_URL).
+  let enabled = fake.is_some() || (cfg!(windows) && (!cfg!(debug_assertions) || local) && std::env::var("ORB_NO_UPDATE").as_deref() != Ok("1"));
   let state = State { state: if enabled { "idle" } else { "off" }, step: None, current, version: None, percent: 0, error: None, portable, url: RELEASES_URL };
   app.manage(Updates { state: Mutex::new(state), fake, enabled, found: Mutex::new(None), bytes: Mutex::new(None), backup: tokio::sync::watch::Sender::new(Backup::None), installing: Default::default() });
 }

@@ -289,11 +289,11 @@ fn window_drag(window: WebviewWindow) -> Result<(), String> {
   window.start_dragging().map_err(|e| e.to_string())
 }
 
-/// Where node.exe and the engine's code are: in the package, Tauri's resources (scripts/tauri-resources.mjs); running
+/// Where node (node.exe on Windows) and the engine's code are: in the package, Tauri's resources (scripts/tauri-resources.mjs); running
 /// from the code, this repository's src and ORB_NODE, the packaged copy or the node of the PATH.
 fn engine_paths(app: &AppHandle) -> (PathBuf, PathBuf) {
   let resources = app.path().resource_dir().unwrap_or_default();
-  let bundled = resources.join("node").join("node.exe");
+  let bundled = resources.join("node").join(if cfg!(windows) { "node.exe" } else { "node" });
   if cfg!(debug_assertions) {
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("src");
     let node = std::env::var("ORB_NODE").map(PathBuf::from).unwrap_or_else(|_| if bundled.exists() { bundled } else { PathBuf::from("node") });
