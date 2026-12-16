@@ -1,4 +1,4 @@
-# Tests on every push and pull request, on Windows and Linux (the engine and the interface's logic). Publishes nothing:
+# Tests on every push and pull request, on Windows, Linux and macOS (the engine and the interface's logic). Publishes nothing:
 # release builds are made by release.yml when the version changes on main. Read-only token; actions pinned by commit.
 name: Tests
 
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
