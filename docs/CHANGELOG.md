@@ -1,15 +1,25 @@
 ## Download
 
-### [Download for Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.1/Orb-3.9.1-instalador.exe)
+### [Download for Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.2/Orb-3.9.2-instalador.exe)
 
-`Orb-3.9.1-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
+`Orb-3.9.2-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
 It needs Microsoft Edge WebView2, which Windows 11 and an up-to-date Windows 10 already have (if it is missing, the
 installer gets it). Since it isn't signed yet, SmartScreen warns you the first time: "More info" → "Run anyway".
 
-### [Download for Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.1/Orb-3.9.1-android.apk)
+### [Download for Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.2/Orb-3.9.2-android.apk)
 
-`Orb-3.9.1-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
+`Orb-3.9.2-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
 the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](docs/ANDROID.md).
+
+## What's new in 3.9.2
+
+### Added
+
+- Connect a phone in one click: Settings > Android lists the phones Orb finds over Tailscale and on your Wi-Fi, each with a Connect button; accept the prompt on the phone and you are done. Typing the address by hand is still there, folded away.
+
+### Fixed
+
+- Orb could not reach the phone because Google removed the platform-tools release it was pinned to; it now uses r37.0.3 and, if a pinned download ever disappears again, falls back to Google's own manifest, only from dl.google.com and with size and hash checks.
 
 ## What's new in 3.9.1
 
