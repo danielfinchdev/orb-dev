@@ -11,10 +11,23 @@ const SAFE_PATH = /^\/[\w./+@-]+$/;
 
 // Fixed scripts (no user text is ever put in them: values arrive as positional arguments or environment).
 // What the distro has, read the way the agent will run: a login shell, so a node installed by nvm shows up in PATH.
-const PROBE = 'printf "claude=%s\\n" "$(command -v claude)"; printf "git=%s\\n" "$(command -v git)"; printf "home=%s\\n" "$HOME"; printf "path=%s\\n" "$PATH"; [ -e /proc/sys/fs/binfmt_misc/WSLInterop ] && echo interop=1; exit 0';
+const PROBE = 'printf "claude=%s\\n" "$(command -v claude)"; printf "git=%s\\n" "$(command -v git)"; printf "home=%s\\n" "$HOME"; printf "uid=%s\\n" "$(id -u)"; printf "path=%s\\n" "$PATH"; [ -e /proc/sys/fs/binfmt_misc/WSLInterop ] && echo interop=1; exit 0';
 // Does this git clear an earlier pushurl (needed for the barrier)? Asked of the git itself, like git-barrier.mjs does on Windows.
 const CLEARS = 'd=$(mktemp -d) || exit 2; trap \'rm -rf "$d"\' EXIT; export HOME="$d" GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$d"; "$1" init -q "$d/r" || exit 2; cd "$d/r" || exit 2; "$1" remote add t https://example.invalid/r || exit 2; GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=remote.t.pushurl GIT_CONFIG_VALUE_0=https://example.invalid/first GIT_CONFIG_KEY_1=remote.t.pushurl GIT_CONFIG_VALUE_1= GIT_CONFIG_KEY_2=remote.t.pushurl GIT_CONFIG_VALUE_2=orb-blocked://blocked "$1" remote get-url --push t';
 
+// Interop must be really off (a text gate is not a barrier: globs, copied or renamed programs and scripts get around it).
+const WHOAMI = '/mnt/c/Windows/System32/whoami.exe';
+// `[interop] enabled=false` in the text of /etc/wsl.conf (comments and spacing allowed)
+export function interopOffInConf(conf) {
+  let inSection = false;
+  for (const raw of String(conf ?? '').split(/\r?\n/)) {
+    const line = raw.replace(/[#;].*$/, '').trim();
+    const sec = /^\[(.+)\]$/.exec(line);
+    if (sec) { inSection = sec[1].trim().toLowerCase() === 'interop'; continue; }
+    if (inSection && /^enabled\s*=\s*false$/i.test(line)) return true;
+  }
+  return false;
+}
 const text = (r) => decodeWslOutput(r?.stdout).replace(/\r/g, '');
 const inDistro = (exec, distro, args, { cwd = null, timeout = 20_000 } = {}) => exec('wsl.exe', ['-d', distro, ...(cwd ? ['--cd', cwd] : []), '--exec', ...args], { timeout });
 
@@ -73,6 +86,15 @@ export async function prepareWsl({ distro, cwd, exec = runWsl, win = process.pla
   const probe = Object.fromEntries(text(await inDistro(exec, d.name, ['sh', '-lc', PROBE])).split('\n').map((l) => { const i = l.indexOf('='); return i > 0 ? [l.slice(0, i), l.slice(i + 1)] : null; }).filter(Boolean));
   if (!probe.claude || !SAFE_PATH.test(probe.claude)) throw refuse('noClaude', { distro: d.name });
   if (!probe.git || !SAFE_PATH.test(probe.git)) throw refuse('noGit', { distro: d.name });
+  if (probe.uid !== undefined && probe.uid.trim() === '0') throw refuse('root', { distro: d.name });
+  if (!/^\d+$/.test(probe.uid ?? '')) throw refuse('root', { distro: d.name });
+  // Interop off, by the distro's own settings and by trying: a Windows program started from inside would reach git.exe, gh and
+  // PowerShell with the owner's credentials and without the push barrier. Both attempts use fixed argv (no shell).
+  const conf = await inDistro(exec, d.name, ['cat', '/etc/wsl.conf']);
+  if (conf.code !== 0 || !interopOffInConf(text(conf))) throw refuse('interop', { distro: d.name });
+  const direct = await inDistro(exec, d.name, [WHOAMI]);
+  const viaInit = await inDistro(exec, d.name, ['/init', WHOAMI]);
+  if (direct.code === 0 || viaInit.code === 0) throw refuse('interop', { distro: d.name });
   const home = SAFE_PATH.test(probe.home ?? '') ? probe.home : null;
   if (!home) throw refuse('noHome', { distro: d.name });
   // Windows folders (/mnt/c/…, appended by interop) never lead the agent's PATH, and an odd segment is dropped rather than quoted
@@ -85,7 +107,7 @@ export async function prepareWsl({ distro, cwd, exec = runWsl, win = process.pla
   if (remotes.code !== 0 && !noRepo) throw refuse('noBarrier', { distro: d.name });
   let barrier;
   try { barrier = pushBarrierEnv({ remotes: noRepo ? [] : text(remotes).split('\n').filter(Boolean) }); } catch { throw refuse('noBarrier', { distro: d.name }); }
-  return { distro: d.name, bin: probe.claude, git: probe.git, home, path: dirs.join(':'), cwdLinux, barrier, interop: probe.interop === '1' };
+  return { distro: d.name, bin: probe.claude, git: probe.git, home, path: dirs.join(':'), cwdLinux, barrier, interop: false };
 }
 
 // The command that starts `claude` in the distro: `wsl.exe -d D --cd <folder> --exec sh -c <fixed script> sh <KEY=value…> claude <args>`.
@@ -98,7 +120,7 @@ export function wslSpawnPlan(plan, { args = [], env = {}, extraNames = [], windo
   const script = `exec env -i ${[...names.map((n) => `${n}="$${n}"`), '"$@"'].join(' ')}`;
   const argv = wslArgv({ distro: plan.distro, cwd: plan.cwdLinux, bin: 'sh', args: ['-c', script, 'sh', ...fixed, plan.bin, ...linuxArgs(args, plan.distro)] });
   // wsl.exe's own environment: what Windows needs to find the distro, and the forwarded values
-  const keep = ['SystemRoot', 'SYSTEMROOT', 'WINDIR', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP', 'ProgramData', 'COMPUTERNAME', 'USERNAME'];
+  const keep = ['SystemRoot', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP'];
   const out = {};
   for (const k of keep) if (windowsEnv[k] !== undefined) out[k] = windowsEnv[k];
   Object.assign(out, pass);
@@ -116,6 +138,22 @@ export function spawnInDistro(plan, opts, { spawn = nodeSpawn, extraNames = [], 
   return spawn(run.file, run.args, { env: run.env, signal: opts.signal, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], shell: false });
 }
 
+// ---- links: resolved by the distro itself (Windows cannot follow a Linux symlink)
+// → Map(path as the agent wrote it → real Linux path, or null when it could not be told: the guard then treats it as closed).
+export async function resolveInDistro({ distro, cwdLinux, paths, exec = runWsl }) {
+  const out = new Map();
+  for (const p of new Set(paths)) {
+    if (typeof p !== 'string' || !p || p.includes('\0') || /^[A-Za-z]:[\\/]|^\\\\/.test(p)) { out.set(p, null); continue; }
+    const abs = p.startsWith('/') ? p : `${cwdLinux.replace(/\/+$/, '')}/${p}`;
+    try {
+      const r = await exec('wsl.exe', ['-d', distro, '--exec', 'realpath', '-m', '--', abs], { timeout: 10_000 });
+      const line = r.code === 0 ? text(r).split('\n')[0].trim() : '';
+      out.set(p, line.startsWith('/') && !line.includes('\0') ? line : null);
+    } catch { out.set(p, null); }
+  }
+  return out;
+}
+
 // ---- what the guard sees
 
 // Windows programs started from the distro (interop) and programs kept on a Windows drive: the push barrier, the guard's other
@@ -130,8 +168,10 @@ export function wslGate(tool, toolInput) {
   return null;
 }
 // The input as the guard reads it: paths become Windows paths. `cwd` is the Linux folder the agent starts in.
-export function guardInput(distro, cwdLinux, base) {
-  const toWin = (p) => toWinPath(distro, p, cwdLinux) ?? `\\\\wsl.localhost\\${distro}\\<unresolved>`;
+export function guardInput(distro, cwdLinux, base, resolved = null) {
+  const closed = `\\\\wsl.localhost\\${distro}\\<unresolved>`;
+  // with `resolved` (the distro's realpath) a path never resolved is closed: no guess from the text alone
+  const toWin = (p) => { if (!resolved) return toWinPath(distro, p, cwdLinux) ?? closed; const r = resolved.get(p); return r ? toWinPath(distro, r, '/') ?? closed : closed; };
   const paths = base.paths.map(toWin);
   const patterns = base.patterns.map((p) => (typeof p === 'string' && p.startsWith('/') ? toWinPath(distro, p, cwdLinux) ?? p : p));
   return { ...base, paths, patterns };

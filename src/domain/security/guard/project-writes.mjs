@@ -43,9 +43,13 @@ export function writesProjectFile(command, redirectText = command) {
 // made long, a UNC path to this PC made local, `..` and case folded): a junction inside the project that points elsewhere
 // is outside. null: no project known (no inside/outside rule applies).
 const tempRoots = () => [os.tmpdir(), process.env.TEMP, process.env.TMP].filter((d) => d && path.isAbsolute(d));
+// A folder of a WSL distro keeps its letter case (Linux tells /home/Dan from /home/dan; `norm` lowers it): the distro's name is
+// the only part folded. Only the plain spelling of uncToLinux is placed.
+const wslKey = (p) => { const u = uncToLinux(String(p).replace(/\//g, '\\')); return u ? `\\\\wsl.localhost\\${u.distro.toLowerCase()}${u.path === '/' ? '' : u.path.replace(/\//g, '\\')}` : null; };
+const rootKeys = (r) => { const k = wslKey(r); return k ? [k] : rootsOf(r); };
 export function projectRoots({ projectDir, internalDir } = {}) {
   if (!projectDir) return null;
-  return [...new Set([projectDir, ...(internalDir ? [path.join(internalDir, STAGING_DIR)] : []), ...tempRoots()].flatMap(rootsOf))];
+  return [...new Set([projectDir, ...(internalDir ? [path.join(internalDir, STAGING_DIR)] : []), ...tempRoots()].flatMap(rootKeys))];
 }
 // Where a word of a command (or a tool's path) really is: a normalized real path, or null when it cannot be told (a
 // variable left unexpanded, another computer's share, a relative path with no folder to resolve it against).
@@ -63,7 +67,8 @@ export function resolveTarget(word, dir) {
   // `\x` may land on any drive (see readings) and Git Bash's `/x` under its own install folder: neither can be placed.
   if (rootedNoDrive(p)) return null;
   if (!path.isAbsolute(p) && !path.win32.isAbsolute(p)) { if (!dir) return null; p = path.resolve(dir, p); }
-  return norm(realOf(p));
+  const wk = wslKey(p); // symlinks of the distro are resolved by the distro itself (src/agents/wsl.mjs › resolveInDistro)
+  return wk ?? norm(realOf(p));
 }
 export function insideProject(word, dir, roots) {
   if (!roots) return true;

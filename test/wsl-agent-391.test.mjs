@@ -4,7 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createLive } from '../src/agents/claude.mjs';
-import { prepareWsl, wslSpawnPlan, spawnInDistro, wslGate, toWinPath, linuxCwd, forwardEnv, linuxArgs } from '../src/agents/wsl.mjs';
+import { prepareWsl, wslSpawnPlan, spawnInDistro, wslGate, toWinPath, linuxCwd, forwardEnv, linuxArgs, interopOffInConf, resolveInDistro } from '../src/agents/wsl.mjs';
+import { normLinux } from '../src/platform/wsl.mjs';
+import { projectRoots, insideProject } from '../src/domain/security/guard/project-writes.mjs';
 import { wslMethods } from '../src/engine/api/wsl.mjs';
 import { wslAgentRefusal } from '../src/engine/wsl-setting.mjs';
 
@@ -14,14 +16,17 @@ const LIST = '  NAME      STATE   VERSION\r\n* Ubuntu    Running 2\r\n  Old     
 const CWD = '\\\\wsl.localhost\\Ubuntu\\home\\dan\\app';
 
 // A wsl.exe that answers like a distro: `has` says what the distro lacks or does wrong.
-function fakeWsl({ claude = '/home/dan/.nvm/bin/claude', git = '/usr/bin/git', clears = true, remotes = 'origin\n', repo = true } = {}) {
+function fakeWsl({ claude = '/home/dan/.nvm/bin/claude', git = '/usr/bin/git', clears = true, remotes = 'origin\n', repo = true, uid = '1000', conf = '[interop]\nenabled = false\n', winRuns = false, links = {} } = {}) {
   const calls = [];
   const exec = async (file, args) => {
     calls.push([file, ...args]);
     const out = (t, code = 0, err = '') => ({ code, stdout: Buffer.from(t), stderr: Buffer.from(err) });
     if (args[0] === '-l') return { code: 0, stdout: utf16(LIST), stderr: Buffer.alloc(0) };
     const at = args.indexOf('--exec'); const cmd = args.slice(at + 1);
-    if (cmd[0] === 'sh' && cmd[1] === '-lc') return out(`${claude ? `claude=${claude}` : 'claude='}\ngit=${git ?? ''}\nhome=/home/dan\npath=/usr/local/bin:/usr/bin:/mnt/c/Windows/System32:/home/dan/bin\ninterop=1\n`);
+    if (cmd[0] === 'sh' && cmd[1] === '-lc') return out(`${claude ? `claude=${claude}` : 'claude='}\ngit=${git ?? ''}\nhome=/home/dan\nuid=${uid}\npath=/usr/local/bin:/usr/bin:/mnt/c/Windows/System32:/home/dan/bin\ninterop=1\n`);
+    if (cmd[0] === 'cat') return conf === null ? out('', 1) : out(conf);
+    if (cmd[0] === '/mnt/c/Windows/System32/whoami.exe' || (cmd[0] === '/init' && cmd[1] === '/mnt/c/Windows/System32/whoami.exe')) return winRuns ? out('desktop\\dan\n') : out('', 1);
+    if (cmd[0] === 'realpath') { let p = normLinux(cmd.at(-1)); for (const [from, to] of Object.entries(links)) if (p === from || p.startsWith(`${from}/`)) p = to + p.slice(from.length); return links.__fail ? out('', 1) : out(`${p}\n`); }
     if (cmd[0] === 'sh' && cmd[1] === '-c') return clears ? out('orb-blocked://blocked\n') : out('https://example.invalid/first\n');
     if (cmd[0] === 'env' && cmd.includes('remote')) return repo ? out(remotes) : out('', 128, 'fatal: not a git repository');
     return out('', 1);
@@ -32,7 +37,7 @@ function fakeWsl({ claude = '/home/dan/.nvm/bin/claude', git = '/usr/bin/git', c
 test('prepare: finds claude and git in the distro and builds the barrier from the remotes read there', async () => {
   const w = fakeWsl();
   const plan = await prepareWsl({ distro: 'Ubuntu', cwd: CWD, exec: w.exec, win: true });
-  assert.equal(plan.bin, '/home/dan/.nvm/bin/claude'); assert.equal(plan.cwdLinux, '/home/dan/app'); assert.equal(plan.interop, true);
+  assert.equal(plan.bin, '/home/dan/.nvm/bin/claude'); assert.equal(plan.cwdLinux, '/home/dan/app'); assert.equal(plan.interop, false);
   assert.equal(plan.path.includes('/mnt/'), false, 'the Windows folders appended by interop never reach the agent PATH');
   assert.ok(plan.path.startsWith('/home/dan/.nvm/bin'));
   assert.equal(plan.barrier.GIT_CONFIG_COUNT, '3'); assert.equal(plan.barrier.GIT_CONFIG_KEY_1, 'remote.origin.pushurl');
@@ -49,6 +54,39 @@ test('the setting refuses (nothing runs unprotected) when the distro lacks claud
   assert.equal(await why({ distro: 'Ubuntu', cwd: '\\\\wsl.localhost\\Debian\\home\\x' }, fakeWsl()), 'folder');
   assert.equal(await why({ distro: 'Ubuntu', cwd: CWD }, fakeWsl({ remotes: 'bad name\n' })), 'noBarrier');
   assert.equal(await why({ distro: 'Ubuntu', cwd: CWD, win: false }, fakeWsl()), 'windows');
+});
+
+test('interop must be really off, and the default user must not be root: anything else refuses', async () => {
+  const why = (w) => prepareWsl({ distro: 'Ubuntu', cwd: CWD, win: true, exec: w.exec }).then(() => null, (e) => e.code);
+  assert.equal(await why(fakeWsl({ conf: null })), 'interop', 'no wsl.conf: interop is on by default');
+  assert.equal(await why(fakeWsl({ conf: '[interop]\nenabled=true\n' })), 'interop');
+  assert.equal(await why(fakeWsl({ conf: '[automount]\nenabled=false\n' })), 'interop', 'another section');
+  assert.equal(await why(fakeWsl({ winRuns: true })), 'interop', 'the conf says off but a Windows program still runs');
+  assert.equal(await why(fakeWsl({ uid: '0' })), 'root');
+  assert.equal(await why(fakeWsl({ uid: '' })), 'root');
+  assert.equal(await why(fakeWsl()), null);
+  assert.equal(interopOffInConf('# c\n[interop]\n enabled = FALSE # x\nappendWindowsPath=false'), true);
+  const w = fakeWsl(); await prepareWsl({ distro: 'Ubuntu', cwd: CWD, win: true, exec: w.exec });
+  assert.ok(w.calls.some((c) => c.at(-1) === '/mnt/c/Windows/System32/whoami.exe') && w.calls.some((c) => c.includes('/init')), 'both attempts are made, by fixed argv');
+});
+
+test('links are resolved by the distro; a failure closes the path; wsl.exe gets no Windows profile variables', async () => {
+  const w = fakeWsl({ links: { '/home/dan/app/out': '/etc', '/home/dan/app/c': '/mnt/c/Users/d' } });
+  const m = await resolveInDistro({ distro: 'Ubuntu', cwdLinux: '/home/dan/app', paths: ['out/passwd', '/home/dan/app/c/.ssh/id', 'src/a.js', 'C:\\x'], exec: w.exec });
+  assert.deepEqual([...m.values()], ['/etc/passwd', '/mnt/c/Users/d/.ssh/id', '/home/dan/app/src/a.js', null]);
+  assert.ok(w.calls.some((c) => c.slice(-4).join(' ') === 'realpath -m -- /home/dan/app/out/passwd'));
+  assert.equal([...(await resolveInDistro({ distro: 'Ubuntu', cwdLinux: '/h', paths: ['x'], exec: fakeWsl({ links: { __fail: 1 } }).exec })).values()][0], null);
+  const plan = await prepareWsl({ distro: 'Ubuntu', cwd: CWD, exec: w.exec, win: true });
+  const run = wslSpawnPlan(plan, { args: [], env: {}, windowsEnv: { SystemRoot: 'C:\\Windows', USERPROFILE: 'C:\\U', APPDATA: 'a', LOCALAPPDATA: 'l' } });
+  assert.deepEqual(Object.keys(run.env), ['SystemRoot']);
+});
+
+test('the folders of a distro are compared with their case: /home/dan/App is not /home/dan/app', () => {
+  const roots = projectRoots({ projectDir: CWD, internalDir: 'C:\\Orb\\core' });
+  assert.equal(insideProject(`${CWD}\\src\\a.js`, CWD, roots), true);
+  assert.equal(insideProject('\\\\wsl.localhost\\ubuntu\\home\\dan\\app\\x', CWD, roots), true, 'the distro name is not case-sensitive');
+  assert.equal(insideProject('\\\\wsl.localhost\\Ubuntu\\home\\dan\\App\\x', CWD, roots), false);
+  assert.equal(insideProject('\\\\wsl.localhost\\Ubuntu\\home\\dan\\appx', CWD, roots), false);
 });
 
 test('argv: one wsl.exe call without a cmd/PowerShell layer; odd characters stay one word; only the whitelisted environment goes in', async () => {
@@ -99,9 +137,9 @@ function fakeSdk() {
   const sdkQuery = ({ prompt, options }) => { state.options = options; return { async *[Symbol.asyncIterator]() { for await (const _m of prompt) yield { type: 'result', subtype: 'success', result: 'ok', session_id: 's1' }; }, setPermissionMode: async () => {}, interrupt: async () => {}, close() { state.closed = true; } }; };
   return { state, sdkQuery };
 }
-async function wslSession({ permission = 'editar', spawn } = {}) {
+async function wslSession({ permission = 'editar', spawn, links } = {}) {
   const sdk = fakeSdk(); const events = [];
-  const w = fakeWsl();
+  const w = fakeWsl({ links });
   const live = createLive({ exe: { cmd: '/x/claude.exe' }, cwd: CWD, internalDir: 'C:\\Orb\\core', lang: 'es', permission, sdkQuery: sdk.sdkQuery, onEvent: (e) => events.push(e), userAsked: () => [], pushBarrier: true, wsl: { distro: 'Ubuntu', exec: w.exec, spawn } });
   const sending = live.send({ text: 'hi' }); await sending.catch(() => {});
   return { live, options: sdk.state.options, sdk: sdk.state, events, calls: w.calls };
@@ -133,10 +171,11 @@ test('through the adapter: Linux paths outside the project ask or are denied lik
 });
 
 test('the old guard (read-only and test modes) reads the distro paths too', WIN_ONLY, async () => {
-  const s = await wslSession({ permission: 'probar' });
+  const s = await wslSession({ permission: 'probar', links: { '/home/dan/app/shortcut': '/mnt/c/Orb/core' } });
   const can = (tool, input) => s.options.canUseTool(tool, input, { toolUseID: `t${Math.random()}` });
   assert.equal((await can('Write', { file_path: '/home/dan/app/a.js' })).behavior, 'deny');
   assert.equal((await can('Read', { file_path: '/mnt/c/Orb/core/datos/orb.db' })).behavior, 'deny', 'core through /mnt/c');
+  assert.equal((await can('Read', { file_path: '/home/dan/app/shortcut/datos/orb.db' })).behavior, 'deny', 'a Linux link into Orb\'s core is judged by where it leads');
   assert.equal((await can('Bash', { command: 'cat /mnt/c/Orb/core/datos/orb.db' })).behavior, 'deny');
   assert.equal((await can('Read', { file_path: '/home/dan/app/a.js' })).behavior, 'allow');
   assert.equal((await can('Bash', { command: 'powershell.exe -c ls' })).behavior, 'deny');

@@ -16,7 +16,7 @@ import { claudeDenyRules, MANAGED_ALLOW } from '../domain/security/claude-rules.
 import { tr } from '../platform/context.mjs';
 import { redactSecretsForCard } from '../shared/secrets-scan.mjs';
 import { identityFromClaude } from './identity.mjs';
-import { prepareWsl, spawnInDistro, wslGate, guardInput, linuxCwd } from './wsl.mjs';
+import { prepareWsl, spawnInDistro, wslGate, guardInput, linuxCwd, resolveInDistro } from './wsl.mjs';
 import { logJson } from '../platform/log.mjs';
 
 // Claude Code takes low, medium, high, xhigh and max; «minimal» is Codex's, so it runs as the closest one, «low».
@@ -243,8 +243,11 @@ export function createLive(o) {
   const wslCwd = o.wsl ? linuxCwd(o.cwd ?? '', o.wsl.distro) ?? '/' : null;
   const inputOf = (toolName, toolInput) => {
     const base = { tool: toolName, command: toolInput?.command ?? '', paths: pathValues(toolInput), patterns: toolPatterns(toolName, toolInput) };
-    return o.wsl ? guardInput(o.wsl.distro, wslCwd, base) : base;
+    return o.wsl ? guardInput(o.wsl.distro, wslCwd, base, wslReal.get(toolInput) ?? new Map()) : base;
   };
+  // the distro's own realpath of the paths of a call (links are Linux's to follow); asked before the call is judged
+  const wslReal = new WeakMap();
+  const wslResolve = async (toolInput) => { if (o.wsl && toolInput && typeof toolInput === 'object') wslReal.set(toolInput, await resolveInDistro({ distro: o.wsl.distro, cwdLinux: wslCwd, paths: pathValues(toolInput), exec: o.wsl.exec })); };
   // once: Orb's fixed limits asked (live.mjs › Approvals).
   const ask = (id, toolName, toolInput, reason, { once = false } = {}) => {
     const { command, paths } = inputOf(toolName, toolInput);
@@ -287,7 +290,7 @@ export function createLive(o) {
   const preToolUse = async (input, toolUseID, { signal } = {}) => {
     const reply = (decision, reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason } });
     try {
-      if (o.wsl) { const g = wslGate(input.tool_name, input.tool_input); if (g) return reply('deny', refusal(g)); }
+      if (o.wsl) { const g = wslGate(input.tool_name, input.tool_input); if (g) return reply('deny', refusal(g)); await wslResolve(input.tool_input); }
       if (!native) return {};
       await modeWork;
       if (broken) return reply('deny', tr('sys.agents.modeNotLowered', { name: label }));
@@ -313,9 +316,10 @@ export function createLive(o) {
     } catch { return reply('deny', 'Orb no pudo evaluarlo.'); }
   };
 
-  const canUseTool = (toolName, toolInput, ctx) => {
+  const canUseTool = async (toolName, toolInput, ctx) => {
     const g = o.wsl ? wslGate(toolName, toolInput) : null;
-    if (g) return Promise.resolve({ behavior: 'deny', message: refusal(g) });
+    if (g) return { behavior: 'deny', message: refusal(g) };
+    await wslResolve(toolInput).catch(() => {});
     return (native ? judgeNative : judge)(toolName, toolInput, ctx).catch(() => ({ behavior: 'deny', message: 'Orb no pudo evaluarlo.' }));
   };
   // «Solo lectura» and «Revisar y probar»: the old guard decides every call.

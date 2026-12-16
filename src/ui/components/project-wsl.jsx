@@ -22,6 +22,8 @@ export function ProjectWslCard({ p, Shell }) {
   return (
     <Shell icon={Terminal} title={t('projects.wsl.title')} data-testid="project-wsl">
       <p className="text-muted-foreground text-caption">{t('projects.wsl.desc')}</p>
+      <p className="text-warning-ink text-caption" data-testid="project-wsl-experimental">{t('projects.wsl.experimental')}</p>
+      <p className="text-muted-foreground text-caption" data-testid="project-wsl-help">{t('projects.wsl.interopHelp')}</p>
       <Field label={t('projects.wsl.distro')}>
         <select className="border-border bg-background h-8 rounded-ctl border px-2 text-control" value={pick} disabled={info.enabled} onChange={(e) => setPick(e.target.value)} data-testid="project-wsl-distro">
           {info.distros.map((d) => <option key={d} value={d}>{d}</option>)}

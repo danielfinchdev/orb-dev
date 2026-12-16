@@ -11,6 +11,12 @@ installer gets it). Since it isn't signed yet, SmartScreen warns you the first t
 `Orb-3.9.0-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
 the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](docs/ANDROID.md).
 
+## What's new in 3.9.1
+
+### Added
+
+- Experimental, off by default: run Claude Code inside a WSL 2 distribution for a project; Orb refuses to start it unless Windows interop is off, the user is not root and git can enforce the push block, and it has not been tried on a real distribution yet.
+
 ## What's new in 3.9.0
 
 ### Added
