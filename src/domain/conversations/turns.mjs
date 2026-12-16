@@ -128,6 +128,20 @@ async function unchanged(repo, rawIndex, ref) {
 // What turn n changed is the diff between those two, never between turn n-1 and n, which would also hold what the user
 // or another chat changed in between. A turn with no user message (automatic) takes its `pre` photo too.
 // `n` of lastPhoto is the last numbered turn this process knows; without it the fast path is skipped.
+// The photos «Volver a antes de este mensaje» goes back to (refs/orb/turnos/<sid>/antes/<message id>): only the newest
+// MAX_BEFORE of a chat are kept; older messages offer no rewind («no hay foto»). Called after each new one, never throws.
+export const MAX_BEFORE = 50;
+export async function pruneBefore(repo, sid, keep = MAX_BEFORE) {
+  try {
+    const r = await gitAsync(repo, {}, 'for-each-ref', '--format=%(refname)', `${refDir(sid)}/antes/`);
+    if (r.status !== 0) return 0;
+    const names = r.stdout.split('\n').map((l) => l.trim()).filter((n) => /\/antes\/\d+$/.test(n)).sort((a, b) => Number(a.split('/').pop()) - Number(b.split('/').pop()));
+    const old = names.slice(0, Math.max(0, names.length - keep));
+    for (const name of old) await gitAsync(repo, {}, 'update-ref', '-d', name);
+    return old.length;
+  } catch { return 0; }
+}
+
 async function take(cwd, sid, { start, alive, mark = 0, overlap = false }) {
   const where = await locate(cwd);
   if (!where) return null;
@@ -143,7 +157,7 @@ async function take(cwd, sid, { start, alive, mark = 0, overlap = false }) {
       let ok = true;
       // the photo's ref name as the new value: git resolves it, one process less than asking for its hash first
       for (const ref of refs) ok = ok && (await gitAsync(repo, {}, 'update-ref', ref, `${last.ref}^{commit}`)).status === 0;
-      if (ok) { lastPhoto.set(sid, { repo, ref: refs[0], n: last.n }); return null; }
+      if (ok) { lastPhoto.set(sid, { repo, ref: refs[0], n: last.n }); if (mark) await pruneBefore(repo, sid); return null; }
     }
   }
   const have = await listRefs(repo, sid);
@@ -162,6 +176,7 @@ ${START_DIRTY}${Buffer.from(JSON.stringify(dirty)).toString('base64')}` : ''}` }
     let ok = true;
     for (const ref of refs) ok = ok && (await gitAsync(repo, {}, 'update-ref', ref, snap.commit)).status === 0;
     if (ok) lastPhoto.set(sid, { repo, ref: refs[0], n: lastN });
+    if (ok && mark) await pruneBefore(repo, sid);
     return null;
   }
   const n = have.length ? lastN + 1 : 0;
@@ -175,6 +190,17 @@ ${START_DIRTY}${Buffer.from(JSON.stringify(dirty)).toString('base64')}` : ''}` }
 // Before a turn starts: the baseline, once per conversation. Never throws: a failed photo only means no panel.
 // mark: the id of the user message this turn answers; refs/orb/turnos/<sid>/antes/<mark> keeps the folder as it was before it.
 export const snapshotBeforeTurn = (cwd, sid, alive, { mark } = {}) => serial(sid, () => take(cwd, sid, { start: true, alive, mark: Number.isInteger(mark) && mark > 0 ? mark : 0 })).catch(() => null);
+
+// The folder as the chat's last finished turn left it (its end photo), or null. «Volver a antes de este mensaje» undoes what the
+// turns did up to there, so whatever the user changed after the last answer is not part of it. Waits for a photo being taken.
+export async function lastTurnEnd(cwd, sid) {
+  if (!cwd || !(await isGitRepoAsync(cwd))) return null;
+  const repo = await repoRootAsync(cwd);
+  await chains.get(sid);
+  const refs = (await listRefs(repo, sid)).filter((t) => t.n > 0);
+  const last = refs.at(-1);
+  return last && /^[0-9a-f]{40,64}$/.test(last.commit) ? { repo, commit: last.commit } : null;
+}
 
 // The photo taken right before a user message, or null when there is none (an older chat, a turn without photo, a dropped chat).
 export async function photoBefore(cwd, sid, itemId) {

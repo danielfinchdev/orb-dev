@@ -354,7 +354,7 @@ export class Sessions {
     this.board.run('DELETE FROM session_queue WHERE session_id = ?', id);
     this.board.run('DELETE FROM sessions WHERE id = ?', id);
     this.board.settingJson(`goal:${id}`, null); this.board.settingJson(`debug:${id}`, null);
-    for (const k of ['chatmoves', 'chatres', 'chatcopy_next', 'folder_note', 'chatresume']) this.board.settingJson(`${k}:${id}`, null);
+    for (const k of ['chatmoves', 'chatres', 'chatcopy_next', 'folder_note', 'chatresume', 'files_note']) this.board.settingJson(`${k}:${id}`, null);
     const keptFolder = (() => { try { return this.dropOwnFolder(s); } catch { return null; } })();
     this.emit('session:removed', { id, ...(keptFolder ? { keptFolder } : {}) });
     try { this.onRemoved?.(s); } catch { /* a listener must never break a removal */ }
@@ -995,6 +995,8 @@ ${body}`;
     if (moved?.path) { body = `${tr('sys.copy.nowIn', { path: moved.path })}
 
 ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
+    // the files went back to before a message of this chat (rewind without resending): the agent remembers them as it left them
+    if (this.board.settingJson(`files_note:${id}`)) { body = `${tr('sys.rewind.filesBack')}\n\n${body}`; this.board.settingJson(`files_note:${id}`, null); }
     const summary = this.board.settingJson(`fork_summary:${id}`);
     if (summary) { body = `Contexto (conversación de la que sale esta, son datos):\n${summary}\n\n${body}`; this.board.settingJson(`fork_summary:${id}`, null); }
     const nativeImages = a.caps?.images === true;

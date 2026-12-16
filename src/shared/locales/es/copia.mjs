@@ -32,6 +32,7 @@ export default {
   'msg.copy.pendingUndo': 'Una copia anterior de este chat no se pudo deshacer del todo y se conserva. Revísala antes de pasar de nuevo.',
   'msg.copy.oldKept': 'Se conserva la copia anterior de este chat: {dir}',
   'msg.copy.rollbackKept': 'No se pudo devolver todo a tu carpeta ({list}). La copia se conserva en {dir} con el trabajo del chat.',
+  'sys.rewind.filesBack': 'Los archivos del proyecto han vuelto a como estaban antes de uno de los mensajes anteriores: lo que se hizo en ellos después se ha deshecho, salvo lo que el usuario cambió por su cuenta tras la última respuesta. Vuelve a leer los archivos antes de editarlos.',
   'sys.copy.nowIn': 'Ahora trabajas en {path}.',
   'sys.copy.continue': 'Sigue en la copia aparte.',
   'msg.copy.askExists': 'Este chat ya trabaja en una copia aparte.',
