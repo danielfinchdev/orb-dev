@@ -38,7 +38,10 @@ export function detect(cfg = {}) {
     const exe = firstFile(appDataDirs().flatMap(({ local }) => [path.join(local, 'cursor-agent', 'cursor-agent.exe'), path.join(local, 'cursor-agent', 'agent.exe')]));
     if (exe) return { cmd: exe, pre: [] };
   }
-  const found = firstFile([...inPath('cursor-agent'), ...inPath('agent'), path.join(userHome(), '.local', 'bin', IS_WIN ? 'cursor-agent.exe' : 'cursor-agent')]);
+  // Grok Build (Cursor's CLI after its rename) installs to ~/.grok/bin; the old names stay first so nothing that works changes.
+  const ext = IS_WIN ? '.exe' : '';
+  const found = firstFile([...inPath('cursor-agent'), ...inPath('agent'), path.join(userHome(), '.local', 'bin', `cursor-agent${ext}`),
+    path.join(userHome(), '.grok', 'bin', `agent${ext}`), path.join(userHome(), '.grok', 'bin', `grok${ext}`)]);
   return found ? { cmd: found, pre: [] } : null;
 }
 
@@ -46,6 +49,10 @@ export function detect(cfg = {}) {
 // (authInfo) says someone logged in. Without it the state stays unknown: the token itself lives outside that file.
 export function loginState() {
   const dir = path.join(userHome(), '.cursor');
+  // Grok Build (Cursor's CLI after its rename) keeps its login in ~/.grok/auth.json; only counted when its own install is there
+  const grokBin = path.join(userHome(), '.grok', 'bin');
+  if (firstFile([path.join(grokBin, 'grok'), path.join(grokBin, 'grok.exe'), path.join(grokBin, 'agent'), path.join(grokBin, 'agent.exe')])
+    && firstFile([path.join(userHome(), '.grok', 'auth.json')])) return 'si';
   const file = firstFile([path.join(dir, 'cli-config.json')]);
   if (file) {
     try { if (JSON.parse(fs.readFileSync(file, 'utf8'))?.authInfo) return 'si'; } catch { /* unreadable: unknown */ }
