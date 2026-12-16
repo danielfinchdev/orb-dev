@@ -58,9 +58,9 @@ html.dark[data-skin="orb"]{
 /* ======================================================= Vaporwave: synthwave at night, pastel by day */
 html[data-skin="vaporwave"]{
   --title:"Orbitron Variable","Orbitron",system-ui,sans-serif;
-  --primary:oklch(0.62 0.22 350);--primary-foreground:oklch(0.99 0 0);--primary-soft:oklch(0.95 0.04 340);--primary-text:oklch(0.55 0.22 350);--ring:oklch(0.65 0.2 200);
+  --primary:oklch(0.56 0.22 350);--primary-foreground:oklch(0.99 0 0);--primary-soft:oklch(0.95 0.04 340);--primary-text:oklch(0.55 0.22 350);--ring:oklch(0.55 0.15 215);
   --background:oklch(0.97 0.025 320);--sidebar:oklch(0.95 0.04 310);--card:oklch(0.985 0.015 320);--bubble:oklch(0.93 0.05 200);--border:oklch(0.88 0.05 320);--accent:oklch(0.93 0.04 320);--secondary:oklch(0.94 0.035 320);--muted:oklch(0.94 0.035 320);
-  --info:oklch(0.55 0.15 220);--muted-foreground:oklch(0.47 0.06 320);--faint-foreground:oklch(0.55 0.05 320);
+  --info:oklch(0.5 0.15 220);--muted-foreground:oklch(0.47 0.06 320);--faint-foreground:oklch(0.55 0.05 320);
   --wm-grad:linear-gradient(180deg,oklch(0.75 0.14 200) 20%,oklch(0.65 0.2 340) 80%);--wm-dot:oklch(0.8 0.18 345);}
 html.dark[data-skin="vaporwave"]{
   --primary:oklch(0.72 0.21 350);--primary-foreground:oklch(0.15 0.05 300);--primary-soft:oklch(0.3 0.1 340);--primary-text:oklch(0.78 0.18 350);--ring:oklch(0.82 0.14 200);
@@ -72,9 +72,9 @@ html.dark[data-skin="vaporwave"] :is(.bar-clock-time, .bar-title-main, .bar-cent
 /* ======================================================= Candy: a game, softened */
 html[data-skin="candy"]{
   --title:"Fredoka Variable","Fredoka",system-ui,sans-serif;--radius:14px;--r-ctl:12px;--r-card:18px;--r-big:24px;
-  --primary:oklch(0.66 0.2 350);--primary-foreground:oklch(0.99 0 0);--primary-soft:oklch(0.95 0.035 350);--primary-text:oklch(0.56 0.2 350);--ring:oklch(0.7 0.16 175);
+  --primary:oklch(0.58 0.2 350);--primary-foreground:oklch(0.99 0 0);--primary-soft:oklch(0.95 0.035 350);--primary-text:oklch(0.52 0.2 350);--ring:oklch(0.58 0.13 175);
   --background:oklch(0.985 0.015 350);--sidebar:oklch(0.965 0.03 340);--card:oklch(0.995 0.008 350);--bubble:oklch(0.94 0.05 175);--border:oklch(0.92 0.035 345);--accent:oklch(0.95 0.035 345);--secondary:oklch(0.955 0.03 345);--muted:oklch(0.955 0.03 345);
-  --info:oklch(0.58 0.15 255);--success:oklch(0.55 0.14 165);--muted-foreground:oklch(0.48 0.05 340);--faint-foreground:oklch(0.56 0.04 340);--wm-dot:oklch(0.78 0.14 175)}
+  --info:oklch(0.52 0.15 255);--success:oklch(0.5 0.14 165);--muted-foreground:oklch(0.48 0.05 340);--faint-foreground:oklch(0.53 0.04 340);--wm-dot:oklch(0.78 0.14 175)}
 html.dark[data-skin="candy"]{
   --primary:oklch(0.76 0.16 350);--primary-foreground:oklch(0.2 0.05 340);--primary-soft:oklch(0.3 0.08 345);--primary-text:oklch(0.8 0.14 350);--ring:oklch(0.8 0.12 175);
   --foreground:oklch(0.96 0.02 340);--background:oklch(0.2 0.045 335);--sidebar:oklch(0.17 0.045 330);--card:oklch(0.23 0.05 335);--popover:oklch(0.24 0.05 335);--bubble:oklch(0.3 0.06 200);--border:oklch(0.32 0.06 340);--accent:oklch(0.28 0.06 340);--secondary:oklch(0.26 0.05 340);--muted:oklch(0.26 0.05 340);
