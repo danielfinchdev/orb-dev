@@ -96,10 +96,12 @@ jobs:
       - name: The package carries the engine and its Node
         run: |
           set -e
-          APP=$(ls -d src-tauri/target/release/bundle/macos/*.app | head -1)
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" src-tauri/target/release/bundle/dmg/*.dmg
+          APP=$(ls -d "$RUNNER_TEMP"/dmg/*.app | head -1)
           test -x "$APP/Contents/Resources/node/node"
           test -f "$APP/Contents/Resources/app/src/engine/engine.mjs"
           "$APP/Contents/Resources/node/node" --version
+          hdiutil detach "$RUNNER_TEMP/dmg"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: orb-macos-test-package
