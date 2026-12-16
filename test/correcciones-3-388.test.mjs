@@ -99,7 +99,7 @@ test('10: the zoom shortcuts of «Tamaño de la interfaz» are plain text, not k
 
 test('11: the crash and offline cards sit in the content area, inside the boundary beside the sidebar', () => {
   const main = read('src/ui/main.jsx');
-  const wide = main.slice(main.indexOf('<main className="theme-scene flex min-w-0 flex-1 flex-col">'));
+  const wide = main.slice(main.indexOf('<main id="orb-main" tabIndex={-1} className="theme-scene flex min-w-0 flex-1 flex-col outline-none">'));
   assert.match(wide.slice(0, 1400), /<ErrorBoundary key=\{routeKey\(r\)\} onHome=\{resetRoute\}>/);
   const card = read('src/ui/components/error-boundary.jsx');
   assert.equal(card.split('cover={false}').length - 1, 2);

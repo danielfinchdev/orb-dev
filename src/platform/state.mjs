@@ -55,9 +55,13 @@ export const STATE_KEYS = Object.freeze({
     'actions:': 'project', 'wb_seen:': 'project', 'pr_review:': 'project',
     // a project's settings for its isolated copies and the commands the owner approved for them (src/engine/copy-ready.mjs)
     'projcopy:': 'project', 'projcopyok:': 'project',
+    // a comparison of agents: the group (by its first task's id), the group an attempt belongs to, and the one a judge task belongs to (src/domain/tasks/compare.mjs)
+    'compare:': 'task', 'compareOf:': 'task', 'compareJudge:': 'task',
     // a copy already made ready (by a hash of its folder), with the files copied into it
     'copyready:': 'session',
     // a chat's own worktree (src/engine/chat-worktrees.mjs, by session id)
+    // the client outside Orb that started a chat (src/engine/host/mcp-external-bridge.mjs; dropped with the chat)
+    'mcpext_chat:': 'session',
     'chatwt:': 'session', 'chatmoves:': 'session', 'chatcp:': 'session', 'chatres:': 'session', 'chatcopy_next:': 'session', 'folder_note:': 'session', 'chatresume:': 'session',
     // an HTML page a chat shows (src/engine/host/html-pages.mjs, by page id; the value names its session and goes with it)
     'htmlpage:': 'session',

@@ -31,7 +31,8 @@ export class ComparePart {
 
   // ---- create
   // attempts: [{ agent, model?, reasoning? }]; judge: whether a read-only judge recommends a winner once all have ended.
-  createCompare({ project: projectName, title, description, attempts: raw, judge = true }, actor = 'usuario') {
+  // external: made for an agent outside Orb (mcp-external.mjs): every attempt is signed by that client and waits for the owner.
+  createCompare({ project: projectName, title, description, attempts: raw, judge = true, external = false }, actor = 'usuario') {
     const { board } = this;
     const project = board.project(projectName);
     if (!project) throw new Error(tr('msg.scheduler.noProject', { projectName }));
@@ -49,7 +50,7 @@ export class ComparePart {
     try {
       for (const a of checked.attempts) {
         const who = `${label(a.agent)}${a.model ? ` · ${a.model}` : ''}`;
-        created.push(board.createTask({ project: project.name, title: tr('msg.compare.attemptTitle', { title: oneLine(title, 150), who }), description, agent: a.agent, model: a.model, reasoning: a.reasoning, mode: 'aislada' }, actor));
+        created.push(board.createTask({ project: project.name, title: tr('msg.compare.attemptTitle', { title: oneLine(title, 150), who }), description, agent: a.agent, model: a.model, reasoning: a.reasoning, mode: 'aislada', external }, actor));
       }
     } catch (error) {
       for (const t of created) { try { board.cancel(t.id, actor); } catch { /* already gone */ } }

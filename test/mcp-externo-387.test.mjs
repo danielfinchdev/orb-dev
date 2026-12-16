@@ -33,7 +33,7 @@ test('a token is shown once, only its hash is kept, and it opens only while it i
   const secret = made.token.split('_').slice(2).join('_');
   const stored = [...m.raw.values()].join('');
   assert.ok(!stored.includes(secret), 'the secret is not in the vault, only its hash');
-  assert.deepEqual(checkToken(m, `Bearer ${made.token}`, t0 + 1000), { id: made.id, name: 'Claude Code', projects: ['web'] });
+  assert.deepEqual(checkToken(m, `Bearer ${made.token}`, t0 + 1000), { id: made.id, name: 'Claude Code', projects: ['web'], scope: 'work' });
   assert.equal(checkToken(m, `Bearer ${made.token}`, t0 + 2 * 86_400_000 + 1), null, 'expired');
   // one character changed in the middle of the secret: the last one may already be «A», or differ only in bits base64
   // ignores, and then it is the same secret
@@ -121,7 +121,7 @@ test('a live token lists tools and makes an isolated task at «Preguntar»; the 
   assert.equal(init.status, 200); assert.equal(init.body.result.serverInfo.name, 'orb');
   assert.equal((await post(r.port, { token: tok, body: { jsonrpc: '2.0', method: 'notifications/initialized' } })).status, 202);
   const names = (await r.call(tok, 'tools/list', {})).body.result.tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ['orb_create_task', 'orb_projects', 'orb_task_status']);
+  assert.deepEqual(names, ['orb_create_compare', 'orb_create_task', 'orb_list', 'orb_projects', 'orb_send_message', 'orb_start_chat', 'orb_status', 'orb_stop', 'orb_task_status', 'orb_wait']);
   const projects = (await r.call(tok, 'tools/call', { name: 'orb_projects', arguments: {} })).body.result.content[0].text;
   assert.deepEqual(JSON.parse(projects), [{ name: 'web' }]);
   const made = (await r.call(tok, 'tools/call', { name: 'orb_create_task', arguments: { project: 'web', title: 'Arreglar el login', description: 'El botón no responde', agent: 'codex' } })).body.result;
@@ -251,19 +251,19 @@ test('real engine and the SDK client: off by default, a switch and a token behin
   await assert.rejects(e.call('mcpExt.createToken', { name: 'x', projects: ['web'], unlock: 'falso' }), /contraseña maestra|desbloque/i);
   st = await e.call('mcpExt.setEnabled', { enabled: true, unlock });
   assert.equal(st.running, true); assert.match(st.url, /^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
-  const made = await e.call('mcpExt.createToken', { name: 'Claude Code', projects: ['web'], days: 7, unlock });
+  const made = await e.call('mcpExt.createToken', { name: 'Claude Code', projects: ['web'], days: 7, scope: 'work', unlock });
   await assert.rejects(e.call('mcpExt.createToken', { name: 'y', projects: ['no-existe'], unlock }), /desconocido/);
-  assert.ok(!JSON.stringify(await e.call('mcpExt.state')).includes(made.token.split('_')[2]), 'the state never carries the secret');
+  assert.ok(!JSON.stringify(await e.call('mcpExt.state')).includes(made.token.slice(20)), 'the state never carries the secret');
   const vaultFiles = fs.readdirSync(path.join(t.home, 'core'), { recursive: true }).map(String);
   for (const f of vaultFiles) {
     const p = path.join(t.home, 'core', f);
-    try { if (fs.statSync(p).isFile() && fs.readFileSync(p).includes(Buffer.from(made.token.split('_')[2]))) assert.fail(`the secret is in ${f}`); } catch (error) { if (!['EBUSY', 'EPERM', 'ENOENT'].includes(error.code)) throw error; }
+    try { if (fs.statSync(p).isFile() && fs.readFileSync(p).includes(Buffer.from(made.token.slice(20)))) assert.fail(`the secret is in ${f}`); } catch (error) { if (!['EBUSY', 'EPERM', 'ENOENT'].includes(error.code)) throw error; }
   }
 
   const client = new Client({ name: 'test-client', version: '1.0.0' });
   await client.connect(new StreamableHTTPClientTransport(new URL(made.url), { requestInit: { headers: { authorization: `Bearer ${made.token}` } } }));
   cleanups.push(() => client.close());
-  assert.deepEqual((await client.listTools()).tools.map((x) => x.name).sort(), ['orb_create_task', 'orb_projects', 'orb_task_status']);
+  assert.deepEqual((await client.listTools()).tools.map((x) => x.name).sort(), ['orb_create_compare', 'orb_create_task', 'orb_list', 'orb_projects', 'orb_send_message', 'orb_start_chat', 'orb_status', 'orb_stop', 'orb_task_status', 'orb_wait']);
   assert.deepEqual(JSON.parse((await client.callTool({ name: 'orb_projects', arguments: {} })).content[0].text), [{ name: 'web' }]);
   const refused = await client.callTool({ name: 'orb_create_task', arguments: { project: 'privado', title: 'no', description: 'no' } });
   assert.equal(refused.isError, true);

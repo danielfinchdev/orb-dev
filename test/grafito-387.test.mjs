@@ -18,8 +18,8 @@ test('the phone wears Orb, which reaches it with the PC settings, and nothing el
   assert.equal(phoneConfig({ ui: { skin: 'orb', theme: 'oscuro' } }).ui.skin, 'orb', 'ui.skin travels in the settings of a phone');
   const store = read('lib', 'store.js');
   assert.match(store, /const skinOf = \(skin\) => \{[^}]*fullPc\(\) \? id : phoneSkin\(id\)/);
-  assert.match(store, /const skin = skinOf\(ui\.skin\);/);
-  assert.match(store, /useSkin = \(\) => useStore\(\(s\) => skinOf\(s\.app\?\.config\?\.ui\?\.skin\)\)/);
+  assert.match(store, /const skin = contrast \? SKINS\[0\] : skinOf\(ui\.skin\);/);
+  assert.match(store, /useSkin = \(\) => useStore\(\(s\) => \(highContrast\(s\.app\?\.config\?\.ui\) \? SKINS\[0\] : skinOf\(s\.app\?\.config\?\.ui\?\.skin\)\)\)/);
 });
 
 test('the base tokens are the Grafito of Orb UI 2.0: neutral greys, black buttons by day and white at night', () => {

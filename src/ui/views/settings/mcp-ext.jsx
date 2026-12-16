@@ -1,6 +1,7 @@
-// Ajustes › Herramientas › «MCP para agentes de fuera»: lets Claude Code in a terminal or Claude Desktop create tasks in Orb
-// through a server that listens on 127.0.0.1 only (src/engine/host/mcp-external.mjs). Off by default. One token per client,
-// with an expiry and the projects it may use; its tasks always run isolated, at «Preguntar», after your approval.
+// Ajustes › Avanzado › «Controlar Orb desde fuera»: lets the `orb` command, Claude Code in a terminal or Claude Desktop start
+// work in Orb through a server that listens on 127.0.0.1 only (src/engine/host/mcp-external.mjs). Off by default. One token
+// per client, with a scope (read or work), an expiry and the projects it may use; what it starts runs isolated, at «Preguntar»,
+// after your approval. The token is shown once, when it is made.
 import { useEffect, useState } from 'react';
 import { Copy, Trash2, Ban } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
@@ -13,6 +14,21 @@ import { notifyInfo } from '@/lib/notify.js';
 import { useT } from '@/lib/i18n.js';
 import { unlockCore } from '@/lib/core-access.js';
 import { Block, Panel, Setting, Stack, CardFoot, Hint } from './rows.jsx';
+
+// the scope choice of a token (a form body)
+function Scopes({ value, set }) {
+  const t = useT();
+  return (
+    <div className="grid gap-1.5" data-testid="mcpext-scopes">
+      {['read', 'work'].map((k) => (
+        <label key={k} className="flex items-start gap-2 text-sm">
+          <input type="radio" name="mcpext-scope" className="mt-1" checked={value === k} onChange={() => set(k)} data-testid={`mcpext-scope-${k}`} />
+          <span>{t(`mcpext.scope.${k}`)}<span className="text-muted-foreground block text-xs">{t(`mcpext.scope.${k}Hint`)}</span></span>
+        </label>
+      ))}
+    </div>
+  );
+}
 
 // the project choice of a token (a form body): one check per project of Orb
 function Projects({ all, value, set }) {
@@ -42,29 +58,39 @@ export function McpExtCard() {
     const unlock = on ? await unlockCore('mcpExt') : null; if (on && !unlock) return;
     const r = await act(call('mcpExt.setEnabled', { enabled: on, unlock })); if (r) setSt(r);
   };
-  // the token is shown once, inside the command that connects Claude Code
+  // the token is shown once: on its own and inside the commands that use it
   const shown = async (made) => {
-    const cmd = `claude mcp add --transport http orb ${made.url} --header "Authorization: Bearer ${made.token}"`;
+    const claude = `claude mcp add --transport http orb ${made.url} --header "Authorization: Bearer ${made.token}"`;
+    const cli = `$env:ORB_TOKEN = "${made.token}"; orb status 1`;
     await form(t('mcpext.created'), {
       description: t('mcpext.createdBody'), initial: {}, ok: t('mcpext.copy'),
-      body: () => <pre className="bg-muted overflow-auto rounded-md p-2 text-xs break-all whitespace-pre-wrap" data-testid="mcpext-command">{cmd}</pre>,
-      onOk: async () => { try { await navigator.clipboard.writeText(cmd); notifyInfo(t('mcpext.copied')); } catch { /* the text is on screen */ } return true; }
+      body: () => (
+        <div className="grid gap-2">
+          <pre className="bg-muted overflow-auto rounded-md p-2 text-xs break-all whitespace-pre-wrap" data-testid="mcpext-secret">{made.token}</pre>
+          <Hint>{t('mcpext.cliHint')}</Hint>
+          <pre className="bg-muted overflow-auto rounded-md p-2 text-xs break-all whitespace-pre-wrap" data-testid="mcpext-cli">{cli}</pre>
+          <Hint>{t('mcpext.claudeHint')}</Hint>
+          <pre className="bg-muted overflow-auto rounded-md p-2 text-xs break-all whitespace-pre-wrap" data-testid="mcpext-command">{claude}</pre>
+        </div>
+      ),
+      onOk: async () => { try { await navigator.clipboard.writeText(made.token); notifyInfo(t('mcpext.copied')); } catch { /* the text is on screen */ } return true; }
     });
   };
   const create = async () => {
     await form(t('mcpext.new'), {
-      description: t('mcpext.newBody'), initial: { name: '', days: String(st.defaultDays), projects: [] },
+      description: t('mcpext.newBody'), initial: { name: '', days: String(st.defaultDays), projects: [], scope: 'read' },
       body: (v, set) => (
         <div className="grid gap-3">
           <Field label={t('mcpext.name')}><Input value={v.name} onChange={(e) => set({ name: e.target.value })} placeholder="Claude Code" autoFocus data-testid="mcpext-name" /></Field>
           <Field label={t('mcpext.days')}><Input value={v.days} inputMode="numeric" onChange={(e) => set({ days: e.target.value.replace(/\D/g, '') })} data-testid="mcpext-days" /></Field>
+          <Field label={t('mcpext.scope')}><Scopes value={v.scope} set={(scope) => set({ scope })} /></Field>
           <Field label={t('mcpext.projects')}><Projects all={st.projects} value={v.projects} set={(projects) => set({ projects })} /></Field>
         </div>
       ),
       ok: t('mcpext.create'),
       onOk: async (v) => {
         const unlock = await unlockCore('mcpExt'); if (!unlock) throw new Error(t('msg.master.needUnlock'));
-        const made = await call('mcpExt.createToken', { name: v.name, projects: v.projects, days: Number(v.days) || st.defaultDays, unlock });
+        const made = await call('mcpExt.createToken', { name: v.name, projects: v.projects, days: Number(v.days) || st.defaultDays, scope: v.scope, unlock });
         setTimeout(() => shown(made), 0);
         return made;
       }
@@ -91,7 +117,7 @@ export function McpExtCard() {
         {st.enabled ? (
           <>
             {!st.tokens.length ? <Stack className="border-border border-t"><Hint>{t('mcpext.noTokens')}</Hint></Stack> : st.tokens.map((tk) => (
-              <ListRow key={tk.id} className="border-border rounded-none border-t" data-testid="mcpext-token" title={tk.name} meta={`${state(tk)} · ${tk.projects.join(', ')}`}
+              <ListRow key={tk.id} className="border-border rounded-none border-t" data-testid="mcpext-token" title={tk.name} meta={`${t(`mcpext.scope.${tk.scope}`)} · ${state(tk)} · ${tk.projects.join(', ')}`}
                 trailing={(
                   <div className="flex items-center gap-1.5">
                     {!tk.revoked && !tk.expired ? <Button size="xs" variant="outline" onClick={() => projectsOf(tk)}>{t('mcpext.projectsBtn')}</Button> : null}
