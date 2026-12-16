@@ -7,7 +7,8 @@ import { Badge, Field, Textarea, Input } from '@/components/ui/basic.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { call, act } from '@/lib/store.js';
 import { useT } from '@/lib/i18n.js';
-import { notifyOk } from '@/lib/notify.js';
+import { notifyOk, notifyError } from '@/lib/notify.js';
+import { errorText } from '@/lib/utils.js';
 
 const lines = (text) => String(text ?? '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 const toForm = (s) => ({ files: (s?.copyFiles ?? []).join('\n'), setup: (s?.setup ?? []).join('\n'), command: s?.preview?.command ?? '', path: s?.preview?.path ?? '/' });
@@ -20,7 +21,7 @@ export function ProjectCopiesCard({ p, Shell }) {
   const [verdicts, setVerdicts] = useState({ setup: [], preview: null });
   const [dirty, setDirty] = useState(false);
   const apply = (r) => { setForm(toForm(r.settings)); setVerdicts(r.verdicts ?? { setup: [], preview: null }); setDirty(false); };
-  useEffect(() => { let alive = true; call('projects.copySettings', { name: p.name }).then((r) => alive && apply(r)).catch(() => {}); return () => { alive = false; }; }, [p.name]);
+  useEffect(() => { let alive = true; call('projects.copySettings', { name: p.name }).then((r) => alive && apply(r)).catch((e) => { if (alive) notifyError(errorText(e)); }); return () => { alive = false; }; }, [p.name]);
   const set = (patch) => { setForm((f) => ({ ...f, ...patch })); setDirty(true); };
   const save = async () => {
     const r = await act(call('projects.setCopySettings', { name: p.name, settings: { copyFiles: lines(form.files), setup: lines(form.setup), preview: { command: form.command.trim(), path: form.path.trim() || '/' } } }));
