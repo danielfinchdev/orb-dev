@@ -189,7 +189,7 @@ export function ActivityView({ tabs }) {
 // A line of the older engine: the raw event of the board.
 function LegacyRow({ r, t, locale }) {
   return (
-    <div onClick={() => r.task_id && go({ view: 'tasks', id: r.task_id })} className={`lrow grid grid-cols-[120px_110px_1fr] gap-3 border-b px-3.5 py-2.5 text-control last:border-b-0 ${r.task_id ? 'hover:bg-accent/50 cursor-pointer' : ''}`}>
+    <div onClick={() => r.task_id && go({ view: 'tasks', id: r.task_id })} {...(r.task_id ? { role: 'link', tabIndex: 0, onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go({ view: 'tasks', id: r.task_id }); } } } : {})} className={`lrow grid grid-cols-[120px_110px_1fr] gap-3 border-b px-3.5 py-2.5 text-control last:border-b-0 ${r.task_id ? 'hover:bg-accent/50 cursor-pointer' : ''}`}>
       <span className="text-muted-foreground">{fmtTime(r.at)}</span>
       <span className="truncate">{AGENT[r.actor] ?? r.actor}</span>
       {/* each event in words; the raw one on hover and in «Copiar». */}

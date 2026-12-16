@@ -54,7 +54,8 @@ test('the Cambios tab draws the patch with PatchView, the layout controls and th
   assert.match(c, /flex h-9 w-full/, 'file rows are 36 px');
   // the chat panel still uses the shared viewer, and the comments keep their library
   assert.match(c, /<DiffLines text=\{f\.patch\} headers=\{false\} \/>/);
-  assert.match(c, /addComment\(sessionId/);
+  assert.match(c, /<Writer /);
+  assert.match(read('src/ui/components/diff-comments.jsx'), /addComment\(chatId/);
   const v = read('src/ui/components/patch-view.jsx');
   assert.match(v, /MAX_HIGHLIGHT = 8000/);
   assert.match(v, /data-testid="diff-comment-add"/);

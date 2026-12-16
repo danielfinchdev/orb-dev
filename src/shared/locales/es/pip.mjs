@@ -13,7 +13,7 @@ export default {
   'pip.waiting': 'Cargando la página…',
   'pip.noPageTitle': 'Agente sin página',
   'pip.recording': 'Grabando',
-  'pip.pointNote': 'Señalar elemento: haz clic en la página y el elemento va al cuadro de mensaje del chat.',
+  'pip.pointNote': 'Señalar elemento: haz clic en la página y el elemento va al cuadro de mensaje del chat, donde escribes qué cambiar. Esc cancela.',
   'pip.pointDesc': 'Haz clic en la página y el elemento va al cuadro de mensaje del chat.',
   'pip.recordDesc': 'Graba lo que hace el agente.',
   'pip.toAppDesc': 'Vuelve a la ventana principal.',

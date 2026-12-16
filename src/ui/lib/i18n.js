@@ -7,7 +7,11 @@ import es from '../../shared/locales/es.mjs';
 
 registerLocale('es', es);
 
-const LOADERS = { en: () => import('../../shared/locales/en.mjs') };
+// Every locales/<code>.mjs but Spanish (already in the bundle) is a language loaded on demand: a new file is picked up with no
+// code here (docs/TRANSLATING.md).
+// Vite-only: under Node (tests) there is no glob and no language besides Spanish to load.
+let found = {}; try { found = import.meta.glob('../../shared/locales/*.mjs'); } catch { /* not under Vite */ }
+const LOADERS = Object.fromEntries(Object.entries(found).map(([file, load]) => [file.split('/').pop().replace(/\.mjs$/, ''), load]).filter(([code]) => code !== 'es'));
 const loading = new Map();
 const listeners = new Set();
 let version = 0;

@@ -1,5 +1,6 @@
 // «Editar» on a user message of a direct chat, and the line a rewind leaves in the conversation.
-import { Pencil, Undo2 } from 'lucide-react';
+import { Pencil, Undo2, History } from 'lucide-react';
+import { UndoPreview } from '@/components/undo-preview.jsx';
 import { form } from '@/components/dialogs.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Textarea } from '@/components/ui/basic.jsx';
@@ -46,12 +47,37 @@ async function edit(sessionId, item, { rewind = false } = {}) {
 
 export const rewindFrom = (sessionId, item) => edit(sessionId, item, { rewind: true });
 
+// «Volver a antes de este mensaje»: only the files go back (the conversation stays and a line says so). The dialog shows every
+// file with its diff first, and the rewind carries that preview's fingerprint: it writes nothing if the plan changed.
+const rewinding = new Set();
+export async function rewindOnlyFrom(sessionId, item) {
+  if (!fullPc() || rewinding.has(item.id)) return;
+  rewinding.add(item.id);
+  try {
+    let info;
+    try { info = await call('sessions.rewindInfo', { id: sessionId, item: item.id }); } catch (error) { notifyError(error); return; }
+    if (!info.canEdit) { notifyError(new Error(info.editWhy)); return; }
+    if (!info.canRewind) { notifyError(new Error(t('edit.rewindOff', { why: info.rewindWhy ?? t('msg.edit.noPhoto') }))); return; }
+    await form(t('rewindOnly.title'), {
+      description: t('rewindOnly.desc'), wide: true, ok: t('rewindOnly.ok'), initial: { loading: true, hash: undefined },
+      body: (_v, set) => <UndoPreview taskId={item.id} set={set} load={() => call('sessions.rewindPreview', { id: sessionId, item: item.id })} />,
+      okDisabled: (v) => v.loading || !v.hash,
+      onOk: (v) => call('sessions.rewindOnly', { id: sessionId, item: item.id, hash: v.hash }),
+    });
+  } finally { rewinding.delete(item.id); }
+}
+
 export function EditButton({ sessionId, item }) {
   const t = useT();
   const chat = useStore((s) => s.sessions.find((x) => x.id === sessionId));
   // only a saved message of a chat that is not answering now; a steering note or an unsent message has nothing to go back to
   if (!chat || chat.kind !== 'chat' || chat.status === 'running' || !Number.isInteger(item?.id) || item.body?.steer) return null;
-  return <Button variant="ghost" size="sm" onClick={() => edit(sessionId, item)} data-testid="edit-message"><Pencil />{t('edit.button')}</Button>;
+  return (
+    <>
+      <Button variant="ghost" size="sm" onClick={() => edit(sessionId, item)} data-testid="edit-message"><Pencil />{t('edit.button')}</Button>
+      {fullPc() && chat.project ? <Button variant="ghost" size="sm" onClick={() => rewindOnlyFrom(sessionId, item)} title={t('rewindOnly.tip')} data-testid="rewind-only"><History />{t('rewindOnly.button')}</Button> : null}
+    </>
+  );
 }
 
 function Paths({ title, list }) {

@@ -34,3 +34,17 @@ Part of [How Orb works](../ARCHITECTURE.md).
 **Failures explained.** `src/shared/agent-errors.mjs` translates the failure:
 - plan without access, not signed in (including "API key is missing"), model not available, no network or missing program.
 - If the task was for "any agent", it moves to another one.
+
+**Compare agents.**
+- `tasks.compare` sends one request to 2-3 attempts (distinct agent+model pairs), each an `aislada` task: its own worktree and
+  branch, never joined by itself. The group lives in the setting `compare:<id>` (`id` = the first attempt's task id); each attempt
+  has `compareOf:<task>` and the judge `compareJudge:<task>`. Code: `src/engine/scheduler/compare.mjs`, helpers in
+  `src/domain/tasks/compare.mjs` (`winnerOf`, `checkAttempts`).
+- When a task closes, `finish()` calls `onCompareTaskFinished`: it stores the attempt's diff stat; once every attempt has ended the
+  group is `ready` and, if asked and at least two finished well, a read-only judge task is created (another agent when possible).
+  Its result starts with `GANADOR: #<id>` / `WINNER: #<id>`, read by `winnerOf` (only ids of the group count).
+- `tasks.compareChoose` merges the chosen branch with the manual path (`mergeBranch`); on a conflict the folder is left clean and
+  the join goes through `integratePending`, which creates the usual hand-join task. The other copies are removed with
+  `discardBranch`, the group becomes `chosen`. `tasks.compareDiscard` removes all of them (`discarded`).
+- Starting, choosing and discarding are desktop-only (`pc` in `permissions.mjs`); `compareInfo` and `compareList` are readable
+  from the phone. Every change calls `board.changed('compare')` (and `'tasks'`), which reaches the window as `board:changed`.

@@ -8,6 +8,7 @@ import { assistantName, ofUser, eventKey, userName } from '../../domain/tasks/bo
 import { checkDevTools, devToolsBrief, needsDevTools } from '../../platform/dev-tools.mjs';
 import { git } from '../../platform/git.mjs';
 import { prepareWorkdir } from '../../domain/tasks/checkpoints.mjs';
+import { attemptKey, groupKey } from '../../domain/tasks/compare.mjs';
 import { taskBudgetUsd } from '../../domain/usage/budget.mjs';
 import { account as findAccount, fixedAccountOf } from '../../domain/usage/accounts.mjs';
 import { oneLine, MAX_DEP_RESULT } from '../../shared/text.mjs';
@@ -20,6 +21,7 @@ import { autonomyOf, permissionOfAutonomy } from '../../domain/security/guard.mj
 import { askedByUser, approvalGrantsPublish } from '../../domain/security/approval.mjs';
 import { groupNote, contractNote, label, mainStatus } from './common.mjs';
 import { ruleSet } from '../../domain/rules/rules.mjs';
+import { readyCopy, stateOf } from '../copy-ready.mjs';
 
 export class LaunchPart {
   // asked: what the user's own words allow this turn (board user_asked / approval.mjs askedByUser), e.g. ['publish'].
@@ -89,7 +91,9 @@ ${deps ? `\n## Hecho antes (ya está en ${folder ? 'la carpeta' : 'tu copia'})\n
     // «Orb elige el modelo»: a task without a model gets, on the agent and account it runs on, the most efficient
     // model (and, when the assistant said how hard it is, reasoning) for it (catalog.chooseModel); kept on the task, so a
     // retry or a follow-up uses the same one, and explained in its history.
-    if (!fresh.model && ctx.config.budget?.autoModel !== false) {
+    // An attempt of a comparison runs exactly with what the owner picked: no model of Orb's choosing there.
+    const compareGroup = board.settingJson(attemptKey(task.id));
+    if (!fresh.model && compareGroup == null && ctx.config.budget?.autoModel !== false) {
       const pick = chooseModel(board, agent, fresh.level ?? 'normal', accountId, { writes: !fresh.readonly });
       const reasoning = fresh.level ? pick.reasoning : fresh.reasoning;
       if (pick.model || reasoning !== fresh.reasoning) {
@@ -101,7 +105,7 @@ ${deps ? `\n## Hecho antes (ya está en ${folder ? 'la carpeta' : 'tu copia'})\n
     const project = board.project(task.project);
     const runDir = path.join(ctx.paths.runs, String(task.id));
     fs.mkdirSync(runDir, { recursive: true });
-    let workspace;
+    let workspace; let installing = 0;
     try {
       if (inCopyOf) {
         const cwd = (inCopyOf.session_id && this.sessions.get(inCopyOf.session_id)?.cwd) || inCopyOf.workdir;
@@ -109,7 +113,14 @@ ${deps ? `\n## Hecho antes (ya está en ${folder ? 'la carpeta' : 'tu copia'})\n
       } else if (task.mode === 'carpeta' && !task.branch && !isolate) workspace = this.folderWorkspace(task, project);
       else {
         const deps = task.depends_on.map((id) => board.task(id)).filter((d) => d?.branch).map((d) => ({ id: d.id, branch: d.branch, workdir: d.workdir }));
-        workspace = prepareWorkdir(task, project, ctx.paths.worktrees, deps);
+        workspace = prepareWorkdir(task, project, ctx.paths.worktrees, deps, compareGroup == null ? null : board.settingJson(groupKey(compareGroup))?.base ?? null);
+        // only a copy of its own is made ready: a task in the project's folder has what the project has
+        if (workspace.branch && workspace.workdir) {
+          const copyPath = workspace.cwd ?? workspace.workdir;
+          board.setting(`copycwd:${task.id}`, copyPath); // the window's calls about this copy start from the folder the agent works in
+          const ready = readyCopy({ board, project, copyPath, projectPath: project.path });
+          if (ready.setup > 0 && stateOf(copyPath).status === 'preparing') installing = ready.setup;
+        }
         // a "carpeta" task working in a copy because the folder was busy: where its copy started, so its work can be
         // joined into the folder when it ends (integratePending). Kept from its first launch (retries reuse the copy).
         if (isolate && workspace.branch && !board.settingJson(`isolated:${task.id}`)) {
@@ -157,13 +168,14 @@ ${deps ? `\n## Hecho antes (ya está en ${folder ? 'la carpeta' : 'tu copia'})\n
     } else {
       session = this.sessions.update(session.id, { cwd: workspace.cwd, model: task.model, reasoning: task.reasoning, permission, ...(resume ? {} : { cli_session: null }) });
     }
-    const base = this.promptFor(task, project, workspace, agent, asked);
+    const base = this.promptFor(task, project, workspace, agent, asked) + (installing ? tr('sys.scheduler.copyInstalling', { n: installing }) : '');
     const prompt = !followup ? base : resume ? `${followup.text}\n\nAl acabar, llama otra vez a orb_update_task con id ${task.id} (status "done" y qué cambiaste, o "blocked"/"failed" con el motivo).`
       : `${base}\n\n## Ya se trabajó en esta tarea\nResultado anterior: ${redactSecrets(task.result ?? 'sin resumen').slice(0, 3000)}\n\n## Mensaje nuevo ${ofUser()}\n${followup.text}`;
     const requested = { agent, account: accountId, model: task.model || null, reasoning: task.reasoning, fast: task.fast };
     board.event(task.id, 'orb', 'task.launch_options', JSON.stringify(requested));
     let run;
     try {
+      if (compareGroup != null) this.compareRestarted(task.id); // the attempt really starts now
       board.patch(task.id, { status: 'running', assigned_to: agent, run_account: accountId, branch: workspace.branch, workdir: workspace.workdir, session_id: session.id, result: null }, 'orb', 'task.launched', 'queued');
       run = this.sessions.send(session.id, followup ? followup.text : `Encargo de ${assistantName()}:\n\n${prompt}`, {
         prompt, images: followup?.images ?? [], runDir, taskId: task.id, asked, budgetUsd: taskBudgetUsd(accountId, task.model),

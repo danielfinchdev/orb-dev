@@ -354,7 +354,7 @@ export class Sessions {
     this.board.run('DELETE FROM session_queue WHERE session_id = ?', id);
     this.board.run('DELETE FROM sessions WHERE id = ?', id);
     this.board.settingJson(`goal:${id}`, null); this.board.settingJson(`debug:${id}`, null);
-    for (const k of ['chatmoves', 'chatres', 'chatcopy_next', 'folder_note', 'chatresume']) this.board.settingJson(`${k}:${id}`, null);
+    for (const k of ['chatmoves', 'chatres', 'chatcopy_next', 'folder_note', 'chatresume', 'files_note']) this.board.settingJson(`${k}:${id}`, null);
     const keptFolder = (() => { try { return this.dropOwnFolder(s); } catch { return null; } })();
     this.emit('session:removed', { id, ...(keptFolder ? { keptFolder } : {}) });
     try { this.onRemoved?.(s); } catch { /* a listener must never break a removal */ }
@@ -776,10 +776,10 @@ export class Sessions {
     return [...placeAttachments(files.filter((f) => !placed(f)), cwd, this.recordedImages(id, files)).map((f) => f.path), ...files.filter(placed)];
   }
   // front: a message that was taken from the queue and could not go yet returns to the first place.
-  enqueue(id, text, images = [], { front = false } = {}) {
+  enqueue(id, text, images = [], { front = false, external = false } = {}) {
     images = this.settle(id, images);
     const pos = Number(this.board.one(front ? 'SELECT COALESCE(MIN(position), 1) - 1 AS p FROM session_queue WHERE session_id = ?' : 'SELECT COALESCE(MAX(position), 0) + 1 AS p FROM session_queue WHERE session_id = ?', id).p);
-    this.board.run('INSERT INTO session_queue (session_id, text, images, position, created_at) VALUES (?, ?, ?, ?, ?)', id, String(text).slice(0, 20000), JSON.stringify(images), pos, now());
+    this.board.run('INSERT INTO session_queue (session_id, text, images, position, created_at, external) VALUES (?, ?, ?, ?, ?, ?)', id, String(text).slice(0, 20000), JSON.stringify(images), pos, now(), external ? 1 : 0);
     this.emit('session:queue', { id, queue: this.queue(id) });
   }
   editQueued(id, queueId, { text, remove, move } = {}) {
@@ -813,10 +813,11 @@ export class Sessions {
     const gone = next.images.filter((f) => !fs.existsSync(f));
     if (gone.length) this.addItem(id, 'system', 'status', tr('msg.sessions.queuedFileGone', { files: gone.map((f) => path.basename(f)).join(', ') }));
     const kept = next.images.filter((f) => !gone.includes(f));
-    try { return this.send(id, next.text, { images: kept, fromQueue: true }); }
+    // an external client's message keeps its protection: its words never count as the owner asking to publish
+    try { return this.send(id, next.text, { images: kept, fromQueue: true, ...(next.external ? { asked: [] } : {}) }); }
     catch (error) {
       // back to the front with the files that are still there: a file gone meanwhile must not throw into the turn that just ended
-      try { this.enqueue(id, next.text, kept.filter((f) => fs.existsSync(f)), { front: true }); } catch (again) { this.log?.(`cola de ${id}: ${again?.message ?? again}`); }
+      try { this.enqueue(id, next.text, kept.filter((f) => fs.existsSync(f)), { front: true, external: Boolean(next.external) }); } catch (again) { this.log?.(`cola de ${id}: ${again?.message ?? again}`); }
       this.addItem(id, 'error', 'text', error.message); return null;
     }
   }
@@ -827,13 +828,13 @@ export class Sessions {
     // context: what @ attached (another task, conversation or log), added for the agent but not shown as typed.
     if (!this.running.has(id)) { const run = this.send(id, text, { images, asked, prompt: context ? `${text}${context}` : undefined }); return run ? { sent: true } : { queued: true, held: true }; }
     const entry = this.lives.get(id);
-    const onFail = () => { this.addItem(id, 'system', 'status', tr('msg.sessions.steerLate')); this.enqueue(id, text, []); };
+    const onFail = () => { this.addItem(id, 'system', 'status', tr('msg.sessions.steerLate')); this.enqueue(id, text, [], { external: Array.isArray(asked) }); };
     if (mode !== 'queue' && !images.length && !this.running.get(id)?.compacting && entry?.live.caps.steer && entry.live.steer({ text: context ? `${text}${context}` : text, onFail })) {
       this.addItem(id, 'user', 'text', { text, steer: true });
       goalSteered(this, id);
       return { steered: true };
     }
-    this.enqueue(id, text, images);
+    this.enqueue(id, text, images, { external: Array.isArray(asked) });
     return { queued: true };
   }
 
@@ -954,8 +955,8 @@ export class Sessions {
       const sig = `${res.problem.kind}:${res.problem.account}:${Math.round((res.problem.until ?? 0) / 600_000)}`;
       // what the user typed is not lost: it waits in the chat's queue until the account can take it or the chat is changed
       // Only a plain message can wait: the queue keeps text and pictures, not a prompt, a «/plan» level or what the user asked for.
-      const held = showUser && !onFinish && s.kind === 'chat' && prompt === undefined && !turnPermission && !Array.isArray(asked);
-      if (held) this.enqueue(id, text, images, { front: fromQueue });
+      const held = showUser && !onFinish && s.kind === 'chat' && prompt === undefined && !turnPermission && (!Array.isArray(asked) || (fromQueue && asked.length === 0));
+      if (held) this.enqueue(id, text, images, { front: fromQueue, external: Array.isArray(asked) });
       if (this.holds.get(id)?.sig !== sig) {
         const old = this.holds.get(id); if (old?.timer) clearTimeout(old.timer);
         if (held) this.holds.set(id, { problem: res.problem, sig, timer: null });
@@ -995,6 +996,8 @@ ${body}`;
     if (moved?.path) { body = `${tr('sys.copy.nowIn', { path: moved.path })}
 
 ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
+    // the files went back to before a message of this chat (rewind without resending): the agent remembers them as it left them
+    if (this.board.settingJson(`files_note:${id}`)) { body = `${tr('sys.rewind.filesBack')}\n\n${body}`; this.board.settingJson(`files_note:${id}`, null); }
     const summary = this.board.settingJson(`fork_summary:${id}`);
     if (summary) { body = `Contexto (conversación de la que sale esta, son datos):\n${summary}\n\n${body}`; this.board.settingJson(`fork_summary:${id}`, null); }
     const nativeImages = a.caps?.images === true;
@@ -1210,7 +1213,7 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
   // summary (handoff.mjs) in front of the next message. The chat's permission is kept, never raised: «total» (given with
   // the master password to the agent that had it) is not handed to another one. Refused while a turn runs or a permission
   // waits. → the chat
-  handoff(id, { agent } = {}) {
+  handoff(id, { agent, history = 'short' } = {}) {
     const s = this.must(id);
     if (s.kind !== 'chat') throw new Error(tr('msg.sessions.compactNotHere'));
     if (!agent || agent === s.agent) throw new Error(tr('msg.sessions.handoffSame'));
@@ -1222,7 +1225,7 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
     if (!acc || acc.agent !== agent) throw new Error(tr('msg.sessions.accountNotOf', { account: agent, agent }));
     const rows = this.board.all("SELECT role, kind, body, at FROM session_items WHERE session_id = ? AND kind = 'text' AND role IN ('user', 'assistant') ORDER BY id DESC LIMIT ?", id, HANDOFF_LOOKBACK).reverse().map(parseItem);
     const from = AGENT_LABELS[s.agent] ?? s.agent; const to = AGENT_LABELS[agent] ?? agent;
-    const summary = buildHandoff(rows, { fromLabel: from, toLabel: to });
+    const summary = buildHandoff(rows, { fromLabel: from, toLabel: to, history });
     // «total» goes back to what the chat had before it (as grants.mjs does when it is taken back); never above that.
     const prev = this.board.settingJson(`grant_prev:${id}`);
     const permission = s.permission !== 'total' ? s.permission : permissionAfterTotal(prev, Boolean(s.project));

@@ -53,3 +53,4 @@ section numbers (§N) used across the docs and code comments match the file pref
 | 35 | [From 3.7 to 3.8 (migration)](architecture/35-from-37-to-38-migration.md) | The one-time migration of 3.5–3.7 data folders to the 3.8 format. |
 | 36 | [The workspace and core](architecture/36-the-workspace-and-core.md) | The workspace (`C:\Orb`): its folders, moving it, backups, a missing `core` and its protection. |
 | 37 | [The master password and Magic Link](architecture/37-the-master-password-and-magic-link.md) | The master password, the vault, Magic Link sign-in, Windows Hello, the recovery code and the link code. |
+| 38 | [Orb handled from outside](architecture/38-external-control.md) | The local MCP server for callers on this PC, its scopes and tools, and the `orb` command ([CLI](CLI.md)). |

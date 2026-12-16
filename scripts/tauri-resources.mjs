@@ -5,6 +5,7 @@
 //                   window (src/renderer: the phone's page is served from it)
 //   app/node_modules/{@anthropic-ai/claude-agent-sdk,zod,@noble/*}   the engine's packages (no platform binaries)
 //   app/package.json
+//   app/orb.cmd     the `orb` command for a terminal (it runs src/cli/orb.mjs with node/node.exe)
 //   app/shipped.json  every file above, for the installer to remove what an older version left
 // Run after `vite build`.
 //   node scripts/tauri-resources.mjs
@@ -72,6 +73,8 @@ function app() {
   const modules = ['@anthropic-ai/claude-agent-sdk', 'zod', ...fs.readdirSync(path.join(ROOT, 'node_modules', '@noble')).map((n) => `@noble/${n}`)];
   for (const m of modules) copy(path.join(ROOT, 'node_modules', m), path.join(dest, 'node_modules', m));
   copy(path.join(ROOT, 'package.json'), path.join(dest, 'package.json'));
+  // the `orb` command (src/cli/orb.mjs), run by the Node that ships with the app (docs/CLI.md)
+  fs.writeFileSync(path.join(dest, 'orb.cmd'), '@echo off\r\n"%~dp0..\\node\\node.exe" "%~dp0src\\cli\\orb.mjs" %*\r\n');
   // the installer's list of what this version ships (src/platform/install-prune.mjs removes the rest)
   const files = fs.readdirSync(dest, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
     .map((e) => path.relative(dest, path.join(e.parentPath, e.name)).split(path.sep).join('/')).sort();

@@ -39,7 +39,7 @@ export const STATE_KEYS = Object.freeze({
     // a task's (by its id)
     'accepted:': 'task', 'auto_retry:': 'task', 'budget_ok:': 'task', 'checkpoint:': 'task', 'followup:': 'task', 'integrate:': 'task',
     'integrate_error:': 'task', 'integrate_error_at:': 'task', 'isolated:': 'task', 'join_task:': 'task', 'joinpartial:': 'task', 'engine_task:': 'task', 'leftovers_pending:': 'task',
-    'orphan_copy:': 'task', 'pause_offer:': 'task', 'progress:': 'task', 'quiet_notice:': 'task', 'readonly_bitacora:': 'task',
+    'orphan_copy:': 'task', 'copycwd:': 'task', 'pause_offer:': 'task', 'progress:': 'task', 'quiet_notice:': 'task', 'readonly_bitacora:': 'task',
     'resumed_run:': 'task', 'start_now:': 'task', 'review:': 'task', 'unblock_asked:': 'task', 'undone:': 'task', 'wait_notice:': 'task', 'verdict_held:': 'task',
     // an account's or an agent's
     'cooldown:': 'account', 'cooldown_at:': 'account', 'cooldown_reason:': 'account', 'models:': 'account', 'models_at:': 'account',
@@ -51,8 +51,16 @@ export const STATE_KEYS = Object.freeze({
     'pending_questions:': 'conversation', 'report_queue:': 'conversation', 'inbox_since:': 'conversation', 'assistant_cwd:': 'conversation', 'brake_told:': 'conversation', 'pending_brain:': 'conversation',
     // a project's
     'actions:': 'project', 'wb_seen:': 'project', 'pr_review:': 'project',
+    // a project's settings for its isolated copies and the commands the owner approved for them (src/engine/copy-ready.mjs)
+    'projcopy:': 'project', 'projcopyok:': 'project',
+    // a comparison of agents: the group (by its first task's id), the group an attempt belongs to, and the one a judge task belongs to (src/domain/tasks/compare.mjs)
+    'compare:': 'task', 'compareOf:': 'task', 'compareJudge:': 'task',
+    // a copy already made ready (by a hash of its folder), with the files copied into it
+    'copyready:': 'session',
     // a chat's own worktree (src/engine/chat-worktrees.mjs, by session id)
-    'chatwt:': 'session', 'chatmoves:': 'session', 'chatcp:': 'session', 'chatres:': 'session', 'chatcopy_next:': 'session', 'folder_note:': 'session', 'chatresume:': 'session',
+    // the client outside Orb that started a chat (src/engine/host/mcp-external-bridge.mjs; dropped with the chat)
+    'mcpext_chat:': 'session',
+    'chatwt:': 'session', 'files_note:': 'session', 'chatmoves:': 'session', 'chatcp:': 'session', 'chatres:': 'session', 'chatcopy_next:': 'session', 'folder_note:': 'session', 'chatresume:': 'session',
     // an HTML page a chat shows (src/engine/host/html-pages.mjs, by page id; the value names its session and goes with it)
     'htmlpage:': 'session',
     // older versions' (deleted when the engine starts or by the 3.8 migration)

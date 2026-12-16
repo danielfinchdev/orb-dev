@@ -7,6 +7,7 @@ import { gitAsync, repoRootAsync, REF_PREFIX } from '../../platform/git.mjs';
 import { integrateIntoAsync } from '../../domain/tasks/checkpoints.mjs';
 import { lastLaunchId, mergedByHand, partialJoin } from './run-id.mjs';
 import { oneLine } from '../../shared/text.mjs';
+import { stopCopy, forgetCopy } from '../copy-ready.mjs';
 
 export class FoldersPart {
   // ---- work done alongside others, joined into the project folder
@@ -175,6 +176,7 @@ No hagas commit, merge, rebase ni cambies de rama: deja los cambios en los archi
       // that fails note it as an orphan so the next startup (pruneCopies) clears it.
       try { this.sessions.closeLive(task.session_id); } catch (error) { this.log(`cerrar proceso #${task.id}: ${error.message}`); }
       const removeCopy = async () => {
+        stopCopy(workdir); // a preview Orb started in the copy would hold its folder open
         const r = await g('-c', 'core.longpaths=true', 'worktree', 'remove', '--force', workdir);
         if (r.status !== 0) {
           this.log(`quitar copia #${task.id}: ${r.stderr.trim()}`);
@@ -183,6 +185,7 @@ No hagas commit, merge, rebase ni cambies de rama: deja los cambios en los archi
             this.board.settingJson(`orphan_copy:${task.id}`, { path: workdir, at: new Date().toISOString() });
           }
         }
+        forgetCopy(this.board, workdir);
         await removeBranch(); // after the copy: git does not delete a branch a worktree still has checked out
       };
       // the programs are stopped asynchronously; the folder and its branch go once that is over.

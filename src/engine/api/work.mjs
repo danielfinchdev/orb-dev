@@ -16,7 +16,8 @@ import { titleFrom } from '../../shared/titles.mjs';
 import { autoTitle } from '../titles.mjs';
 import { diffBetween, fileBetween, statBetweenAsync } from '../../domain/tasks/checkpoints.mjs';
 import { listTurns, turnDiff, commentsBlock } from '../../domain/conversations/turns.mjs';
-import { editMessage, undoRewind, rewindInfo } from '../edit-message.mjs';
+import { editMessage, undoRewind, rewindInfo, rewindPreview, rewindOnly } from '../edit-message.mjs';
+import { HISTORY_MODES } from '../handoff.mjs';
 import { fail, str, int, oneOf, images, DECISION } from './common.mjs';
 import { createDedupe, conversationKey } from './dedupe.mjs';
 import { abandonSettled, joinAbandoned, partialJoin, joinedByHand, lastLaunchId, runIdentifier, runOfAfter } from '../scheduler/run-id.mjs';
@@ -125,7 +126,7 @@ export function workMethods({ trash, project, cut, accept, taskRejected, modelLa
       const who = d.assigned_to ?? d.agent; const acc = d.run_account ?? d.account ?? null;
       const now = board.projectPathNow(d) ?? null;
       const folderMoved = Boolean(now) && Boolean(d.project_path) && sameFolder(now, d.project_path) === false;
-      return { ...d, folderMoved, folderOutside: outsideHome(now), checkpointId: checkpointIdOf(board, d.id), ...joinStateOf(board, d.id), finalPhoto: finalPhotoOf(board, d.id), waiting: board.waitReason(d), held: board.heldInfo(d), accepted: board.isAccepted(d.id), previewHash: board.previewHash(d), folderNow: board.projectPathNow(d) ?? null, approval: board.approvalInfo(d), hasCheckpoint: Boolean(board.settingJson(`checkpoint:${d.id}`)?.before), review: board.settingJson(`review:${d.id}`), children,
+      return { ...d, compareOf: board.settingJson(`compareOf:${d.id}`) ?? null, folderMoved, folderOutside: outsideHome(now), checkpointId: checkpointIdOf(board, d.id), ...joinStateOf(board, d.id), finalPhoto: finalPhotoOf(board, d.id), waiting: board.waitReason(d), held: board.heldInfo(d), accepted: board.isAccepted(d.id), previewHash: board.previewHash(d), folderNow: board.projectPathNow(d) ?? null, approval: board.approvalInfo(d), hasCheckpoint: Boolean(board.settingJson(`checkpoint:${d.id}`)?.before), review: board.settingJson(`review:${d.id}`), children,
         undone: board.settingJson(`undone:${d.id}`), modelLabel: d.model ? modelLabelOf(who, acc ?? who, d.model) : null, accountLabel: acc && accountsOf(who).length > 1 ? accountLabel(acc) : null };
     },
     'tasks.create': (p) => board.createTask({
@@ -133,7 +134,7 @@ export function workMethods({ trash, project, cut, accept, taskRejected, modelLa
       agent: oneOf(p.agent, [...AGENT_IDS, 'any'], 'agente', 'any'), model: str(p.model, 'modelo', 80, { optional: true }) || null,
       reasoning: oneOf(p.reasoning, ['low', 'medium', 'high'], 'razonamiento', 'medium'), mode: oneOf(p.mode, ['carpeta', 'aislada'], 'modo', 'carpeta'),
       readonly: Boolean(p.readonly), account: str(p.account, 'cuenta', 40, { optional: true }) || null, level: oneOf(p.level, ['simple', 'normal', 'complejo'], 'nivel', null), depends_on: Array.isArray(p.depends_on) ? p.depends_on.map((d) => int(d, 'dependencia')) : [],
-      origin_session: p.origin_session == null ? null : str(p.origin_session, 'sesión', 64)
+      origin_session: p.origin_session == null ? null : str(p.origin_session, 'sesión', 64), prefill: p.prefill === true
     }, 'usuario'),
     'tasks.approve': ({ id, decision, hash }) => {
       const out = board.approve(int(id, 'tarea'), decision === 'approved' ? 'approved' : 'rejected', 'usuario', str(hash, 'huella', 100));
@@ -259,6 +260,15 @@ export function workMethods({ trash, project, cut, accept, taskRejected, modelLa
       return accept([tid]);
     },
     'tasks.discardBranch': ({ id }) => scheduler.discardBranch(int(id, 'tarea')),
+    // «Compare agents»: the same request to 2-3 agents or models, each in its own isolated copy (src/engine/scheduler/compare.mjs).
+    // compare: { project, title, description, attempts: [{ agent, model?, reasoning? }], judge? } → the group { id, status, tasks, … }.
+    'tasks.compare': (p) => scheduler.createCompare({ project: project(p.project).name, title: str(p.title, 'título', 200), description: str(p.description, 'descripción', 12000),
+      attempts: Array.isArray(p.attempts) ? p.attempts.map((a) => ({ agent: str(a?.agent, 'agente', 40), model: str(a?.model, 'modelo', 80, { optional: true }) || null, reasoning: a?.reasoning })) : null, judge: p.judge !== false, prefill: p.prefill === true }, 'usuario'),
+    'tasks.compareInfo': ({ group }) => scheduler.compareInfo(int(group, 'comparación')),
+    'tasks.compareList': ({ project: name } = {}) => scheduler.listCompares({ project: name ? project(name).name : null }),
+    'tasks.compareChoose': ({ group, task }) => scheduler.chooseAttempt({ group: int(group, 'comparación'), task: int(task, 'tarea') }, 'usuario'),
+    'tasks.compareApprove': ({ group, decision }) => scheduler.approveCompare({ group: int(group, 'comparación'), decision: decision === 'approved' ? 'approved' : 'rejected' }, 'usuario'),
+    'tasks.compareDiscard': ({ group }) => scheduler.discardCompare({ group: int(group, 'comparación') }, 'usuario'),
     // A hand join left half-done (tasks.get › joinState 'partial'): put the folder back as it was before it, and optionally try again.
     // They undo the join task's own writes, so they get the guards of a remote «tasks.undo» on that task.
     // An optional `checkpoint` (the checkpointId the caller saw) is refused when the task has run again since, as in tasks.accept;
@@ -365,16 +375,19 @@ ${block}` : ''}` });
       return sessions.fork(str(id, 'conversación', 64), { title: str(title, 'título', 80, { optional: true }) || undefined, agent: other, from: from === undefined || from === null ? undefined : int(from, 'mensaje') });
     },
     // the same chat goes on with another agent (a bounded summary travels; the chat's permission is kept, never raised).
-    'sessions.handoff': ({ id, agent }) => {
+    'sessions.handoff': ({ id, agent, history }) => {
       const other = oneOf(agent, AGENT_IDS, 'agente');
       if (!(board.availableAgents() ?? AGENT_IDS).includes(other)) fail(tr('msg.api.agentUnavailable', { agent: other }));
       const s = sessions.must(str(id, 'conversación', 64)); trash.assertSessionNotTrashed(s);
-      return sessions.handoff(s.id, { agent: other });
+      return sessions.handoff(s.id, { agent: other, history: oneOf(history, HISTORY_MODES, 'historial', 'short') });
     },
     // «Editar» a message of a chat: the conversation goes on from it; editRewind also puts the project's files back (only from the PC).
     'sessions.edit': ({ id, item, text }) => { const s = sessions.must(str(id, 'conversación', 64)); trash.assertSessionNotTrashed(s); return editMessage(sessions, s.id, int(item, 'mensaje'), str(text, 'mensaje', 20000)); },
     'sessions.editRewind': ({ id, item, text }) => { const s = sessions.must(str(id, 'conversación', 64)); trash.assertSessionNotTrashed(s); return editMessage(sessions, s.id, int(item, 'mensaje'), str(text, 'mensaje', 20000), { rewind: true }); },
     'sessions.rewindUndo': ({ id, item }) => { const s = sessions.must(str(id, 'conversación', 64)); trash.assertSessionNotTrashed(s); return undoRewind(sessions, s.id, int(item, 'mensaje')); },
+    // «Volver a antes de este mensaje» (the conversation stays): the preview writes nothing; the rewind may carry its hash.
+    'sessions.rewindPreview': ({ id, item }) => { const s = sessions.must(str(id, 'conversación', 64)); trash.assertSessionNotTrashed(s); return rewindPreview(sessions, s.id, int(item, 'mensaje')); },
+    'sessions.rewindOnly': ({ id, item, hash }) => { const s = sessions.must(str(id, 'conversación', 64)); trash.assertSessionNotTrashed(s); return rewindOnly(sessions, s.id, int(item, 'mensaje'), hash === undefined ? {} : { hash: str(hash, 'huella', 64) }); },
     'sessions.rewindInfo': ({ id, item }) => rewindInfo(sessions, sessions.must(str(id, 'conversación', 64)).id, int(item, 'mensaje')),
     'sessions.settle': ({ id, settled }) => sessions.update(sessions.must(str(id, 'conversación', 64)).id, { settled: settled !== false }),
     'approvals.list': () => sessions.allPendingApprovals(),

@@ -13,7 +13,7 @@ export default {
   'pip.waiting': 'Loading page…',
   'pip.noPageTitle': 'Agent without a page',
   'pip.recording': 'Recording',
-  'pip.pointNote': 'Point at an element: click the page and the element goes to the chat message box.',
+  'pip.pointNote': 'Point at an element: click the page and it goes to the chat message box, where you write what to change. Esc cancels.',
   'pip.pointDesc': 'Click the page and the element goes to the chat message box.',
   'pip.recordDesc': 'Records what the agent does.',
   'pip.toAppDesc': 'Goes back to the main window.',

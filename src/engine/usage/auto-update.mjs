@@ -5,7 +5,7 @@
 // when it is up to date. Off with updates.agents = false (the switch in «Agentes»).
 import fs from 'node:fs';
 import { ctx } from '../../platform/context.mjs';
-import { IS_WIN } from '../../platform/proc.mjs';
+import { IS_WIN, userHome } from '../../platform/proc.mjs';
 import { agentInstallCommand } from '../host/installer.mjs';
 import { PACKAGES, checkUpdates, updateInfo } from './versions.mjs';
 
@@ -31,7 +31,7 @@ export function inUse(file, { win = IS_WIN } = {}) {
 export function updateWith(agent, exe, version, { win = IS_WIN } = {}) {
   const files = [exe?.cmd, ...(exe?.pre ?? [])].filter((f) => typeof f === 'string').map((f) => f.replaceAll('\\', '/').toLowerCase());
   const from = (part) => files.some((f) => f.includes(part));
-  if (agent === 'cursor') return from('/cursor-agent/') ? { cmd: exe.cmd, args: [...exe.pre, 'update'] } : null;
+  if (agent === 'cursor') return from('/cursor-agent/') || from(`${userHome().replaceAll('\\', '/').toLowerCase()}/.grok/`) ? { cmd: exe.cmd, args: [...exe.pre, 'update'] } : null;
   if (agent === 'claude') return from('/.local/') ? agentInstallCommand('claude') : null;
   if (!win) return agent === 'codex' && from('/.local/') ? agentInstallCommand('codex') : null;
   const pkg = PACKAGES[agent];

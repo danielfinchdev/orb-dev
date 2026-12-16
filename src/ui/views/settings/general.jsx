@@ -1,7 +1,7 @@
 // Ajustes: the assistant, appearance (theme, letter, size, chats, sound, music), terminal, git, chat, tasks, permissions, expert mode, the folder and the daily test.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { LayoutDashboard, Gem, Bot, Waves, Candy, Terminal, FlaskConical, FolderOpen, Plus, SquareTerminal, ZoomIn, ZoomOut, X, RotateCcw } from 'lucide-react';
-import { SKINS, FONTS, CODE_FONTS, CODE_THEMES, PALETTES, APPEARANCE_DEFAULTS, plainSkin } from '../../../shared/appearance.mjs';
+import { SKINS, CONTRASTS, FONTS, CODE_FONTS, CODE_THEMES, PALETTES, APPEARANCE_DEFAULTS, plainSkin } from '../../../shared/appearance.mjs';
 import { PANELS, savePanels, panelOn } from '../expert.jsx';
 import { confirm } from '@/components/dialogs.jsx';
 import { confirmTest } from '@/components/health-test-confirm.js';
@@ -12,7 +12,7 @@ import { Select, Switch, Checkbox, Range, BubbleTip } from '@/components/ui/over
 import { ModelGuide } from '@/components/model-guide.jsx';
 import { AGENT, PERMISSION } from '@/lib/labels.js';
 import { CHAT_MODES, globalMode } from '@/components/autonomy-switch.jsx';
-import { act, call, refresh, bridge, go, openTerminal, closeSettings, fullPc, runTest, darkOnlySkin, lightOnlySkin, useStore } from '@/lib/store.js';
+import { act, call, refresh, bridge, go, openTerminal, closeSettings, fullPc, runTest, darkOnlySkin, lightOnlySkin, highContrast, useStore } from '@/lib/store.js';
 import { cn } from '@/lib/utils.js';
 import { useT, useLocale } from '@/lib/i18n.js';
 import { speak, hush, markGreeted } from '@/lib/voice.js';
@@ -58,8 +58,9 @@ function useUi(c) {
 export function ThemeCard({ c }) {
   const t = useT();
   const [ui, set] = useUi(c);
-  const darkOnly = fullPc() && darkOnlySkin(ui.skin);
-  const lightOnly = fullPc() && lightOnlySkin(ui.skin);
+  const contrast = highContrast(ui); // high contrast wears the default theme, whatever the saved one says
+  const darkOnly = fullPc() && !contrast && darkOnlySkin(ui.skin);
+  const lightOnly = fullPc() && !contrast && lightOnlySkin(ui.skin);
   const locked = darkOnly || lightOnly;
   const mode = ui.theme ?? 'sistema';
   return (
@@ -89,7 +90,15 @@ export function ThemeCard({ c }) {
             </div>
           </>
         ) : null}
-        {fullPc() && plainSkin(ui.skin) ? (
+        <Setting label={t('appearance.contrast')} hint={`${t('appearance.contrastHint')} ${t('appearance.contrastAuto')}`} data-testid="contrast-settings">
+          <div className="segm bg-secondary inline-flex gap-0.5 rounded-ctl p-0.5" role="radiogroup" aria-label={t('appearance.contrast')} data-testid="contrast-picker">
+            {['normal', 'alto', 'suave'].filter((id) => CONTRASTS.includes(id)).map((id) => (
+              <button key={id} type="button" role="radio" aria-checked={ui.contrast === id} onClick={() => set({ contrast: id })} data-testid={`contrast-${id}`}
+                className={cn('focus-visible:outline-ring inline-flex h-(--ctl-sm) cursor-pointer items-center rounded-[calc(var(--r-ctl)-2px)] px-2.5 text-control whitespace-nowrap outline-none focus-visible:outline-2', ui.contrast === id ? 'bg-card text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-muted-foreground hover:text-foreground')}>{t(`appearance.contrast.${id}`)}</button>
+            ))}
+          </div>
+        </Setting>
+        {fullPc() && plainSkin(ui.skin) && !contrast ? (
           <Setting label={t('appearance.palette')} hint={t('appearance.paletteHint')} data-testid="palette-settings">
             <div className="flex gap-1.5" role="radiogroup" aria-label={t('appearance.palette')} data-testid="palette-picker">
               {PALETTES.map((id) => (

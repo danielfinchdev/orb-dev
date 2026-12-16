@@ -226,6 +226,8 @@ export class ChatCopy {
     const { s, project } = this.check(id);
     this.dropPending(s.id);
     if (this.folderBusy(project, s.id)) throw userError('msg.copy.folderBusy');
+    // a rewind of this chat's files is writing its folder (edit-message.mjs)
+    if ([s.id, s.cwd].some((k) => this.sessions.editing?.has(k))) throw userError('msg.copy.folderBusy');
     this.working.add(s.id); this.sessions.moving.add(s.id);
     const release = this.hold(project.name);
     let journal = false;

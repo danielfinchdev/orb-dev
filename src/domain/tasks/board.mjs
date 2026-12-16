@@ -166,7 +166,7 @@ export class Board {
   // readonly: the task only reads (research, review): it may run at the same time as others in the same folder.
   // conversation_id: the conversation that asked for it (its report goes back there); a subtask, a review or a join
   // task belongs to the one of the task it comes from.
-  createTask({ project, title, description, agent = 'any', account = null, model = null, reasoning, fast, launch = 'auto', priority = 2, depends_on = [], sensitivity = [], mode = 'carpeta', readonly = false, parent_id = null, review_of = null, schedule_id = null, level = null, fixedBrief = false, internal = false, conversation_id = null, autonomy, external = false, origin_session = null, publishAsked = false }, actor) {
+  createTask({ project, title, description, agent = 'any', account = null, model = null, reasoning, fast, launch = 'auto', priority = 2, depends_on = [], sensitivity = [], mode = 'carpeta', readonly = false, parent_id = null, review_of = null, schedule_id = null, level = null, fixedBrief = false, internal = false, conversation_id = null, autonomy, external = false, origin_session = null, publishAsked = false, prefill = false }, actor) {
     if (!MODES.includes(mode)) throw new Error(tr('sys.board.badMode'));
     const proj = this.project(project);
     if (!proj) throw new Error(tr('sys.board.unknownProject', { name: project }));
@@ -238,7 +238,8 @@ export class Board {
       const quiet = ['credential_access', 'destructive'];
       if (actor === 'orb' && !internal) { asked = askedByUser(this.currentRequest(convId)); if (asked.includes('publish')) quiet.push('publish'); }
       if (actor === 'usuario') {
-        asked = askedByUser(`${title}\n${description}`);
+        // text prefilled from GitHub (issue, PR comments) is not the owner's own words: it never grants publishing
+        asked = prefill ? [] : askedByUser(`${title}\n${description}`);
         // an approved schedule marked to publish: the owner's mark is the request
         if (publishAsked && !asked.includes('publish')) asked = [...asked, 'publish'];
         if (asked.includes('publish')) quiet.push('publish');

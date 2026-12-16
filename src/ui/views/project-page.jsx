@@ -7,6 +7,7 @@ import { NotificationBell } from '@/components/notification-center.jsx';
 import { BarPause } from '@/components/conversation/bar.jsx';
 import { ProjectIcon } from '@/components/project-icon.jsx';
 import { ProjectExtensionsCard } from '@/components/project-extensions.jsx';
+import { ProjectCopiesCard } from '@/components/project-copies.jsx';
 import { AgentIcon } from '@/components/agent-icon.jsx';
 import { ProjectOpenMenu } from '@/components/project-tools.jsx';
 import { GithubCard, ContributionGraph } from '@/components/project-github.jsx';
@@ -417,6 +418,7 @@ export function ProjectPage({ p }) {
                   </div>
                 </PjCard>
                 <ProjectExtensionsCard p={p} Shell={PjCard} />
+                <ProjectCopiesCard p={p} Shell={PjCard} />
               </div>
             </div>
           ) : null}
@@ -453,7 +455,7 @@ export function ProjectPage({ p }) {
           {tab === 'git' ? (<>
             <GitPanel p={p} info={info} reload={reload} />
             {/* Orb's own, not drawn by the mock-up: under «Más opciones», at the end of the tab. */}
-            <div className="grid gap-3" data-testid="project-git-more"><h2 className={H3}>{t('settings.moreOptions')}</h2><GithubCard /><ContributionGraph /></div>
+            <div className="grid gap-3" data-testid="project-git-more"><h2 className={H3}>{t('settings.moreOptions')}</h2><GithubCard project={p.name} /><ContributionGraph /></div>
           </>) : null}
           {tab === 'bitacora' ? <LogCard p={p} full /> : null}
 

@@ -10,6 +10,7 @@ Part of [How Orb works](../ARCHITECTURE.md).
     `pip.rs`); the engine finds the element in Orb's isolated world (`browser-point.mjs`: a short CSS selector, at most
     300 characters of its text) and photographs just that part of the view. Both go to that conversation's message box
     on this PC (`browser:pointed`, window only); nothing is sent until the user sends it.
+  - 3.8.23: **«Señalar y pedir»**: on the project's own pages (localhost, loopback, `*.localhost`, `*.test`, files: `isLocalPage`) the element is also read for a few attributes, its role, nearby text and box; `describePoint` turns it into the message (secrets hidden by `redact`, page text quoted as data) and the user writes what to change under it. Other sites keep the 3.8.2 selector, tag and text. Esc leaves the mode.
   - 3.8.2: **«Grabar»**: the screencast keeps running while recording (also with the mini window hidden) and, on stop
     (or after 3 minutes / 120 MB, when the page closes or when Orb locks), the frames become a 5 fps Motion-JPEG AVI
     (`browser-record.mjs`, no encoder) saved among that chat's attachments. No new DevTools method:

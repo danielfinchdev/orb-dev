@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ctx, tr } from '../../platform/context.mjs';
 import { placeAttachments, registerOwnImage } from '../host/attachments.mjs';
+import { describePoint } from './browser-point.mjs';
 
 export const RECORD_FPS = 5;
 export const RECORD_MAX_MS = 3 * 60_000;
@@ -75,7 +76,7 @@ export function browserSink({ sessions, toWindow, log = () => {}, now = () => Da
     async pointed(p) {
       const dir = path.join(ctx.paths.internal, 'imagenes'); fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `elemento-${now()}.png`); fs.writeFileSync(file, p.png); registerOwnImage(file);
-      toWindow('browser:pointed', { session: p.session, path: file, selector: p.selector, text: p.text, url: p.url });
+      toWindow('browser:pointed', { session: p.session, path: file, selector: p.selector, text: p.text, url: p.url, description: describePoint(p) });
     },
     async saveRecording(session, avi) {
       const s = sessions.get(session); if (!s) return null;

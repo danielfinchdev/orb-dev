@@ -46,7 +46,7 @@ test('la página enseña la ventana con la pantalla de carga y la primera pantal
 test('el inglés no va en el bloque principal: la interfaz lo carga bajo demanda', () => {
   const ui = read('src/ui/lib/i18n.js');
   assert.doesNotMatch(ui, /^import .*locales\/en\.mjs/m);
-  assert.match(ui, /import\('\.\.\/\.\.\/shared\/locales\/en\.mjs'\)/);
+  assert.match(ui, /import\.meta\.glob\('\.\.\/\.\.\/shared\/locales\/\*\.mjs'\)/, 'lazy, not eager');
   assert.doesNotMatch(read('src/shared/i18n-core.mjs'), /locales\//);
   assert.doesNotMatch(read('src/ui/views/settings/general.jsx'), /shared\/i18n\.mjs/);
 });

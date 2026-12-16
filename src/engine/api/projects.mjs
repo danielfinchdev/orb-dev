@@ -219,6 +219,9 @@ export function projectMethods({ emit, realHome, insideHome, project, holding, c
     // The newest PR of a branch in any state (a merged or closed one too); read-only, like projects.pr.
     'projects.branchPr': async ({ name, branch }) => (await gh()).branchPr(project(name), str(branch, 'rama', 120)),
     'projects.pr': async ({ name, number }) => (await gh()).viewPr(project(name), prNumber(number)),
+    // Read-only: the review comments of a PR anchored to file + line, and the open issues for «Crear encargo».
+    'projects.prReviewComments': async ({ name, number }) => (await gh()).prReviewComments(project(name), prNumber(number)),
+    'projects.issues': async ({ name }) => (await gh()).listIssues(project(name)),
     'projects.mergePr': async ({ name, number, method, headRefOid }) => {
       const p = project(name); const n = prNumber(number); const oid = headOid(headRefOid); const m = oneOf(method, ['merge', 'squash', 'rebase'], 'método', 'merge'); const g = await gh();
       return holding(p.name, () => g.mergePr(p, n, m, oid));

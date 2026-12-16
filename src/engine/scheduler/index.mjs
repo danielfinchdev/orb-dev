@@ -25,6 +25,7 @@ import { ReportsPart } from './reports.mjs';
 import { ReviewsPart } from './reviews.mjs';
 import { LaunchPart } from './launch.mjs';
 import { FinishPart } from './finish.mjs';
+import { ComparePart } from './compare.mjs';
 export { contractNote } from './common.mjs';
 
 export class Scheduler {
@@ -106,6 +107,7 @@ export class Scheduler {
   // itself: the database may be new while the copies are not), and git forgets the worktrees it can no longer find.
   // The copies nobody knows are looked at in the background (sweepCopies), so the start does not wait for them.
   pruneCopies() {
+    try { this.recoverCompares(); } catch (error) { this.log(`comparaciones: ${error.message}`); }
     let dirs = []; try { dirs = fs.readdirSync(ctx.paths.worktrees, { withFileTypes: true }); } catch { return; }
     const projects = this.board.projects();
     // Folders a live task still works in are kept, and the copy of any task that still has its branch (not
@@ -499,4 +501,4 @@ Díselo a ${userName()} en 1-2 líneas, con esa hora, y ofrécele pasarla a otro
 
 
 }
-mixin(Scheduler, SafetyPart, FoldersPart, LeftoversPart, ReportsPart, ReviewsPart, LaunchPart, FinishPart);
+mixin(Scheduler, SafetyPart, FoldersPart, LeftoversPart, ReportsPart, ReviewsPart, LaunchPart, FinishPart, ComparePart);
