@@ -352,6 +352,8 @@ export default {
   'tasks.compare.group.chosen': 'Ya elegiste uno',
   'tasks.compare.group.discarded': 'Descartada',
   'tasks.compare.listCount': '{n} intentos',
+  'tasks.compare.ofTask': 'Esta tarea es un intento de la comparación «{title}».',
+  'tasks.compare.pcOnlyChoose': 'Elegir, descartar y aprobar solo se puede en el PC.',
   'tasks.compare.listOpen': 'Abrir la comparación',
   'tasks.compare.listLabel': 'Comparación: {title}',
   'tasks.compare.listSection': 'Comparaciones',

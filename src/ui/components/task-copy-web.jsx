@@ -14,6 +14,8 @@ export function TaskCopyWeb({ task, className }) {
   const load = useCallback(() => call('copies.state', { task: task.id }).then(setR).catch((e) => { quiet(e); setR({ status: 'none', hasPreview: false }); }), [task?.id]);
   useEffect(() => { if (here) load(); }, [here, load]);
   useEffect(() => { if (!here || r.status !== 'preparing') return undefined; const timer = setInterval(load, 2000); return () => clearInterval(timer); }, [here, r.status, load]);
+  // the phone cannot open this PC's preview port: say so instead of leaving the copy without an explanation
+  if (!fullPc() && task?.branch && task?.workdir) return <p className={className} data-testid="task-copy-web-pc"><span className="text-muted-foreground text-caption">{t('copy.pcOnlyWeb')}</span></p>;
   if (!here || !r.hasPreview) return null;
   return (
     <div className={className} data-testid="task-copy-web">

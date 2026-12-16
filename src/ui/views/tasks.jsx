@@ -19,7 +19,7 @@ import { BarPause } from '@/components/conversation/bar.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { TaskCopyWeb } from '@/components/task-copy-web.jsx';
 import { askNewTask } from '@/components/new-task.jsx';
-import { CompareView, CompareGroupRow, useCompareList } from '@/views/compare-view.jsx';
+import { CompareView, CompareGroupRow, CompareOfTask, useCompareList } from '@/views/compare-view.jsx';
 import { Badge, Card, Empty, Field, Input, Textarea } from '@/components/ui/basic.jsx';
 import { Tabs, TabsList, TabsTrigger, Select, Collapsible, CollapsibleTrigger, CollapsibleContent, BubbleTip, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/overlay.jsx';
 import { Note, IconButton, MoreButton, ListCard, ListRow, SectionLabel, SearchInput } from '@/components/ui/primitives.jsx';
@@ -406,6 +406,7 @@ function TaskPanelDetail({ t, live, diff, onChanges }) {
         </div>
       ) : null}
       <TaskCopyWeb task={t} className="mt-2 flex flex-wrap items-center gap-2" />
+      <CompareOfTask task={t} className="mx-5 my-2.5" />
 
       <div className="acts-r my-2.5 flex flex-wrap items-center justify-end gap-1.5">
         {approval && !t.held ? (<>

@@ -33,6 +33,7 @@ export default {
   'msg.copy.oldKept': 'The earlier copy of this chat is kept: {dir}',
   'msg.copy.rollbackKept': 'Everything could not be returned to your folder ({list}). The copy is kept in {dir} with the work of the chat.',
   'sys.rewind.filesBack': 'The project files went back to how they were before one of the earlier messages: what was done to them afterwards is undone, except what the user changed by hand after the last answer. Read the files again before editing them.',
+  'copy.pcOnlyWeb': 'The website of this copy only opens on the PC: its preview port belongs to that computer.',
   'sys.copy.nowIn': 'You now work in {path}.',
   'sys.copy.continue': 'Continue in the separate copy.',
   'msg.copy.askExists': 'This chat already works in a separate copy.',
