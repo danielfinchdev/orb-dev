@@ -2,6 +2,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { STAGING_DIR } from '../../../platform/paths.mjs';
+import { uncToLinux } from '../../../platform/wsl.mjs';
 import { gitReadsOnly, parseGit } from './git-elsewhere.mjs';
 import { bare, expandEnv, lastName, pathWords, rootedNoDrive, unq, unwrapShell, winPath, workDirs } from './shell-text.mjs';
 import { localPath, norm, realOf, rootsOf } from './roots.mjs';
@@ -54,6 +55,8 @@ export function resolveTarget(word, dir) {
   const local = localPath(p);
   if (local === false) return null;
   if (local) p = local;
+  // a folder of a WSL distro (plainly spelled) is placed like any other: a project may live there
+  else if (uncToLinux(p.replace(/\//g, '\\'))) { /* kept as is */ }
   else if (p.startsWith('\\\\') || p.startsWith('//')) return null;
   if (/[$%]/.test(p)) return null; // a variable the shell would expand
   if (/^[A-Za-z]:$/.test(p)) p += '\\'; // /c is the root of C:, not the folder this drive was last left in
