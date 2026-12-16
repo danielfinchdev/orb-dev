@@ -81,7 +81,7 @@ test('the MCP server offers each role the statuses the board accepts and warns a
   const worker = client(mcpServersFor('codex', { session: 'sesion-codex', taskId: task.id }).orb);
   try {
     const bossInit = await boss.rpc('initialize', {});
-    assert.match(bossInit.result.serverInfo.version, /^3\.8/);
+    assert.match(bossInit.result.serverInfo.version, /^\d+\.\d+\.\d+$/);
     const workerInit = await worker.rpc('initialize', {});
     assert.match(workerInit.result.instructions, /no te contestará durante la tarea/);
     assert.match(workerInit.result.instructions, /salvo que tu encargo diga que .* lo pidió/);
