@@ -386,11 +386,13 @@ export function ProjectPage({ p }) {
         <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-4">
           <ToolSuggestions project={p.name} />
           <Tabs value={tab} onValueChange={setTab}>
-            <TabsList variant="line" data-testid="project-tabs">
-              {tabs.map(([id, Icon, label, n]) => <TabsTrigger key={id} value={id} data-testid={`project-tab-${id}`}><Icon />{label}{n ? <span className="text-faint-foreground">{n}</span> : null}</TabsTrigger>)}
-              <span className="flex-1" />
+            {/* the button sits beside the tab list, not inside it: a tablist may only hold tabs (ARIA) */}
+            <div className="border-border flex items-center gap-0.5 border-b pb-2">
+              <TabsList variant="line" className="w-auto min-w-0 flex-1 border-b-0 pb-0" data-testid="project-tabs">
+                {tabs.map(([id, Icon, label, n]) => <TabsTrigger key={id} value={id} data-testid={`project-tab-${id}`}><Icon />{label}{n ? <span className="text-faint-foreground">{n}</span> : null}</TabsTrigger>)}
+              </TabsList>
               <Button onClick={() => chatHereFlow(p)} data-testid="project-new-chat"><MessageSquarePlus />{t('projects.newChat')}</Button>
-            </TabsList>
+            </div>
           </Tabs>
 
           {tab === 'resumen' ? (

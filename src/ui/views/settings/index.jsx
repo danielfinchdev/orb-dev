@@ -104,7 +104,7 @@ export function SettingsDialog() {
   const c = app.config;
   return (
     <Dialog open={Boolean(open)} onOpenChange={(o) => { if (!o) { document.activeElement?.blur?.(); closeSettings(); } }}>
-      <DialogContent className="flex h-[min(780px,90vh)] w-[min(1080px,94vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none" data-testid="settings-dialog" aria-describedby={undefined}>
+      <DialogContent className="flex h-[min(780px,calc(100vh-5.5rem))] w-[min(1080px,94vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none" data-testid="settings-dialog" aria-describedby={undefined}>
         <div className="border-border flex h-14 shrink-0 items-center border-b pr-14 pl-[18px]">
           <DialogTitle className="text-title font-semibold">{t('settings.title')}</DialogTitle>
           <SavedNotice />
@@ -118,6 +118,8 @@ export function SettingsDialog() {
                   return (
                     <div key={id} className="grid gap-px">
                       <button type="button" onClick={() => openSettings(id)} data-testid={`settings-nav-${id}`} aria-label={t(`settings.section.${id}`)} aria-current={on ? 'page' : undefined}
+                        // the dialog's focus trap moves here without scrolling: the list scrolls itself to show the focused section
+                        onFocus={(e) => e.currentTarget.scrollIntoView?.({ block: 'nearest' })}
                         className={cn('focus-visible:outline-ring flex h-(--ctl) cursor-pointer items-center gap-2.5 rounded-ctl px-2.5 text-left text-control outline-none focus-visible:outline-2', on ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-[color-mix(in_oklab,var(--accent)_60%,transparent)]')}>
                         <Icon className="size-4 shrink-0" /><span className="truncate max-sm:hidden">{t(`settings.section.${id}`)}</span>
                       </button>

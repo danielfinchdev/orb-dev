@@ -112,13 +112,15 @@ export function BrainPicker({ catalog, value, onChange, className }) {
     <DropdownMenu>
       <BubbleTip title={t('brain.title')} text={t('brain.titleText')}>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" className={cn('max-w-64 gap-1.5', className)} data-testid="brain-picker" aria-label={t('brain.title')}>
+          <Button variant="outline" size="sm" className={cn('max-w-64 gap-1.5', className)} data-testid="brain-picker">
             <AgentIcon agent={value.agent} className="size-4" />
             {/* the account's mark stays on a phone: it is the one thing the row would otherwise not say */}
             {mark ? <AccountTag acc={mark.acc} text={mark.text} color={mark.acc?.color ?? 'blue'} /> : null}
             {/* on a phone, the model only (the icon says the agent), so the row stays on one line. */}
             <span className="truncate">{label ? <><span className="max-sm:hidden">{mark ? '' : `${who ?? value.agent} · `}</span>{label}</> : <span className="max-sm:hidden">{mark ? '' : who ?? value.agent}</span>}</span>
             <ChevronDown className="size-3.5 opacity-60" />
+            {/* the visible words stay in the name (WCAG 2.5.3); this says what the button is */}
+            <span className="sr-only">. {t('brain.title')}</span>
           </Button>
         </DropdownMenuTrigger>
       </BubbleTip>
@@ -406,7 +408,7 @@ export function AgentChip({ catalog, agent, account, live, models, model, modelN
     <DropdownMenu onOpenChange={(o) => { if (!o) setQuery(''); }}>
       <BubbleTip title={t('brain.title')} text={t('brain.titleText')} side="top">
         <DropdownMenuTrigger asChild>
-          <button type="button" disabled={disabled} aria-label={t('brain.title')} data-testid="session-model"
+          <button type="button" disabled={disabled} data-testid="session-model"
             className="text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground inline-flex h-[var(--ctl)] max-w-64 min-w-0 shrink cursor-pointer items-center gap-1.5 rounded-[var(--r-ctl)] px-2 text-control whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50">
             <AgentIcon agent={agent} className="size-3.5 shrink-0 opacity-70" />
             {mark ? <AccountTag acc={mark.acc} text={mark.text} color={mark.acc?.color ?? 'blue'} /> : null}
@@ -415,6 +417,7 @@ export function AgentChip({ catalog, agent, account, live, models, model, modelN
               <span data-testid="reasoning-level">{name}</span><UsageMeter level={current} />
             </span> : null}
             <ChevronDown className="size-3.5 shrink-0 opacity-60" />
+            <span className="sr-only">. {t('brain.title')}</span>
           </button>
         </DropdownMenuTrigger>
       </BubbleTip>
@@ -497,7 +500,7 @@ export function BrainChip({ catalog, value, onChange, onReasoning, className }) 
     <DropdownMenu>
       <BubbleTip title={t('brain.title')} text={t('brain.titleText')} side="top">
         <DropdownMenuTrigger asChild>
-          <button type="button" aria-label={t('brain.title')} data-testid="brain-picker"
+          <button type="button" data-testid="brain-picker"
             className={cn('text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground inline-flex h-[var(--ctl)] max-w-64 min-w-0 shrink cursor-pointer items-center gap-1.5 rounded-[var(--r-ctl)] px-2 text-control whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/50', className)}>
             <AgentIcon agent={value.agent} className="size-3.5 shrink-0 opacity-70" />
             {mark ? <AccountTag acc={mark.acc} text={mark.text} color={mark.acc?.color ?? 'blue'} /> : null}
@@ -506,6 +509,7 @@ export function BrainChip({ catalog, value, onChange, onReasoning, className }) 
               <span data-testid="reasoning-level">{t(`reasoning.${current}`)}</span><UsageMeter level={current} />
             </span> : null}
             <ChevronDown className="size-3.5 shrink-0 opacity-60" />
+            <span className="sr-only">. {t('brain.title')}</span>
           </button>
         </DropdownMenuTrigger>
       </BubbleTip>

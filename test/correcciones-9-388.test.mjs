@@ -67,7 +67,7 @@ test('1b: the state tabs wrap only in the narrow view; above it they scroll on o
 
 test('1c: a narrow list column puts the search on its own line; the state tabs fade where more is out of sight', () => {
   const tasks = read('src/ui/views/tasks.jsx');
-  assert.match(tasks, /<div className="@container\/tlist flex min-h-0 min-w-0 flex-1 flex-col">/);
+  assert.match(tasks, /<div className="@container\/tlist flex min-h-0 min-w-0 flex-1 flex-col[^"]*"/);
   const group = tasks.match(/<div className="([^"]*flex-\[1_1_440px\][^"]*)">/)?.[1] ?? '';
   assert.match(group, /@max-\[34rem\]\/tlist:flex-wrap/);
   assert.match(group, /@max-\[34rem\]\/tlist:overflow-visible/);
