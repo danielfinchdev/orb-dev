@@ -76,6 +76,7 @@ export function validateConfig(c) {
   int(c.maxParallel, 1, 10, 'maxParallel'); int(c.perAgent, 1, 5, 'perAgent'); int(c.timeoutMinutes, 5, 600, 'timeoutMinutes');
   if (c.budget?.windowHours !== undefined) int(c.budget.windowHours, 1, 24, 'budget.windowHours');
   if (c.ui?.dictation !== undefined && !DICTATION_ENGINES.includes(c.ui.dictation)) throw new Error(tr('msg.ctx.badDictation'));
+  if (c.ui?.handyAtStart !== undefined && typeof c.ui.handyAtStart !== 'boolean') throw new Error(tr('msg.ctx.badDictation'));
   if (c.ui?.lockMinutes !== undefined) int(c.ui.lockMinutes, 1, 240, 'ui.lockMinutes');
   if (!String(c.assistantName ?? '').trim()) throw new Error(tr('msg.ctx.needName'));
   if (!Object.keys(LANGUAGES).includes(c.language)) throw new Error(tr('msg.ctx.badLanguage'));

@@ -1,5 +1,6 @@
 // Ajustes: the assistant, appearance (theme, letter, size, chats, sound, music), terminal, git, chat, tasks, permissions, expert mode, the folder and the daily test.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { notifyOk, notifyWarn } from '@/lib/notify.js';
 import { LayoutDashboard, Gem, Bot, Waves, Candy, Terminal, FlaskConical, FolderOpen, Plus, SquareTerminal, ZoomIn, ZoomOut, X, RotateCcw } from 'lucide-react';
 import { SKINS, CONTRASTS, FONTS, CODE_FONTS, CODE_THEMES, PALETTES, APPEARANCE_DEFAULTS, plainSkin } from '../../../shared/appearance.mjs';
 import { PANELS, savePanels, panelOn } from '../expert.jsx';
@@ -24,7 +25,7 @@ import { ADAPTIVE_THEMES } from '../../../shared/music.mjs';
 import { SkinPreview } from '@/components/skin-preview.jsx';
 import { save, markSaved, num, Row, WithKeys, sizes, MoreOptions, Block, Panel, Setting, Fld, Stack, Hint } from './rows.jsx';
 import { quiet } from '@/lib/quiet.js';
-import { DICTATION_ENGINES, dictationChoice, resolveDictation } from '../../../shared/dictation.mjs';
+import { DICTATION_ENGINES, dictationChoice, resolveDictation, suggestHandy } from '../../../shared/dictation.mjs';
 
 export function AssistantCard({ c }) {
   const t = useT();
@@ -527,6 +528,13 @@ export function TerminalCard({ c }) {
 export function DictationCard({ c }) {
   const t = useT();
   const [found, setFound] = useState(null);
+  const [installing, setInstalling] = useState(false);
+  const [stage, setStage] = useState('downloading'); // once the installer itself runs, it can no longer be canceled
+  useEffect(() => {
+    if (!installing) return undefined;
+    const id = setInterval(() => { Promise.resolve(bridge.installHandyStage?.()).then((x) => { if (x && x !== 'idle') setStage(x); }).catch(() => {}); }, 1000);
+    return () => clearInterval(id);
+  }, [installing]);
   const look = () => { setFound(null); Promise.resolve(bridge.dictationEngines?.()).then((r) => setFound(r ?? {})).catch(() => setFound({})); };
   useEffect(look, []);
   if (!bridge.dictateWindows) return null; // only Orb for Windows dictates with an engine of this PC
@@ -537,6 +545,11 @@ export function DictationCard({ c }) {
   const status = !found ? t('settings.dictationChecking')
     : plan?.reason === 'missing' ? t('settings.dictationMissingChosen', { engine: name(choice) }) : null;
   const w = found?.whisper;
+  // Explicit click only: the engine downloads the pinned installer, verifies it and installs it (src/engine/host/handy.mjs).
+  const installHandy = async () => {
+    setStage('downloading'); setInstalling(true);
+    try { const r = await bridge.installHandy(); if (r?.found) notifyOk(t('settings.handyInstalled')); look(); } catch (error) { notifyWarn(String(error?.message ?? error)); } finally { setInstalling(false); }
+  };
   return (
     <Block title={t('settings.dictationTitle')} note={t('settings.dictationNote')} data-testid="dictation-card">
       <Panel>
@@ -546,7 +559,20 @@ export function DictationCard({ c }) {
           <Button size="sm" variant="outline" onClick={look} data-testid="dictation-recheck">{t('settings.dictationRecheck')}</Button>
         </Setting>
         {status ? <Stack><Hint data-testid="dictation-status">{status}</Hint></Stack> : null}
+        {found && suggestHandy(choice, found) ? <Setting label={t('settings.handySuggest')}>
+          <Button size="sm" onClick={() => save({ ui: { dictation: 'handy' } })} data-testid="handy-use">{t('settings.handyUse')}</Button>
+        </Setting> : null}
+        {found && !found.handy?.found && bridge.installHandy ? <Setting label={t('settings.handyInstallHint')}>
+          {installing
+            ? stage === 'installing' ? null : <Button size="sm" variant="outline" onClick={() => bridge.cancelInstallHandy?.()} data-testid="handy-cancel">{t('settings.handyInstallCancel')}</Button>
+            : <Button size="sm" onClick={installHandy} data-testid="handy-install">{t('settings.handyInstall')}</Button>}
+          {installing ? <span role="status" className="text-faint-foreground text-caption">{t('settings.handyInstalling')}</span> : null}
+        </Setting> : null}
+        {found?.handy?.found ? <Setting label={t('settings.handyAtStart')} hint={t('settings.handyAtStartHint')}>
+          <Switch checked={c.ui?.handyAtStart === true} onCheckedChange={(handyAtStart) => save({ ui: { handyAtStart } })} data-testid="handy-at-start" />
+        </Setting> : null}
         {found ? <Stack>
+          {found.handy?.found ? <Hint data-testid="handy-found">{t('settings.handyFound')}</Hint> : null}
           {DICTATION_ENGINES.filter((id) => id !== 'windows' && !have(id)).map((id) => <Hint key={id}>{t('settings.dictationMissing', { engine: name(id) })}</Hint>)}
           {found.handy?.found || w?.found ? <details>
             <summary className="text-faint-foreground text-caption cursor-pointer">{t('settings.dictationDetails')}</summary>

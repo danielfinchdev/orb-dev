@@ -15,7 +15,9 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 
 ### Added
 
+- Dictation with Handy: the microphone drives Handy (free, fully local speech-to-text) and Settings can install it in one click from its pinned, hash- and signature-verified release.
 - Experimental, off by default: run Claude Code inside a WSL 2 distribution for a project; Orb refuses to start it unless Windows interop is off, the user is not root and git can enforce the push block, and it has not been tried on a real distribution yet.
+- Accessibility: an automated check of the main views with axe (light, dark and high contrast, 640 px reflow, keyboard focus), and fixes for accessible names, ARIA roles, focus that was hidden and text contrast.
 
 ## What's new in 3.9.0
 
