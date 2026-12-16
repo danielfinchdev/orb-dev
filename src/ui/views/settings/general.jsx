@@ -532,7 +532,7 @@ export function DictationCard({ c }) {
   const [stage, setStage] = useState('downloading'); // once the installer itself runs, it can no longer be canceled
   useEffect(() => {
     if (!installing) return undefined;
-    const id = setInterval(() => { Promise.resolve(bridge.installHandyStage?.()).then((x) => { if (x && x !== 'idle') setStage(x); }).catch(() => {}); }, 1000);
+    const id = setInterval(() => { Promise.resolve(bridge.installHandyStage?.()).then((x) => { if (x && x !== 'idle') setStage(x); }).catch(() => { /* polling: the next tick retries */ }); }, 1000);
     return () => clearInterval(id);
   }, [installing]);
   const look = () => { setFound(null); Promise.resolve(bridge.dictationEngines?.()).then((r) => setFound(r ?? {})).catch(() => setFound({})); };
