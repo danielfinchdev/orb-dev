@@ -141,6 +141,8 @@ export function defaultPersonalRoots(env = process.env, home = os.homedir()) {
   return [
     path.join(home, '.ssh'), path.join(home, '.gnupg'), path.join(home, '.git-credentials'),
     path.join(home, '.claude', '.credentials.json'), path.join(home, '.codex', 'auth.json'), path.join(home, '.cursor', 'cli-config.json'),
+    // Grok Build (Cursor's CLI after its rename, and the ACP agent `grok`) keeps its login and its settings here
+    path.join(home, '.grok', 'auth.json'), path.join(home, '.grok', 'config.toml'),
     path.join(home, '.config', 'gh', 'hosts.yml'), path.join(roaming, 'GitHub CLI', 'hosts.yml'), path.join(roaming, 'Cursor', 'User', 'globalStorage'),
     path.join(local, 'Google', 'Chrome', 'User Data'), path.join(local, 'Microsoft', 'Edge', 'User Data'), path.join(local, 'BraveSoftware', 'Brave-Browser', 'User Data'),
     path.join(local, 'Vivaldi', 'User Data'), path.join(roaming, 'Opera Software'), path.join(roaming, 'Mozilla', 'Firefox'),
