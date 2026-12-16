@@ -19,7 +19,7 @@ or `ORB_URL` (`http://127.0.0.1:<port>/mcp`; only this PC is accepted). `--token
 orb projects                                  projects the token may use
 orb list                                      what this token started
 orb task new --project P --title T --description D [--agent A]
-orb compare --project P --title T --description D --agents claude,codex[:model][,...] [--no-judge]
+orb compare --project P --title T --description D --agents claude,codex[:model][,...]
 orb chat --project P --agent A --text T [--title T]
 orb send <chat> <text...>
 orb status <ref>                              ref: 12 | task:12 | compare:12 | chat:<id>
