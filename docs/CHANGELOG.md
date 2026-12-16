@@ -26,7 +26,7 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 - A high-contrast theme that follows the system's contrast setting.
 - Grok Build is detected, logged in and updated like the other agents.
 - Orb understands WSL: it detects it and maps the paths of a distribution, ready for agents that run there.
-- Privacy: a section in the settings states what Orb sends and stores (nothing leaves the PC for telemetry, and a test keeps it that way), plus a translation guide (`docs/TRANSLATING.md`) and a roadmap.
+- Privacy: a section in the README states what Orb sends and stores (nothing leaves the PC for telemetry, and a test keeps it that way), plus a translation guide (`docs/TRANSLATING.md`) and a roadmap.
 - The phone shows comparisons and the GitHub card; choosing, discarding and approving are done from the PC.
 
 ### Changed
