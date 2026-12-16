@@ -119,6 +119,7 @@
   "dictation.handy": "pc",
   "dictation.installHandy": "pc",
   "dictation.installHandyCancel": "pc",
+  "dictation.installHandyStage": "pc",
   "dictation.transcribe": "pc",
   "expert.branches": "pc",
   "expert.createBranch": "pc",

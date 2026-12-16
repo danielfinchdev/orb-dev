@@ -28,3 +28,9 @@ export const suggestHandy = (choice, found = {}) => dictationChoiceValue(choice)
 const dictationChoiceValue = (choice) => (DICTATION_ENGINES.includes(choice) ? choice : 'windows');
 // Handy may be stopped from its own shortcut, which Orb cannot see: the «recording» state lapses after this long.
 export const HANDY_LISTEN_LIMIT_MS = 120_000;
+
+// Handy can be set to press Enter after pasting. While it may still be pasting (recording, and a while after it stops, for
+// the transcription) an Enter that comes right after the text changed is swallowed, so dictated text never sends itself.
+export const HANDY_ENTER_GUARD_MS = 1500;
+export const HANDY_PASTE_WAIT_MS = 20_000;
+export const handyEnterBlocked = ({ armedUntil = 0, lastChange = 0, now = Date.now() } = {}) => now < armedUntil && now - lastChange < HANDY_ENTER_GUARD_MS;

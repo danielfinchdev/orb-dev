@@ -49,7 +49,9 @@ export function startDevControl({ api, board, sessions, log = () => {}, home, in
         log(`control de desarrollo: ${method}`);
         // what starts a program on this PC outside the approvals (a terminal, an editor, a project's action) is the
         // window's alone: this line's key lives in %TEMP%, which the agents can read.
-        if (/^app\.(openTerminal|openIn|runAction)$/.test(String(method))) return send(res, 403, { ok: false, error: 'no disponible desde el control de desarrollo' });
+        // Same for the Handy microphone and its installer, and for the setting that starts Handy with Orb.
+        const handyAtStart = String(method) === 'config.save' && JSON.stringify(params ?? {}).includes('handyAtStart');
+        if (/^app\.(openTerminal|openIn|runAction)$/.test(String(method)) || /^dictation\.(handy|installHandy\w*)$/.test(String(method)) || handyAtStart) return send(res, 403, { ok: false, error: 'no disponible desde el control de desarrollo' });
         return send(res, 200, { ok: true, result: (await api.call(String(method), params ?? {}, DESKTOP)) ?? null });
       }
       send(res, 404, { ok: false, error: 'no existe' });

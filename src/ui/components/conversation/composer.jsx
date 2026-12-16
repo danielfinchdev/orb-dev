@@ -6,7 +6,7 @@ import { useDraftValue, useDraftBlocks } from '@/lib/draft.js';
 import { isLongPaste, countLines, MAX_MESSAGE_CHARS } from '../../../shared/chat-compose.mjs';
 import { micMode } from '@/lib/mic.js';
 import { startRecording } from '@/lib/recorder.js';
-import { dictationChoice, resolveDictation, handyPress, handyKey, suggestHandy, HANDY_LISTEN_LIMIT_MS } from '../../../shared/dictation.mjs';
+import { dictationChoice, resolveDictation, handyPress, handyKey, suggestHandy, handyEnterBlocked, HANDY_LISTEN_LIMIT_MS, HANDY_PASTE_WAIT_MS } from '../../../shared/dictation.mjs';
 import { ArrowUp, Square, AtSign, Mic, ChevronRight, ClipboardPaste, X } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
 import { Tip } from '@/components/ui/overlay.jsx';
@@ -142,7 +142,10 @@ export function Composer({ draft, onSend, onStop, busy, placeholder, suggestion,
   // Handy records on its own; Orb only toggles it, keeps the «recording» look and never sends what Handy pastes.
   const handyOn = useRef(false);
   const handyTimer = useRef(null);
-  const endHandy = () => { clearTimeout(handyTimer.current); handyOn.current = false; setPhase(null); };
+  const handyArmed = useRef(0); // until when Handy may still paste text; the box's last change inside that time is tracked
+  const handyChanged = useRef(0);
+  useEffect(() => { if (Date.now() < handyArmed.current) handyChanged.current = Date.now(); }, [value]);
+  const endHandy = () => { clearTimeout(handyTimer.current); handyOn.current = false; handyArmed.current = Date.now() + HANDY_PASTE_WAIT_MS; setPhase(null); };
   useEffect(() => () => { rec.current?.cancel(); if (handyOn.current) bridge.dictateHandy?.('cancel')?.catch?.(() => {}); clearTimeout(handyTimer.current); }, []);
   useEffect(() => {
     if (phase !== 'listening' || !handyOn.current) return undefined;
@@ -156,7 +159,7 @@ export function Composer({ draft, onSend, onStop, busy, placeholder, suggestion,
     const plan = handyPress(handyOn.current ? 'listening' : null);
     try { await bridge.dictateHandy(plan.call); } catch (error) { notifyWarn(error?.message ? String(error.message) : tNow('chat.dictateFailed')); endHandy(); return; }
     if (plan.next === 'listening') {
-      handyOn.current = true; setPhase('listening'); notifyInfo(tNow('chat.dictateHandyListening'));
+      handyOn.current = true; handyArmed.current = Date.now() + HANDY_LISTEN_LIMIT_MS + HANDY_PASTE_WAIT_MS; setPhase('listening'); notifyInfo(tNow('chat.dictateHandyListening'));
       handyTimer.current = setTimeout(endHandy, HANDY_LISTEN_LIMIT_MS);
     } else endHandy();
   };
@@ -227,7 +230,7 @@ export function Composer({ draft, onSend, onStop, busy, placeholder, suggestion,
         <PastedCards draft={draft} blocks={blocks} />
         <textarea ref={ta} enterKeyHint="send" data-testid={testid} value={value} disabled={disabled} rows={2} placeholder={proposed || placeholder} title={proposed ? t('session.suggest.hint') : undefined} onPaste={paste}
           onChange={(e) => onChange(e.target.value)}
-          onKeyDown={(e) => { if (proposed && e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); onChange(proposed); return; } if (mentions && m.onKey(e)) return; if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); onSend({ alt: e.ctrlKey || e.metaKey }); } }}
+          onKeyDown={(e) => { if (proposed && e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); onChange(proposed); return; } if (mentions && m.onKey(e)) return; if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (handyEnterBlocked({ armedUntil: handyArmed.current, lastChange: handyChanged.current })) return; onSend({ alt: e.ctrlKey || e.metaKey }); } }}
           className="composer-text placeholder:text-muted-foreground block w-full resize-none bg-transparent px-4 pt-3 pb-1 text-body compact:text-body compact:leading-5 leading-relaxed outline-none" />
         {/* the mock-up's button bar: 6 px above a 32 px row and 8 px below, whatever its buttons measure */}
         <div className="flex items-center gap-2 px-3 pt-1.5 pb-2">

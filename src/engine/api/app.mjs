@@ -16,7 +16,7 @@ import { guardedCore } from '../desktop-home.mjs';
 import { checkUnlock } from './master.mjs';
 import { sendFeedback, moreApps } from '../host/feedback.mjs';
 import { detectEngines, transcribeWav } from '../host/dictation.mjs';
-import { driveHandy, installHandy, cancelHandyInstall } from '../host/handy.mjs';
+import { driveHandy, installHandy, cancelHandyInstall, handyInstallStage } from '../host/handy.mjs';
 import { checkWav } from '../../shared/wav.mjs';
 import { createVoice } from '../host/voice.mjs';
 import os from 'node:os';
@@ -123,18 +123,19 @@ export function appMethods({ home, version, folders = () => [] }) {
     // fixed arguments; whatever the window sends beyond the action is ignored. This PC's window only.
     'dictation.handy': async ({ action } = {}) => {
       const r = await driveHandy(action);
-      if (!r.ok) fail(tr(r.code === 'notFound' ? 'msg.dictation.handyNotFound' : 'msg.dictation.handyFailed'));
+      if (!r.ok) fail(tr({ notFound: 'msg.dictation.handyNotFound', untrusted: 'msg.dictation.handyUntrusted' }[r.code] ?? 'msg.dictation.handyFailed'));
       return true;
     },
     // Ajustes › dictation › «Instalar Handy»: the only network use, on that explicit click (src/engine/host/handy.mjs).
     'dictation.installHandy': async () => {
       try { return await installHandy(); } catch (error) {
         if (error.userFacing) throw error;
-        const known = ['unsupported', 'busy', 'download', 'badSize', 'badHash', 'badSigner', 'installFailed', 'canceled'];
+        const known = ['unsupported', 'busy', 'download', 'badSize', 'badHash', 'badSigner', 'installFailed', 'timeout', 'canceled'];
         fail(tr(`msg.dictation.install.${known.includes(error.code) ? error.code : 'installFailed'}`));
       }
     },
     'dictation.installHandyCancel': () => cancelHandyInstall(),
+    'dictation.installHandyStage': () => handyInstallStage(),
     // Ajustes › Sonido: whether this PC has the greeting voice, its id and whether it is turned on (read-only, nothing
     // is run).
     'app.voiceEngine': () => greetingVoice().status(),

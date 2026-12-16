@@ -210,6 +210,8 @@ export default {
   "msg.dictation.install.badHash": "The downloaded file does not match Handy's original. Orb did not install it and deleted it.",
   "msg.dictation.install.badSigner": "The installer is not signed by the expected publisher. Orb did not install it and deleted it.",
   "msg.dictation.install.installFailed": "Handy's installer did not finish properly. Try again.",
+  "msg.dictation.handyUntrusted": "The installed Handy does not have the original signature, so Orb will not open it. Reinstall it in Settings › General › Dictation.",
+  "msg.dictation.install.timeout": "Handy's installer is taking too long. Wait for it to finish and press «Check again».",
   "msg.dictation.install.canceled": "Handy installation canceled.",
   "msg.ctx.badDictation": "unsupported dictation engine",
   "msg.ctx.badModels": "invalid models for {id}",

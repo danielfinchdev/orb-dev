@@ -210,6 +210,8 @@ export default {
   "msg.dictation.install.badHash": "El archivo descargado no coincide con el original de Handy. Orb no lo ha instalado y lo ha borrado.",
   "msg.dictation.install.badSigner": "El instalador no está firmado por quien debe. Orb no lo ha instalado y lo ha borrado.",
   "msg.dictation.install.installFailed": "El instalador de Handy no terminó bien. Inténtalo de nuevo.",
+  "msg.dictation.handyUntrusted": "El Handy instalado no tiene la firma original, así que Orb no lo abre. Reinstálalo desde Ajustes › General › Dictado.",
+  "msg.dictation.install.timeout": "El instalador de Handy tarda demasiado. Espera a que termine y pulsa «Buscar de nuevo».",
   "msg.dictation.install.canceled": "Instalación de Handy cancelada.",
   "msg.ctx.badDictation": "motor de dictado no compatible",
   "msg.ctx.badModels": "modelos de {id} no válidos",

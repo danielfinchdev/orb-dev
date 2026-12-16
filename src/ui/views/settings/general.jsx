@@ -529,6 +529,12 @@ export function DictationCard({ c }) {
   const t = useT();
   const [found, setFound] = useState(null);
   const [installing, setInstalling] = useState(false);
+  const [stage, setStage] = useState('downloading'); // once the installer itself runs, it can no longer be canceled
+  useEffect(() => {
+    if (!installing) return undefined;
+    const id = setInterval(() => { Promise.resolve(bridge.installHandyStage?.()).then((x) => { if (x && x !== 'idle') setStage(x); }).catch(() => {}); }, 1000);
+    return () => clearInterval(id);
+  }, [installing]);
   const look = () => { setFound(null); Promise.resolve(bridge.dictationEngines?.()).then((r) => setFound(r ?? {})).catch(() => setFound({})); };
   useEffect(look, []);
   if (!bridge.dictateWindows) return null; // only Orb for Windows dictates with an engine of this PC
@@ -541,7 +547,7 @@ export function DictationCard({ c }) {
   const w = found?.whisper;
   // Explicit click only: the engine downloads the pinned installer, verifies it and installs it (src/engine/host/handy.mjs).
   const installHandy = async () => {
-    setInstalling(true);
+    setStage('downloading'); setInstalling(true);
     try { const r = await bridge.installHandy(); if (r?.found) notifyOk(t('settings.handyInstalled')); look(); } catch (error) { notifyWarn(String(error?.message ?? error)); } finally { setInstalling(false); }
   };
   return (
@@ -558,7 +564,7 @@ export function DictationCard({ c }) {
         </Setting> : null}
         {found && !found.handy?.found && bridge.installHandy ? <Setting label={t('settings.handyInstallHint')}>
           {installing
-            ? <Button size="sm" variant="outline" onClick={() => bridge.cancelInstallHandy?.()} data-testid="handy-cancel">{t('settings.handyInstallCancel')}</Button>
+            ? stage === 'installing' ? null : <Button size="sm" variant="outline" onClick={() => bridge.cancelInstallHandy?.()} data-testid="handy-cancel">{t('settings.handyInstallCancel')}</Button>
             : <Button size="sm" onClick={installHandy} data-testid="handy-install">{t('settings.handyInstall')}</Button>}
           {installing ? <span role="status" className="text-faint-foreground text-caption">{t('settings.handyInstalling')}</span> : null}
         </Setting> : null}
