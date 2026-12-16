@@ -205,12 +205,13 @@ function Shell() {
   if (phoneLayout()) return <MobileShell />;
   return (
     <div className="relative isolate flex h-full">
+      <a href="#orb-main" className="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById('orb-main')?.focus(); }}>{t('app.skip')}</a>
       <Scene />
       {/* folded away (its button next to day / night), the screens take the whole width. */}
       <div className={folded ? 'hidden' : 'hidden md:flex'}><Sidebar mood={mood} /></div>
       {/* Narrow windows: the sidebar is a drawer behind a menu button (phones have their own shell). */}
-      {drawer ? <div data-modal="" className="fixed inset-0 z-50 flex md:hidden" onClick={() => setDrawer(false)}><div className="animate-in slide-in-from-left flex h-full shadow-2xl" onClick={(e) => { if (e.target.closest('button')) setTimeout(() => setDrawer(false), 50); }}><Sidebar mood={mood} /></div><div className="flex-1 bg-black/40" /></div> : null}
-      <main className="theme-scene flex min-w-0 flex-1 flex-col">
+      {drawer ? <div data-modal="" role="dialog" aria-modal="true" aria-label={t('app.menu')} className="fixed inset-0 z-50 flex md:hidden" onClick={() => setDrawer(false)}><div className="animate-in slide-in-from-left flex h-full shadow-2xl" onClick={(e) => { if (e.target.closest('button')) setTimeout(() => setDrawer(false), 50); }}><Sidebar mood={mood} /></div><div className="flex-1 bg-black/40" /></div> : null}
+      <main id="orb-main" tabIndex={-1} className="theme-scene flex min-w-0 flex-1 flex-col outline-none">
         <div className="relative topbar theme-band app-titlebar wco-pad bg-sidebar flex h-14 shrink-0 items-center gap-2 border-b px-3 md:hidden">
           <button className="hover:bg-accent grid size-9 cursor-pointer place-items-center rounded-lg" onClick={() => setDrawer(true)} aria-label={t('app.menu')}><Menu className="size-5" /></button>
           <Robot size={26} mood={mood} /><span className="min-w-0 flex-1 truncate text-card-title font-medium">{app.config.assistantName}</span>
