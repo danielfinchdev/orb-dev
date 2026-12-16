@@ -8,6 +8,7 @@ import { switchableIds } from '../shared/rails-registry.mjs';
 import { relabelEmptyLogs } from './journal-files.mjs';
 import { inside as insideOf } from './fsx.mjs';
 import { SKINS, FONTS, CODE_FONTS, CODE_THEMES, PALETTES, ACCENTS, CONTRASTS, migrateAppearance } from '../shared/appearance.mjs';
+import { LANGUAGES } from '../shared/i18n-core.mjs';
 import { ADAPTIVE_THEMES } from '../shared/music.mjs';
 import { REASONING_LEVELS } from '../shared/reasoning-levels.mjs';
 import { DICTATION_ENGINES } from '../shared/dictation.mjs';
@@ -77,7 +78,7 @@ export function validateConfig(c) {
   if (c.ui?.dictation !== undefined && !DICTATION_ENGINES.includes(c.ui.dictation)) throw new Error(tr('msg.ctx.badDictation'));
   if (c.ui?.lockMinutes !== undefined) int(c.ui.lockMinutes, 1, 240, 'ui.lockMinutes');
   if (!String(c.assistantName ?? '').trim()) throw new Error(tr('msg.ctx.needName'));
-  if (!['es', 'en'].includes(c.language)) throw new Error(tr('msg.ctx.badLanguage'));
+  if (!Object.keys(LANGUAGES).includes(c.language)) throw new Error(tr('msg.ctx.badLanguage'));
   for (const id of AGENT_IDS) {
     const a = c.agents?.[id]; if (!a) throw new Error(tr('msg.ctx.missingAgentCfg', { id }));
     if (!Array.isArray(a.models) || a.models.some((m) => typeof m !== 'string' || !/^[A-Za-z0-9][\w.:\-/[\]=,@]{0,79}$/.test(m))) throw new Error(tr('msg.ctx.badModels', { id }));

@@ -6,7 +6,7 @@ import { tr } from '../platform/context.mjs';
 import { AGENT_LABELS } from '../platform/config-file.mjs';
 import { permissionAfterTotal } from '../domain/security/guard.mjs';
 import { photoBefore, photoMoved } from '../domain/conversations/turns.mjs';
-import { rewindFiles, undoRewindFiles } from '../domain/conversations/rewind.mjs';
+import { rewindFiles, undoRewindFiles, previewRewind } from '../domain/conversations/rewind.mjs';
 import { accountProblemText } from '../domain/usage/budget.mjs';
 import { buildHandoff, HANDOFF_LOOKBACK } from './handoff.mjs';
 import { isGitRepoAsync, repoRootAsync } from '../platform/git.mjs';
@@ -100,7 +100,7 @@ function assertCanSend(sessions, s) {
 }
 
 // Everything the move and a failed send() can change in the chat. → a function that puts it all back.
-const CHAT_SETTINGS = ['fork_summary', 'fork_pending', 'goal', 'handoff_summary', 'folder_note', 'pending_account', 'account_problem'];
+const CHAT_SETTINGS = ['fork_summary', 'fork_pending', 'goal', 'handoff_summary', 'folder_note', 'files_note', 'pending_account', 'account_problem'];
 function remember(sessions, id, mark) {
   const board = sessions.board;
   const insert = (table, row) => board.run(`INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`, ...Object.values(row));
@@ -230,6 +230,55 @@ export async function editMessage(sessions, id, itemId, text, { rewind = false }
   } finally { lk.release(); }
 }
 
+// «Volver a antes de este mensaje» without resending anything: the files go back to the photo taken before the message and
+// the conversation stays as it is. Both functions below refuse in the same cases as the edit's rewind (inspect) and only
+// differ in what they do next: the preview writes nothing; the rewind takes a rescue copy first, may carry the preview's
+// `hash` (then it writes nothing if the plan changed) and leaves a line that undoes it (the same one «Editar» leaves).
+async function assertRewindable(sessions, s, itemId) {
+  if (s.kind !== 'chat') fail('msg.edit.notChat');
+  if (locked(sessions, s)) fail('msg.edit.busy');
+  assertQuiet(sessions, s);
+  const info = await inspect(sessions, s, itemId);
+  if (!info.canEdit) throw new Error(info.editWhy);
+  if (!info.canRewind) throw new Error(info.rewindWhy);
+}
+// not while the chat moves to a copy (the folder it would write is leaving) nor while its project is being deleted
+function assertQuiet(sessions, s) {
+  if (sessions.moving.has(s.id)) fail('msg.edit.notSent', { message: tr('msg.copy.working') });
+  if (s.project && sessions.board.isDeleting(s.project)) fail('msg.edit.notSent', { message: tr('msg.projects.deleting', { name: s.project }) });
+}
+const rewindArgs = (sessions, s, itemId) => ({ messageAt: Date.parse(userItem(sessions, s, itemId)?.at), moves: sessions.board.settingJson(`chatmoves:${s.id}`) ?? [] });
+
+export async function rewindPreview(sessions, id, itemId) {
+  const s = sessions.must(id);
+  await assertRewindable(sessions, s, itemId);
+  try { return await previewRewind(s.cwd, s.id, Number(itemId), rewindArgs(sessions, s, itemId)); }
+  catch (error) { fail('msg.edit.rewindPreviewFailed', { message: error.message }); }
+}
+
+export async function rewindOnly(sessions, id, itemId, { hash } = {}) {
+  const s = sessions.must(id);
+  if (s.kind !== 'chat') fail('msg.edit.notChat');
+  const lk = lock(sessions, s);
+  try {
+    await lk.root();
+    assertQuiet(sessions, s);
+    const info = await inspect(sessions, s, itemId);
+    if (!info.canEdit) throw new Error(info.editWhy);
+    if (!info.canRewind) throw new Error(info.rewindWhy);
+    let rewound;
+    try { rewound = await rewindFiles(s.cwd, s.id, Number(itemId), { ...rewindArgs(sessions, s, itemId), onlyTurns: true, ...(hash === undefined ? {} : { hash }) }); }
+    catch (error) { fail('msg.edit.rewindFailed', { message: error.message }); }
+    // the files are back: the line that undoes it must exist whatever happens next
+    sessions.addItem(id, 'system', 'rewind', { rescue: rewound.rescue, target: rewound.target, ref: rewound.ref, restored: rewound.restored, removed: rewound.removed,
+      skipped: rewound.skipped, kept: rewound.kept, files: rewound.files, undone: false, only: true, at: new Date().toISOString() });
+    sessions.addItem(id, 'system', 'status', tr('msg.edit.rewindOnlyNote'));
+    // the agent still remembers the files as it left them: its next message says they went back
+    sessions.board.settingJson(`files_note:${id}`, { at: Date.now() });
+    return { ok: true, restored: rewound.restored, removed: rewound.removed, skipped: rewound.skipped, kept: rewound.kept };
+  } finally { lk.release(); }
+}
+
 // «Deshacer el rebobinado»: what the rewind changed goes back, only in files still as it left them.
 export async function undoRewind(sessions, id, itemId) {
   const s = sessions.must(id);
@@ -248,6 +297,7 @@ export async function undoRewind(sessions, id, itemId) {
     let out;
     try { out = await undoRewindFiles(s.cwd, item.body); }
     catch (error) { fail('msg.edit.undoFailed', { message: error.message }); }
+    if (item.body.only) sessions.board.settingJson(`files_note:${id}`, null); // the agent's pending «files went back» no longer holds
     sessions.updateItem(item.id, { ...item.body, undone: true, undoneAt: new Date().toISOString(), result: { restored: out.restored, removed: out.removed, skipped: out.skipped, skippedFiles: out.files.skipped } });
     return { ok: true, ...out };
   } finally { lk.release(); }

@@ -143,6 +143,24 @@ you can switch back later. After switching:
 - **GitHub integration** through `gh`: publish projects, push branches and create pull requests.
 - **In Spanish and English**, with themes, light and dark mode, and skills and MCP servers to extend the agents (Settings › Skills and MCP).
 
+## Privacy
+
+Orb collects nothing: no telemetry, no analytics, no crash reporting and no usage tracking, and there is no account to
+create. A test (`test/sin-medicion-3824.test.mjs`) fails if a known analytics or tracking library enters the project.
+
+The only network calls Orb makes on its own are:
+
+- **Update checks** to `api.github.com` (the latest release of this project) and, to tell you when an agent has a newer
+  version, to the public npm registry. Nothing about you is sent.
+- **The feedback form**, only when you press *Send*: your text and the screenshots you attached go to the author by
+  email through FormSubmit.
+- **Android platform tools**, only if you ask Orb to install them (a download from `dl.google.com`).
+- **Your own agents and tools**: Claude Code, Codex, Cursor and the others talk to their providers with your own
+  subscriptions, under those providers' terms. Orb does not sit in between or keep a copy.
+
+Your projects, chats, logbooks and secrets stay on your PC (and on your phone if you link it). Logs and logbooks are
+never uploaded.
+
 ## Run it from source (for development)
 
 1. Install [Git](https://git-scm.com/), [Node.js 22.13 or later](https://nodejs.org/), [Rust](https://rustup.rs/) and the

@@ -46,6 +46,13 @@ function Pip() {
     return () => { offState(); offFrame(); };
   }, []);
   const act = (name) => window.pip.action(name);
+  // Esc leaves the pointing mode without sending anything
+  useEffect(() => {
+    if (!pointing) return undefined;
+    const esc = (e) => { if (e.key === 'Escape') { e.preventDefault(); setPointing(false); } };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [pointing]);
   const pick = (e) => { if (!pointing) return; const f = pictureFraction(e); if (!f) return; setPointing(false); act(`point:${f[0]},${f[1]}`); };
   const who = state.agent ? `${state.agent}${state.task ? t('pip.task', { n: state.task }) : ''}` : t('pip.agent');
   const mark = <AgentIcon agent={agentOf(state.agent)} className="size-3" />;

@@ -352,6 +352,8 @@ export default {
   'tasks.compare.group.chosen': 'You already chose one',
   'tasks.compare.group.discarded': 'Discarded',
   'tasks.compare.listCount': '{n} attempts',
+  'tasks.compare.ofTask': 'This task is an attempt of the comparison «{title}».',
+  'tasks.compare.pcOnlyChoose': 'Choosing, discarding and approving can only be done on the PC.',
   'tasks.compare.listOpen': 'Open the comparison',
   'tasks.compare.listLabel': 'Comparison: {title}',
   'tasks.compare.listSection': 'Comparisons',

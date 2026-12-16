@@ -49,6 +49,21 @@ export function useCompareList() {
   return list;
 }
 
+// On the detail of a task that is an attempt (or the judge) of a comparison: where it belongs and a way to the group view. On the
+// phone the view only looks: choosing, discarding and approving are done from the PC window, and the note says so.
+export function CompareOfTask({ task, className }) {
+  const t = useT();
+  const groups = useCompareList();
+  const g = groups.find((x) => x.tasks?.includes(task?.id) || x.judgeTask === task?.id);
+  if (!g) return null;
+  return (
+    <Note icon={Columns2} className={className} data-testid="task-compare-note">
+      <p className="m-0">{t('tasks.compare.ofTask', { title: g.title })}{fullPc() ? '' : ` ${t('tasks.compare.pcOnlyChoose')}`}</p>
+      <Button size="sm" variant="outline" className="mt-2" onClick={() => go({ view: 'tasks', compare: g.id, project: g.project })} data-testid="task-compare-open">{t('tasks.compare.listOpen')}</Button>
+    </Note>
+  );
+}
+
 // The row «Comparación: <título>» that stands for all the attempts of a group in the task list.
 export function CompareGroupRow({ g }) {
   const t = useT();

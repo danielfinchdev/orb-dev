@@ -36,12 +36,13 @@ function Row({ f }) {
 
 // `set` is the dialog's setter: it receives { loading, hash } so the dialog keeps the accept button off until the preview is
 // known and sends the hash with the undo.
-export function UndoPreview({ taskId, set }) {
+// `load`: another way to ask for the plan (a message's rewind: sessions.rewindPreview); `taskId` then only keys the effect.
+export function UndoPreview({ taskId, set, load }) {
   const t = useT();
   const [state, setState] = useState({ loading: true });
   useEffect(() => {
     let alive = true;
-    call('tasks.undoPreview', { id: taskId })
+    (load ? load() : call('tasks.undoPreview', { id: taskId }))
       .then((r) => { if (!alive) return; setState({ preview: r }); set({ loading: false, hash: r?.hash }); })
       .catch(() => { if (!alive) return; setState({ failed: true }); set({ loading: false, hash: undefined }); });
     return () => { alive = false; };
