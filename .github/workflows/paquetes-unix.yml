@@ -91,7 +91,7 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
-      - name: Build the package (Tauri), ad-hoc signed only (no Apple identity: it is a test package)
+      - name: Build the package (Tauri), ad-hoc signed only, no Apple identity (a test package)
         run: npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
       - name: The package carries the engine and its Node
         run: |
