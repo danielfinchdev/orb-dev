@@ -163,6 +163,16 @@ export function reopenProject(board, key, actor) {
 }
 
 // ---- deleting
+// The comparisons of a project that is deleted: the group and the markers of its attempts and judge (compare:, compareOf:, compareJudge:).
+function dropCompareGroups(board, name) {
+  for (const row of board.all("SELECT key, value FROM settings WHERE key >= 'compare:' AND key < 'compare;' AND value <> ''")) {
+    let g = null; try { g = JSON.parse(row.value); } catch { /* broken: dropped with the rest */ }
+    if (g && g.project !== name) continue;
+    for (const id of g?.tasks ?? []) board.settingJson(`compareOf:${id}`, null);
+    if (g?.judgeTask) board.settingJson(`compareJudge:${g.judgeTask}`, null);
+    board.settingJson(row.key, null);
+  }
+}
 export const deletingProjects = (board) => { const list = board.settingJson(DELETING_PROJECTS); return Array.isArray(list) ? list.filter((x) => x && typeof x.name === 'string') : []; };
 export const isDeleting = (board, name) => deletingProjects(board).some((x) => x.name === name);
 const dropDeleting = (board, name) => board.settingJson(DELETING_PROJECTS, deletingProjects(board).filter((x) => x.name !== name));
@@ -231,6 +241,7 @@ export function deleteProject(board, home, name, actor, { ticket, trashed = fals
   for (const t of board.all("SELECT id FROM tasks WHERE project = ? AND status = 'running'", p.name)) { try { board.cancel(t.id, actor); } catch { /* finished meanwhile */ } }
   board.run('DELETE FROM schedules WHERE project = ?', p.name);
   board.changed('schedules');
+  dropCompareGroups(board, p.name);
   board.removeProject(p.name, actor);
   moveRows(board, p.name, archiveName(board, p.name, 'deleted'));
   board.event(null, actor, 'project.deleted', `${p.name} -> ${p.path}${trashed ? ' (papelera)' : ''}`);
