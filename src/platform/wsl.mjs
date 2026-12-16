@@ -33,7 +33,7 @@ export function parseDistros(text) {
   return out;
 }
 
-const run = (file, args, { timeout = 5000 } = {}) => new Promise((resolve) => {
+export const runWsl = (file, args, { timeout = 5000 } = {}) => new Promise((resolve) => {
   try {
     execFile(file === 'wsl.exe' && process.env.SystemRoot ? `${process.env.SystemRoot}\\System32\\wsl.exe` : file, args, { windowsHide: true, timeout, maxBuffer: 1 << 20, encoding: 'buffer' }, (error, stdout, stderr) => resolve({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, missing: error?.code === 'ENOENT', stdout, stderr }));
   } catch { resolve({ code: 1, missing: true, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }); }
@@ -41,7 +41,7 @@ const run = (file, args, { timeout = 5000 } = {}) => new Promise((resolve) => {
 
 // → { available, reason, distros }. reason: 'ok' | 'not-installed' | 'no-distros' | 'unsupported' (not Windows). Never throws.
 // `exec` is the runner (tests give a fake wsl.exe); `win` is whether this is Windows.
-export async function detectWsl({ exec = run, win = process.platform === 'win32' } = {}) {
+export async function detectWsl({ exec = runWsl, win = process.platform === 'win32' } = {}) {
   if (!win) return { available: false, reason: 'unsupported', distros: [] };
   let r; try { r = await exec('wsl.exe', ['-l', '-v']); } catch { r = { code: 1, missing: true }; }
   if (r.missing) return { available: false, reason: 'not-installed', distros: [] };

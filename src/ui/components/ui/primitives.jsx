@@ -102,7 +102,7 @@ export function NavRow({ icon: Icon, iconEl, label, active, onClick, children, t
   );
 }
 
-// A row of a list (.lrow): title, optional second line (.meta2), something at each end. `selected`: it is the one open at the side.
+// A row of a list (.lrow): title, optional second line (.meta2), something at each end. `selected`: it is the one open at the side (aria-current: a plain button or div cannot carry aria-selected).
 export function ListRow({ title, meta, leading, trailing, selected, onClick, className, ...props }) {
   const body = (
     <>
@@ -113,8 +113,8 @@ export function ListRow({ title, meta, leading, trailing, selected, onClick, cla
   );
   const cls = cn('lrow flex w-full min-w-0 items-center gap-3 rounded-ctl px-3.5 py-3 text-left transition-[color,background-color]', onClick && 'cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-ring', selected ? 'bg-accent text-foreground' : 'hover:bg-accent/60', className);
   return onClick
-    ? <button type="button" onClick={onClick} aria-selected={selected ? true : undefined} data-active={selected ? 'true' : undefined} className={cls} {...props}>{body}</button>
-    : <div aria-selected={selected ? true : undefined} data-active={selected ? 'true' : undefined} className={cls} {...props}>{body}</div>;
+    ? <button type="button" onClick={onClick} aria-current={selected ? 'true' : undefined} data-active={selected ? 'true' : undefined} className={cls} {...props}>{body}</button>
+    : <div aria-current={selected ? 'true' : undefined} data-active={selected ? 'true' : undefined} className={cls} {...props}>{body}</div>;
 }
 
 // The frame of a list (.lcard): rows inside it are separated by a hairline.

@@ -189,7 +189,7 @@ test('the microphone per platform (D3): Win+H on Windows, none on a phone', () =
   // Between the usage ring (at the end of «bottom») and «enviar», with its label and tooltip.
   const at = (s) => composer.indexOf(s);
   assert.ok(at('{bottom}</div>') < at('data-testid="dictate"') && at('data-testid="dictate"') < at('data-testid="send"'));
-  assert.match(composer, /\{mic \? <Tip label=\{t\('chat\.dictate'\)\}><Button [^>]*aria-label=\{t\('chat\.dictate'\)\}/);
+  assert.match(composer, /\{mic \? <Tip label=\{t\('chat\.dictate'\)\}><Button [^>]*aria-label=\{phase === 'listening' \? t\('chat\.dictateRecording'\) : t\('chat\.dictate'\)\}/);
   assert.match(composer, /el\.focus\(\);[\s\S]*?await act\(bridge\.dictateWindows\(\)\.catch\(\(\) => \{ throw new Error\(t\('chat\.dictateFailed'\)\); \}\)\)/);
   assert.match(ui('lib', 'tauri-bridge.js'), /dictateWindows: \(\) => invoke\('app_dictate'\)/);
   const rust = fs.readFileSync(path.join(ROOT, 'src-tauri', 'src', 'desktop.rs'), 'utf8');

@@ -140,6 +140,8 @@ you can switch back later. After switching:
 - **Native Android app**, linked to your PC over Wi-Fi or Tailscale, to chat, approve and follow tasks.
 - **Optional greeting voice:** the home greeting can be read aloud with a local voice kit you install yourself (off by
   default; see the licence credits below).
+- **Dictation:** the microphone can use Windows voice typing, Whisper, or [Handy](https://github.com/cjpais/Handy)
+  (free, fully local). Settings can install Handy on request from a pinned, hash- and signature-verified release.
 - **GitHub integration** through `gh`: publish projects, push branches and create pull requests.
 - **In Spanish and English**, with themes, light and dark mode, and skills and MCP servers to extend the agents (Settings › Skills and MCP).
 

@@ -225,7 +225,7 @@ function ImageEditor({ src, body, sessionId, project, onClose }) {
             {canCopyImage() ? <button type="button" className="iw-btn ic" onClick={copy} aria-label={t('img.copy')} title={t('img.copy')} data-testid="image-copy"><Copy /></button> : null}
             <DialogPrimitive.Close className="iw-btn ic" aria-label={t('img.close')} title={t('img.close')} data-testid="image-close"><X /></DialogPrimitive.Close>
           </div>
-          <div ref={stageNode} className="iw-stage" data-mode={mode} data-panning={panning} tabIndex={0} aria-label={t('img.stage')} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onKeyDown={stageKeys} data-testid="image-canvas">
+          <div ref={stageNode} className="iw-stage" data-mode={mode} data-panning={panning} tabIndex={0} role="group" aria-label={t('img.stage')} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onKeyDown={stageKeys} data-testid="image-canvas">
             {hint ? <div className="iw-hint">{hint}</div> : null}
             <div ref={boxRef} className="iw-box" style={{ width: fit.w, height: fit.h, top: `calc(50% + ${shift}px)`, '--z': view.z, transform: `translate(calc(-50% + ${pan.x}px), calc(-50% + ${pan.y}px)) scale(${view.z})` }}>
               <img ref={imgRef} src={src} alt={body.prompt ?? ''} draggable={false} onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} className={cn(body.transparent && 'img-checker')} />

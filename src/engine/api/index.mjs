@@ -320,7 +320,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
 
     ...projectMethods(hooks),
     ...copyMethods({ board, chatTrees, project, emit, log }),
-    ...wslMethods(),
+    ...wslMethods({ board, project }),
 
     ...chatMethods(hooks),
     ...historyMethods(),

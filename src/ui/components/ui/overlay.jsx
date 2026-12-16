@@ -250,8 +250,10 @@ export const Tabs = TabsPrimitive.Root;
 export function TabsList({ className, variant = 'segm', ...props }) {
   return <TabsPrimitive.List data-slot="tabs-list" data-variant={variant} className={cn('segm text-muted-foreground inline-flex max-w-full items-center justify-start overflow-x-auto [scrollbar-width:none]', variant === 'line' ? 'vtabs border-border w-full gap-0.5 border-b pb-2' : 'bg-secondary h-(--ctl) w-fit gap-0.5 rounded-ctl p-0.5', className)} {...props} />;
 }
+// Orb's tabs switch a view or a filter and render no TabsContent, so Radix's aria-controls would point at a panel that does
+// not exist (an invalid ARIA value): it is dropped. A caller that does render a panel passes its own aria-controls.
 export function TabsTrigger({ className, ...props }) {
-  return <TabsPrimitive.Trigger data-slot="tabs-trigger" className={cn("ptab data-[state=active]:bg-card data-[state=active]:text-foreground focus-visible:outline-ring inline-flex h-(--ctl-sm) shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[calc(var(--r-ctl)-2px)] px-2.5 text-control whitespace-nowrap transition-[color,background-color,box-shadow,transform] duration-150 ease-(--ease-out) outline-none focus-visible:outline-2 disabled:opacity-45 [&_svg:not([class*='size-'])]:size-4", className)} {...props} />;
+  return <TabsPrimitive.Trigger data-slot="tabs-trigger" aria-controls={undefined} className={cn("ptab data-[state=active]:bg-card data-[state=active]:text-foreground focus-visible:outline-ring inline-flex h-(--ctl-sm) shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[calc(var(--r-ctl)-2px)] px-2.5 text-control whitespace-nowrap transition-[color,background-color,box-shadow,transform] duration-150 ease-(--ease-out) outline-none focus-visible:outline-2 disabled:opacity-45 [&_svg:not([class*='size-'])]:size-4", className)} {...props} />;
 }
 
 // ---- collapsible

@@ -43,6 +43,7 @@ import { goalAfterTurn, goalFailed, goalSteered, debugOn } from './modes.mjs';
 import { SideChats } from './side.mjs';
 import { Suggester } from './suggest.mjs';
 import { liveStep, activityLine } from '../domain/conversations/live-line.mjs';
+import { wslDistroOf, wslAgentRefusal } from './wsl-setting.mjs';
 
 export { PERMISSIONS, ATTACH_DIR };
 // a message that asks for a picture (or to change one): Codex gets a short note on how Orb wants it done.
@@ -433,7 +434,7 @@ export class Sessions {
   // What an agent process is started for and keeps for its life: a turn that needs anything else gets a new process (the
   // conversation resumes). The permission is the turn's own (a «/plan» turn has less than its chat), and the last part
   // says whether git's push barrier goes in its environment (not when the owner's message of this turn asks to publish).
-  liveKey(s, acc) { return [s.agent, acc.id, s.cwd, s.reasoning, s.permission, wantsPushBarrier(s.agent, s.permission, this.asked.get(s.id) ?? []) ? 'barrier' : ''].join('|'); }
+  liveKey(s, acc) { return [s.agent, acc.id, s.cwd, s.reasoning, s.permission, wantsPushBarrier(s.agent, s.permission, this.asked.get(s.id) ?? []) ? 'barrier' : '', wslDistroOf(this.board, s.project) ?? ''].join('|'); }
 
   closeLive(id) {
     // Its MCP servers' grants end with its process (a new process gets new tickets).
@@ -591,7 +592,10 @@ export class Sessions {
     // the agent's own API key from the vault (only the names of its table, src/domain/security/agent-keys.mjs): in its
     // process environment and nowhere else; its value is hidden from the agent's log and events (secretValues).
     const keyEnv = agentKeyEnv(ctx.master, s.agent, acc);
+    const wslDistro = wslDistroOf(this.board, s.project);
+    if (wslDistro) { const no = wslAgentRefusal(s.agent, wslDistro); if (no) throw no; }
     entry.live = a.createLive({
+      ...(wslDistro ? { wsl: { distro: wslDistro } } : {}),
       promptDir, secretValues: Object.values(keyEnv),
       exe, cwd: s.cwd, model: s.model, reasoning: s.reasoning, permission: s.permission,
       pushBarrier: wantsPushBarrier(s.agent, s.permission, this.asked.get(s.id) ?? []),

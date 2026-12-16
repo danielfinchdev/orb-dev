@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { handyCandidates } from '../../shared/handy-dirs.mjs';
 
 const exists = (file) => { try { return fs.statSync(file).isFile(); } catch { return false; } };
 const isDir = (dir) => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } };
@@ -21,15 +22,7 @@ function inPath(names, env, platform) {
   return null;
 }
 
-export function handyCandidates(platform, env, home) {
-  if (platform === 'win32') {
-    const local = env.LOCALAPPDATA ?? path.join(home, 'AppData', 'Local');
-    const programs = env.ProgramFiles ?? 'C:\\Program Files';
-    return [path.join(local, 'Handy', 'handy.exe'), path.join(local, 'Programs', 'Handy', 'handy.exe'), path.join(local, 'Programs', 'handy', 'handy.exe'), path.join(programs, 'Handy', 'handy.exe')];
-  }
-  if (platform === 'darwin') return ['/Applications/Handy.app/Contents/MacOS/Handy', path.join(home, 'Applications', 'Handy.app', 'Contents', 'MacOS', 'Handy')];
-  return [path.join(home, '.local', 'bin', 'handy'), '/usr/bin/handy', '/usr/local/bin/handy', '/opt/Handy/handy'];
-}
+export { handyCandidates };
 
 // whisper.cpp reads a ggml model file; faster-whisper downloads its own, so only the former is looked for. The folder
 // is only listed, never filled.
@@ -48,11 +41,14 @@ function findModel(dirs) {
 
 // → { handy: {found, file}, whisper: {found, file, model, modelFile} } (file is shown only under «Ver detalles técnicos»).
 export async function detectEngines({ platform = process.platform, env = process.env, home = os.homedir() } = {}) {
-  const handyFile = handyCandidates(platform, env, home).find(exists) ?? inPath(['handy'], env, platform);
+  // Only a file in Handy's own install folders (closed to agents by the guard) may be run. One found on the PATH is just
+  // reported, since any program can put a file in a PATH folder.
+  const handyFile = handyCandidates(platform, env, home).find(exists) ?? null;
+  const handyOnPath = handyFile ? null : inPath(['handy'], env, platform);
   const whisperFile = inPath(WHISPER_NAMES, env, platform);
   const modelFile = whisperFile ? findModel(whisperModelDirs(env, home)) : null;
   return {
-    handy: { found: Boolean(handyFile), file: handyFile },
+    handy: { found: Boolean(handyFile), file: handyFile, onPath: handyOnPath },
     whisper: { found: Boolean(whisperFile), file: whisperFile, model: Boolean(modelFile), modelFile }
   };
 }

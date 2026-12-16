@@ -22,7 +22,7 @@ test('the ten sections of the menu, as the mock-up names and orders them', () =>
   assert.deepEqual(ids, [['general', 'Settings'], ['apariencia', 'Palette'], ['agentes', 'Bot'], ['permisos', 'ShieldCheck'], ['magiclink', 'Smartphone'], ['extensiones', 'Puzzle'], ['atajos', 'Keyboard'], ['datos', 'Database'], ['avanzado', 'SlidersHorizontal'], ['acerca', 'Info']]);
   assert.deepEqual(['general', 'apariencia', 'agentes', 'permisos', 'magiclink', 'extensiones', 'atajos', 'datos', 'avanzado', 'acerca'].map((id) => es[`settings.section.${id}`]), ['General', 'Apariencia', 'Agentes y cuentas', 'Permisos y seguridad', 'Dispositivos', 'Extensiones', 'Atajos de teclado', 'Datos', 'Avanzado', 'Acerca de']);
   assert.match(index, /data-testid="settings-dialog"/);
-  assert.match(index, /h-\[min\(780px,90vh\)\] w-\[min\(1080px,94vw\)\]/, 'the mock-up\'s 1080 × 780 dialog');
+  assert.match(index, /h-\[min\(780px,calc\(100vh-5\.5rem\)\)\] w-\[min\(1080px,94vw\)\]/, 'the mock-up\'s 1080 × 780 dialog');
   assert.match(index, /w-\[220px\]/, 'the 220 px menu');
   assert.match(index, /bg-accent text-foreground/, 'the active entry');
 });

@@ -22,7 +22,7 @@ export const METHODS = Object.freeze({
   // the app and its settings
   'app.state': 'remote', 'app.migrationState': 'pc', 'app.migrationRetry': 'pc', 'app.coreState': 'pc', 'app.coreRepair': 'pc', 'app.layoutPlan': 'pc', 'app.layoutApply': 'pc', 'config.save': 'pc', 'sidebar.complete': 'remote', 'control.pause': 'remote', 'control.resume': 'remote',
   // this PC's tools, in the engine (src/engine/api/app.mjs)
-  'keys.get': 'pc', 'keys.save': 'pc', 'app.openTerminal': 'pc', 'app.editors': 'pc', 'app.openIn': 'pc', 'app.openFileIn': 'pc', 'app.runAction': 'pc', 'app.feedbackSend': 'pc', 'app.moreApps': 'pc', 'app.dictationEngines': 'pc', 'dictation.transcribe': 'pc', 'app.voiceEngine': 'pc', 'voice.greeting': 'pc', 'app.updateFound': 'pc',
+  'keys.get': 'pc', 'keys.save': 'pc', 'app.openTerminal': 'pc', 'app.editors': 'pc', 'app.openIn': 'pc', 'app.openFileIn': 'pc', 'app.runAction': 'pc', 'app.feedbackSend': 'pc', 'app.moreApps': 'pc', 'app.dictationEngines': 'pc', 'dictation.transcribe': 'pc', 'dictation.handy': 'pc', 'dictation.installHandy': 'pc', 'dictation.installHandyCancel': 'pc', 'dictation.installHandyStage': 'pc', 'app.voiceEngine': 'pc', 'voice.greeting': 'pc', 'app.updateFound': 'pc',
   'system.check': 'pc', 'installer.check': 'pc', 'installer.progress': 'pc', 'installer.start': 'pc', 'installer.updates': 'pc', 'installer.suggest': 'pc', 'installer.devTools': 'pc',
   'activity.list': 'remote', 'activity.report': 'remote', 'usage.get': 'remote', 'usage.now': 'remote', 'usage.refresh': 'remote', 'usage.history': 'remote', 'usage.records': 'remote', 'models.guide': 'remote', 'models.catalog': 'remote',
   'mentions.options': 'remote', 'approvals.list': 'remote',
@@ -46,7 +46,7 @@ export const METHODS = Object.freeze({
   'projects.remove': 'pc', 'projects.rename': 'pc', 'projects.setCategory': 'pc', 'projects.layoutPlan': 'pc', 'projects.layoutApply': 'pc', 'projects.setActive': 'remote', 'projects.setIcon': 'pc', 'projects.clearIcon': 'pc',
   'projects.branch': 'remote', 'projects.info': 'remote', 'projects.prs': 'remote', 'projects.prCounts': 'remote', 'projects.pr': 'remote', 'projects.prReviewComments': 'remote', 'projects.issues': 'remote', 'projects.branchPr': 'remote', 'projects.mergePr': 'remote', 'projects.prComment': 'remote', 'notes.markRead': 'remote', 'notes.list': 'remote', 'projects.commit': 'pc', 'projects.commitFiles': 'pc', 'projects.commitSuggest': 'pc', 'projects.prFix': 'pc', 'ciWatch.list': 'pc', 'ciWatch.set': 'pc', 'projects.merge': 'pc', 'projects.push': 'pc', 'projects.sync': 'pc', 'projects.syncPlan': 'pc', 'projects.prReview': 'pc', 'logs.addEntry': 'pc',
   'projects.copySettings': 'pc', 'projects.setCopySettings': 'pc', 'projects.copySuggest': 'pc', 'projects.copyApprove': 'pc',
-  'wsl.status': 'pc',
+  'wsl.status': 'pc', 'projects.wsl': 'pc', 'projects.setWsl': 'pc',
   'copies.state': 'pc', 'copies.preview': 'pc', 'copies.stopPreview': 'pc', 'copies.retry': 'pc',
   'projects.createPr': 'pc', 'projects.createRepo': 'pc', 'projects.review': 'remote', 'projects.securityReview': 'remote',
   // finishing a project (its folder stays) also from the phone; deleting it (its folder too) only here.

@@ -639,7 +639,8 @@ function TasksPc({ route }) {
 
   return (
     <div className="@container/tasks relative flex min-h-0 min-w-0 flex-1">
-      <div className="@container/tlist flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* covered by the panel when narrow: hidden too, or the keyboard and the screen reader would still reach it (WCAG 2.4.11) */}
+      <div className="@container/tlist flex min-h-0 min-w-0 flex-1 flex-col @max-[44rem]/tasks:data-[panel=open]:invisible" data-panel={panelOpen && current != null ? 'open' : 'closed'}>
         <PageHeader title={route.project ? tr('tasks.titleProject', { project: route.project }) : tr('nav.tasks')} meta={tr('tasks.sub', { total: tasks.length, shown: rows.length, waiting: tasks.filter(needsApproval).length })}>
           {route.project ? <Button size="sm" variant="ghost" onClick={() => go('tasks')}><X />{tr('tasks.allProjects')}</Button> : null}
           <BarPause />

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readings, rootedNoDrive, winPath } from './shell-text.mjs';
 import { kitDirs } from '../../../shared/voice-kit.mjs';
+import { handyDirs } from '../../../shared/handy-dirs.mjs';
 
 // Orb's data folder (core, src/platform/paths.mjs › paths().internal) is never an agent's business: what a tool
 // names or a command mentions is resolved (against the agent's folder) and refused when it falls inside it. The isolated
@@ -160,7 +161,9 @@ export function defaultPersonalRoots(env = process.env, home = os.homedir()) {
     path.join(roaming, 'Microsoft', 'Credentials'), path.join(local, 'Microsoft', 'Credentials'), path.join(roaming, 'Microsoft', 'Protect'), path.join(local, 'Microsoft', 'Vault'),
     path.join(roaming, 'dev.orb.app'), path.join(local, 'dev.orb.app'), path.join(roaming, 'Orb.dev'), path.join(local, 'Orb.dev'),
     // the greeting voice kit: a program Orb runs, so no agent may change it (src/engine/host/voice.mjs)
-    ...kitDirs({ env, home })
+    ...kitDirs({ env, home }),
+    // Handy: a program Orb's microphone runs, so no agent may replace it (src/engine/host/handy.mjs)
+    ...handyDirs({ env, home })
   ];
 }
 export let personalRoots = []; let personalAsGiven = [];

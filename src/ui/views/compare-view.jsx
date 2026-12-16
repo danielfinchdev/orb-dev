@@ -70,7 +70,7 @@ export function CompareGroupRow({ g }) {
   return (
     <ListRow onClick={() => go({ view: 'tasks', compare: g.id })} leading={<Columns2 className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />}
       title={t('tasks.compare.listLabel', { title: g.title })} meta={`${t('tasks.compare.listCount', { n: g.tasks.length })} · ${t(`tasks.compare.group.${g.status}`)} · ${g.project}`}
-      aria-label={`${t('tasks.compare.listLabel', { title: g.title })}. ${t('tasks.compare.listOpen')}`} data-testid="compare-group-row" />
+      trailing={<span className="sr-only">. {t('tasks.compare.listOpen')}</span>} data-testid="compare-group-row" />
   );
 }
 
@@ -125,7 +125,7 @@ function AttemptColumn({ a, group, recommended, canChoose, busy, onChoose, onCha
           <span>{t('tasks.compare.spent', { cost: money(a.usage?.costUsd) })}</span>
         </div>
       </div>
-      {result ? <div className="text-control max-h-40 overflow-auto rounded-ctl border bg-background/50 p-2" tabIndex={0} aria-label={t('tasks.compare.region', { agent: label })}><Markdown text={result} /></div>
+      {result ? <div className="text-control max-h-40 overflow-auto rounded-ctl border bg-background/50 p-2" tabIndex={0} role="region" aria-label={t('tasks.compare.region', { agent: label })}><Markdown text={result} /></div>
         : <p className="text-muted-foreground m-0 text-caption">{t('tasks.compare.noResult')}</p>}
       <div className="mt-auto flex flex-wrap gap-2 pt-1">
         <Button variant="outline" disabled={!finished && !files} onClick={() => onChanges(a, label)} data-testid="compare-view-changes"><FileDiff className="size-3.5" />{t('tasks.compare.viewChanges')}</Button>

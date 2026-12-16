@@ -53,6 +53,8 @@ export const STATE_KEYS = Object.freeze({
     'actions:': 'project', 'wb_seen:': 'project', 'pr_review:': 'project',
     // a project's settings for its isolated copies and the commands the owner approved for them (src/engine/copy-ready.mjs)
     'projcopy:': 'project', 'projcopyok:': 'project',
+    // the WSL distro a project's agent runs in (src/engine/wsl-setting.mjs)
+    'projwsl:': 'project',
     // a comparison of agents: the group (by its first task's id), the group an attempt belongs to, and the one a judge task belongs to (src/domain/tasks/compare.mjs)
     'compare:': 'task', 'compareOf:': 'task', 'compareJudge:': 'task',
     // a copy already made ready (by a hash of its folder), with the files copied into it

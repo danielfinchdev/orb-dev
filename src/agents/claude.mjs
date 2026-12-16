@@ -16,6 +16,7 @@ import { claudeDenyRules, MANAGED_ALLOW } from '../domain/security/claude-rules.
 import { tr } from '../platform/context.mjs';
 import { redactSecretsForCard } from '../shared/secrets-scan.mjs';
 import { identityFromClaude } from './identity.mjs';
+import { prepareWsl, spawnInDistro, wslGate, guardInput, linuxCwd, resolveInDistro } from './wsl.mjs';
 import { logJson } from '../platform/log.mjs';
 
 // Claude Code takes low, medium, high, xhigh and max; «minimal» is Codex's, so it runs as the closest one, «low».
@@ -238,7 +239,15 @@ export function createLive(o) {
     get busy() { return Boolean(turn && !turn.done); }
   };
 
-  const inputOf = (toolName, toolInput) => ({ tool: toolName, command: toolInput?.command ?? '', paths: pathValues(toolInput), patterns: toolPatterns(toolName, toolInput) });
+  // An agent in a WSL distro reports Linux paths: the guard (which runs here, on Windows) reads them as the Windows paths they are.
+  const wslCwd = o.wsl ? linuxCwd(o.cwd ?? '', o.wsl.distro) ?? '/' : null;
+  const inputOf = (toolName, toolInput) => {
+    const base = { tool: toolName, command: toolInput?.command ?? '', paths: pathValues(toolInput), patterns: toolPatterns(toolName, toolInput) };
+    return o.wsl ? guardInput(o.wsl.distro, wslCwd, base, wslReal.get(toolInput) ?? new Map()) : base;
+  };
+  // the distro's own realpath of the paths of a call (links are Linux's to follow); asked before the call is judged
+  const wslReal = new WeakMap();
+  const wslResolve = async (toolInput) => { if (o.wsl && toolInput && typeof toolInput === 'object') wslReal.set(toolInput, await resolveInDistro({ distro: o.wsl.distro, cwdLinux: wslCwd, paths: pathValues(toolInput), exec: o.wsl.exec })); };
   // once: Orb's fixed limits asked (live.mjs › Approvals).
   const ask = (id, toolName, toolInput, reason, { once = false } = {}) => {
     const { command, paths } = inputOf(toolName, toolInput);
@@ -248,7 +257,7 @@ export function createLive(o) {
   // «Siempre» keeps the rules Claude Code proposes for this process only. Never a change of mode: that is Orb's to make.
   const sticky = (ctx) => { const rules = (ctx.suggestions ?? []).filter((s) => s?.type === 'addRules').map((s) => ({ ...s, destination: 'session' })); return rules.length ? { updatedPermissions: rules } : {}; };
   // Orb's fixed limits (core, publishing) on top of the mode, for every call of the main thread and of its subagents.
-  const limitsOf = (toolName, toolInput) => limits({ ...inputOf(toolName, toolInput), permission, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, userAsked: o.userAsked?.() ?? [], pushBarrier: barrierOn });
+  const limitsOf = (toolName, toolInput) => limits({ ...inputOf(toolName, toolInput), permission, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, userAsked: o.userAsked?.() ?? [], pushBarrier: o.wsl ? false : barrierOn });
   const refusal = (reason) => `Orb no lo permite: ${reason}.`;
   const DECLINED = 'El usuario no lo ha permitido. Busca otra forma o explica qué necesitas.';
 
@@ -281,6 +290,7 @@ export function createLive(o) {
   const preToolUse = async (input, toolUseID, { signal } = {}) => {
     const reply = (decision, reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason } });
     try {
+      if (o.wsl) { const g = wslGate(input.tool_name, input.tool_input); if (g) return reply('deny', refusal(g)); await wslResolve(input.tool_input); }
       if (!native) return {};
       await modeWork;
       if (broken) return reply('deny', tr('sys.agents.modeNotLowered', { name: label }));
@@ -306,7 +316,12 @@ export function createLive(o) {
     } catch { return reply('deny', 'Orb no pudo evaluarlo.'); }
   };
 
-  const canUseTool = (toolName, toolInput, ctx) => (native ? judgeNative : judge)(toolName, toolInput, ctx).catch(() => ({ behavior: 'deny', message: 'Orb no pudo evaluarlo.' }));
+  const canUseTool = async (toolName, toolInput, ctx) => {
+    const g = o.wsl ? wslGate(toolName, toolInput) : null;
+    if (g) return { behavior: 'deny', message: refusal(g) };
+    await wslResolve(toolInput).catch(() => {});
+    return (native ? judgeNative : judge)(toolName, toolInput, ctx).catch(() => ({ behavior: 'deny', message: 'Orb no pudo evaluarlo.' }));
+  };
   // «Solo lectura» and «Revisar y probar»: the old guard decides every call.
   const judge = async (toolName, toolInput, ctx = {}) => {
     const { command, paths, patterns } = inputOf(toolName, toolInput);
@@ -442,7 +457,10 @@ export function createLive(o) {
     // (not asked for, or git could not make it) limits.mjs asks the owner about each `git push` instead. A folder without a
     // repository has the base barrier alone.
     let env = cleanEnv({ ...(o.env ?? {}), ...mcp.env });
-    if (native && o.pushBarrier) {
+    // In a distro the barrier is made by the git of the distro (prepareWsl) and the agent never starts without it.
+    let wslPlan = null;
+    if (o.wsl) wslPlan = await prepareWsl({ distro: o.wsl.distro, cwd: o.cwd, exec: o.wsl.exec });
+    if (native && o.pushBarrier && !o.wsl) {
       const barrier = await gitPushBarrier(o.cwd ?? '.', { base: env });
       // with the owner's own pushInsteadOf rules the barrier may not cover every push: git keeps it, and each `git push` asks too
       barrierOn = Boolean(barrier.env) && !barrier.existing.length;
@@ -461,7 +479,8 @@ export function createLive(o) {
       includePartialMessages: true,
       settingSources: risky.length ? [] : LEAN_SOURCES,
       extraArgs: { 'strict-mcp-config': null },
-      mcpServers: orbAlwaysLoaded(mcp.servers),
+      // a stdio server is a Windows program: it cannot run in the distro (and must not be started through interop)
+      mcpServers: orbAlwaysLoaded(o.wsl ? Object.fromEntries(Object.entries(mcp.servers ?? {}).filter(([, v]) => v?.url)) : mcp.servers),
       additionalDirectories: o.addDirs ?? [],
       abortController: abort,
       canUseTool,
@@ -484,7 +503,8 @@ export function createLive(o) {
       // ends — otherwise its background shells (bash.exe) can outlive the turn, holding an isolated copy's folder open and
       // leaving test servers behind. The signal is forwarded by the SDK after its own graceful stdin-close window.
       spawnClaudeCodeProcess: (opts) => {
-        child = spawn(opts.command, opts.args, { cwd: opts.cwd, env: opts.env, signal: opts.signal, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], detached: !IS_WIN }); // own process group on Linux (killTree)
+        child = wslPlan ? spawnInDistro(wslPlan, opts, { spawn: o.wsl.spawn ?? spawn, extraNames: Object.keys(mcp.env ?? {}) })
+          : spawn(opts.command, opts.args, { cwd: opts.cwd, env: opts.env, signal: opts.signal, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], detached: !IS_WIN }); // own process group on Linux (killTree)
         live.pid = child.pid ?? null;
         try { child.stderr?.setEncoding('utf8'); child.stderr?.on('data', (d) => log(`stderr: ${d}`)); child.stderr?.on('error', () => {}); } catch { /* best effort */ }
         return child;

@@ -1,15 +1,23 @@
 ## Download
 
-### [Download for Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.0/Orb-3.9.0-instalador.exe)
+### [Download for Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.1/Orb-3.9.1-instalador.exe)
 
-`Orb-3.9.0-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
+`Orb-3.9.1-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
 It needs Microsoft Edge WebView2, which Windows 11 and an up-to-date Windows 10 already have (if it is missing, the
 installer gets it). Since it isn't signed yet, SmartScreen warns you the first time: "More info" → "Run anyway".
 
-### [Download for Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.0/Orb-3.9.0-android.apk)
+### [Download for Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.1/Orb-3.9.1-android.apk)
 
-`Orb-3.9.0-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
+`Orb-3.9.1-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
 the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](docs/ANDROID.md).
+
+## What's new in 3.9.1
+
+### Added
+
+- Dictation with Handy: the microphone drives Handy (free, fully local speech-to-text) and Settings can install it in one click from its pinned, hash- and signature-verified release.
+- Experimental, off by default: run Claude Code inside a WSL 2 distribution for a project; Orb refuses to start it unless Windows interop is off, the user is not root and git can enforce the push block, and it has not been tried on a real distribution yet.
+- Accessibility: an automated check of the main views with axe (light, dark and high contrast, 640 px reflow, keyboard focus), and fixes for accessible names, ARIA roles, focus that was hidden and text contrast.
 
 ## What's new in 3.9.0
 

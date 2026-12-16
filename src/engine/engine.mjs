@@ -184,6 +184,8 @@ async function start(home, version, secret, browser, keep = null, userData = nul
   if (hostBrowser) ctx.browser = { pipe: hostBrowser.pipe, token: hostBrowser.token };
   if (typeof keep === 'string' && path.isAbsolute(keep)) mirror = keep;
   tools = appMethods({ home, version });
+  // «Abrir Handy al iniciar Orb» (off unless the person turned it on): once, hidden, only when Handy is installed.
+  if (process.platform === 'win32' && ctx.config?.ui?.handyAtStart === true) import('./host/handy.mjs').then((m) => m.startHandyHidden()).catch(() => {});
   // the folders of Orb 3.7 move into core (src/domain/workspace/core-folder.mjs); then, if core or part of it is gone (deleted
   // by mistake while Orb was closed, or noticed by the watcher in run()), what is missing comes back from the newest
   // backup, which lives outside the workspace. Without a backup, or with one this PC cannot open, the window shows why
