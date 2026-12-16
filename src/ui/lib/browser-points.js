@@ -5,7 +5,8 @@ const waiting = new Map(); // session id -> [{ path, text }]
 const listeners = new Set();
 
 // The line for the message box. Pure (tested).
-export function pointLine({ selector, text, url } = {}) {
+export function pointLine({ selector, text, url, description } = {}) {
+  if (typeof description === 'string' && description) return description.slice(0, 2000); // the engine's fuller description (browser-point.mjs › describePoint)
   const what = [selector ? `\`${String(selector).replace(/`/g, '')}\`` : null, text ? `«${String(text).slice(0, 300)}»` : null].filter(Boolean).join(' ');
   return [what, url ? `(${url})` : null].filter(Boolean).join(' ');
 }
