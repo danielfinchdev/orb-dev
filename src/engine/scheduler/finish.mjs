@@ -337,6 +337,8 @@ export class FinishPart {
       board.event(task.review_of, task.assigned_to ?? 'agente', 'review.verdict', `${verdict} (Task Review #${task.id})`);
       if (verdict === 'correcto' && reviewedDoneOf(board, task) && phoneNoticeAllowed(board, board.task(task.review_of))) { try { this.announce({ kind: 'done', task: task.review_of }); } catch (error) { this.log(`aviso #${task.review_of}: ${error.message}`); } }
     }
+    // «Compare agents»: an attempt ended (stats, judge) or the judge did (winner).
+    this.onCompareTaskFinished(task).catch((error) => this.log(`comparar #${task.id}: ${error.message}`));
     this.holdOnVerdict(task);
     // The way back of the loop (person → assistant → tasks → agents → finished → assistant → person → OK).
     const reported = ['done', 'failed', 'blocked'].includes(task.status) && task.created_by === 'orb' ? this.queueReport(task) : false;

@@ -282,7 +282,7 @@ export function applyTheme(next = theme) {
 
 // The look of <html> is saved so public/boot.js can put it back before the next first paint (the loading screen then has
 // the right colours and theme). Only after the appearance has been applied, and never at the cost of the start.
-const BOOT_ATTRS = ['skin', 'palette', 'font', 'codeFont', 'codeTheme', 'motion'];
+const BOOT_ATTRS = ['skin', 'palette', 'font', 'codeFont', 'codeTheme', 'motion', 'contrast'];
 function rememberLook(dark) {
   try {
     const data = document.documentElement.dataset;
@@ -314,11 +314,18 @@ media.addEventListener('change', () => applyTheme());
 // The theme worn here: any on the PC, only the default or Orb on the phone.
 const skinOf = (skin) => { const id = SKINS.includes(skin) ? skin : SKINS[0]; return fullPc() ? id : phoneSkin(id); };
 // True while the active theme only exists in dark (or only in light); the day / night controls disable themselves with it.
-export const useDarkOnly = () => useStore((s) => fullPc() && darkOnlySkin(s.app?.config?.ui?.skin));
-export const useLightOnly = () => useStore((s) => fullPc() && lightOnlySkin(s.app?.config?.ui?.skin));
+export const useDarkOnly = () => useStore((s) => fullPc() && !highContrast(s.app?.config?.ui) && darkOnlySkin(s.app?.config?.ui?.skin));
+export const useLightOnly = () => useStore((s) => fullPc() && !highContrast(s.app?.config?.ui) && lightOnlySkin(s.app?.config?.ui?.skin));
 // The theme worn here, or the default one on the phone; for DOM only some themes draw.
-export const useSkin = () => useStore((s) => skinOf(s.app?.config?.ui?.skin));
+export const useSkin = () => useStore((s) => (highContrast(s.app?.config?.ui) ? SKINS[0] : skinOf(s.app?.config?.ui?.skin)));
 export const isDark = () => document.documentElement.classList.contains('dark');
+
+// High contrast (Ajustes → Apariencia): 'alto' always, 'suave' never, and 'normal' (the default) follows the system's
+// «more contrast» preference. It wears the plain default theme: the others paint shaders and veils behind the text.
+const contrastMedia = window.matchMedia('(prefers-contrast: more)');
+export const highContrast = (ui) => ui?.contrast === 'alto' || ((ui?.contrast ?? 'normal') === 'normal' && contrastMedia.matches);
+let lastUi = {};
+contrastMedia.addEventListener?.('change', () => applyAppearance(lastUi));
 
 // Ajustes → Apariencia: visual theme, fonts and colours of code, as data attributes of <html> that the CSS reads
 // (data-skin, data-font, data-code-font, data-code-theme). Unknown or missing values fall back to the defaults.
@@ -328,13 +335,16 @@ export function applyAppearance(ui = {}) {
   // writing an attribute with its own value still reports a mutation: only what changes is written (a refresh runs this
   // every second while an agent works, and every observer of <html> would wake for nothing).
   const put = (key, value) => { if (value == null) { if (key in root) delete root[key]; } else if (root[key] !== value) root[key] = value; };
-  const skin = skinOf(ui.skin); // the phone wears the default theme or Orb
+  lastUi = ui;
+  const contrast = highContrast(ui);
+  const skin = contrast ? SKINS[0] : skinOf(ui.skin); // the phone wears the default theme or Orb
   currentSkin = skin;
   put('skin', skin);
+  put('contrast', contrast ? 'alto' : null);
   put('material', null);
   // only the two themes that wear a palette write it; the default palette needs no attribute.
   const palette = pick(ui.palette, PALETTES);
-  put('palette', (skin === 'predeterminado' || skin === 'cristal') && palette !== PALETTES[0] ? palette : null);
+  put('palette', !contrast && (skin === 'predeterminado' || skin === 'cristal') && palette !== PALETTES[0] ? palette : null);
   put('font', pick(ui.font, FONTS));
   put('codeFont', pick(ui.codeFont, CODE_FONTS));
   put('codeTheme', pick(ui.codeTheme, CODE_THEMES));

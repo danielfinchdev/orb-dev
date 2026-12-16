@@ -51,6 +51,7 @@ import { masterMethods, checkUnlock } from './master.mjs';
 import { appMethods, stopGreetingVoice } from './app.mjs';
 import { sealConnectors } from '../../domain/security/connector-secrets.mjs';
 import { createFeeds } from '../feeds.mjs';
+import { copyMethods } from './copies.mjs';
 import { projectMethods } from './projects.mjs';
 import { chatMethods } from './chat.mjs';
 import { trashTools } from './trash.mjs';
@@ -316,6 +317,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     'system.check': async () => { const r = await quickRun('git', ['--version'], { timeoutMs: 8000 }); return { platform: process.platform, git: r.ok ? r.out.replace(/^git version\s*/, '') : null }; },
 
     ...projectMethods(hooks),
+    ...copyMethods({ board, chatTrees, project, emit, log }),
 
     ...chatMethods(hooks),
     ...historyMethods(),

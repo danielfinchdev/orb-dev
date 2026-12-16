@@ -17,7 +17,9 @@ import { ChatPanel } from '@/components/chat-panel.jsx';
 import { NotificationBell } from '@/components/notification-center.jsx';
 import { BarPause } from '@/components/conversation/bar.jsx';
 import { Button } from '@/components/ui/button.jsx';
+import { TaskCopyWeb } from '@/components/task-copy-web.jsx';
 import { askNewTask } from '@/components/new-task.jsx';
+import { CompareView, CompareGroupRow, useCompareList } from '@/views/compare-view.jsx';
 import { Badge, Card, Empty, Field, Input, Textarea } from '@/components/ui/basic.jsx';
 import { Tabs, TabsList, TabsTrigger, Select, Collapsible, CollapsibleTrigger, CollapsibleContent, BubbleTip, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/overlay.jsx';
 import { Note, IconButton, MoreButton, ListCard, ListRow, SectionLabel, SearchInput } from '@/components/ui/primitives.jsx';
@@ -227,7 +229,10 @@ function TasksLegacy({ route }) {
   const [filter, setFilterState] = useState(() => (phone && phoneFilter) || (route.id && !phone ? 'todas' : tasks.some(needsApproval) ? 'aprobar' : tasks.some((x) => ['running', 'queued'].includes(x.status)) ? 'encurso' : 'todas'));
   const setFilter = (f) => { setFilterState(f); if (phone) phoneFilter = f; };
   const [selected, setSelected] = useState(route.id ?? null);
-  const rows = tasks.filter(FILTERS.find(([k]) => k === filter)[2]);
+  const groups = useCompareList();
+  const members = useMemo(() => new Set(groups.flatMap((g) => [...g.tasks, g.judgeTask]).filter((x) => x != null)), [groups]);
+  const rows = tasks.filter(FILTERS.find(([k]) => k === filter)[2]).filter((x) => filter !== 'todas' || !members.has(x.id));
+  const shownGroups = filter === 'todas' ? groups.filter((g) => !route.project || g.project === route.project) : [];
   const live = useLiveTasks();
   // The first task of the list is shown when nothing (or something no longer listed) is selected (the PC: list and
   // detail side by side; the phone opens a task on a screen of its own).
@@ -253,6 +258,7 @@ function TasksLegacy({ route }) {
         </Tabs>
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(320px,1fr)_minmax(400px,1.25fr)]">
           <Card className="gap-0 overflow-hidden py-0">
+            {shownGroups.map((g) => <CompareGroupRow key={`g${g.id}`} g={g} />)}
             {rows.length ? rows.map((t) => {
               const progress = t.status === 'running' && liveOf(live, t.id) ? <div className="mt-1.5 flex items-center gap-2"><ProgressBar percent={liveOf(live, t.id).percent} quiet={liveOf(live, t.id).quietMin >= 5} className="h-1" /><span className="text-muted-foreground shrink-0 text-micro tabular-nums">{liveOf(live, t.id).percent != null ? `${liveOf(live, t.id).percent} %` : tr('tasks.steps', { n: liveOf(live, t.id).steps })}</span></div> : null;
               return (
@@ -271,7 +277,7 @@ function TasksLegacy({ route }) {
                   </>)}
                 </button>
               );
-            }) : <Empty icon={ClipboardCheck} title={filter === 'aprobar' ? tr('tasks.empty.approve') : tr('tasks.empty.none')}>{tr('tasks.empty.hint')}</Empty>}
+            }) : shownGroups.length ? null : <Empty icon={ClipboardCheck} title={filter === 'aprobar' ? tr('tasks.empty.approve') : tr('tasks.empty.none')}>{tr('tasks.empty.hint')}</Empty>}
           </Card>
           {phone ? null : selected ? <TaskDetail id={selected} live={liveOf(live, selected)} /> : <Card><Empty icon={ClipboardCheck} title={tr('tasks.pick')}>{tr('tasks.pickHint')}</Empty></Card>}
         </div>
@@ -399,6 +405,7 @@ function TaskPanelDetail({ t, live, diff, onChanges }) {
           </>) : null}
         </div>
       ) : null}
+      <TaskCopyWeb task={t} className="mt-2 flex flex-wrap items-center gap-2" />
 
       <div className="acts-r my-2.5 flex flex-wrap items-center justify-end gap-1.5">
         {approval && !t.held ? (<>
@@ -603,13 +610,17 @@ function TasksPc({ route }) {
   const [tab, setTab] = useState('info');
   const [busy, run] = useBusy();
   const live = useLiveTasks();
+  // the attempts (and the judge) of a comparison show as one row «Comparación: …» in «Todas»
+  const groups = useCompareList();
+  const members = useMemo(() => new Set(groups.flatMap((g) => [...g.tasks, g.judgeTask]).filter((x) => x != null)), [groups]);
   useEffect(() => { if (route.id != null) { setSelected(route.id); setPanelOpen(true); } }, [route.id]);
 
   // Project, agent and search narrow the list; the tabs' numbers count what those leave.
   const q = query.trim().toLowerCase();
   const narrowed = useMemo(() => tasks.filter((x) => (project === ALL || x.project === project) && (agent === ALL || whoOf(x) === agent)
     && (!q || x.title.toLowerCase().includes(q) || `#${x.id}`.includes(q) || x.project.toLowerCase().includes(q))), [tasks, project, agent, q]);
-  const rows = narrowed.filter(PC_FILTERS.find(([k]) => k === filter)[2]);
+  const rows = narrowed.filter(PC_FILTERS.find(([k]) => k === filter)[2]).filter((x) => filter !== 'todas' || !members.has(x.id));
+  const shownGroups = filter === 'todas' && agent === ALL ? groups.filter((g) => (!route.project || g.project === route.project) && (project === ALL || g.project === project) && (!q || g.title.toLowerCase().includes(q))) : [];
   // Who read each finished task (its Task Review is a task of its own that points back at it).
   const reviewedBy = useMemo(() => new Map(all.filter((x) => x.review_of && x.status === 'done').map((x) => [x.review_of, whoOf(x)])), [all]);
   const projects = [...new Set(tasks.map((x) => x.project))].sort();
@@ -659,8 +670,9 @@ function TasksPc({ route }) {
               </div>
             </div>
             <ListCard data-testid="tasks-list">
+              {shownGroups.map((g) => <CompareGroupRow key={`g${g.id}`} g={g} />)}
               {rows.length ? rows.map((x) => <TaskRow key={x.id} t={x} reviewer={reviewedBy.get(x.id)} live={liveOf(live, x.id)} selected={panelOpen && current === x.id} onOpen={open} busy={busy} run={run} />)
-                : filtering ? <Empty icon={ClipboardCheck} title={tr('tasks.empty.filtered')}>{tr('tasks.empty.filteredHint')}</Empty>
+                : shownGroups.length ? null : filtering ? <Empty icon={ClipboardCheck} title={tr('tasks.empty.filtered')}>{tr('tasks.empty.filteredHint')}</Empty>
                   : <Empty icon={ClipboardCheck} title={filter === 'aprobar' ? tr('tasks.empty.approve') : tr('tasks.empty.none')}>{tr('tasks.empty.hint')}</Empty>}
             </ListCard>
           </div>
@@ -677,5 +689,6 @@ function TasksPc({ route }) {
 
 // The PC app has the mock-up's board; the phone and a computer's browser linked with an Orb keep the card layout.
 export function TasksView({ route }) {
+  if (route.compare != null) return <CompareView id={route.compare} project={route.project} />;
   return fullPc() ? <TasksPc route={route} /> : <TasksLegacy route={route} />;
 }

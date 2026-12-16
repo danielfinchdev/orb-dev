@@ -13,5 +13,6 @@ test('the login and settings of Grok Build are closed to agents, for reading too
     assert.equal(isOrbData(target, internal, 'C:\\work'), true, target);
     assert.equal(isOrbData(target, internal, 'C:\\work', { read: true }), true, `${target} (read)`);
   }
-  assert.equal(isOrbData('C:\\Users\\a\\.grok\\bin\\grok.exe', internal, 'C:\\work', { read: true }), false, 'the program itself may be read');
+  assert.equal(isOrbData('C:\\Users\\a\\.grok\\sessions\\x.jsonl', internal, 'C:\\work', { read: true }), true, 'its sessions too');
+  assert.equal(isOrbData('C:\\Users\\a\\.grokker\\x', internal, 'C:\\work'), false, 'only that folder');
 });

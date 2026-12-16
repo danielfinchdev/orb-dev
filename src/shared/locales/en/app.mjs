@@ -23,6 +23,7 @@ export default {
   'app.sharedImage': "Shared picture: {path}",
   'app.pushDeniedApp': "Orb's notifications are turned off. Turn them on in Android settings.",
   'app.menu': 'Menu',
+  'app.skip': 'Skip to content',
   'app.window.controls': 'Window',
   'app.window.minimize': 'Minimise',
   'app.window.maximize': 'Maximise',

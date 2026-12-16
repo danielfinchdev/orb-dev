@@ -849,9 +849,10 @@ function respellPath(repo, now, want, done) {
 }
 
 // ---- "aislada" mode
+// startAt: a commit every copy of a comparison starts from (used when no dependency gives a base).
 // deps: [{ id, branch, workdir }] of finished tasks. The copy starts from the first dependency's branch (its work is already
 // there, no merge needed); further dependencies are merged in; a conflict is reported, not forced.
-export function prepareWorkdir(task, project, worktrees, deps = []) {
+export function prepareWorkdir(task, project, worktrees, deps = [], startAt = null) {
   if (!isGitRepo(project.path)) return { workdir: project.path, cwd: project.path, branch: null, isGit: false, notes: [] };
   const branch = `${BRANCH_PREFIX}/${task.id}-${slug(task.title)}`;
   const named = path.join(worktrees, `${slug(project.name)}-${task.id}`);
@@ -872,6 +873,10 @@ export function prepareWorkdir(task, project, worktrees, deps = []) {
     if (!exists && withBranch.length) {
       base = withBranch[0].branch; toMerge = withBranch.slice(1);
       notes.push(`La copia parte de la rama de la tarea #${withBranch[0].id} (${base}): ya tiene su trabajo.`);
+    } else if (!exists && startAt) {
+      // A comparison: every attempt starts from the same commit, however late it launches.
+      base = startAt;
+      notes.push(`La copia parte del punto común de la comparación (${startAt.slice(0, 8)}).`);
     } else if (!exists) {
       const snap = snapshotCommit(repoRoot(project.path));
       if (snap) { base = snap.commit; notes.push(`La copia incluye los ${snap.files} archivo(s) sin commitear de la carpeta principal (commit «punto de partida»).`); }

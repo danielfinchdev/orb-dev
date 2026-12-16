@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { ctx, tr } from '../platform/context.mjs';
 import { ATTACH_DIR } from './sessions.mjs';
 import { git, gitAsync, isGitRepo, repoRoot, slug, BRANCH_PREFIX } from '../platform/git.mjs';
+import { readyCopy, stopCopy, forgetCopy, sameAsCopied } from './copy-ready.mjs';
 
 const KEY = (id) => `chatwt:${id}`;
 const lower = (p) => path.resolve(p).toLowerCase();
@@ -148,7 +149,9 @@ export class ChatWorktrees {
     const res = git(project.path, '-c', 'core.longpaths=true', 'worktree', 'add', '-b', branch, dir, sha);
     if (res.status !== 0) { if (extra) this.board.settingJson(KEY(id), null); throw new Error(tr('msg.workspace.worktreeFailed', { error: res.stderr.trim() })); }
     this.board.settingJson(KEY(id), info);
-    return { cwd: prefix ? path.join(dir, prefix) : dir, info };
+    const cwd = prefix ? path.join(dir, prefix) : dir;
+    readyCopy({ board: this.board, project, copyPath: cwd, projectPath: project.path });
+    return { cwd, info };
   }
 
   // What the chat's folder holds that would be lost: files not committed, and commits only its branch has.
@@ -172,7 +175,9 @@ export class ChatWorktrees {
         const lines = (r) => r.stdout.split(/\r?\n/).filter(Boolean);
         const ignored = lines(ig).filter((l) => l.startsWith('!!')).map((l) => l.slice(3));
         out.regenerable = ignored.filter(regenerable).length;
-        out.dirty = [...ignored.filter((q) => !regenerable(q)).map((q) => `${q} (ignored)`), ...lines(st).map((l) => l.slice(3))].filter((q) => !q.startsWith(`${ATTACH_DIR}/`));
+        // a file Orb copied in (.env) and nobody changed is not work either
+        const mine = (q) => sameAsCopied(this.board, info.path, q, path.join(info.path, q));
+        out.dirty = [...ignored.filter((q) => !regenerable(q) && !mine(q)).map((q) => `${q} (ignored)`), ...lines(st).map((l) => l.slice(3))].filter((q) => !q.startsWith(`${ATTACH_DIR}/`));
       }
       // commits made on a detached HEAD belong to no branch: they must be somewhere else before the folder goes
       const head = await gitAsync(info.path, {}, 'rev-parse', 'HEAD');
@@ -228,6 +233,8 @@ export class ChatWorktrees {
       if (st.dirty.length && !force) return { removed: false, kept: 'dirty', dirty: st.dirty, dirtyTotal: st.dirtyTotal };
       if (force && !unverified && fingerprint !== st.fingerprint) return { removed: false, kept: 'dirty', dirty: st.dirty, dirtyTotal: st.dirtyTotal, changed: true };
       if (this.sessions.isRunning(id)) return { removed: false, kept: 'busy' }; // a turn may have started while git was asked
+      // a preview or a setup Orb started in the copy would hold its folder open
+      stopCopy(info.path);
       const repo = await this.repoOf(id, info);
       let removedFolder = st.gone;
       if (!st.gone) {
@@ -246,6 +253,7 @@ export class ChatWorktrees {
         if (!removedFolder) return { removed: false, kept: 'locked' };
       }
       if (repo) await gitAsync(repo, {}, 'worktree', 'prune');
+      forgetCopy(this.board, info.path);
       const out = { removed: true };
       if (!st.branchGone && branch !== 'keep') {
         const lost = st.ahead > 0 && !st.merged;
