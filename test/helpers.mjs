@@ -24,7 +24,9 @@ process.env.ORB_BACKUP_ROOT ??= path.join(os.tmpdir(), `orb-test-copias-${proces
 const OFF = Object.fromEntries(['cursor', 'gemini', 'opencode', 'qwen', 'copilot', 'hermes'].map((a) => [a, { enabled: false }]));
 
 export function tempHome(patch = {}) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-test-'));
+  // macOS: the temp folder is a link (/var → /private/var); git and the engine report the real path.
+  const made = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-test-'));
+  const base = process.platform === 'win32' ? made : fs.realpathSync(made);
   const { home } = createHome(base, { userName: 'Ana' });
   const config = merge(loadConfig(home), merge({ agents: OFF }, patch));
   writeJson(path.join(home, 'core', 'orb.json'), config);

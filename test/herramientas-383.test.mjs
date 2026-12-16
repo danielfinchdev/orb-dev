@@ -48,12 +48,12 @@ test('nothing installed, a dead PATH entry and a copy inside core: said as they 
 test('installed in their own places: found, with the folder that has them', () => {
   const flutter = path.dirname(make('src', 'flutter', 'bin', FLUTTER));
   const local = path.join(h.base, 'local2'); const profile = path.join(h.base, WIN ? 'perfil' : 'perfil2');
-  const sdkHome = WIN ? local : profile; // %LOCALAPPDATA%\Android\Sdk on Windows, ~/Android/Sdk elsewhere (sdkRoots)
-  fs.mkdirSync(path.join(sdkHome, 'Android', 'Sdk', 'platform-tools'), { recursive: true });
+  const sdk = WIN ? path.join(local, 'Android', 'Sdk') : PLATFORM === 'darwin' ? path.join(profile, 'Library', 'Android', 'sdk') : path.join(profile, 'Android', 'Sdk'); // sdkRoots: %LOCALAPPDATA%\Android\Sdk, ~/Library/Android/sdk on macOS, ~/Android/Sdk on Linux
+  fs.mkdirSync(path.join(sdk, 'platform-tools'), { recursive: true });
   const java = path.dirname(make('jdk', 'bin', JAVA));
   const env = { PATH: [flutter, java].join(path.delimiter), USERPROFILE: profile, LOCALAPPDATA: local };
   const t = byId(checkDevTools({ env, platform: PLATFORM, core: core() }));
-  assert.equal(t.flutter.path, flutter); assert.equal(t.androidSdk.path, path.join(sdkHome, 'Android', 'Sdk')); assert.equal(t.java.path, java);
+  assert.equal(t.flutter.path, flutter); assert.equal(t.androidSdk.path, sdk); assert.equal(t.java.path, java);
   assert.match(devToolsBrief(Object.values(t)), /Flutter: instalado en .*flutter.bin\./);
   assert.equal(METHODS['devtools.check'], 'pc', 'Ajustes › Android, this PC only');
 });

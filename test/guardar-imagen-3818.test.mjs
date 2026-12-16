@@ -8,8 +8,8 @@ import { chatMethods } from '../src/engine/api/chat.mjs';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==';
 let t; let engine; let call; let out;
-const vault = process.env.ORB_VAULT_BIN || path.join(import.meta.dirname, '..', 'src-tauri', 'target', 'release', 'orb-vault.exe');
-const skip = fs.existsSync(vault) ? false : 'orb-vault.exe is missing: build it or set ORB_VAULT_BIN';
+const vault = process.env.ORB_VAULT_BIN || path.join(import.meta.dirname, '..', 'src-tauri', 'target', 'release', process.platform === 'win32' ? 'orb-vault.exe' : 'orb-vault');
+const skip = fs.existsSync(vault) ? false : 'the orb-vault binary is missing: build it or set ORB_VAULT_BIN';
 
 before(async () => {
   if (skip) return;

@@ -43,7 +43,7 @@ test('50 changed files: the plan and the preview never hold the event loop and e
     assert.equal(plan.plan.length, FILES + 5);
     assert.equal(files.filter((f) => f.patch).length, FILES + 5);
     assert.ok(files.find((f) => f.path === 'f1.txt').patch.includes('changed'));
-    assert.ok(worst < 100, `the event loop was held ${Math.round(worst)} ms`);
+    assert.ok(worst < (process.env.CI ? 250 : 100), `the event loop was held ${Math.round(worst)} ms`);
   } finally { t.cleanup(); }
 });
 

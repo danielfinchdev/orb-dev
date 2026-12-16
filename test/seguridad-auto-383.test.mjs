@@ -13,16 +13,16 @@ import { deletionHold } from '../src/engine/scheduler/safety.mjs';
 const WIN = process.platform === 'win32';
 // A command as the host's shell writes it: a backslash is a folder separator only on Windows (bash reads it as an escape).
 const sh = (command) => (WIN ? command : command.replace(/\\/g, '/'));
-let base; let proj; let other; let internal; let oldTemp; let oldTmp;
+let base; let proj; let other; let internal; let oldTemp; let oldTmp; let oldTmpdir;
 before(() => {
   base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'orb-auto-rev-')));
   proj = path.join(base, 'proyectos', 'web'); other = path.join(base, 'proyectos', 'otro'); internal = path.join(base, 'Orb', 'core');
   for (const d of [path.join(proj, 'src'), other, path.join(internal, 'datos'), path.join(internal, 'ejecuciones'), path.join(base, 'tmp')]) fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(proj, 'src', 'a.js'), 'a'); fs.writeFileSync(path.join(other, '.env'), 'K=2');
   fs.writeFileSync(path.join(internal, 'datos', 'orb.db'), ''); fs.writeFileSync(path.join(internal, 'ejecuciones', 'log.txt'), 'chat');
-  oldTemp = process.env.TEMP; oldTmp = process.env.TMP; process.env.TEMP = process.env.TMP = path.join(base, 'tmp');
+  oldTemp = process.env.TEMP; oldTmp = process.env.TMP; oldTmpdir = process.env.TMPDIR; process.env.TEMP = process.env.TMP = process.env.TMPDIR = path.join(base, 'tmp');
 });
-after(() => { for (const [k, v] of [['TEMP', oldTemp], ['TMP', oldTmp]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } try { fs.rmSync(base, { recursive: true, force: true }); } catch { /* temp */ } });
+after(() => { for (const [k, v] of [['TEMP', oldTemp], ['TMP', oldTmp], ['TMPDIR', oldTmpdir]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } try { fs.rmSync(base, { recursive: true, force: true }); } catch { /* temp */ } });
 
 const ask = (permission, action, extra = {}) => decide({ permission, internalDir: internal, cwd: proj, projectDir: proj, ...action, ...extra });
 const expectAll = (rows, modes = ['editar', 'auto']) => {

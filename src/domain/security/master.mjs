@@ -77,7 +77,8 @@ function openEnd(name, unix) {
   for (;;) {
     try {
       if (!unix) return { read: fs.openSync(name, 'r+'), write: null };
-      const write = fs.openSync(path.join(name, 'req'), 'w');
+      // O_WRONLY alone: the 'w' flag creates a regular file when it wins the race against the vault's mkfifo.
+      const write = fs.openSync(path.join(name, 'req'), fs.constants.O_WRONLY);
       return { write, read: fs.openSync(path.join(name, 'res'), 'r') };
     } catch (error) {
       if (Date.now() - t0 > 10_000) throw Object.assign(new Error(`secretos: no se puede abrir la bóveda (${error.code ?? error.message})`), { code: 'noVault' });

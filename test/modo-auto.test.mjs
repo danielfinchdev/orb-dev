@@ -19,10 +19,10 @@ import { tempHome } from './helpers.mjs';
 const WIN = process.platform === 'win32';
 // A command as the host's shell writes it: a backslash is a folder separator only on Windows (bash reads it as an escape).
 const sh = (command) => (WIN ? command : command.replace(/\\/g, '/'));
-let base; let proj; let other; let internal; let oldTemp; let oldTmp;
+let base; let proj; let other; let internal; let oldTemp; let oldTmp; let oldTmpdir;
 // Linux has no TEMP/TMP: assigning undefined stores the string 'undefined', and os.tmpdir() then returns it.
 const restoreEnv = (key, value) => { if (value === undefined) delete process.env[key]; else process.env[key] = value; };
-const restoreTemp = () => { restoreEnv('TEMP', oldTemp); restoreEnv('TMP', oldTmp); };
+const restoreTemp = () => { restoreEnv('TEMP', oldTemp); restoreEnv('TMP', oldTmp); restoreEnv('TMPDIR', oldTmpdir); };
 before(() => {
   base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'orb-auto-')));
   proj = path.join(base, 'proyectos', 'web'); other = path.join(base, 'proyectos', 'otro'); internal = path.join(base, 'Orb', 'core');
@@ -30,7 +30,7 @@ before(() => {
   fs.writeFileSync(path.join(proj, 'src', 'a.js'), 'a'); fs.writeFileSync(path.join(proj, '.env'), 'K=1'); fs.writeFileSync(path.join(other, '.env'), 'K=2');
   fs.writeFileSync(path.join(internal, 'datos', 'orb.db'), ''); fs.writeFileSync(path.join(internal, 'skills', 'informe', 'run.py'), 'print(1)');
   // The system's temporary folders count as the project: here they are a folder of their own, so «outside» can live in %TEMP% too.
-  oldTemp = process.env.TEMP; oldTmp = process.env.TMP; process.env.TEMP = process.env.TMP = path.join(base, 'tmp');
+  oldTemp = process.env.TEMP; oldTmp = process.env.TMP; oldTmpdir = process.env.TMPDIR; process.env.TEMP = process.env.TMP = process.env.TMPDIR = path.join(base, 'tmp');
 });
 after(() => { restoreTemp(); try { fs.rmSync(base, { recursive: true, force: true }); } catch { /* temp */ } });
 

@@ -18,7 +18,9 @@ const fakeShot = () => {
   const src = process.env.ORB_FAKE_AGENTS && process.env.ORB_FAKE_SCREENSHOT;
   if (!src) return undefined;
   return async (out) => {
-    const full = path.resolve(src); const tmp = path.resolve(os.tmpdir()) + path.sep;
+    // real paths on both sides: on macOS the temp folder is a link (/var → /private/var)
+    const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+    const full = real(src); const tmp = real(os.tmpdir()) + path.sep;
     const rel = path.relative(tmp, full);
     if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('fake screenshot outside the temp folder');
     const head = Buffer.alloc(2); const fh = await fs.promises.open(full, 'r');

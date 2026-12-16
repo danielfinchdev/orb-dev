@@ -27,7 +27,7 @@ after(() => {
   for (const f of readOnly) { try { fs.chmodSync(f, 0o666); } catch { /* gone */ } }
   for (const b of bases) fs.rmSync(b, { recursive: true, force: true, maxRetries: 5 });
 });
-const newBase = () => { const b = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-dueno-')); bases.push(b); return b; };
+const newBase = () => { const b = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'orb-dueno-'))); bases.push(b); return b; };
 const put = (p, text = 'x') => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
 const read = (p) => fs.readFileSync(p, 'utf8');
 const SECRET = 'ab'.repeat(32);

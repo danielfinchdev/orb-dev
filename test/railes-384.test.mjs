@@ -16,16 +16,16 @@ import { configFrom } from '../src/platform/config-file.mjs';
 import { Scheduler } from '../src/engine/scheduler/index.mjs';
 
 const t = tempHome();
-let proj; let internal; let outside; let oldTemp; let oldTmp;
+let proj; let internal; let outside; let oldTemp; let oldTmp; let oldTmpdir;
 before(() => {
   // the system temp folder counts as the project, so it points to a folder of its own here
-  oldTemp = process.env.TEMP; oldTmp = process.env.TMP; process.env.TEMP = process.env.TMP = path.join(t.base, 'tmp');
+  oldTemp = process.env.TEMP; oldTmp = process.env.TMP; oldTmpdir = process.env.TMPDIR; process.env.TEMP = process.env.TMP = process.env.TMPDIR = path.join(t.base, 'tmp');
   fs.mkdirSync(process.env.TEMP, { recursive: true });
   proj = path.join(t.base, 'proyectos', 'web'); internal = path.join(t.base, 'Orb', 'core'); outside = path.join(t.base, 'otro');
   for (const d of [proj, path.join(internal, 'datos'), outside]) fs.mkdirSync(d, { recursive: true });
 });
 after(() => {
-  for (const [k, v] of [['TEMP', oldTemp], ['TMP', oldTmp]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  for (const [k, v] of [['TEMP', oldTemp], ['TMP', oldTmp], ['TMPDIR', oldTmpdir]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   t.cleanup();
 });
 const pause = (...ids) => { ctx.config.rails = Object.fromEntries(ids.map((id) => [id, { enabled: false }])); };
