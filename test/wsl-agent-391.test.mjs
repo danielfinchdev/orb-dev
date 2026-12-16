@@ -186,8 +186,11 @@ test('the old guard (read-only and test modes) reads the distro paths too', WIN_
 
 test('git push is not allowed to pass quietly in the distro: the guard still asks for it as on Windows (the barrier is the second layer)', WIN_ONLY, async () => {
   const s = await wslSession({ permission: 'editar' });
-  const h = await s.options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git push origin main' }, tool_use_id: 'p1' }, undefined, { signal: AbortSignal.timeout(100) });
-  assert.ok(h.hookSpecificOutput?.permissionDecision === 'deny' || s.events.some((e) => e.type === 'approval'), 'denied or asked, never silent');
+  // an «ask» waits for the owner, so the hook is not awaited: it must either deny at once or raise an approval
+  let h = null;
+  s.options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git push origin main' }, tool_use_id: 'p1' }, undefined, { signal: AbortSignal.timeout(100) }).then((r) => { h = r; }, () => {});
+  for (let i = 0; i < 100 && !h && !s.events.some((e) => e.type === 'approval'); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(h?.hookSpecificOutput?.permissionDecision === 'deny' || s.events.some((e) => e.type === 'approval'), 'denied or asked, never silent');
   s.live.close();
 });
 

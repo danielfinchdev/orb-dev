@@ -159,12 +159,13 @@ export async function installHandy({
     if (!signedByPublisher(sig, release)) throw failure('badSigner');
     if (crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') !== release.sha256) throw failure('badHash');
     current.stage = 'installing';
-    let timedOut = false;
+    let timedOut = false; let wait;
     const running = install(file, INSTALL_ARGS); running.catch(() => {});
+    // not unref'd: while the owner waits for the installer, this wait is what keeps the call alive; cleared once it settles
     await Promise.race([
       running,
-      new Promise((resolve) => { const t = setTimeout(() => { timedOut = true; resolve(); }, waitMs); t.unref?.(); })
-    ]);
+      new Promise((resolve) => { wait = setTimeout(() => { timedOut = true; resolve(); }, waitMs); })
+    ]).finally(() => clearTimeout(wait));
     const found = (await detect())?.handy;
     if (timedOut && !(found?.found && await trustedHandy(found.file, { verifySignature }))) throw failure('timeout');
     return { found: Boolean(found?.found), file: found?.file ?? null };
