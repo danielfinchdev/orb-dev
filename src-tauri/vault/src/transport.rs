@@ -176,6 +176,16 @@ impl EngineChannel {
   pub fn named(name: &str) -> std::io::Result<Self> {
     Ok(Self { name: name.to_string(), pipe: win::create(name, true, false)? })
   }
+  /// The app on Linux and macOS: a private folder (mode 0700, a random name under the temp folder) holds the channel's two
+  /// FIFOs, so only this user can open them (the process id check of the Windows pipe has no equivalent here).
+  #[cfg(unix)]
+  pub fn new() -> std::io::Result<Self> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let parent = std::env::temp_dir().join(random_name("orb-boveda-"));
+    std::fs::DirBuilder::new().mode(0o700).create(&parent)?;
+    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o700))?;
+    Self::named(&parent.join("c").display().to_string())
+  }
   /// The tests on Linux: the folder (made by the caller, private) gets two FIFOs, req and res.
   #[cfg(unix)]
   pub fn named(dir: &str) -> std::io::Result<Self> {
@@ -218,6 +228,10 @@ impl EngineChannel {
     let mut output = std::fs::OpenOptions::new().write(true).open(self.dir.join("res"))?;
     let r = server::serve(server, &mut input, &mut output);
     let _ = std::fs::remove_dir_all(&self.dir);
+    // The app's channel lives in a folder of its own (new); a test's own folder is not removed.
+    if let Some(parent) = self.dir.parent().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("orb-boveda-"))) {
+      let _ = std::fs::remove_dir(parent);
+    }
     r
   }
 }
