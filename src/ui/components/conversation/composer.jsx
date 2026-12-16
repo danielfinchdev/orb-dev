@@ -6,7 +6,7 @@ import { useDraftValue, useDraftBlocks } from '@/lib/draft.js';
 import { isLongPaste, countLines, MAX_MESSAGE_CHARS } from '../../../shared/chat-compose.mjs';
 import { micMode } from '@/lib/mic.js';
 import { startRecording } from '@/lib/recorder.js';
-import { dictationChoice, resolveDictation } from '../../../shared/dictation.mjs';
+import { dictationChoice, resolveDictation, handyPress, handyKey, suggestHandy, HANDY_LISTEN_LIMIT_MS } from '../../../shared/dictation.mjs';
 import { ArrowUp, Square, AtSign, Mic, ChevronRight, ClipboardPaste, X } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
 import { Tip } from '@/components/ui/overlay.jsx';
@@ -66,6 +66,9 @@ function useMentions(value, onChange, ta) {
 // mentions: false hides the «@» picker. The microphone also dictates in a computer's browser that has speech
 // recognition (the PC app opens Windows' voice typing instead).
 const WebSpeech = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition || null) : null;
+// The one-line «use Handy» suggestion is shown once per run of the window.
+let handySuggested = false;
+
 function webDictate(lang) {
   return new Promise((resolve, reject) => {
     const r = new WebSpeech(); r.lang = lang === 'en' ? 'en-US' : 'es-ES'; r.interimResults = false; r.maxAlternatives = 1;
@@ -136,7 +139,27 @@ export function Composer({ draft, onSend, onStop, busy, placeholder, suggestion,
   // Whisper: the microphone records until pressed again; then the engine transcribes (lib/recorder.js).
   const [phase, setPhase] = useState(null); // null | 'listening' | 'transcribing'
   const rec = useRef(null);
-  useEffect(() => () => rec.current?.cancel(), []);
+  // Handy records on its own; Orb only toggles it, keeps the «recording» look and never sends what Handy pastes.
+  const handyOn = useRef(false);
+  const handyTimer = useRef(null);
+  const endHandy = () => { clearTimeout(handyTimer.current); handyOn.current = false; setPhase(null); };
+  useEffect(() => () => { rec.current?.cancel(); if (handyOn.current) bridge.dictateHandy?.('cancel')?.catch?.(() => {}); clearTimeout(handyTimer.current); }, []);
+  useEffect(() => {
+    if (phase !== 'listening' || !handyOn.current) return undefined;
+    const onKey = (e) => { const a = handyKey(phase, e.key); if (!a) return; e.preventDefault(); bridge.dictateHandy?.(a.call)?.catch?.(() => {}); endHandy(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleHandy = async () => {
+    // Handy pastes into the focused field of the foreground window: the message box, cursor at the end, so the text is a draft.
+    const el = ta.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    const plan = handyPress(handyOn.current ? 'listening' : null);
+    try { await bridge.dictateHandy(plan.call); } catch (error) { notifyWarn(error?.message ? String(error.message) : tNow('chat.dictateFailed')); endHandy(); return; }
+    if (plan.next === 'listening') {
+      handyOn.current = true; setPhase('listening'); notifyInfo(tNow('chat.dictateHandyListening'));
+      handyTimer.current = setTimeout(endHandy, HANDY_LISTEN_LIMIT_MS);
+    } else endHandy();
+  };
   const finishWhisper = async () => {
     const r = rec.current; rec.current = null; if (!r) return;
     setPhase('transcribing');
@@ -155,16 +178,23 @@ export function Composer({ draft, onSend, onStop, busy, placeholder, suggestion,
     }
   };
   const dictate = async () => {
-    if (phase === 'listening') { await finishWhisper(); return; }
+    if (phase === 'listening') { if (handyOn.current) await toggleHandy(); else await finishWhisper(); return; }
     // Windows writes what is said into the box that has the focus: the message box, with the cursor at the end.
     if (mic === 'windows') {
       const el = ta.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
       // The engine chosen in Ajustes; a missing or undriveable one falls back to Windows and the person is told why.
       const wanted = dictationChoice(getState().app?.config);
+      // Windows is still chosen but Handy is installed: say so once per run (never switches by itself).
+      if (wanted === 'windows' && !handySuggested) {
+        handySuggested = true;
+        const found = await Promise.resolve(bridge.dictationEngines?.()).catch(() => ({}));
+        if (suggestHandy(wanted, found)) notifyInfo(tNow('chat.dictateSuggestHandy'));
+      }
       if (wanted !== 'windows') {
         const found = await Promise.resolve(bridge.dictationEngines?.()).catch(() => ({}));
         const plan = resolveDictation(wanted, { handy: Boolean(found?.handy?.found), whisper: Boolean(found?.whisper?.found) });
         const engine = tNow(`settings.dictation.${wanted}`);
+        if (plan.engine === 'handy' && bridge.dictateHandy) { await toggleHandy(); return; }
         if (plan.engine === 'handy') { notifyInfo(tNow('chat.dictateHandy')); return; }
         if (plan.engine === 'whisper') { await startWhisper(); return; }
         if (plan.reason) notifyWarn(tNow('chat.dictateMissing', { engine }));
@@ -203,7 +233,7 @@ export function Composer({ draft, onSend, onStop, busy, placeholder, suggestion,
         <div className="flex items-center gap-2 px-3 pt-1.5 pb-2">
           <div className="flex min-h-(--ctl) min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 max-sm:flex-nowrap max-sm:overflow-hidden" data-testid="composer-bottom">{bottom}</div>
           {phase ? <span className="text-faint-foreground text-caption" role="status" data-testid="dictate-status">{t(phase === 'listening' ? 'chat.dictateListening' : 'chat.dictateTranscribing')}</span> : null}
-          {mic ? <Tip label={t('chat.dictate')}><Button size="icon-sm" variant="ghost" className="rounded-full" onClick={dictate} disabled={disabled || hearing || phase === 'transcribing'} aria-label={t('chat.dictate')} data-testid="dictate"><Mic className={hearing || phase ? 'text-primary-text animate-pulse' : undefined} /></Button></Tip> : null}
+          {mic ? <Tip label={t('chat.dictate')}><Button size="icon-sm" variant="ghost" className="rounded-full" onClick={dictate} disabled={disabled || hearing || phase === 'transcribing'} aria-label={phase === 'listening' ? t('chat.dictateRecording') : t('chat.dictate')} aria-pressed={phase === 'listening'} data-testid="dictate"><Mic className={hearing || phase ? 'text-primary-text animate-pulse' : undefined} /></Button></Tip> : null}
           {busy && onStop ? <Tip label={t('chat.stop')}><Button size="icon-sm" variant="secondary" onClick={onStop} aria-label={t('chat.stop')}><Square className="size-3.5 fill-current" /></Button></Tip> : null}
           <Button size="icon-sm" className={cn('rounded-full', !disabled && 'disabled:opacity-100')} onClick={() => onSend({ alt: false })} disabled={disabled || !(value.trim() || attached || blocks.length)} aria-label={t('chat.send')} data-testid="send"><ArrowUp /></Button>
         </div>

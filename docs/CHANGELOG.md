@@ -11,6 +11,10 @@ installer gets it). Since it isn't signed yet, SmartScreen warns you the first t
 `Orb-3.9.0-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
 the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](docs/ANDROID.md).
 
+## What's new in 3.9.1
+
+- Dictation with Handy: the microphone drives Handy (free, fully local speech-to-text) and Settings can install it in one click from its pinned, hash- and signature-verified release.
+
 ## What's new in 3.9.0
 
 ### Added

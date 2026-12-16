@@ -104,6 +104,9 @@ if (import.meta.env.MODE !== 'android' && window.__TAURI_INTERNALS__ && !window.
     moreApps: () => engine('app.moreApps'),
     dictationEngines: () => engine('app.dictationEngines'),
     transcribe: (wav) => engine('dictation.transcribe', { wav }),
+    dictateHandy: (action) => engine('dictation.handy', { action }),
+    installHandy: () => engine('dictation.installHandy'),
+    cancelInstallHandy: () => engine('dictation.installHandyCancel'),
     // The voice of the home greeting (src/engine/host/voice.mjs).
     voiceEngine: () => engine('app.voiceEngine'),
     voiceGreeting: (ask) => engine('voice.greeting', ask ?? {}),

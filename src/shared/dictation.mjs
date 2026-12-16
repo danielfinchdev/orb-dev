@@ -12,3 +12,19 @@ export function resolveDictation(choice, found = {}) {
   if (!found?.[wanted]) return { engine: 'windows', wanted, fellBack: true, reason: 'missing' };
   return { engine: wanted, wanted, fellBack: false, reason: null };
 }
+
+// What pressing the microphone does with Handy. Pure, so the rules (toggle, Esc cancels, nothing is ever sent) are tested
+// without a window. phase: null | 'listening'. The text Handy produces is pasted into the draft by Handy itself; Orb never
+// sends it, hence `send: false` is part of every plan.
+export function handyPress(phase) {
+  return phase === 'listening' ? { call: 'toggle', next: null, send: false } : { call: 'toggle', next: 'listening', send: false };
+}
+// Esc while Handy records throws the recording away; any other key, or Esc when nothing records, does nothing.
+export function handyKey(phase, key) {
+  return phase === 'listening' && key === 'Escape' ? { call: 'cancel', next: null, send: false } : null;
+}
+// Handy is installed but Windows is still the engine: offer (never apply) the switch.
+export const suggestHandy = (choice, found = {}) => dictationChoiceValue(choice) === 'windows' && Boolean(found?.handy?.found);
+const dictationChoiceValue = (choice) => (DICTATION_ENGINES.includes(choice) ? choice : 'windows');
+// Handy may be stopped from its own shortcut, which Orb cannot see: the «recording» state lapses after this long.
+export const HANDY_LISTEN_LIMIT_MS = 120_000;
