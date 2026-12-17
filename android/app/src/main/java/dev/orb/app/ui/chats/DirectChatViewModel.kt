@@ -458,6 +458,11 @@ class DirectChatViewModel(
         viewModelScope.launch { backend.setPermission(session, permission).onFailure { info.value = before; say(it) } }
     }
 
+    /** Takes «Acceso total» away; the PC answers with the mode the chat had before, which the next info read brings. */
+    fun revokeTotal() {
+        viewModelScope.launch { backend.revokeTotal(session).fold({ refreshAside() }, { say(it) }) }
+    }
+
     fun rename(title: String) {
         val t = title.trim()
         if (t.isEmpty()) return
