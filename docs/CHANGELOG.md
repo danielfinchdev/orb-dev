@@ -32,6 +32,11 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 - Under full access, a risky project loads only your user settings.
 - Text typed on the desktop is redacted from the chat history.
 - Screenshot geometry is kept per chat.
+- The Codex usage meter shows the window closest to stopping the account (for example the 5-hour one), and a usage-limit error from Codex now pauses the account until its reset and says so in the chat.
+- The phone and a linked browser can remove full access from a chat (the banner button, and a strip in the Android app); giving it still needs the password on this PC.
+- Desktop hardening: input and captures run one at a time, Orb's windows (including WebView2 popups) are checked again before every click and every few typed characters, and typing or keys are refused when no window has the focus.
+- "Start chats with full access" and the chats to give it back to after an unlock are sealed in the vault; anything written to orb.json or the database while Orb was locked is ignored.
+- Cursor shell commands naming the distinctive end of Orb's own folders are denied too, and under full access `adb` by hand works with Orb's own copy.
 
 ## What's new in 3.9.2
 
