@@ -37,6 +37,12 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 - Desktop hardening: input and captures run one at a time, Orb's windows (including WebView2 popups) are checked again before every click and every few typed characters, and typing or keys are refused when no window has the focus.
 - "Start chats with full access" and the chats to give it back to after an unlock are sealed in the vault; anything written to orb.json or the database while Orb was locked is ignored.
 - Cursor shell commands naming the distinctive end of Orb's own folders are denied too, and under full access `adb` by hand works with Orb's own copy.
+- With "Start chats with full access" on, a level you pick by hand for a new chat (read-only, for example) is kept, and the picker shows full access when that is what the chat will start with.
+- When Orb starts, a chat keeps full access only if the vault says it was given: the narrower full access of an earlier version has to be given again.
+- Typing on the desktop checks the focused window before every keystroke.
+- A passing rate-limit error no longer pauses an account for hours: the pause needs the reset time the agent reported, and the chat names the account that is paused.
+- Android app: a typed answer is not typed again after rotating the phone or scrolling it out of view.
+- Help and rail descriptions say what full access opens.
 
 ## What's new in 3.9.2
 

@@ -69,7 +69,7 @@ object ApiMethods {
     val SESSIONS_STOP = m("sessions.stop")
     val SESSIONS_COMPACT = m("sessions.compact")
     val SESSIONS_UPDATE = m("sessions.update")
-    val SESSIONS_REVOKE_GRANT = m("sessions.revokeGrant")
+    val SESSIONS_REVOKE_GRANT = m("sessions.revokeGrant", requiresPc = "3.9.3")
     val TASKS_LIST = m("tasks.list")
     val TASKS_LIVE = m("tasks.live")
     val TASKS_GET = m("tasks.get")

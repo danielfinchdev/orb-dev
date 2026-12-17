@@ -11,6 +11,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -41,7 +42,10 @@ private fun rememberStillMotion(): Boolean {
 @Composable
 fun rememberTypedBlocks(text: String, done: Boolean, start: Int? = null, tailKey: Any? = null): TypedBlocks {
     val still = rememberStillMotion()
-    val rev = remember { TypingReveal(still, start ?: if (text.length > TypingPace.FIRST_TYPED) text.length else 0) }
+    // How much was on screen survives the bubble leaving the list (scrolled away) and a rotation: it goes on from there
+    // instead of typing the answer again from its first letter.
+    val saved = rememberSaveable { intArrayOf(-1) }
+    val rev = remember { TypingReveal(still, start ?: if (saved[0] >= 0) saved[0].coerceAtMost(text.length) else if (text.length > TypingPace.FIRST_TYPED) text.length else 0) }
     var tick by remember { mutableIntStateOf(0) }
     val lastFrame = remember { longArrayOf(0L) }
     rev.setTarget(text, done)
@@ -62,6 +66,7 @@ fun rememberTypedBlocks(text: String, done: Boolean, start: Int? = null, tailKey
     @Suppress("UNUSED_VARIABLE") val observed = tick
     val shownText = rev.target.substring(0, rev.shown.coerceIn(0, rev.target.length))
     val complete = done && rev.caughtUp
+    SideEffect { saved[0] = rev.shown }
     if (tailKey != null) SideEffect { TypingTail.note(tailKey, shownText) }
     val blocks = remember(shownText, complete) {
         val safe = TypingMarkdown.safe(shownText, complete)
