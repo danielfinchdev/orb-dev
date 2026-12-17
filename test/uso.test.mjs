@@ -56,4 +56,7 @@ test('Codex dice cuándo vuelve el uso: «try again at …» y «try again in �
   assert.equal(resetFromLimitText('try again in 2 hours 5 minutes', now), now + 125 * 60_000);
   assert.equal(resetFromLimitText('try again in 4 days 3 hours 2 minutes', now), now + (4 * 1440 + 182) * 60_000);
   assert.equal(resetFromLimitText('algo distinto', now), null);
+  assert.equal(resetFromLimitText('try again at Jan 2nd, 2020 9:00 AM', now), null, 'una fecha completa ya pasada no dice cuándo acaba');
+  assert.equal(new Date(resetFromLimitText('try again at 12:00 PM', new Date(2026, 11, 17, 9, 0).getTime())).getHours(), 12);
+  assert.equal(new Date(resetFromLimitText('try again at 12:05 AM', new Date(2026, 11, 17, 9, 0).getTime())).getHours(), 0);
 });

@@ -298,6 +298,7 @@ export function resetFromLimitText(text, now = Date.now()) {
     if (month < 0) return null;
     d.setFullYear(at[3] ? Number(at[3]) : d.getFullYear(), month, Number(at[2])); d.setHours(hour, minute, 0, 0);
     if (!at[3] && d.getTime() <= now) d.setFullYear(d.getFullYear() + 1);
+    if (d.getTime() <= now) return null; // a full date already past says nothing about when it ends
   } else { d.setHours(hour, minute, 0, 0); if (d.getTime() <= now) d.setDate(d.getDate() + 1); }
   return d.getTime() - now <= 62 * 86_400_000 ? d.getTime() : null;
 }
@@ -582,7 +583,8 @@ export function createLive(o) {
       // The cooldown lasts until the window that ran out resets.
       const out = (weekly ? r.secondary : r.primary) ?? r.primary ?? r.secondary;
       const resetAt = out?.resetsAt ? out.resetsAt * 1000 : null;
-      if (r.rateLimitReachedType) { onEvent({ type: 'limit', resetAt, message: tr('sys.agents.limit', { name: 'Codex' }) }); if (turn) turn.limit = { resetAt }; }
+      // (a read asked by Orb only reports the windows: it never ends the running turn as limited)
+      if (r.rateLimitReachedType && !p.fromRead) { onEvent({ type: 'limit', resetAt, message: tr('sys.agents.limit', { name: 'Codex' }) }); if (turn) turn.limit = { resetAt }; }
       return;
     }
     if (method === 'error') {
@@ -783,7 +785,7 @@ export function createLive(o) {
   // the plan's windows now (the usage panel's «Recargar»), handled as if Codex had sent them.
   live.refreshUsage = async () => {
     if (closed || !peer) return false;
-    try { const r = await peer.request('account/rateLimits/read', {}, { timeoutMs: 8000 }); if (!r?.rateLimits) return false; onNotification('account/rateLimits/updated', { rateLimits: r.rateLimits }); return true; } catch { return false; }
+    try { const r = await peer.request('account/rateLimits/read', {}, { timeoutMs: 8000 }); if (!r?.rateLimits) return false; onNotification('account/rateLimits/updated', { rateLimits: r.rateLimits, fromRead: true }); return true; } catch { return false; }
   };
   // Who this process is signed in as (account/read never refreshes the token and is no turn): the fingerprint and the hint, or
   // null when Codex does not say. The start runs first so a mismatch is found before the first message goes.

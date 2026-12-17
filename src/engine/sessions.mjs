@@ -1067,7 +1067,9 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
       if (run.stopped && !run.timedOut) this.addItem(id, 'system', 'status', tr('msg.sessions.stopped'));
       const limited = Boolean(result.limit);
       // The account is out of usage: it waits until the reset Codex/Claude gave (the cooldown), and the chat says so plainly.
-      if (limited && !onFinish) { try { const until = startCooldown(this.board, acc.id, result.final, result.limit.resetAt); this.addItem(id, 'system', 'status', tr('msg.sessions.usageLimit', { account: a.label, time: untilText(until) })); } catch (error) { this.log(`límite ${id}: ${error.message}`); } }
+      // Only with the reset the agent itself gave: a passing «rate limit» (a 429) names none, and guessing a whole window
+      // would stop the account for hours over a hiccup.
+      if (limited && !onFinish && Number(result.limit.resetAt) > 0) { try { const until = startCooldown(this.board, acc.id, result.final, result.limit.resetAt); this.addItem(id, 'system', 'status', tr('msg.sessions.usageLimit', { account: findAccount(acc.id)?.label ?? a.label, time: untilText(until) })); } catch (error) { this.log(`límite ${id}: ${error.message}`); } }
       this.update(id, { status: limited ? 'limited' : failed ? 'error' : 'idle' });
       if (direct) snapshotAfterTurn(s.cwd, id, alive, { overlap: run.overlap === true });
       // a move to a copy (or a resolution) is waiting for this turn to end: nothing else starts a turn first (read before the hook clears it)
