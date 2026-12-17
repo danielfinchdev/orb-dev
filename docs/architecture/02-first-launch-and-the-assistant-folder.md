@@ -42,11 +42,11 @@ C:\Orb\                   (C:\Orb by default; always <chosen folder>\Orb, the sa
   each platform chosen plus `compartido\` and a `LEEME.md` (`createProject` with `platforms`). The 2.7–3.7 groups
   (`<name>-android`, `<name>-ios`… with `comun\<name>`) are no longer made; existing ones still work together.
 - **core** is never a project and cannot be linked as one; nothing else at the top is Orb's.
-- **adb** (3.8.2): the first time it is needed (Settings → Android, or an agent's `orb_android_*` tool) the engine
+- **adb** (3.8.2): the first time it is needed (Settings → Devices, or an agent's `orb_android_*` tool) the engine
   downloads a pinned version of Google's platform-tools (size, Google's SHA-1 and a SHA-256 checked before unpacking)
-  into `core\herramientas\adb` (`src/engine/host/android.mjs`). It is not in the agents' PATH: agents reach the phone paired
-  in Settings → Android through Orb's tools, only in a chat with «Usar mi móvil Android» (`src/engine/security/grants.mjs`),
-  and run adb by hand only with «Acceso total» as well. adb's server stops when Orb locks or closes.
+  into `core\herramientas\adb` (`src/engine/host/android.mjs`). It is in an agent's PATH only under «Acceso total» (3.9.3); otherwise agents reach the phone paired
+  in Settings → Devices through Orb's tools, only in a chat with «Usar mi móvil Android» or «Acceso total» (`src/engine/security/grants.mjs`),
+  and run adb by hand only with «Acceso total». adb's server stops when Orb locks or closes.
   **Emulators** (3.8.2): when the Android SDK's emulator is already installed (`ANDROID_SDK_ROOT`, `ANDROID_HOME` or
   Android Studio's folder; Orb never downloads it nor its system images), Settings → Android lists its AVDs
   (`emulator -list-avds`) and starts one by its exact name with the master password; agents use

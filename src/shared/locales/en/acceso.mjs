@@ -1,6 +1,6 @@
-// “Full PC access”, “Use my Android phone” and pairing the phone (Settings › Android).
+// “Full PC access”, “Use my Android phone” and pairing the phone (Settings › Devices).
 export default {
-  'msg.guard.adb': 'runs adb; use the orb_android_* tools (adb by hand only with “Full access” and “Use my Android phone”)',
+  'msg.guard.adb': 'runs adb; use the orb_android_* tools (adb by hand only with “Full access”)',
   'msg.guard.driveAlias': 'makes another name for a drive or folder (subst, net use, New-PSDrive), which Orb doesn’t allow',
   'msg.guard.copyParent': 'copies, moves or packs a folder that holds protected data',
   'sys.browser.protected': 'Orb won’t open this address: it includes a protected item ({name}).',
@@ -44,7 +44,7 @@ export default {
   'msg.android.notYours': 'You didn’t install {pkg} in this chat. Ask the user to uninstall it.',
   'msg.android.uninstallFailed': 'Couldn’t uninstall ({error}).',
   'msg.android.uninstalled': 'Uninstalled {pkg}.',
-  'msg.android.shellNeedsTotal': 'adb shell is only available with “Full access” and “Use my Android phone”.',
+  'msg.android.shellNeedsTotal': 'adb shell is only available with “Full access”.',
   'msg.android.badCommand': 'The command is empty or too long.',
   'msg.android.notAllowed': 'This chat doesn’t have “Use my Android phone”. Ask the user to turn it on in the chat.',
   'msg.desktop.notAllowed': 'This chat doesn’t have “Full access”, so it cannot use the desktop. Ask the user to turn it on in the chat.',

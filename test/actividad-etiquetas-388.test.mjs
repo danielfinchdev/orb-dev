@@ -132,7 +132,7 @@ test('every orb_ tool of the MCP server has a label in es and en', () => {
   const names = [...new Set([...server.matchAll(/name: '(orb_[a-z_]+)'/g)].map((m) => m[1]))];
   assert.ok(names.length > 20);
   for (const n of names) {
-    const short = n.replace(/^orb_/, '').replace(/^browser_.*/, 'browser').replace(/^android_.*/, 'android');
+    const short = n.replace(/^orb_/, '').replace(/^browser_.*/, 'browser').replace(/^android_.*/, 'android').replace(/^desktop_.*/, 'desktop');
     assert.ok(es[`activity.tool.${short}`] && en[`activity.tool.${short}`], n);
   }
 });

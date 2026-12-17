@@ -542,7 +542,7 @@ if (!BOSS && SIGNED_SESSION) tools.push(
   // an emulator of the Android SDK already installed on this PC is one more device (emulator-5554…).
   { name: 'orb_android_emulators', description: `Lista los emuladores Android (AVD) que ${USER} ya tiene creados en este PC. Mismo permiso que el móvil.`, inputSchema: { type: 'object', properties: {} }, readOnly: true, run: async () => (await android('emulators')).text },
   { name: 'orb_android_emulator', description: 'Arranca un emulador Android existente por su nombre (ver orb_android_emulators). Tarda en arrancar: comprueba con orb_android_devices cuándo aparece (emulator-5554) y úsalo con serial.', inputSchema: { type: 'object', required: ['avd'], properties: { avd: { type: 'string' } } }, run: async (a) => (await android('emulator', a)).text },
-  androidTool('shell', `Ejecuta un comando de adb shell en el móvil. Solo con «Acceso total» y «Usar mi móvil Android» en este chat; si no, usa las otras herramientas orb_android_*.`, { command: { type: 'string' } }, ['command'])
+  androidTool('shell', `Ejecuta un comando de adb shell en el móvil. Solo con «Acceso total» en este chat; si no, usa las otras herramientas orb_android_*.`, { command: { type: 'string' } }, ['command'])
 );
 
 // The user's own desktop (src/engine/host/desktop.mjs), only with «Acceso total» in this chat: the engine checks it on

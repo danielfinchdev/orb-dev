@@ -208,7 +208,7 @@ export default {
   'help.tut.privacy.l1': 'Orb no usa servidores en la nube: todo funciona en tu PC. Solo salen a internet los agentes, con sus propias cuentas, y el acceso del móvil si lo activas.',
   'help.tut.privacy.l2': 'Cada agente gestiona su inicio de sesión y Orb nunca ve tus contraseñas. Las claves de los conectores se guardan cifradas con tu contraseña maestra y los agentes no las ven.',
   'help.tut.privacy.l3': 'Las acciones de riesgo, como push, publicar, descargar y ejecutar, eliminar carpetas o cambiar el sistema, piden confirmación con Permitir, Siempre o Denegar. Los agentes nunca publican por su cuenta.',
-  'help.tut.privacy.l4': 'Los agentes no pueden acceder a los datos internos de Orb ni a los elementos protegidos de Ajustes › Permisos y seguridad. Tampoco pueden hacerse pasar por otro agente ni cerrar tareas ajenas.',
+  'help.tut.privacy.l4': 'Los agentes no pueden acceder a los datos internos de Orb ni, salvo en un chat con Acceso total, a los elementos protegidos de Ajustes › Permisos y seguridad. Tampoco pueden hacerse pasar por otro agente ni cerrar tareas ajenas.',
   'help.tut.privacy.l5': 'Lo que devuelven los agentes se trata como datos, nunca como órdenes. Las bitácoras ocultan tus claves.',
   'help.tut.privacy.l6': 'Las protecciones fijas no se pueden desactivar. Las ves en Bitácoras › Normas.',
 

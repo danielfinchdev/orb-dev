@@ -1,6 +1,6 @@
-// «Acceso total al PC», «Usar mi móvil Android» y el emparejamiento del móvil (Ajustes › Android).
+// «Acceso total al PC», «Usar mi móvil Android» y el emparejamiento del móvil (Ajustes › Dispositivos).
 export default {
-  'msg.guard.adb': 'ejecuta adb; usa las herramientas orb_android_* (adb a mano solo con «Acceso total» y «Usar mi móvil Android»)',
+  'msg.guard.adb': 'ejecuta adb; usa las herramientas orb_android_* (adb a mano solo con «Acceso total»)',
   'msg.guard.driveAlias': 'crea otro nombre para una unidad o carpeta (subst, net use, New-PSDrive), que Orb no permite',
   'msg.guard.copyParent': 'copia, mueve o empaqueta una carpeta que contiene datos protegidos',
   'sys.browser.protected': 'Orb no abre esta dirección: incluye un elemento protegido ({name}).',
@@ -44,7 +44,7 @@ export default {
   'msg.android.notYours': 'No instalaste {pkg} en este chat. Pide al usuario que la desinstale.',
   'msg.android.uninstallFailed': 'No se pudo desinstalar ({error}).',
   'msg.android.uninstalled': 'Desinstalada {pkg}.',
-  'msg.android.shellNeedsTotal': 'adb shell solo está disponible con «Acceso total» y «Usar mi móvil Android».',
+  'msg.android.shellNeedsTotal': 'adb shell solo está disponible con «Acceso total».',
   'msg.android.badCommand': 'Comando vacío o demasiado largo.',
   'msg.android.notAllowed': 'Este chat no tiene «Usar mi móvil Android». Pide al usuario que lo active en el chat.',
   'msg.desktop.notAllowed': 'Este chat no tiene «Acceso total»: no puede usar el escritorio. Pide al usuario que lo active en el chat.',

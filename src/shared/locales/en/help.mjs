@@ -207,7 +207,7 @@ export default {
   'help.tut.privacy.l1': 'Orb uses no cloud servers: everything runs on your PC. Only the agents, with their own accounts, and phone access if you turn it on, reach the internet.',
   'help.tut.privacy.l2': 'Each agent handles its own sign-in and Orb never sees your passwords. Connector keys are stored encrypted with your master password and the agents can’t see them.',
   'help.tut.privacy.l3': 'Risky actions, such as push, publish, download and run, delete folders or change the system, ask for confirmation with Allow, Always or Deny. Agents never publish on their own.',
-  'help.tut.privacy.l4': 'Agents can’t reach Orb’s internal data or the protected items in Settings › Permissions and security. They also can’t pose as another agent or close other agents’ tasks.',
+  'help.tut.privacy.l4': 'Agents can’t reach Orb’s internal data or, except in a chat with Full access, the protected items in Settings › Permissions and security. They also can’t pose as another agent or close other agents’ tasks.',
   'help.tut.privacy.l5': 'What agents return is treated as data, never as orders. The journals hide your keys.',
   'help.tut.privacy.l6': 'Fixed protections can’t be turned off. You see them in Journal › Rules.',
 
