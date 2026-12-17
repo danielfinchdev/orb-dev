@@ -1,15 +1,37 @@
 ## Download
 
-### [Download for Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.2/Orb-3.9.2-instalador.exe)
+### [Download for Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.3/Orb-3.9.3-instalador.exe)
 
-`Orb-3.9.2-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
+`Orb-3.9.3-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
 It needs Microsoft Edge WebView2, which Windows 11 and an up-to-date Windows 10 already have (if it is missing, the
 installer gets it). Since it isn't signed yet, SmartScreen warns you the first time: "More info" → "Run anyway".
 
-### [Download for Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.2/Orb-3.9.2-android.apk)
+### [Download for Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.3/Orb-3.9.3-android.apk)
 
-`Orb-3.9.2-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
+`Orb-3.9.3-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
 the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](docs/ANDROID.md).
+
+## What's new in 3.9.3
+
+### Added
+
+- Full access now means the agent can do what you can do on this PC: a terminal without Orb's cuts (sudo/UAC, credentials, other projects' secrets, protected items, adb, SSH keys), GitHub publishing, your own Claude Code setup (CLAUDE.md, memory, plugins, skills, MCP, hooks) and Claude in Chrome. Codex and Cursor run in their no-sandbox mode with their own config, and the phone is included with no separate grant.
+- Native desktop tools for full-access chats (screenshot, click, move, type, key, scroll), written in Rust with no third-party packages. Orb's own windows are off-limits and hidden from captures.
+- "Start chats with full access" setting (master password), and a per-chat "Full access on" banner with a remove button. It is restored after unlock when the setting is on.
+- Android app: streamed answers are typed like on the PC.
+
+### Changed
+
+- What stays closed in every mode: Orb's core, secrets, vault, guard and logs, Orb's own data and programs, and its windows. Full access ends on every lock.
+- Android settings moved to Settings > Devices.
+
+### Fixed
+
+- Android app: chat rows were drawn twice while scrolling.
+- Cursor shell commands naming Orb's core or own folders are denied, and Orb's own data and install folders are in the limits under every mode.
+- Under full access, a risky project loads only your user settings.
+- Text typed on the desktop is redacted from the chat history.
+- Screenshot geometry is kept per chat.
 
 ## What's new in 3.9.2
 
