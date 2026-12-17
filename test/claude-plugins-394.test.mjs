@@ -31,7 +31,7 @@ function setup() {
   const home = path.join(dir, 'home'); fs.mkdirSync(home);
   const calls = () => fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
   const write = (n, v) => fs.writeFileSync(path.join(dir, n), v);
-  const make = (o = {}) => createClaudePlugins({ exe: () => path.join(dir, 'claude.mjs'), home, ...o });
+  const make = (o = {}) => createClaudePlugins({ exe: () => ({ cmd: process.execPath, pre: [path.join(dir, 'claude.mjs')] }), home, ...o });
   return { dir, home, calls, write, make, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
@@ -90,10 +90,11 @@ test('list is cached, shared while in flight, and dropped after a write', async 
     assert.equal(lists(), 1);
     t.write('delay', '0');
     assert.deepEqual(await p.setEnabled('frontend-design@claude-plugins-official', false), { ok: true });
+    assert.equal(lists(), 2); // the write re-reads the list to find plugins installed elsewhere
     await p.search({});
-    assert.equal(lists(), 2);
-    await p.refresh();
     assert.equal(lists(), 3);
+    await p.refresh();
+    assert.equal(lists(), 4);
   } finally { t.done(); }
 });
 
@@ -106,6 +107,70 @@ test('cache expires after its time', async () => {
     assert.equal(t.calls().filter((c) => c.args[1] === 'list').length, 1);
     clock = 11 * 60_000; await p.search({});
     assert.equal(t.calls().filter((c) => c.args[1] === 'list').length, 2);
+  } finally { t.done(); }
+});
+
+test('marketplaces are cached with the list: state twice spawns the CLI once for each', async () => {
+  const t = setup();
+  try {
+    const p = t.make();
+    await p.state(); await p.state();
+    assert.equal(t.calls().filter((c) => c.args[1] === 'marketplace').length, 1);
+    assert.equal(t.calls().filter((c) => c.args[1] === 'list').length, 1);
+  } finally { t.done(); }
+});
+
+test('run spawns the { cmd, pre } shape the resolved binary has', async () => {
+  const t = setup();
+  try {
+    const p = t.make();
+    assert.equal((await p.state()).counts.installed, 2);
+    assert.deepEqual(t.calls()[0].args.slice(0, 2), ['plugin', 'list']);
+  } finally { t.done(); }
+});
+
+test('a timeout resolves even when the process never reports its end', async () => {
+  const t = setup();
+  try {
+    const api = claudePluginMethods({ plugins: t.make({ longMs: 200, killGraceMs: 300 }) });
+    await api['claudePlugins.state']();
+    t.write('delay', '30000');
+    const started = Date.now();
+    assert.equal((await api['claudePlugins.install']({ id: 'alpha@dir' })).code, 'timeout');
+    assert.ok(Date.now() - started < 200 + 300 + 1500);
+  } finally { t.done(); }
+});
+
+test('a shown command without a hash inside it is not offered for confirmation', async () => {
+  const t = setup();
+  try {
+    const api = claudePluginMethods({ plugins: t.make() });
+    t.write('mode', 'noshahash');
+    const r = await api['claudePlugins.install']({ id: 'alpha@dir' });
+    assert.equal(r.ok, false); assert.equal(r.code, 'confirmUnreadable'); assert.equal(r.needsConfirm, undefined);
+  } finally { t.done(); }
+});
+
+test('a failed read keeps the shape and carries the error', async () => {
+  const t = setup();
+  try {
+    t.write('list.json', 'not json');
+    const api = claudePluginMethods({ plugins: t.make() });
+    const s = await api['claudePlugins.state']();
+    assert.equal(s.available, true); assert.ok(s.error); assert.deepEqual(s.installed, []);
+    const q = await api['claudePlugins.search']({});
+    assert.deepEqual([q.items, q.total, Boolean(q.error)], [[], 0, true]);
+    assert.ok((await api['claudePlugins.refresh']()).error);
+  } finally { t.done(); }
+});
+
+test('uninstall finds a plugin installed from a terminal after the list was cached', async () => {
+  const t = setup();
+  try {
+    const p = t.make();
+    await p.state();
+    t.write('list.json', JSON.stringify({ ...LIST, installed: [...LIST.installed, { id: 'late@dir', scope: 'user' }] }));
+    assert.deepEqual(await p.uninstall('late@dir'), { ok: true });
   } finally { t.done(); }
 });
 
@@ -153,7 +218,7 @@ test('install: -s user, no -y; failure JSON; needsConfirm then acceptCommand for
     assert.deepEqual(bad, { ok: false, error: 'Plugin not found', code: 'not_found' });
     t.write('mode', 'shown');
     const ask = await api['claudePlugins.install']({ id: 'alpha@dir' });
-    assert.equal(ask.ok, false); assert.deepEqual(ask.needsConfirm, { command: 'npx evil --run', sha256: 'a'.repeat(64) });
+    assert.equal(ask.ok, false); assert.deepEqual(ask.needsConfirm, { command: JSON.stringify({ command: 'npx evil --run', sha256: 'a'.repeat(64) }, null, 2), sha256: 'a'.repeat(64) });
     const sha = 'a'.repeat(64);
     assert.deepEqual(await api['claudePlugins.install']({ id: 'alpha@dir', acceptCommand: sha }), { ok: true });
     const last = t.calls().at(-1).args;

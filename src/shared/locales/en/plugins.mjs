@@ -43,5 +43,6 @@ export default {
   'plugins.openFolder': 'Open the skills folder',
   'plugins.note': 'Changes apply to new Claude Code chats and, in Orb, to new full-access chats (other chats do not load your Claude setup).',
   'plugins.err.generic': 'It could not be completed. Try again.',
+  'plugins.err.confirmUnreadable': 'This plugin asks to run a command Orb cannot show. Install it from Claude Code.',
   'plugins.err.synced': 'It comes from claude.ai: remove it there.'
 };

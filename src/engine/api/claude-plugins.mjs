@@ -13,15 +13,17 @@ export function claudePluginMethods({ emit = () => {}, plugins = createClaudePlu
       return { ok: false, error: String(error?.message ?? error).slice(0, 500), code: 'failed' };
     }
   };
+  // a failed read keeps the usual shape plus the reason, so the window can say why instead of showing an empty list
+  const failedState = (error) => ({ available: plugins.available(), error: String(error?.message ?? error).slice(0, 500), installed: [], skills: [], marketplaces: [], counts: { installed: 0, available: 0 }, fetchedAt: null });
   return {
     'claudePlugins.state': async () => {
-      try { return await plugins.state(); } catch { return { available: plugins.available(), installed: [], skills: [], marketplaces: [], counts: { installed: 0, available: 0 }, fetchedAt: null }; }
+      try { return await plugins.state(); } catch (error) { return failedState(error); }
     },
     'claudePlugins.search': async (p = {}) => {
-      try { return await plugins.search(p ?? {}); } catch { return { items: [], total: 0 }; }
+      try { return await plugins.search(p ?? {}); } catch (error) { return { items: [], total: 0, error: String(error?.message ?? error).slice(0, 500) }; }
     },
     'claudePlugins.refresh': async () => {
-      try { return await plugins.refresh(); } catch { return plugins.state().catch(() => ({ available: plugins.available(), installed: [], skills: [], marketplaces: [], counts: { installed: 0, available: 0 }, fetchedAt: null })); }
+      try { return await plugins.refresh(); } catch (error) { return failedState(error); }
     },
     'claudePlugins.details': guard(async ({ id }) => ({ ok: true, ...(await plugins.details(id)) })),
     'claudePlugins.install': guard(({ id, acceptCommand }) => plugins.install(id, { acceptCommand }), { changes: true }),

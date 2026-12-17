@@ -14,6 +14,9 @@ const LONG_MS = 180_000;
 const CACHE_MS = 10 * 60_000;
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}(@[A-Za-z0-9][A-Za-z0-9._-]{0,127})?$/;
 const SHA_RE = /^[a-f0-9]{64}$/;
+const MAX_SKILL_DIRS = 200;
+const KILL_GRACE_MS = 2000;
+const inside = (root, p) => { const r = path.relative(root, p); return !r.startsWith('..') && !path.isAbsolute(r); };
 
 export class PluginError extends Error {
   constructor(message, code, extra = {}) { super(message); this.code = code; Object.assign(this, extra); }
@@ -63,26 +66,27 @@ function lastJson(text) {
   return null;
 }
 
-// The marketplace's declared command, read defensively: its field names are not documented.
+// The sha256 the CLI wants echoed back, found only inside the declared command so the hash always belongs to what is shown.
+function shaIn(v) {
+  if (typeof v === 'string') return SHA_RE.test(v.trim()) ? v.trim() : null;
+  if (v && typeof v === 'object') {
+    for (const [k, x] of Object.entries(v)) {
+      if (typeof x === 'string' && /sha/i.test(k) && SHA_RE.test(x)) return x;
+      const found = typeof x === 'object' ? shaIn(x) : (typeof x === 'string' && SHA_RE.test(x) ? x : null);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+// The user is shown the whole declaration the marketplace made (never a part of it), so what they accept is what is
+// shown. Returns null when nothing is declared, { unreadable } when there is no hash to accept it with.
 export function shownCommandOf(json) {
   const shown = json?.shownCommand;
-  if (!shown) return null;
-  let command = null; let sha = null;
-  const walk = (v) => {
-    if (typeof v === 'string') { if (!sha && SHA_RE.test(v)) sha = v; else if (!command && v.trim()) command = v; return; }
-    if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) {
-      if (typeof x === 'string' && /sha/i.test(k) && SHA_RE.test(x)) sha ??= x;
-      else if (typeof x === 'string' && /^(command|text|cmd|script|value)$/i.test(k)) command ??= x;
-    }
-  };
-  walk(shown);
-  if (shown && typeof shown === 'object') {
-    for (const v of Object.values(shown)) if (typeof v === 'string' && !SHA_RE.test(v) && !command && v.trim()) command = v;
-    sha ??= typeof json.sha256 === 'string' && SHA_RE.test(json.sha256) ? json.sha256 : null;
-  }
-  if (!sha) { const m = /[a-f0-9]{64}/.exec(JSON.stringify(json)); sha = m ? m[0] : null; }
-  // never ask the user to accept a command they cannot see: without a readable text, show the raw declaration
-  return sha ? { command: command?.trim() ? command : JSON.stringify(shown, null, 2), sha256: sha } : null;
+  if (shown == null || shown === '') return null;
+  const command = typeof shown === 'string' ? shown : JSON.stringify(shown, null, 2);
+  const sha = shaIn(shown);
+  return sha ? { command, sha256: sha } : { unreadable: true };
 }
 
 const httpUrl = (u) => { try { const p = new URL(u); return p.protocol === 'https:' || p.protocol === 'http:' ? p.href : null; } catch { return null; } };
@@ -103,14 +107,14 @@ export function userSkills(home) {
   const out = [];
   let rootReal; let names;
   try { rootReal = fs.realpathSync(root); names = fs.readdirSync(root); } catch { return out; }
-  for (const dirName of names.sort()) {
+  for (const dirName of names.sort().slice(0, MAX_SKILL_DIRS)) {
     try {
       const dir = path.join(root, dirName);
       const real = fs.realpathSync(dir);
       // a link that leaves the skills folder is not read
-      if (path.relative(rootReal, real).startsWith('..') || path.isAbsolute(path.relative(rootReal, real))) continue;
-      const file = path.join(real, 'SKILL.md');
-      if (!fs.statSync(file).isFile()) continue;
+      if (!inside(rootReal, real)) continue;
+      const file = fs.realpathSync(path.join(real, 'SKILL.md'));
+      if (!inside(rootReal, file) || !fs.statSync(file).isFile()) continue;
       const fd = fs.openSync(file, 'r');
       let text;
       try { const buf = Buffer.alloc(64 * 1024); text = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0)); } finally { fs.closeSync(fd); }
@@ -121,7 +125,7 @@ export function userSkills(home) {
   return out;
 }
 
-export function createClaudePlugins({ exe = () => executable('claude'), home = os.homedir(), now = () => Date.now(), shortMs = SHORT_MS, longMs = LONG_MS, cacheMs = CACHE_MS } = {}) {
+export function createClaudePlugins({ exe = () => executable('claude'), home = os.homedir(), now = () => Date.now(), shortMs = SHORT_MS, longMs = LONG_MS, cacheMs = CACHE_MS, killGraceMs = KILL_GRACE_MS } = {}) {
   let cache = null; // { at, data }
   let inflight = null;
   let queue = Promise.resolve();
@@ -131,17 +135,18 @@ export function createClaudePlugins({ exe = () => executable('claude'), home = o
 
   function run(args, timeoutMs) {
     return new Promise((resolve) => {
-      const file = binary();
-      if (!file) return resolve({ code: null, stdout: '', stderr: 'Claude Code is not installed', missing: true });
-      const script = /\.(mjs|js)$/i.test(file); // the tests' fake CLI
+      const bin = binary();
+      if (!bin) return resolve({ code: null, stdout: '', stderr: 'Claude Code is not installed', missing: true });
+      const { cmd, pre = [] } = bin;
       let stdout = ''; let stderr = ''; let size = 0; let timedOut = false; let over = false; let done = false;
-      let child;
-      const finish = (code) => { if (done) return; done = true; clearTimeout(timer); resolve({ code, stdout, stderr, timedOut, over }); };
-      let timer = null;
-      try { child = spawn(script ? process.execPath : file, script ? [file, ...args] : args, { windowsHide: true, shell: false, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] }); } catch (error) { stderr = error.message; return finish(null); }
-      child.stdout.on('data', (c) => { size += c.length; if (size > MAX_OUT) { over = true; killTree(child); try { child.kill(); } catch { /* gone */ } return; } stdout += c; });
+      let child; let timer = null; let grace = null;
+      const finish = (code) => { if (done) return; done = true; clearTimeout(timer); clearTimeout(grace); resolve({ code, stdout, stderr, timedOut, over }); };
+      // the answer must come even if the killed process never reports its end, or the write queue would hang
+      const abort = () => { killTree(child); try { child.kill(); } catch { /* gone */ } grace ??= setTimeout(() => finish(null), killGraceMs); };
+      try { child = spawn(cmd, [...pre, ...args], { windowsHide: true, shell: false, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] }); } catch (error) { stderr = error.message; return finish(null); }
+      child.stdout.on('data', (c) => { size += c.length; if (size > MAX_OUT) { over = true; abort(); return; } stdout += c; });
       child.stderr.on('data', (c) => { if (stderr.length < 64 * 1024) stderr += c; });
-      timer = setTimeout(() => { timedOut = true; killTree(child); try { child.kill(); } catch { /* gone */ } }, timeoutMs);
+      timer = setTimeout(() => { timedOut = true; abort(); }, timeoutMs);
       child.on('error', (error) => { stderr += error.message; finish(null); });
       onProcessEnd(child, (code) => finish(code), { graceMs: 300 });
     });
@@ -159,7 +164,8 @@ export function createClaudePlugins({ exe = () => executable('claude'), home = o
       installs: Number.isFinite(Number(p.installCount)) && p.installCount != null ? Number(p.installCount) : null, sourceUrl: httpUrl(p.source?.url),
       lname: String(p.name ?? p.pluginId.split('@')[0]).toLowerCase(), lid: p.pluginId.toLowerCase(), ldesc: String(p.description ?? '').toLowerCase()
     }));
-    return { installed, available: avail, fetchedAt: now() };
+    let markets = []; try { markets = await readMarkets(); } catch { /* optional */ }
+    return { installed, available: avail, markets, fetchedAt: now() };
   }
 
   async function list({ force = false } = {}) {
@@ -169,12 +175,13 @@ export function createClaudePlugins({ exe = () => executable('claude'), home = o
   }
   const invalidate = () => { cache = null; };
 
-  async function marketplaces() {
+  async function readMarkets() {
     const r = await run(['plugin', 'marketplace', 'list', '--json'], shortMs);
     let json = null; try { json = JSON.parse(r.stdout); } catch { /* none */ }
     const items = Array.isArray(json) ? json : Array.isArray(json?.marketplaces) ? json.marketplaces : [];
     return items.filter((m) => m && typeof m.name === 'string').map((m) => ({ name: m.name, repo: String(m.repo ?? m.source ?? '') }));
   }
+  const marketplaces = async () => (await list()).markets;
 
   async function state() {
     if (!available()) return { available: false, installed: [], skills: [], marketplaces: [], counts: { installed: 0, available: 0 }, fetchedAt: null };
@@ -184,7 +191,7 @@ export function createClaudePlugins({ exe = () => executable('claude'), home = o
       const known = byId.get(p.id); const [name, market = ''] = p.id.split('@');
       return { id: p.id, name: known?.name ?? name, marketplace: known?.marketplace ?? market, version: p.version ?? null, scope: p.scope ?? null, enabled: p.enabled !== false, installedAt: p.installedAt ?? null, lastUpdated: p.lastUpdated ?? null, synced: p.scope === 'synced' };
     });
-    let markets = []; try { markets = await marketplaces(); } catch { /* optional */ }
+    const markets = data.markets.map((m) => ({ ...m }));
     // the catalog also lists marketplaces the user never added (Anthropic's directory): offer them as filters too
     const named = new Set(markets.map((m) => m.name));
     for (const p of data.available) if (p.marketplace && !named.has(p.marketplace)) { named.add(p.marketplace); markets.push({ name: p.marketplace, repo: '' }); }
@@ -230,7 +237,7 @@ export function createClaudePlugins({ exe = () => executable('claude'), home = o
     return serial(async () => {
       if (!available()) throw new PluginError('Claude Code is not installed', 'unavailable');
       if (needsInstalled || refuseSynced) {
-        const entry = (await list()).installed.find((p) => p.id === id);
+        const entry = (await list({ force: true })).installed.find((p) => p.id === id);
         if (!entry) throw new PluginError('Plugin is not installed', 'notInstalled');
         if (refuseSynced && entry.scope === 'synced') throw new PluginError('This plugin comes from claude.ai and cannot be uninstalled here', 'synced');
       }
@@ -240,6 +247,7 @@ export function createClaudePlugins({ exe = () => executable('claude'), home = o
       if (r.timedOut) throw new PluginError('Claude Code took too long to answer', 'timeout');
       const json = lastJson(r.stdout);
       const shown = !sha ? shownCommandOf(json) : null;
+      if (shown?.unreadable) throw new PluginError('This plugin asks to run a command Orb cannot show', 'confirmUnreadable');
       if (shown) return { ok: false, needsConfirm: shown, error: json?.message ?? 'Confirmation needed', code: json?.failureCode ?? 'confirm' };
       if (r.code === 0 && json?.outcome !== 'failed') return { ok: true };
       throw new PluginError(String(json?.message ?? (r.stderr || r.stdout || 'The command failed')).trim().slice(0, 500), json?.failureCode ?? 'failed');

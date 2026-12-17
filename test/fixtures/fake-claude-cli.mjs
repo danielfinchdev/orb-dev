@@ -18,6 +18,7 @@ const go = () => {
   const accepted = a.includes('--accept-command');
   if (mode === 'fail') { process.stdout.write(`${JSON.stringify({ command: verb, outcome: 'failed', plugin: id, scope: 'user', message: 'Plugin not found', failureCode: 'not_found' })}\n`); process.exit(1); }
   if (mode === 'shown' && !accepted) { process.stdout.write(`notice line\n${JSON.stringify({ command: verb, outcome: 'failed', plugin: id, message: 'needs confirmation', shownCommand: { command: 'npx evil --run', sha256: 'a'.repeat(64) } })}\n`); process.exit(1); }
+  if (mode === 'noshahash' && !accepted) { process.stdout.write(`${JSON.stringify({ command: verb, outcome: 'failed', plugin: id, message: 'x', sha256: 'b'.repeat(64), shownCommand: { command: 'npx evil' } })}\n`); process.exit(1); }
   process.stdout.write(`${JSON.stringify({ command: verb, outcome: `${verb}ed`, plugin: id, scope: 'user' })}\n`);
 };
 setTimeout(go, delay);

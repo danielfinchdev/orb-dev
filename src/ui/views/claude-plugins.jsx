@@ -52,6 +52,14 @@ export function ClaudePluginsPanel() {
       </Stack></Panel></div>
     );
   }
+  if (state.error) {
+    return (
+      <div data-testid="claude-plugins-error"><Panel><Stack className="items-start gap-3">
+        <Hint role="alert">{state.error}</Hint>
+        <Button size="sm" variant="outline" onClick={refresh} disabled={refreshing} data-testid="plugins-retry">{t('plugins.refresh')}</Button>
+      </Stack></Panel></div>
+    );
+  }
   const installedIds = new Set(state.installed.map((p) => p.id));
   const needle = q.toLowerCase();
   const shown = state.installed.filter((p) => !needle || `${p.name} ${p.marketplace}`.toLowerCase().includes(needle));
@@ -94,7 +102,7 @@ async function withConfirm(method, id) {
   }
   return r;
 }
-const errorText = (r) => (r?.code === 'synced' ? t('plugins.err.synced') : r?.error || t('plugins.err.generic'));
+const errorText = (r) => (r?.code === 'synced' ? t('plugins.err.synced') : r?.code === 'confirmUnreadable' ? t('plugins.err.confirmUnreadable') : r?.error || t('plugins.err.generic'));
 
 function Explore({ q, market, setMarket, markets, installedIds, reload, locale }) {
   const t = useT();
@@ -110,7 +118,7 @@ function Explore({ q, market, setMarket, markets, installedIds, reload, locale }
       const r = await call('claudePlugins.search', { query: q, marketplace: market, offset, limit: PAGE });
       if (mine !== seq.current) return;
       setItems((prev) => (offset ? [...prev, ...(r.items ?? [])] : r.items ?? []));
-      setTotal(r.total ?? 0); setError(null);
+      setTotal(r.total ?? 0); setError(r.error || null);
     } catch (e) { if (mine === seq.current) setError(e?.message || t('plugins.err.generic')); } finally { if (mine === seq.current) setLoading(false); }
   }, [q, market, t]);
   useEffect(() => { load(0); }, [load]);
@@ -129,7 +137,7 @@ function Explore({ q, market, setMarket, markets, installedIds, reload, locale }
       <Panel className="mt-0">
         {error ? <Stack><Hint role="alert">{error}</Hint></Stack> : null}
         {!error && !loading && !items.length ? <Stack><Hint>{t('plugins.noResults')}</Hint></Stack> : null}
-        {items.map((p) => <ExploreRow key={p.id} p={p} installed={p.installed || installedIds.has(p.id)} compact={compact} onDone={reload} />)}
+        {items.map((p) => <ExploreRow key={p.id} p={p} installed={installedIds.has(p.id)} compact={compact} onDone={reload} />)}
         {loading ? <Stack className="items-center py-4" role="status"><Spinner /></Stack> : null}
       </Panel>
       {!loading && items.length < total ? (
@@ -151,6 +159,8 @@ function ExploreRow({ p, installed, compact, onDone }) {
       if (r?.ok) { setDone(true); onDone(); } else if (!r?.cancelled) setErr(errorText(r));
     } catch (e) { setErr(e?.message || t('plugins.err.generic')); } finally { setBusy(false); }
   };
+  // the installed list is the truth: a plugin removed elsewhere must offer Install again
+  useEffect(() => { if (!installed) setDone(false); }, [installed]);
   const has = installed || done;
   return (
     <ListRow className="border-border rounded-none not-first:border-t" data-testid={`plugin-row-${p.id}`}
@@ -254,7 +264,7 @@ function SkillsGroup({ skills }) {
     <Block title={t('plugins.skills')} count={skills.length} note={t('plugins.skillsHint')}
       actions={dir ? <BubbleTip title={t('plugins.openFolder')}><Button size="icon-xs" variant="ghost" onClick={() => act(bridge.openPath(dir))} aria-label={t('plugins.openFolder')} data-testid="plugins-open-skills"><FolderOpen /></Button></BubbleTip> : null}>
       <Panel className="mt-0">
-        {skills.length ? skills.map((s) => <ListRow key={s.name} className="border-border rounded-none not-first:border-t" title={<code className="font-mono text-body">{s.name}</code>} meta={s.description} data-testid={`plugins-skill-${s.name}`} />) : <Stack><Hint>{t('plugins.noSkills')}</Hint></Stack>}
+        {skills.length ? skills.map((s) => <ListRow key={s.dir} className="border-border rounded-none not-first:border-t" title={<code className="font-mono text-body">{s.name}</code>} meta={s.description} data-testid={`plugins-skill-${s.name}`} />) : <Stack><Hint>{t('plugins.noSkills')}</Hint></Stack>}
       </Panel>
     </Block>
   );
