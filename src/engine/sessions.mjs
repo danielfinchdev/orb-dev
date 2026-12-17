@@ -25,7 +25,7 @@ import { git, isGitRepo, repoRoot } from '../platform/git.mjs';
 import { account as findAccount, accountEnv, brainAccount, fixedAccountOf } from '../domain/usage/accounts.mjs';
 import { agentKeyEnv } from '../domain/security/agent-keys.mjs';
 import { checkIdentity } from './identity.mjs';
-import { pickAccount, recordSpend, resolveAccount, accountProblemText, accountSwitchText } from '../domain/usage/budget.mjs';
+import { pickAccount, recordSpend, resolveAccount, accountProblemText, accountSwitchText, startCooldown, untilText } from '../domain/usage/budget.mjs';
 import { browserKey } from './browser/browser-key.mjs';
 import { androidAllowed } from './host/android.mjs';
 import { PERMISSIONS, plainAction, pidKills, unwrapShell, globalAutonomy, globalPermission, permissionAfterTotal } from '../domain/security/guard.mjs';
@@ -1064,6 +1064,8 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
       if (failed && !onFinish) { const why = explainFailure(a.label, result.final, ctx.config.language, { model: this.get(id)?.model }); if (why) this.addItem(id, 'system', 'status', `${why.reason[0].toUpperCase()}${why.reason.slice(1)}. ${why.advice}`); }
       if (run.stopped && !run.timedOut) this.addItem(id, 'system', 'status', tr('msg.sessions.stopped'));
       const limited = Boolean(result.limit);
+      // The account is out of usage: it waits until the reset Codex/Claude gave (the cooldown), and the chat says so plainly.
+      if (limited && !onFinish) { try { const until = startCooldown(this.board, acc.id, result.final, result.limit.resetAt); this.addItem(id, 'system', 'status', tr('msg.sessions.usageLimit', { account: a.label, time: untilText(until) })); } catch (error) { this.log(`límite ${id}: ${error.message}`); } }
       this.update(id, { status: limited ? 'limited' : failed ? 'error' : 'idle' });
       if (direct) snapshotAfterTurn(s.cwd, id, alive, { overlap: run.overlap === true });
       // a move to a copy (or a resolution) is waiting for this turn to end: nothing else starts a turn first (read before the hook clears it)

@@ -169,7 +169,14 @@ export function rateWindows(board, id) {
     .map(([window, w]) => ({ window, utilization: w.utilization, resetAt: w.resetAt, status: w.status, at: w.at ?? null }))
     .sort((a, b) => windowMinutes(a.window) - windowMinutes(b.window));
 }
+// The usage that matters for an account: of the account-wide windows still open and read recently, the one closest to
+// stopping it (the 5-hour at 98% before the weekly at 44%), with its own reset time. A window of one model does not count.
 function realRate(board, id) {
+  const fresh = rateWindows(board, id).filter((w) => w.utilization != null && !/^seven_day_/.test(String(w.window)) && Date.now() - (w.at ?? 0) <= 12 * 3_600_000);
+  if (fresh.length) {
+    const w = fresh.reduce((best, x) => (x.utilization > best.utilization ? x : best));
+    return { utilization: w.utilization, resetAt: w.resetAt ?? null, window: w.window, status: w.status, at: w.at };
+  }
   const r = board.settingJson(`rate:${id}`);
   if (!r || (r.resetAt && r.resetAt < Date.now())) return null; // that window is over
   if (Date.now() - (r.at ?? 0) > 12 * 3_600_000) return null; // too old to trust

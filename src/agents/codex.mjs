@@ -276,6 +276,32 @@ export function modeSettings(permission, { ready = true, leerSandboxed = true, s
 // options: exe, cwd, model, reasoning, permission, resumeId, forkSession, mcpServers, env, internalDir, log, onEvent, skills
 // Codex loads the skills of core by itself (an extra root); agents without this get them in their brief.
 export const nativeSkills = true;
+// When Codex says the usage limit will be over: «try again at 12:10 PM», «try again at Dec 20th, 2026 12:10 AM» or
+// «try again in 4 days 3 hours 2 minutes». Epoch ms, or null when the text does not say.
+export function resetFromLimitText(text, now = Date.now()) {
+  const s = String(text ?? '');
+  const inn = s.match(/try again in\s+((?:\d+\s*(?:days?|d|hours?|hrs?|h|minutes?|mins?|m)\b[\s,and]*)+)/i);
+  if (inn) {
+    let ms = 0;
+    for (const m of inn[1].matchAll(/(\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m)\b/gi)) ms += Number(m[1]) * (/^d/i.test(m[2]) ? 86_400_000 : /^h/i.test(m[2]) ? 3_600_000 : 60_000);
+    if (ms > 0) return now + ms;
+  }
+  const at = s.match(/try again at\s+(?:([A-Za-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?,?\s*(?:(\d{4}),?\s*)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i);
+  if (!at) return null;
+  let hour = Number(at[4]); const minute = Number(at[5] ?? 0); const ampm = at[6]?.toLowerCase();
+  if (ampm === 'pm' && hour < 12) hour += 12;
+  if (ampm === 'am' && hour === 12) hour = 0;
+  if (hour > 23 || minute > 59) return null;
+  const d = new Date(now);
+  if (at[1]) {
+    const month = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(at[1].slice(0, 3).toLowerCase());
+    if (month < 0) return null;
+    d.setFullYear(at[3] ? Number(at[3]) : d.getFullYear(), month, Number(at[2])); d.setHours(hour, minute, 0, 0);
+    if (!at[3] && d.getTime() <= now) d.setFullYear(d.getFullYear() + 1);
+  } else { d.setHours(hour, minute, 0, 0); if (d.getTime() <= now) d.setDate(d.getDate() + 1); }
+  return d.getTime() - now <= 62 * 86_400_000 ? d.getTime() : null;
+}
+
 export function createLive(o) {
   const onEvent = o.onEvent ?? (() => {});
   const log = hidingEnvValues(o.log ?? (() => {}), o.mcpServers);
@@ -439,6 +465,19 @@ export function createLive(o) {
     throw new Error(tr('sys.agents.requestNotSupported', { method }));
   };
 
+  // The windows of the plan Codex reported last, and the usage limit told as an error (not as a rate update): the account
+  // goes into cooldown until the reset the error states, else until the window that ran out resets.
+  let lastWindows = [];
+  const limitHit = (text) => {
+    if (turn?.limit?.resetAt) return;
+    const full = lastWindows.filter((w) => w.usedPercent >= 100 && w.resetsAt).sort((a, b) => b.resetsAt - a.resetsAt)[0]; // every full window must be over
+    const fromText = resetFromLimitText(text);
+    const resetAt = fromText ?? (full ? full.resetsAt * 1000 : null);
+    const window = full?.windowDurationMins ? `${full.windowDurationMins}min` : null;
+    if (resetAt) onEvent({ type: 'rate', status: 'rejected', resetAt, utilization: 1, window: window ?? 'limit' });
+    if (!turn?.limit) onEvent({ type: 'limit', resetAt, message: tr('sys.agents.limit', { name: 'Codex' }) });
+    if (turn) turn.limit = { resetAt };
+  };
   const onNotification = (method, p) => {
     // Codex goes ahead when a hook fails to run: if it is Orb's, the turn stops. Checked before the thread filter, so a
     // subagent's thread counts too.
@@ -532,6 +571,7 @@ export function createLive(o) {
     if (method === 'account/rateLimits/updated') {
       // Both windows of the plan (5 h and weekly), each as its own report: the usage panel shows them all.
       const r = p.rateLimits ?? {};
+      lastWindows = [r.primary, r.secondary].filter(Boolean);
       // The limit reached (if any) is the one whose window ran out: the weekly one only when Codex says so.
       const weekly = /second|week/i.test(String(r.rateLimitReachedType ?? ''));
       for (const w of [r.primary, r.secondary].filter(Boolean)) {
@@ -548,7 +588,7 @@ export function createLive(o) {
     if (method === 'error') {
       const e = p.error ?? {};
       if (!p.willRetry) onEvent({ type: 'item', role: 'error', kind: 'text', body: clip(e.message ?? 'error', 3000) });
-      if (/usageLimitExceeded|rateLimitExceeded/.test(JSON.stringify(e.codexErrorInfo ?? '')) && turn) turn.limit = turn.limit ?? { resetAt: null };
+      if (/usageLimitExceeded|rateLimitExceeded/.test(JSON.stringify(e.codexErrorInfo ?? '')) || /usage limit/i.test(e.message ?? '')) limitHit(e.message);
       return;
     }
     if (method === 'turn/completed') {
@@ -556,7 +596,7 @@ export function createLive(o) {
       if (t.id && turnId && t.id !== turnId) return;
       const isError = t.status === 'failed';
       const errInfo = JSON.stringify(t.error?.codexErrorInfo ?? '');
-      if (/usageLimitExceeded|rateLimitExceeded/.test(errInfo) && turn) turn.limit = turn.limit ?? { resetAt: null };
+      if (/usageLimitExceeded|rateLimitExceeded/.test(errInfo) || (isError && /usage limit/i.test(t.error?.message ?? ''))) limitHit(t.error?.message);
       // the turn ended and a denied command was never asked about: told as a stop, so it does not pass as finished.
       const unasked = [...held.values()].find((h) => !h.asked);
       releaseAll(); declined.clear(); answeredInHook.clear(); inSandbox.clear(); sentBack.clear();
@@ -663,6 +703,7 @@ export function createLive(o) {
   // The error of a start that failed (e.g. thread/resume of a thread that no longer exists), kept so the first send()
   // reports it instead of "session closed": that error is what makes the caller drop the old id and start afresh.
   let startError = null;
+  let rateRead = false;
   const startOnce = () => (started ??= start().catch((error) => { startError = error; live.close(); throw error; }));
   const startFailedFinal = (error) => (/malformed|resume|not found/i.test(error.message) ? tr('sys.agents.resumeFailed', { name: 'Codex', error: error.message }) : `Codex: ${error.message}`);
   live.startFailed = () => startError;
@@ -675,6 +716,8 @@ export function createLive(o) {
     try {
       // A start that fails (no reply, thread not found) closes this live: the next message gets a fresh process.
       await startOnce();
+      // The plan's windows as they are now (usage spent in the Codex app or CLI too): a read, no turn, nothing spent.
+      if (!rateRead) { rateRead = true; live.refreshUsage?.().catch?.(() => {}); }
       // The answer is only the acknowledgement of the turn; a server that never gives it would leave the turn open for ever.
       const firstNote = pendingNote; pendingNote = null;
       const note = firstNote ? sandboxNote(permission, firstNote.res, text, { fallback: settings().fallback }) : null;
