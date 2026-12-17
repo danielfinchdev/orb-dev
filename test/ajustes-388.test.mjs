@@ -16,11 +16,11 @@ const SECTIONS = ['magic-link', 'extensions', 'data', 'master'].map((f) => view(
 const ALL = [...SETTINGS, ...SECTIONS].join('\n');
 const general = view('settings', 'general.jsx');
 
-test('the ten sections of the menu, as the mock-up names and orders them', () => {
+test('the eleven sections of the menu, as the mock-up names and orders them', () => {
   const index = view('settings', 'index.jsx');
   const ids = [...index.matchAll(/^\s*\{ id: '(\w+)', icon: (\w+)/gm)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(ids, [['general', 'Settings'], ['apariencia', 'Palette'], ['agentes', 'Bot'], ['permisos', 'ShieldCheck'], ['magiclink', 'Smartphone'], ['extensiones', 'Puzzle'], ['atajos', 'Keyboard'], ['datos', 'Database'], ['avanzado', 'SlidersHorizontal'], ['acerca', 'Info']]);
-  assert.deepEqual(['general', 'apariencia', 'agentes', 'permisos', 'magiclink', 'extensiones', 'atajos', 'datos', 'avanzado', 'acerca'].map((id) => es[`settings.section.${id}`]), ['General', 'Apariencia', 'Agentes y cuentas', 'Permisos y seguridad', 'Dispositivos', 'Extensiones', 'Atajos de teclado', 'Datos', 'Avanzado', 'Acerca de']);
+  assert.deepEqual(ids, [['general', 'Settings'], ['apariencia', 'Palette'], ['agentes', 'Bot'], ['permisos', 'ShieldCheck'], ['magiclink', 'Smartphone'], ['extensiones', 'Puzzle'], ['plugins', 'Blocks'], ['atajos', 'Keyboard'], ['datos', 'Database'], ['avanzado', 'SlidersHorizontal'], ['acerca', 'Info']]);
+  assert.deepEqual(['general', 'apariencia', 'agentes', 'permisos', 'magiclink', 'extensiones', 'plugins', 'atajos', 'datos', 'avanzado', 'acerca'].map((id) => es[`settings.section.${id}`]), ['General', 'Apariencia', 'Agentes y cuentas', 'Permisos y seguridad', 'Dispositivos', 'Extensiones', 'Plugins de Claude', 'Atajos de teclado', 'Datos', 'Avanzado', 'Acerca de']);
   assert.match(index, /data-testid="settings-dialog"/);
   assert.match(index, /h-\[min\(780px,calc\(100vh-5\.5rem\)\)\] w-\[min\(1080px,94vw\)\]/, 'the mock-up\'s 1080 × 780 dialog');
   assert.match(index, /w-\[220px\]/, 'the 220 px menu');
@@ -143,7 +143,7 @@ test('«Datos de Orb 3.7» is its own card, not a child of the backups, with its
   assert.match(data, /className="text-warning-ink" data-testid="legacy-keys"/);
 });
 
-test('the menu of Ajustes only has its ten sections: no entries of a block under the open one', () => {
+test('the menu of Ajustes only has its eleven sections: no entries of a block under the open one', () => {
   const index = view('settings', 'index.jsx');
   assert.doesNotMatch(index, /settings-sub-/);
   // a link to a block (from the welcome, a notice, a tutorial) still lands on it

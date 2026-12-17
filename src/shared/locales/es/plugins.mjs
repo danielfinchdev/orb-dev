@@ -41,7 +41,7 @@ export default {
   'plugins.skillsHint': 'Las skills sueltas de tu carpeta de Claude. Solo se leen aquí.',
   'plugins.noSkills': 'No tienes skills propias.',
   'plugins.openFolder': 'Abrir la carpeta de skills',
-  'plugins.note': 'Los cambios se aplican en los chats nuevos de Claude.',
+  'plugins.note': 'Los cambios se aplican en los chats nuevos de Claude Code y, en Orb, en los chats nuevos con acceso total (los demás no cargan tu configuración de Claude).',
   'plugins.err.generic': 'No se pudo completar. Prueba de nuevo.',
   'plugins.err.synced': 'Viene de claude.ai: quítalo desde allí.'
 };

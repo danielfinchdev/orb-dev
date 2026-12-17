@@ -81,7 +81,8 @@ export function shownCommandOf(json) {
     sha ??= typeof json.sha256 === 'string' && SHA_RE.test(json.sha256) ? json.sha256 : null;
   }
   if (!sha) { const m = /[a-f0-9]{64}/.exec(JSON.stringify(json)); sha = m ? m[0] : null; }
-  return sha ? { command: command ?? '', sha256: sha } : null;
+  // never ask the user to accept a command they cannot see: without a readable text, show the raw declaration
+  return sha ? { command: command?.trim() ? command : JSON.stringify(shown, null, 2), sha256: sha } : null;
 }
 
 const httpUrl = (u) => { try { const p = new URL(u); return p.protocol === 'https:' || p.protocol === 'http:' ? p.href : null; } catch { return null; } };
@@ -155,7 +156,7 @@ export function createClaudePlugins({ exe = () => executable('claude'), home = o
     const installed = (Array.isArray(json.installed) ? json.installed : []).filter((p) => p && typeof p.id === 'string');
     const avail = (Array.isArray(json.available) ? json.available : []).filter((p) => p && typeof p.pluginId === 'string').map((p) => ({
       id: p.pluginId, name: String(p.name ?? p.pluginId.split('@')[0]), description: String(p.description ?? ''), marketplace: String(p.marketplaceName ?? p.pluginId.split('@')[1] ?? ''),
-      installs: Number(p.installCount) || 0, sourceUrl: httpUrl(p.source?.url),
+      installs: Number.isFinite(Number(p.installCount)) && p.installCount != null ? Number(p.installCount) : null, sourceUrl: httpUrl(p.source?.url),
       lname: String(p.name ?? p.pluginId.split('@')[0]).toLowerCase(), lid: p.pluginId.toLowerCase(), ldesc: String(p.description ?? '').toLowerCase()
     }));
     return { installed, available: avail, fetchedAt: now() };
@@ -184,6 +185,9 @@ export function createClaudePlugins({ exe = () => executable('claude'), home = o
       return { id: p.id, name: known?.name ?? name, marketplace: known?.marketplace ?? market, version: p.version ?? null, scope: p.scope ?? null, enabled: p.enabled !== false, installedAt: p.installedAt ?? null, lastUpdated: p.lastUpdated ?? null, synced: p.scope === 'synced' };
     });
     let markets = []; try { markets = await marketplaces(); } catch { /* optional */ }
+    // the catalog also lists marketplaces the user never added (Anthropic's directory): offer them as filters too
+    const named = new Set(markets.map((m) => m.name));
+    for (const p of data.available) if (p.marketplace && !named.has(p.marketplace)) { named.add(p.marketplace); markets.push({ name: p.marketplace, repo: '' }); }
     return { available: true, installed, skills: userSkills(home), marketplaces: markets, counts: { installed: installed.length, available: data.available.length }, fetchedAt: data.fetchedAt };
   }
 
@@ -201,7 +205,7 @@ export function createClaudePlugins({ exe = () => executable('claude'), home = o
       if (q) { if (p.lname.includes(q) || p.lid.includes(q)) rank = 0; else if (p.ldesc.includes(q)) rank = 1; else continue; }
       rows.push({ p, rank });
     }
-    rows.sort((a, b) => a.rank - b.rank || b.p.installs - a.p.installs || a.p.id.localeCompare(b.p.id));
+    rows.sort((a, b) => a.rank - b.rank || (b.p.installs ?? -1) - (a.p.installs ?? -1) || a.p.id.localeCompare(b.p.id));
     return {
       total: rows.length,
       items: rows.slice(off, off + lim).map(({ p }) => ({ id: p.id, name: p.name, description: p.description, marketplace: p.marketplace, installs: p.installs, installed: have.has(p.id), sourceUrl: p.sourceUrl }))

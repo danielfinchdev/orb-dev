@@ -41,7 +41,7 @@ export default {
   'plugins.skillsHint': 'The loose skills in your Claude folder. Read-only here.',
   'plugins.noSkills': 'You have no skills of your own.',
   'plugins.openFolder': 'Open the skills folder',
-  'plugins.note': 'Changes apply to new Claude chats.',
+  'plugins.note': 'Changes apply to new Claude Code chats and, in Orb, to new full-access chats (other chats do not load your Claude setup).',
   'plugins.err.generic': 'It could not be completed. Try again.',
   'plugins.err.synced': 'It comes from claude.ai: remove it there.'
 };
