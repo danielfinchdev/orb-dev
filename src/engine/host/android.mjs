@@ -367,9 +367,9 @@ const int = (v, min, max) => { const n = Number(v); return Number.isInteger(n) &
 
 // --- Who may use the phone ------------------------------------------------------------------------------------------
 
-// A chat with «Usar mi móvil Android», or one without a project with «Acceso total al PC» (which includes it).
-export const androidAllowed = (s) => Boolean(s && s.kind === 'chat' && (Number(s.android) === 1 || (!s.project && s.permission === 'total')));
-// adb shell by hand: also «Acceso total» (the permission of a chat with a project, or the PC's).
+// A chat with «Usar mi móvil Android», or any chat with «Acceso total» (which includes it).
+export const androidAllowed = (s) => Boolean(s && s.kind === 'chat' && (Number(s.android) === 1 || s.permission === 'total'));
+// adb shell by hand: only with «Acceso total».
 export const shellAllowed = (s) => androidAllowed(s) && s.permission === 'total';
 
 const userError = (key, vars) => Object.assign(new Error(tr(key, vars)), { userFacing: true });

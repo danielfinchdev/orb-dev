@@ -21,6 +21,7 @@ import { useHome, ctx } from '../src/platform/context.mjs';
 import { AgentAuth } from '../src/domain/security/agent-auth.mjs';
 import { redeem } from '../src/mcp/auth-client.mjs';
 import { cursorRules } from '../src/agents/cursor.mjs';
+import { claudeDenyRules } from '../src/domain/security/claude-rules.mjs';
 import { createActions } from '../src/engine/browser/browser-protocol.mjs';
 import { sdkModeOf } from '../src/agents/claude.mjs';
 import { pairingQr, newPairing, parseMdns, parseDevices, pairedGuid, apkPackage, verifyAdb, fingerprints, inputText, ensureAdb, checkArchive, createAndroid, androidAllowed, shellAllowed, adbStatus } from '../src/engine/host/android.mjs';
@@ -48,8 +49,28 @@ test('guard «total»: todo menos lo protegido (core, lo guardado fuera, la carp
     assert.equal(v({ ...base, tool: 'Read', paths: [path.join(core, 'datos', 'clave.bin')] }), 'deny');
     assert.equal(v({ ...base, tool: 'Write', paths: [path.join(app, 'resources', 'engine.mjs')] }), 'deny', 'la carpeta donde está instalado Orb');
     assert.equal(v({ ...base, tool: 'Read', paths: [path.join(app, 'resources', 'engine.mjs')] }), 'allow', 'leerla sí');
-    assert.equal(v({ ...base, tool: 'Bash', command: 'type C:\\Users\\x\\Vaultwarden\\db.sqlite3' }), 'deny', 'Elementos protegidos');
-    assert.equal(v({ ...base, tool: 'Bash', command: 'sudo rm -rf /' }), 'deny');
+    // What the user can do in his own Windows session is allowed: «Elementos protegidos», elevation, the credential
+    // store, the owner's keys and other projects' secrets.
+    assert.equal(v({ ...base, tool: 'Bash', command: 'type C:\\Users\\x\\Vaultwarden\\db.sqlite3' }), 'allow', 'Elementos protegidos');
+    assert.equal(v({ ...base, tool: 'Bash', command: 'sudo rm -rf /tmp/x' }), 'allow');
+    assert.equal(v({ ...base, tool: 'Bash', command: 'cmdkey /list' }), 'allow', 'el almacén de credenciales');
+    assert.equal(v({ ...base, tool: 'Bash', command: 'adb devices' }), 'allow', 'adb a mano');
+    const ssh = path.join(os.homedir(), '.ssh', 'id_ed25519');
+    assert.equal(v({ ...base, tool: 'Read', paths: [ssh] }), 'allow', '~/.ssh, leer');
+    assert.equal(v({ ...base, tool: 'Write', paths: [ssh] }), 'allow', '~/.ssh, escribir');
+    assert.equal(v({ ...base, tool: 'Bash', command: 'type ~/.ssh/id_ed25519' }), 'allow');
+    assert.equal(v({ ...base, tool: 'Read', paths: [path.join(t.home, 'otro', '.env')] }), 'allow', 'secretos de otro proyecto');
+    // …but not Orb's own data, whatever the mode.
+    for (const p of [path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'dev.orb.app', 'x'), path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Orb.dev', 'x')]) {
+      assert.equal(v({ ...base, tool: 'Write', paths: [p] }), 'deny', p);
+      assert.equal(v({ ...base, tool: 'Read', paths: [p] }), 'deny', p);
+    }
+    // the other modes keep every one of these closed
+    for (const permission of ['preguntar', 'auto']) {
+      assert.equal(v({ ...base, permission, tool: 'Bash', command: 'sudo rm -rf /tmp/x' }), 'deny', permission);
+      assert.equal(v({ ...base, permission, tool: 'Read', paths: [ssh] }), 'deny', permission);
+      assert.equal(v({ ...base, permission, tool: 'Bash', command: 'type C:\\Users\\x\\Vaultwarden\\db.sqlite3' }), 'deny', permission);
+    }
     assert.equal(v({ ...base, tool: 'Bash', command: `mklink /J enlace "${core}"` }), 'deny', 'un enlace hacia core');
     // Junction: a folder outside that points into core.
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-fuera-'));
@@ -74,16 +95,26 @@ test('guard «total»: todo menos lo protegido (core, lo guardado fuera, la carp
 test('guard: adb a mano solo con «Acceso total» y el móvil', () => {
   for (const c of ['adb devices', 'adb.exe -s x shell ls', 'C:\\Orb\\core\\herramientas\\adb\\adb.exe install a.apk', 'cmd /c "adb shell"', 'x && adb install a.apk', '& "adb" kill-server']) assert.ok(runsAdb(c), c);
   for (const c of ['npm run adbtools', 'echo badb', 'git log', 'gradlew installDebug']) assert.equal(runsAdb(c), false, c);
-  for (const permission of ['leer', 'probar', 'editar', 'preguntar', 'total']) assert.equal(v({ permission, tool: 'Bash', command: 'adb shell ls' }), 'deny', permission);
+  for (const permission of ['leer', 'probar', 'editar', 'preguntar']) assert.equal(v({ permission, tool: 'Bash', command: 'adb shell ls' }), 'deny', permission);
+  assert.equal(v({ permission: 'total', tool: 'Bash', command: 'adb shell ls' }), 'allow', 'con acceso total, sin el interruptor del móvil');
   assert.equal(v({ permission: 'editar', tool: 'Bash', command: 'adb shell ls', android: true }), 'deny', 'el móvil sin acceso total: sus herramientas');
   assert.equal(v({ permission: 'total', tool: 'Bash', command: 'adb shell ls', android: true }), 'allow');
   assert.equal(v({ permission: 'editar', tool: 'mcp__orb__orb_android_tap' }), 'allow', 'las herramientas de Orb las comprueba el motor');
   // Cursor (no questions): its rules say the same.
   assert.ok(cursorRules('editar', null).includes('Shell(adb *)'));
-  assert.ok(cursorRules('total', null).includes('Shell(adb *)'));
-  assert.equal(cursorRules('total', null, { android: true }).some((r) => /adb/.test(r)), false);
+  assert.equal(cursorRules('total', null).some((r) => /adb/.test(r)), false);
   const core = path.join(os.tmpdir(), 'Orb', 'core');
   assert.ok(cursorRules('total', core).some((r) => r.includes(path.join(core, 'datos'))), 'Cursor con total: core sigue cerrado');
+  // Claude's and Cursor's own file rules: «total» opens the owner's credential folders, never Orb's own data.
+  const ssh = path.join(os.homedir(), '.ssh');
+  const orbOwn = path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'dev.orb.app');
+  assert.ok(claudeDenyRules(core, 'auto').some((r) => r.includes('/.ssh')), 'sin total, ~/.ssh cerrado');
+  const forTotal = claudeDenyRules(core, 'total').join('\n');
+  assert.ok(!forTotal.includes('/.ssh') && !forTotal.includes('/.gnupg'), 'con total, ~/.ssh abierto');
+  assert.ok(forTotal.includes('dev.orb.app') && forTotal.includes('/datos'), 'con total, lo de Orb sigue cerrado');
+  assert.ok(cursorRules('auto', core).includes(`Read(${ssh}/**)`));
+  assert.ok(!cursorRules('total', core).includes(`Read(${ssh}/**)`));
+  assert.ok(cursorRules('total', core).includes(`Read(${orbOwn}/**)`));
   // Claude: «total» is its own bypass mode; Orb's fixed limits still reach it through the PreToolUse hook.
   assert.equal(sdkModeOf('total').mode, 'bypassPermissions');
 });
@@ -110,7 +141,7 @@ test('permisos: dar acceso total o el móvil pide la contraseña maestra (el des
   assert.equal(needsUnlock('sessions.revokeGrant', {}), false, 'retirarlo no pide nada');
   assert.ok(androidAllowed({ kind: 'chat', android: true, permission: 'editar', project: 'web' }));
   assert.ok(androidAllowed({ kind: 'chat', android: false, permission: 'total', project: null }), 'el acceso total al PC lo incluye');
-  assert.equal(androidAllowed({ kind: 'chat', android: false, permission: 'total', project: 'web' }), false, 'el «total» de un proyecto no');
+  assert.ok(androidAllowed({ kind: 'chat', android: false, permission: 'total', project: 'web' }), 'el «total» de un proyecto también');
   assert.equal(androidAllowed({ kind: 'task', android: true, permission: 'editar' }), false);
   assert.equal(shellAllowed({ kind: 'chat', android: true, permission: 'editar', project: 'web' }), false);
   assert.ok(shellAllowed({ kind: 'chat', android: true, permission: 'total', project: 'web' }));

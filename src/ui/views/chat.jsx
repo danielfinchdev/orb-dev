@@ -587,7 +587,7 @@ export function ChatView({ route, onConversation, project: inProject }) {
         // goes back to the box and the chat already made stays at the lower level.
         const grants = [];
         if (level === 'total') grants.push(['fullAccess', 'sessions.grantTotal']);
-        if (access.android && !(!project && level === 'total')) grants.push(['android', 'sessions.grantAndroid']);
+        if (access.android && level !== 'total') grants.push(['android', 'sessions.grantAndroid']);
         for (const [action, method] of grants) {
           const unlock = await unlockCore(action, method === 'sessions.grantTotal' ? { request: { method, params: { id: s.id } } } : {});
           if (!unlock || (await act(call(method, { id: s.id, unlock }))) === undefined) {

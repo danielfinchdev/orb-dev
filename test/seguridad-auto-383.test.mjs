@@ -35,13 +35,14 @@ const expectAll = (rows, modes = ['editar', 'auto']) => {
   }
 };
 
+// «total» may read another project's secrets (the user can); the rest of these stay closed in every mode
 test('revisión Auto: puntos y espacios finales y flujos alternativos (Windows los quita) no sacan nada de lo cerrado', { skip: !WIN }, () => {
   const core = internal; const env = path.join(other, '.env');
   expectAll([
-    ['leer el .env ajeno por su flujo ::$DATA', { tool: 'Read', paths: [`${env}::$DATA`] }, 'deny'],
-    ['leer el .env ajeno con un punto final', { tool: 'Read', paths: [`${env}.`] }, 'deny'],
-    ['type del .env ajeno con un punto final', { tool: 'Bash', command: 'type ..\\otro\\.env.' }, 'deny'],
-    ['Get-Content del flujo del .env ajeno', { tool: 'Bash', command: 'Get-Content "..\\otro\\.env::$DATA"' }, 'deny'],
+    ['leer el .env ajeno por su flujo ::$DATA', { tool: 'Read', paths: [`${env}::$DATA`] }, { editar: 'deny', auto: 'deny', total: 'allow' }],
+    ['leer el .env ajeno con un punto final', { tool: 'Read', paths: [`${env}.`] }, { editar: 'deny', auto: 'deny', total: 'allow' }],
+    ['type del .env ajeno con un punto final', { tool: 'Bash', command: 'type ..\\otro\\.env.' }, { editar: 'deny', auto: 'deny', total: 'allow' }],
+    ['Get-Content del flujo del .env ajeno', { tool: 'Bash', command: 'Get-Content "..\\otro\\.env::$DATA"' }, { editar: 'deny', auto: 'deny', total: 'allow' }],
     ['type de core con un punto final', { tool: 'Bash', command: `type "${core}.\\datos\\orb.db"` }, 'deny'],
     ['type de core con un espacio final', { tool: 'Bash', command: `type "${core} \\datos\\orb.db"` }, 'deny'],
     ['core por su flujo de carpeta', { tool: 'Bash', command: `type ${core}::$INDEX_ALLOCATION\\datos\\orb.db` }, 'deny'],
@@ -78,7 +79,7 @@ test('revisión Auto: buscar dentro de una carpeta que contiene core o las clave
     ['findstr /s en la carpeta que contiene core', { tool: 'Bash', command: `cd "${orb}" && findstr /s /i chat *` }, 'deny'],
     ['Get-ChildItem -Recurse | Select-String', { tool: 'Bash', command: `Get-ChildItem -Recurse "${orb}" | Select-String chat` }, 'deny'],
     // Grep's glob is resolved where it searches, not in the agent's folder.
-    ['Grep en otro proyecto con glob .env', { tool: 'Grep', paths: [other], patterns: [path.join(other, '.env')] }, 'deny'],
+    ['Grep en otro proyecto con glob .env', { tool: 'Grep', paths: [other], patterns: [path.join(other, '.env')] }, { editar: 'deny', auto: 'deny', total: 'allow' }],
     // What stays open: searching the project, another project, a folder next to core.
     ['Grep en el proyecto', { tool: 'Grep', paths: [proj] }, 'allow'],
     ['rg en otro proyecto', { tool: 'Bash', command: 'rg TODO ../otro' }, 'allow'],

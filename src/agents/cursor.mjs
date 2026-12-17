@@ -10,7 +10,7 @@ import { clip, describeInput, mcpEnvByRef, isAuthFailure } from './common.mjs';
 import { Turn, spawnAgent, killTree, onProcessEnd } from './live.mjs';
 import { tr } from '../platform/context.mjs';
 import { isModelLimitText, parseReset, untilText } from '../domain/usage/budget.mjs';
-import { guardedRootsNow, appRootsNow, personalRootsNow } from '../domain/security/guard.mjs';
+import { guardedRootsNow, appRootsNow, personalRootsFor } from '../domain/security/guard.mjs';
 import { asOldGuard } from '../domain/security/native-modes.mjs';
 
 export const id = 'cursor';
@@ -156,8 +156,8 @@ export function cursorRules(requested, internalDir, { android = false } = {}) {
   const permission = asOldGuard(requested);
   // «total» drops the risky-command rules, never the protected folders below (Cursor cannot ask Orb's guard).
   const deny = permission === 'total' ? [] : [...RISKY_SHELL.map((c) => `Shell(${c})`), ...RISKY_ANYWHERE.map((c) => `Shell(*${c}*)`)];
-  // adb by hand only with «total» and «Usar mi móvil Android» (the phone itself goes through Orb's tools, which check the chat's grant).
-  if (!(permission === 'total' && android)) deny.push('Shell(adb)', 'Shell(adb *)', 'Shell(adb.exe *)', 'Shell(*adb.exe*)');
+  // adb by hand only with «total» (the phone itself goes through Orb's tools, which check the chat's grant).
+  if (permission !== 'total') deny.push('Shell(adb)', 'Shell(adb *)', 'Shell(adb.exe *)', 'Shell(*adb.exe*)');
   // «Preguntar antes»: every command would ask; Cursor cannot ask, so it runs none.
   if (permission === 'preguntar') deny.push('Shell(*)');
   // «Revisar y probar»: commands yes, changing files no.
@@ -167,8 +167,8 @@ export function cursorRules(requested, internalDir, { android = false } = {}) {
     for (const dir of [...['datos', 'ejecuciones', path.join('copias', 'fotos'), 'secretos'].map((sub) => path.join(internalDir, sub)), ...guardedRootsNow()]) {
       for (const p of [dir, dir.replace(/\\/g, '/')]) deny.push(`Read(${p}/**)`, `Write(${p}/**)`);
     }
-    // the owner's personal credentials (keys, browsers, the agents' logins), in every mode.
-    for (const dir of personalRootsNow()) for (const p of [dir, dir.replace(/\\/g, '/')]) deny.push(`Read(${p})`, `Read(${p}/**)`, `Write(${p})`, `Write(${p}/**)`);
+    // the owner's personal credentials (keys, browsers, the agents' logins) in every mode but «total»; Orb's own data always.
+    for (const dir of personalRootsFor(permission)) for (const p of [dir, dir.replace(/\\/g, '/')]) deny.push(`Read(${p})`, `Read(${p}/**)`, `Write(${p})`, `Write(${p}/**)`);
     // the folder Orb is installed in: readable, never written.
     for (const dir of appRootsNow()) for (const p of [dir, dir.replace(/\\/g, '/')]) deny.push(`Write(${p}/**)`);
   }

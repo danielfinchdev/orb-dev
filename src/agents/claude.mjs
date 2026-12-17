@@ -498,7 +498,7 @@ export function createLive(o) {
       // guard (canUseTool), past «leer», «probar» and «Cosas que nadie toca». Only policy rules count (checked with the
       // real Claude Code: a trusted project's "allow": ["Bash"] does not skip the guard, and CLAUDE.md still loads).
       // Orb's own tools never ask, and its core and credential folders are closed to Claude's own file tools in every mode.
-      managedSettings: { allowManagedPermissionRulesOnly: true, permissions: { allow: [...MANAGED_ALLOW], deny: o.internalDir ? claudeDenyRules(o.internalDir) : [] } },
+      managedSettings: { allowManagedPermissionRulesOnly: true, permissions: { allow: [...MANAGED_ALLOW], deny: o.internalDir ? claudeDenyRules(o.internalDir, born) : [] } },
       // spawn Claude Code ourselves so Orb knows its process (live.pid) and can stop its whole tree when the task
       // ends — otherwise its background shells (bash.exe) can outlive the turn, holding an isolated copy's folder open and
       // leaving test servers behind. The signal is forwarded by the SDK after its own graceful stdin-close window.

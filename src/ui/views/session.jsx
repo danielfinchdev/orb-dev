@@ -532,7 +532,7 @@ export function SessionView({ route }) {
   const compactable = s.kind === 'chat' && CAN_COMPACT[s.agent] === true && (compacting || (!running && s.context?.size > 0 && s.context.used / s.context.size >= COMPACT_AT));
   // «Usar mi móvil Android», a switch inside «Más opciones» of the permissions (never on the phone itself; included in «Acceso total al PC»).
   // Granting it asks for the master password; taking it back asks nothing.
-  const androidRow = bridge.mobile || (!s.project && s.permission === 'total') ? [] : [{ key: 'android', testid: 'session-android', Icon: Smartphone, label: t('session.android'), tip: s.android ? t('session.androidOn') : t('session.androidOff'), checked: Boolean(s.android), onToggle: async () => {
+  const androidRow = bridge.mobile || s.permission === 'total' ? [] : [{ key: 'android', testid: 'session-android', Icon: Smartphone, label: t('session.android'), tip: s.android ? t('session.androidOn') : t('session.androidOff'), checked: Boolean(s.android), onToggle: async () => {
     if (s.android) { act(call('sessions.revokeGrant', { id: s.id, grant: 'android' })); return; }
     const unlock = await unlockCore('android');
     if (unlock) act(call('sessions.grantAndroid', { id: s.id, unlock }));
@@ -662,7 +662,7 @@ export function SessionView({ route }) {
               }} />
             {s.permission === 'total' ? <Tip label={t('session.fullPcTip')}><span tabIndex={0} className="inline-flex h-[var(--ctl)] shrink-0 items-center gap-1.5 rounded-[var(--r-ctl)] bg-warning-soft px-2 text-control whitespace-nowrap text-warning-ink" data-testid="session-fullpc"><ShieldAlert className="size-4" />{t('session.fullPcChip')}</span></Tip> : null}
             {/* says that the phone is in use and opens the permissions on its switch, where it is taken back. */}
-            {s.android && !(!s.project && s.permission === 'total') ? <button type="button" onClick={() => setPermAsk({ at: Date.now(), focus: 'android' })} title={t('session.androidChipTip')} className="inline-flex h-[var(--ctl)] cursor-pointer items-center gap-1.5 rounded-[var(--r-ctl)] bg-success-soft px-2 text-control text-success outline-none focus-visible:ring-2 focus-visible:ring-ring/50" data-testid="session-android-chip"><Smartphone className="size-4" />{t('session.androidChip')}</button> : null}
+            {s.android && s.permission !== 'total' ? <button type="button" onClick={() => setPermAsk({ at: Date.now(), focus: 'android' })} title={t('session.androidChipTip')} className="inline-flex h-[var(--ctl)] cursor-pointer items-center gap-1.5 rounded-[var(--r-ctl)] bg-success-soft px-2 text-control text-success outline-none focus-visible:ring-2 focus-visible:ring-ring/50" data-testid="session-android-chip"><Smartphone className="size-4" />{t('session.androidChip')}</button> : null}
           </>) : null}
           <span className="ml-auto" aria-hidden="true" />
           {s.context ? <span className="text-muted-foreground text-xs"><ContextMeter context={s.context} /></span> : null}

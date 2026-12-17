@@ -1,8 +1,8 @@
 // what a chat may do beyond its permission, given with the master password.
-//   «Acceso total al PC»     a chat without a project (and «Acceso total» of a chat with a project, the same way): permission «total» (src/domain/security/guard.mjs: still never core, the
-//                            folders kept outside it, Orb's install folder, «Elementos protegidos» or sudo). Claude in
+//   «Acceso total al PC»     a chat without a project (and «Acceso total» of a chat with a project, the same way): permission «total» (src/domain/security/guard.mjs: the user's own power over his Windows
+//                            session; still never Orb's core, the folders kept outside it, Orb's install folder or its own data). Claude in
 //                            Chrome when the installed Claude Code has it (src/agents/claude.mjs).
-//   «Usar mi móvil Android»  any chat: Orb's orb_android_* tools (src/engine/host/android.mjs). «Acceso total al PC» includes it.
+//   «Usar mi móvil Android»  any chat: Orb's orb_android_* tools (src/engine/host/android.mjs). «Acceso total» of any chat includes it, adb by hand too.
 // Both last until the owner takes them back, also across a reload or a new start of Orb, but never past a lock: when Orb
 // locks (minutes without use, «Bloquear ahora», Windows' lock screen or the PC sleeping: master.lock; also a new
 // password) every one of them goes, the chats go back to «Solo lectura» and adb's server stops. Giving one asks for the

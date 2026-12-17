@@ -171,7 +171,8 @@ export function codexScript(command) {
 export function deniedRun(command, o = {}) {
   const c = unmark(Array.isArray(command) ? command.join(' ') : codexScript(command) ?? command);
   if (!c.trim()) return null;
-  const verdict = decide({ permission: 'total', tool: 'Bash', kind: 'execute', command: c, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir });
+  // judged as «Preguntar» (never denies for the chat's level), or as «total» when the chat has it
+  const verdict = decide({ permission: o.permission === 'total' ? 'total' : 'preguntar', tool: 'Bash', kind: 'execute', command: c, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir });
   return verdict.decision === 'deny' ? verdict.reason : null;
 }
 // Whether a Codex permissions request asks for the network and nothing else (no folder, no other grant).
@@ -462,7 +463,7 @@ export function createLive(o) {
       // Last line of defence, should a command ever run without asking (codex-gate.mjs not in place). One the guard would deny (reading core, the owner's keys, another project's .env) stops the
       // turn at once, before a next step can send what it read out (in «Auto» Codex has the network).
       // (the old guard's rule: in a native mode the sandbox and Orb's hook hold the limits, and this would stop honest work)
-      const why = settings().kind === 'guard' && p.item?.type === 'commandExecution' ? deniedRun(p.item.command, o) : null;
+      const why = settings().kind === 'guard' && p.item?.type === 'commandExecution' ? deniedRun(p.item.command, { ...o, permission }) : null;
       if (!why) return;
       // With Orb's hook trusted and its no-op in the command, Codex is about to ask: declining that request is enough.
       // The turn still stops if the command shows any sign of running unasked, or the question does not come.
