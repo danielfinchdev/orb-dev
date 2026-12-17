@@ -118,7 +118,7 @@ pub fn require_focus(has_focus: bool) -> Result<(), String> {
   }
 }
 
-/// Keystrokes per SendInput batch of `type`: the focus is checked again before each one.
+/// Keystrokes `type` sends between two short pauses. The focus is checked before every single keystroke.
 pub const TYPE_CHUNK_KEYS: usize = 20;
 
 /// What the last picture showed: the region of the desktop it covers and its size once shrunk.
@@ -433,11 +433,12 @@ mod win {
     refuse_window(unsafe { WindowFromPoint(POINT { x: px, y: py }) })
   }
 
-  /// Keys go to the focused window: never Orb's, and there must be one.
-  fn refuse_own_focus() -> Result<(), String> {
+  /// Keys go to the focused window: never Orb's, and there must be one. Returns the window it cleared.
+  fn refuse_own_focus() -> Result<HWND, String> {
     let w = unsafe { GetForegroundWindow() };
     require_focus(!w.is_invalid())?;
-    refuse_window(w)
+    refuse_window(w)?;
+    Ok(w)
   }
 
   /// Orb's visible top-level windows are left out of a capture while it lasts. Only windows this capture changed are
@@ -520,7 +521,6 @@ mod win {
         Ok(json!({ "ok": true }))
       }
       DesktopRequest::Type(text) => {
-        refuse_own_focus()?;
         let mut events = vec![];
         for c in text.chars() {
           match c {
@@ -536,12 +536,20 @@ mod win {
             }
           }
         }
-        // Every unit is a down and an up event, so a chunk of an even size never splits a keystroke. The focus is checked
-        // before each chunk: a window of Orb's (or a popup of it) can take it while a long text is still being typed.
-        for chunk in events.chunks(TYPE_CHUNK_KEYS * 2) {
-          refuse_own_focus()?;
-          send(chunk)?;
-          std::thread::sleep(std::time::Duration::from_millis(10));
+        // Every unit is a down and an up event, so each pair is one keystroke. The focus is looked at before EVERY
+        // keystroke: a window of Orb's (or a popup of it) can take it while a long text is still being typed, and not one
+        // character (an Enter least of all) may land there. Reading the foreground window is cheap; whose it is (a
+        // process snapshot) is only worked out again when it is not the window already cleared.
+        let mut cleared = refuse_own_focus()?;
+        for (i, stroke) in events.chunks(2).enumerate() {
+          if unsafe { GetForegroundWindow() } != cleared {
+            cleared = refuse_own_focus()?;
+          }
+          send(stroke)?;
+          // A breath every few keystrokes, so slow applications do not drop any.
+          if (i + 1) % TYPE_CHUNK_KEYS == 0 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+          }
         }
         Ok(json!({ "ok": true, "chars": text.chars().count() }))
       }
