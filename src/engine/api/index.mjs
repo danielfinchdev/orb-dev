@@ -26,7 +26,7 @@ import { readLog, writeLog, writeHandEntry, logFiles, countLogEntries } from '..
 import { ofUserLabel, userLabel, userName } from '../../domain/tasks/board.mjs';
 import { createAndroid } from '../host/android.mjs';
 import { createDesktop } from '../host/desktop.mjs';
-import { grantMethods } from '../security/grants.mjs';
+import { grantMethods, sealStartTotal } from '../security/grants.mjs';
 import { agentAuth } from '../../domain/security/agent-auth.mjs';
 import { createSecretRequests } from '../security/agent-secrets.mjs';
 import { createPrTools } from '../host/pr-tools.mjs';
@@ -368,9 +368,9 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     // before this runs when `on` is true (permissions.mjs › needsUnlock / needsPassword); a phone or a browser never gets here ('pc').
     'permissions.setStartTotal': ({ on }) => {
       if (typeof on !== 'boolean') fail(tr('msg.api.badParams'));
+      // The vault takes the sealed switch first: the setting alone (a file) never brings «total» back.
+      try { sealStartTotal(on); } catch { fail(tr('msg.master.needUnlock')); }
       const c = saveConfig({ permissions: { startTotal: on } }); emit('config:changed', c);
-      // off: nothing is given back after the next unlock
-      if (!on) board.settingJson('total_lost_on_lock', null);
       return { startTotal: c.permissions.startTotal === true };
     },
 
@@ -522,7 +522,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     // Orb locked (or a new password): the grants go, and so does whatever waits for a secret or runs with one.
     // One step failing never stops the others.
     // under the lock screen the user's terminals take nothing and show nothing (user-terminal.mjs).
-    ...masterMethods({ ...shared, onUnlocked: () => { restorePages(); orbAccount.account.unlocked(); onUnlocked(); }, onLock: (why) => { for (const step of [() => secrets.wipe(), () => prTools.wipe(), () => copyProposals.wipe(), () => htmlPages.wipe(), onLocked, orbAccount.account.cancel]) { try { step(); } catch (error) { log(`bloqueo: ${error.message}`); } } return grants.revokeAll(why); }, onScreen: (v) => { const atStart = !screenKnown; screenKnown = true; terminals.setLocked(v); if (v) screenWasUp = true; else if (screenWasUp || (atStart && ctx.master?.unlocked())) { if (screenWasUp) { try { grants.restoreAfterUnlock(); } catch (error) { log(`acceso: ${error.message}`); } } screenWasUp = false; restorePages(); } } }),
+    ...masterMethods({ ...shared, beforeLock: () => grants.sealBeforeLock(), onUnlocked: () => { restorePages(); orbAccount.account.unlocked(); onUnlocked(); }, onLock: (why) => { for (const step of [() => secrets.wipe(), () => prTools.wipe(), () => copyProposals.wipe(), () => htmlPages.wipe(), onLocked, orbAccount.account.cancel]) { try { step(); } catch (error) { log(`bloqueo: ${error.message}`); } } return grants.revokeAll(why); }, onScreen: (v) => { const atStart = !screenKnown; screenKnown = true; terminals.setLocked(v); if (v) screenWasUp = true; else if (screenWasUp || (atStart && ctx.master?.unlocked())) { if (screenWasUp) { try { grants.restoreAfterUnlock(); } catch (error) { log(`acceso: ${error.message}`); } } screenWasUp = false; restorePages(); } } }),
     // the private card of a secret an agent asked for (this PC only; saving or using a saved one asks for
     // the master password: permissions.mjs › needsUnlock).
     'secrets.pending': () => secrets.pending(),

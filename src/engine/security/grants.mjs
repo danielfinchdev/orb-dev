@@ -13,9 +13,26 @@ import { fail, str, oneOf } from '../api/common.mjs';
 import { permissionAfterTotal } from '../../domain/security/guard.mjs';
 
 const GRANTS = ['total', 'android'];
-// The chats that held «total» when Orb locked, kept so the same setting that started them can give it back on unlock.
-const LOST_KEY = 'total_lost_on_lock';
-const startsTotal = () => ctx.config?.permissions?.startTotal === true;
+// What brings «total» back after an unlock lives in the vault, never in orb.json or orb.db: those are files an agent that got
+// past a path check could write, and the vault only opens for the engine with the master key. An absent, unreadable or
+// malformed entry always means «off».
+//   START_ID: {on} the switch «Empezar los chats con acceso total», written only with the fresh password.
+//   HELD_ID:  the chats given «total» through give() (the password or the sealed switch), as a list of ids.
+//   LOST_ID:  the part of HELD that a lock took away, to give back on unlock.
+const START_ID = 'grant_start_total';
+const HELD_ID = 'grant_total_held';
+const LOST_ID = 'grant_total_lost';
+const vaultGet = (id) => { try { return ctx.master?.get(id) ?? null; } catch { return null; } };
+const vaultIds = (id) => { const v = vaultGet(id); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; };
+const vaultPut = (id, value) => { ctx.master.set(id, value); };
+const vaultTry = (id, value) => { try { vaultPut(id, value); return true; } catch { return false; } };
+const sealedStart = () => vaultGet(START_ID)?.on === true;
+const startsTotal = () => ctx.config?.permissions?.startTotal === true && sealedStart();
+// The switch, sealed when it is turned on with the password (throws when the vault cannot take it, so the setting is not saved).
+export function sealStartTotal(on) {
+  if (on) vaultPut(START_ID, { on: true });
+  else { vaultTry(START_ID, { on: false }); vaultTry(LOST_ID, null); }
+}
 
 export function grantMethods({ board, sessions, log = () => {}, android = null }) {
   const chat = (id) => {
@@ -34,24 +51,37 @@ export function grantMethods({ board, sessions, log = () => {}, android = null }
   // every shell it started under it) is closed; the next message starts it again with the new permission.
   const halt = (s) => { try { sessions.stop(s.id); } catch { /* not running */ } try { sessions.closeLive(s.id); } catch { /* not open */ } };
   const before = (s) => { const k = `grant_prev:${s.id}`; const p = board.settingJson(k); board.settingJson(k, null); return permissionAfterTotal(p, Boolean(s.project)); };
+  // Called before the vault closes on a lock: the chats that were given «total» and still hold it become the list to give back.
+  // Only chats in the vault's own list count: a row someone wrote as 'total' in the database never gets in.
+  function sealBeforeLock() {
+    try {
+      if (!ctx.master?.unlocked()) return;
+      const held = vaultIds(HELD_ID);
+      const now = held.filter((id) => sessions.get(id)?.permission === 'total');
+      if (!now.length) return;
+      vaultPut(LOST_ID, [...new Set([...vaultIds(LOST_ID), ...now])]);
+      vaultPut(HELD_ID, held.filter((id) => !now.includes(id)));
+    } catch (error) { log(`acceso: ${error.message}`); }
+  }
   // Every grant of every chat goes (Orb locked). → how many chats lost one.
   async function revokeAll(why = 'bloqueo') {
-    const rows = board.all("SELECT id FROM sessions WHERE kind = 'chat' AND (permission = 'total' OR android = 1)");
     // Only a lock may give «total» back: a new password revokes for good, and so does a second lock with nothing held.
     const byLock = String(why).startsWith('bloqueo');
-    const lost = byLock ? new Set(board.settingJson(LOST_KEY) ?? []) : new Set();
+    if (byLock) sealBeforeLock();
+    else { vaultTry(LOST_ID, null); vaultTry(HELD_ID, null); }
+    const rows = board.all("SELECT id FROM sessions WHERE kind = 'chat' AND (permission = 'total' OR android = 1)");
     for (const { id } of rows) {
       const s = sessions.get(id); if (!s) continue;
-      if (holdsTotal(s)) { if (byLock) lost.add(s.id); sessions.update(s.id, { permission: before(s) }); audit(s, 'totalOff', why); }
+      if (holdsTotal(s)) { sessions.update(s.id, { permission: before(s) }); audit(s, 'totalOff', why); }
       if (Number(s.android) === 1) { sessions.update(s.id, { android: 0 }); audit(s, 'androidOff', why); }
       halt(s);
     }
-    board.settingJson(LOST_KEY, lost.size ? [...lost] : null);
     try { await android?.stopServer(); } catch (error) { log(`android: ${error.message}`); }
     return rows.length;
   }
   // «total» for a chat, remembering what it had (taking it back returns to that). why: what the log says.
   const give = (s, why) => {
+    vaultPut(HELD_ID, [...new Set([...vaultIds(HELD_ID), s.id])]);
     board.settingJson(`grant_prev:${s.id}`, s.permission);
     const out = sessions.update(s.id, { permission: 'total' });
     audit(s, 'totalOn', why);
@@ -59,19 +89,25 @@ export function grantMethods({ board, sessions, log = () => {}, android = null }
   };
   return {
     revokeAll,
+    sealBeforeLock,
     // A chat made in this PC's window while «Empezar los chats con acceso total» is on (the caller checks who asks).
     startTotal(id) {
       if (!startsTotal()) return null;
       const s = sessions.get(id);
       return s && s.kind === 'chat' && !holdsTotal(s) ? give(s, 'inicio') : null;
     },
-    // Orb unlocked: the chats that lost «total» to the last lock get it back, only while the setting is on.
+    // Orb unlocked: the chats that lost «total» to the last lock get it back, only while the setting is on and sealed. Any
+    // other chat holding «total» now was written as such while Orb was locked, and goes back like at a lock.
     restoreAfterUnlock() {
-      const ids = board.settingJson(LOST_KEY) ?? [];
-      board.settingJson(LOST_KEY, null);
-      if (!startsTotal()) return 0;
+      const ids = vaultIds(LOST_ID);
+      vaultTry(LOST_ID, null);
+      const verified = startsTotal() ? new Set(ids) : new Set();
+      for (const { id } of board.all("SELECT id FROM sessions WHERE kind = 'chat' AND permission = 'total'")) {
+        const s = sessions.get(id);
+        if (s && !verified.has(id)) { sessions.update(s.id, { permission: before(s) }); audit(s, 'totalOff', 'desbloqueo (sin sello)'); halt(s); }
+      }
       let n = 0;
-      for (const id of ids) {
+      for (const id of verified) {
         const s = sessions.get(id);
         if (s && s.kind === 'chat' && !s.archived && !holdsTotal(s)) { give(s, 'desbloqueo'); n++; }
       }
@@ -94,7 +130,7 @@ export function grantMethods({ board, sessions, log = () => {}, android = null }
       // Taking one back needs nothing.
       'sessions.revokeGrant': ({ id, grant }) => {
         const s = chat(id); const g = oneOf(grant, GRANTS, 'permiso');
-        if (g === 'total' && holdsTotal(s)) { const out = sessions.update(s.id, { permission: before(s) }); audit(s, 'totalOff'); halt(s); return out; }
+        if (g === 'total' && holdsTotal(s)) { vaultTry(HELD_ID, vaultIds(HELD_ID).filter((x) => x !== s.id)); const out = sessions.update(s.id, { permission: before(s) }); audit(s, 'totalOff'); halt(s); return out; }
         if (g === 'android' && Number(s.android) === 1) { const out = sessions.update(s.id, { android: 0 }); audit(s, 'androidOff'); halt(s); return out; }
         return s;
       }

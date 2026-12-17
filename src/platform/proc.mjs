@@ -56,6 +56,13 @@ export const npmPrefixes = (bin) => [...new Set([...appDataDirs().map((d) => pat
 
 // Environment of every agent process: only what Windows, git and the CLIs need. Secrets of the app's environment are not passed on.
 const ENV_ALLOWED = /^(path|pathext|systemroot|systemdrive|windir|comspec|userprofile|homedrive|homepath|home|appdata|localappdata|programdata|temp|tmp|tmpdir|programfiles.*|programw6432|commonprogramfiles.*|commonprogramw6432|allusersprofile|public|username|userdomain|computername|os|processor_architecture|number_of_processors|psmodulepath|lang|language|lc_.*|tz|term|shell|user|logname|xdg_.*|http_proxy|https_proxy|no_proxy|node_extra_ca_certs|ssl_cert_file|claude_code_git_bash_path)$/i; // CODEX_HOME / CLAUDE_CONFIG_DIR are set per account, never inherited
+// PATH with `dir` in front, under the variable's own spelling (Windows' «Path»): a second «PATH» key would be a different
+// variable in the object the child's environment is made from.
+export function pathWith(dir, env = process.env) {
+  const key = Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? (IS_WIN ? 'Path' : 'PATH');
+  return { [key]: env[key] ? `${dir}${path.delimiter}${env[key]}` : dir };
+}
+
 export function cleanEnv(extra = {}) {
   const env = {};
   for (const [key, value] of Object.entries(process.env)) if (ENV_ALLOWED.test(key)) env[key] = value;

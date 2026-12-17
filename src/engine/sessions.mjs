@@ -32,6 +32,7 @@ import { PERMISSIONS, plainAction, pidKills, unwrapShell, globalAutonomy, global
 import { askedByUser } from '../domain/security/approval.mjs';
 import { wantsPushBarrier } from '../domain/security/native-modes.mjs';
 import { processList, taskProcesses, powershell } from '../platform/proc-list.mjs';
+import { pathWith } from '../platform/proc.mjs';
 import { explainFailure } from '../shared/agent-errors.mjs';
 import { rememberModels, modelCatalog, levelsOf, nearestLevel } from './usage/catalog.mjs';
 import { snapshotBeforeTurn, snapshotAfterTurn, dropTurns } from '../domain/conversations/turns.mjs';
@@ -601,7 +602,8 @@ export class Sessions {
       pushBarrier: wantsPushBarrier(s.agent, s.permission, this.asked.get(s.id) ?? []),
       resumeId: forkFrom || s.cli_session || null, forkSession: Boolean(forkFrom), newSessionId,
       mcpServers: mcpServersOf(a, s.agent, { taskId, session: s.id, project: s.project || null }), budgetUsd,
-      env: { ...accountEnv(acc), ...keyEnv, ORB_AGENT: s.agent, ...(taskId ? { ORB_TASK_ID: String(taskId) } : {}) },
+      // Under «total» the agent does what the user does, so `adb` by hand works with Orb's own copy when the user has none.
+      env: { ...accountEnv(acc), ...keyEnv, ...(s.permission === 'total' && fs.existsSync(ctx.paths.adb) ? pathWith(ctx.paths.adb) : {}), ORB_AGENT: s.agent, ...(taskId ? { ORB_TASK_ID: String(taskId) } : {}) },
       internalDir: ctx.paths.internal, lang: ctx.config.language, log: writeLog, cfg: ctx.config.agents[s.agent] ?? {},
       // the project's folder for the guard's inside/outside rules (none in a chat without a project), and what the
       // user's own message of the turn asked for (read on every action: «súbelo» lets «Auto» push).

@@ -2,20 +2,27 @@
 // that carry no principal (Orb's MCP bridge for outside agents, tasks).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
 import { tempHome } from './helpers.mjs';
+import { Master } from '../src/domain/security/master.mjs';
 import { Board } from '../src/domain/tasks/board.mjs';
 import { Sessions } from '../src/engine/sessions.mjs';
 import { Orchestrator } from '../src/engine/orchestrator.mjs';
 import { Scheduler } from '../src/engine/scheduler/index.mjs';
 import { buildApi } from '../src/engine/api/index.mjs';
 import { DESKTOP, principalOf, allowed } from '../src/domain/security/permissions.mjs';
-import { grantMethods } from '../src/engine/security/grants.mjs';
+import { grantMethods, sealStartTotal } from '../src/engine/security/grants.mjs';
 import { ctx } from '../src/platform/context.mjs';
 import { saveConfig } from '../src/platform/config.mjs';
 
 let t; let board; let sessions; let api;
 before(() => {
   t = tempHome();
+  // the engine's vault (Rust), opened by this PC's secret as at a normal start
+  const vaultDir = path.join(t.home, 'vault-test'); fs.mkdirSync(vaultDir, { recursive: true });
+  ctx.master = new Master(vaultDir, { secret: crypto.randomBytes(32) }); ctx.master.openWithMachine();
   board = new Board();
   const emit = () => {};
   sessions = new Sessions(board, { emit });
@@ -38,6 +45,7 @@ test('un móvil o un navegador no pueden tocar el interruptor ni por su método 
 
 test('con el ajuste puesto, solo el chat creado desde la ventana del PC empieza con acceso total', async () => {
   saveConfig({ permissions: { startTotal: true } });
+  sealStartTotal(true);
   const grants = grantMethods({ board, sessions });
   const a = sessions.create({ kind: 'chat', agent: 'claude', permission: 'auto', title: 'a' });
   const b = sessions.create({ kind: 'chat', agent: 'claude', permission: 'auto', title: 'b' });
@@ -49,12 +57,14 @@ test('con el ajuste puesto, solo el chat creado desde la ventana del PC empieza 
   assert.equal(created(principalOf({ device: { id: 'd1', kind: 'phone' } })).permission, 'auto');
   assert.equal(created(undefined).permission, 'auto');
   saveConfig({ permissions: { startTotal: false } });
+  sealStartTotal(false);
   assert.equal(grants.startTotal(b.id), null, 'apagado no da nada');
   assert.equal(sessions.get(b.id).permission, 'auto');
 });
 
 test('revokeAll por una contraseña nueva no deja nada que devolver', async () => {
   saveConfig({ permissions: { startTotal: true } });
+  sealStartTotal(true);
   const grants = grantMethods({ board, sessions });
   const s = sessions.create({ kind: 'chat', agent: 'claude', permission: 'auto', title: 'd' });
   grants.startTotal(s.id);
@@ -76,4 +86,50 @@ test('desde el PC: activarlo sin contraseña falla, apagarlo no pide nada y conf
   assert.equal(ctx.config.permissions.startTotal, false);
   assert.equal((await api.call('permissions.setMode', { chatMode: 'editar' }, DESKTOP)).chatMode, 'editar');
   assert.equal(ctx.config.permissions.startTotal, false, 'cambiar el modo conserva el ajuste');
+});
+
+test('el ajuste sin sello (escrito a mano en orb.json) no da ni devuelve acceso total', async () => {
+  const grants = grantMethods({ board, sessions });
+  sealStartTotal(false);
+  saveConfig({ permissions: { startTotal: true } });
+  const a = sessions.create({ kind: 'chat', agent: 'claude', permission: 'auto', title: 'forjado' });
+  assert.equal(grants.startTotal(a.id), null, 'sin sello no hay acceso total al crear');
+  assert.equal(sessions.get(a.id).permission, 'auto');
+  saveConfig({ permissions: { startTotal: false } });
+});
+
+test('una fila escrita como total mientras Orb estaba bloqueado no sobrevive al desbloqueo, y la lista forjada tampoco', async () => {
+  saveConfig({ permissions: { startTotal: true } });
+  sealStartTotal(true);
+  const grants = grantMethods({ board, sessions });
+  const real = sessions.create({ kind: 'chat', agent: 'claude', permission: 'auto', title: 'real' });
+  const fake = sessions.create({ kind: 'chat', agent: 'claude', permission: 'auto', title: 'falso' });
+  grants.startTotal(real.id);
+  await grants.revokeAll('bloqueo (a mano)');
+  assert.equal(sessions.get(real.id).permission, 'auto');
+  // someone writes a row as 'total' and a list in the database while Orb is locked
+  sessions.update(fake.id, { permission: 'total' });
+  board.settingJson('total_lost_on_lock', [fake.id]);
+  assert.ok(grants.restoreAfterUnlock() >= 1, 'the chats of the earlier tests held it too');
+  assert.equal(sessions.get(real.id).permission, 'total', 'lo concedido de verdad vuelve');
+  assert.notEqual(sessions.get(fake.id).permission, 'total', 'lo forjado se quita');
+  // the switch turned off in the file and not in the vault: still nothing is restored
+  await grants.revokeAll('bloqueo (a mano)');
+  saveConfig({ permissions: { startTotal: false } });
+  assert.equal(grants.restoreAfterUnlock(), 0);
+  assert.equal(sessions.get(real.id).permission, 'auto');
+});
+
+test('el interruptor activado a mano en orb.json con el sello apagado no devuelve nada tras el bloqueo', async () => {
+  saveConfig({ permissions: { startTotal: true } });
+  sealStartTotal(true);
+  const grants = grantMethods({ board, sessions });
+  const s = sessions.create({ kind: 'chat', agent: 'claude', permission: 'auto', title: 'sello' });
+  grants.startTotal(s.id);
+  await grants.revokeAll('bloqueo (a mano)');
+  sealStartTotal(false);
+  saveConfig({ permissions: { startTotal: true } });
+  assert.equal(grants.restoreAfterUnlock(), 0);
+  assert.equal(sessions.get(s.id).permission, 'auto');
+  saveConfig({ permissions: { startTotal: false } });
 });
