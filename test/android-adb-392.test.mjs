@@ -19,14 +19,15 @@ const manifest = ({ file, sum, size, channel = 'channel-0' }) => `<?xml version=
 </repo:repository>`;
 const reply = (body, status = 200) => ({ ok: status === 200, status, headers: new Map(), arrayBuffer: async () => (Buffer.isBuffer(body) ? body : Buffer.from(body)) });
 
-// A zip with platform-tools/adb(.exe), made with the system tar (as acceso-total.test.mjs does).
+// A real zip with platform-tools/adb(.exe): bsdtar (Windows' System32, macOS) writes zip with -a; GNU tar on Linux does not
+// (it writes a plain tar, which the PK header check rightly refuses), so Linux uses zip.
 function makeZip() {
   const src = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-pt392-'));
   fs.mkdirSync(path.join(src, 'platform-tools'));
   fs.writeFileSync(path.join(src, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb'), 'no es adb');
   const zip = path.join(src, 'pt.zip');
-  const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
-  execFileSync(tar, process.platform === 'win32' ? ['-a', '-cf', zip, '-C', src, 'platform-tools'] : ['-a', '-cf', zip, '-C', src, 'platform-tools'], { windowsHide: true });
+  if (process.platform === 'linux') execFileSync('zip', ['-qr', zip, 'platform-tools'], { cwd: src });
+  else execFileSync(process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar', ['-a', '-cf', zip, '-C', src, 'platform-tools'], { windowsHide: true });
   const buf = fs.readFileSync(zip); fs.rmSync(src, { recursive: true, force: true });
   return buf;
 }
