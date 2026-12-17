@@ -480,7 +480,9 @@ export function createLive(o) {
       includePartialMessages: true,
       // Full access runs as Claude Code does for the user: his user/project/local settings, CLAUDE.md, memory, plugins, skills,
       // MCP servers and hooks, plus Claude in Chrome. Orb's own hook and its core's deny rules still apply (managedSettings).
-      settingSources: bypass ? FULL_SOURCES : risky.length ? [] : LEAN_SOURCES,
+      // A project whose settings could run programs or change the environment (risky) still loses its own files: only the
+      // user's settings load, and the project's CLAUDE.md reaches Claude through the system prompt.
+      settingSources: bypass ? (risky.length ? ['user'] : FULL_SOURCES) : risky.length ? [] : LEAN_SOURCES,
       extraArgs: bypass ? { chrome: null } : { 'strict-mcp-config': null },
       // a stdio server is a Windows program: it cannot run in the distro (and must not be started through interop)
       mcpServers: orbAlwaysLoaded(o.wsl ? Object.fromEntries(Object.entries(mcp.servers ?? {}).filter(([, v]) => v?.url)) : mcp.servers),
@@ -496,7 +498,7 @@ export function createLive(o) {
       // nor the commands a skill or a slash command runs when it loads (!`…` in its text): checked with the real
       // Claude Code, they ran without asking canUseTool. (A skill's allowed-tools skipped it too: the skills of core reach
       // Claude without it, src/domain/extensions/extensions.mjs › exposeSkills.)
-      settings: { fastMode: false, disableAllHooks: !bypass, disableSkillShellExecution: !bypass },
+      settings: { fastMode: false, disableAllHooks: !bypass, disableSkillShellExecution: !bypass || risky.length > 0 },
       // nor its permission rules: an allow rule there (Bash, Edit…) would let Claude act without asking Orb's
       // guard (canUseTool), past «leer», «probar» and «Cosas que nadie toca». Only policy rules count (checked with the
       // real Claude Code: a trusted project's "allow": ["Bash"] does not skip the guard, and CLAUDE.md still loads).

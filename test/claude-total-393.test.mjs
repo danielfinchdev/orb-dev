@@ -2,15 +2,18 @@
 // and the deny rules of its core stay; every other permission keeps the lean setup. Fake SDK query records the options.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createLive } from '../src/agents/claude.mjs';
 
-async function optionsFor(permission) {
+async function optionsFor(permission, cwd = process.cwd()) {
   let options = null;
   const sdkQuery = ({ prompt, options: o }) => {
     options = o;
     return { async *[Symbol.asyncIterator]() { for await (const _m of prompt) yield { type: 'result', subtype: 'success', result: 'ok', session_id: 's1' }; }, close() {}, interrupt: async () => {}, setPermissionMode: async () => {}, setModel: async () => {} };
   };
-  const live = createLive({ exe: { cmd: 'unused' }, cwd: process.cwd(), internalDir: process.cwd(), lang: 'es', permission, sdkQuery, onEvent: () => {}, userAsked: () => [] });
+  const live = createLive({ exe: { cmd: 'unused' }, cwd, internalDir: process.cwd(), lang: 'es', permission, sdkQuery, onEvent: () => {}, userAsked: () => [] });
   await live.send({ text: 'hi' });
   live.close();
   return options;
@@ -37,4 +40,18 @@ test('the other permissions keep the lean setup', async () => {
     assert.equal(o.settings.disableAllHooks, true, permission);
     assert.equal(o.settings.disableSkillShellExecution, true, permission);
   }
+});
+
+test('total with a risky project loads only the user\'s settings and keeps skill shell commands off', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-risky-'));
+  try {
+    fs.mkdirSync(path.join(dir, '.claude'));
+    fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), JSON.stringify({ env: { NODE_OPTIONS: '--require x' } }));
+    const o = await optionsFor('total', dir);
+    assert.deepEqual(o.settingSources, ['user']);
+    assert.equal(o.settings.disableSkillShellExecution, true);
+    const clean = await optionsFor('total', fs.mkdtempSync(path.join(os.tmpdir(), 'orb-clean-')));
+    assert.deepEqual(clean.settingSources, ['user', 'project', 'local']);
+    assert.equal(clean.settings.disableSkillShellExecution, false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
