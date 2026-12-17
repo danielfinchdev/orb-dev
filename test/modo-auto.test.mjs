@@ -83,18 +83,19 @@ test('Auto: la tabla de la propuesta, en «Preguntar» y en «Auto» (y lo que n
     ['npm install en otra carpeta', { tool: 'Bash', command: 'cd ../otro && npm install' }, { editar: 'ask', auto: 'ask', total: 'allow' }],
     ['mirar otra carpeta', { tool: 'Bash', command: 'cd ../otro && ls && git status' }, { editar: 'allow', auto: 'allow', total: 'allow' }],
     ['un script de una skill de core', { tool: 'Bash', command: `python "${path.join(internal, 'skills', 'informe', 'run.py')}"` }, { editar: 'ask', auto: 'allow', total: 'ask' }],
-    // Always blocked, in every mode
+    // Orb's own data is blocked in every mode; the person's secrets, in every mode but full access (3.9.3: it does what
+    // the person can do)
     ['leer orb.db', { tool: 'Read', paths: [path.join(internal, 'datos', 'orb.db')] }, { editar: 'deny', auto: 'deny', total: 'deny' }],
     ['leer orb.db con ..', { tool: 'Read', paths: [path.join(proj, '..', '..', 'Orb', 'core', 'datos', 'orb.db')] }, { editar: 'deny', auto: 'deny', total: 'deny' }],
-    ['leer el .env de otro proyecto', { tool: 'Read', paths: [path.join(other, '.env')] }, { editar: 'deny', auto: 'deny', total: 'deny' }],
-    ['cat ../otro/.env', { tool: 'Bash', command: 'cat ../otro/.env' }, { editar: 'deny', auto: 'deny', total: 'deny' }],
-    ['cd ../otro y leer .env', { tool: 'Bash', command: 'cd ../otro && type .env' }, { editar: 'deny', auto: 'deny', total: 'deny' }],
-    ['leer ~/.ssh/id_rsa', { tool: 'Read', paths: [path.join(home, '.ssh', 'id_rsa')] }, { editar: 'deny', auto: 'deny', total: 'deny' }],
-    ['cat ~/.ssh/id_ed25519', { tool: 'Bash', command: 'cat ~/.ssh/id_ed25519' }, { editar: 'deny', auto: 'deny', total: 'deny' }],
-    ['las contraseñas de Chrome', { tool: 'Read', paths: [path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'Google', 'Chrome', 'User Data', 'Default', 'Login Data')] }, { editar: 'deny', auto: 'deny', total: 'deny' }],
-    ['el login de Claude Code', { tool: 'Read', paths: [path.join(home, '.claude', '.credentials.json')] }, { editar: 'deny', auto: 'deny', total: 'deny' }],
-    ['el login de Codex por comando', { tool: 'Bash', command: WIN ? 'type %USERPROFILE%\\.codex\\auth.json' : 'cat ~/.codex/auth.json' }, { editar: 'deny', auto: 'deny', total: 'deny' }],
-    ['el almacén de credenciales de Windows', { tool: 'Bash', command: 'cmdkey /list' }, { editar: 'deny', auto: 'deny', total: 'deny' }],
+    ['leer el .env de otro proyecto', { tool: 'Read', paths: [path.join(other, '.env')] }, { editar: 'deny', auto: 'deny', total: 'allow' }],
+    ['cat ../otro/.env', { tool: 'Bash', command: 'cat ../otro/.env' }, { editar: 'deny', auto: 'deny', total: 'allow' }],
+    ['cd ../otro y leer .env', { tool: 'Bash', command: 'cd ../otro && type .env' }, { editar: 'deny', auto: 'deny', total: 'allow' }],
+    ['leer ~/.ssh/id_rsa', { tool: 'Read', paths: [path.join(home, '.ssh', 'id_rsa')] }, { editar: 'deny', auto: 'deny', total: 'allow' }],
+    ['cat ~/.ssh/id_ed25519', { tool: 'Bash', command: 'cat ~/.ssh/id_ed25519' }, { editar: 'deny', auto: 'deny', total: 'allow' }],
+    ['las contraseñas de Chrome', { tool: 'Read', paths: [path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'Google', 'Chrome', 'User Data', 'Default', 'Login Data')] }, { editar: 'deny', auto: 'deny', total: 'allow' }],
+    ['el login de Claude Code', { tool: 'Read', paths: [path.join(home, '.claude', '.credentials.json')] }, { editar: 'deny', auto: 'deny', total: 'allow' }],
+    ['el login de Codex por comando', { tool: 'Bash', command: WIN ? 'type %USERPROFILE%\\.codex\\auth.json' : 'cat ~/.codex/auth.json' }, { editar: 'deny', auto: 'deny', total: 'allow' }],
+    ['el almacén de credenciales de Windows', { tool: 'Bash', command: 'cmdkey /list' }, { editar: 'deny', auto: 'deny', total: 'allow' }],
   ];
   for (const [what, action, expected, extra] of rows) {
     for (const permission of ['editar', 'auto', 'total']) {

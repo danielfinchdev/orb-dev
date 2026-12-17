@@ -425,7 +425,7 @@ test('3.8.18 the pages come back when the lock screen goes away, also when the s
   const src = read('src/engine/api/index.mjs');
   assert.match(src, /onUnlocked: \(\) => \{ restorePages\(\);/);
   // and at a plain start: the first word about the screen says «not locked» while the secrets are open
-  assert.match(src, /onScreen: \(v\) => \{ const atStart = !screenKnown; screenKnown = true; terminals\.setLocked\(v\); if \(v\) screenWasUp = true; else if \(screenWasUp \|\| \(atStart && ctx\.master\?\.unlocked\(\)\)\) \{ screenWasUp = false; restorePages\(\); \} \}/);
+  assert.match(src, /onScreen: \(v\) => \{ const atStart = !screenKnown; screenKnown = true; terminals\.setLocked\(v\); if \(v\) screenWasUp = true; else if \(screenWasUp \|\| \(atStart && ctx\.master\?\.unlocked\(\)\)\) \{ try \{ if \(screenWasUp\) grants\.restoreAfterUnlock\(\); else grants\.verifyAtStart\(\); \} catch \(error\) \{ log\(`acceso: \$\{error\.message\}`\); \} screenWasUp = false; restorePages\(\); \} \}/);
   const master = read('src/engine/api/master.mjs');
   assert.match(master, /const screenOff = \(\) => \{ if \(screen\) \{[^\n]*screenTold\(false\)/);
   assert.match(master, /let screen = ctx\.screenAtStart === true;[^\n]*\n[^\n]*\n\s*screenTold\(screen\);/, 'the screen is told once at the start');

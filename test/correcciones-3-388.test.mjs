@@ -65,7 +65,8 @@ test('6: «Restaurar» is never greyed out; with no code it warns under the fiel
 test('7: the expert mode panels and the live window button sit in their own blocks of Avanzado; the note says where protected items went', () => {
   const index = read('src/ui/views/settings/index.jsx');
   assert.doesNotMatch(index, /more-options-avanzado|ExpertPanelsCard|LiveWindowCard/);
-  assert.match(index, /<AndroidCard \/>\{bridge\.mobile \? null : <McpExtCard \/>\}/);
+  assert.match(index, /<MobileCard more=\{more\} \/>\} \/><AndroidCard \/>/, 'Android lives in Dispositivos');
+  assert.match(index, /\{bridge\.mobile \? null : <McpExtCard \/>\}/);
   const general = read('src/ui/views/settings/general.jsx');
   const expert = general.slice(general.indexOf('export function ExpertCard'), general.indexOf('function MusicSettings'));
   assert.match(expert, /PANELS/); assert.match(expert, /Checkbox/);

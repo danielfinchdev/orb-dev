@@ -188,8 +188,9 @@ test('core rails: written by hand as disabled, they stay on and decide keeps den
   assert.equal(isRailOn('desconocido'), true);
   for (const mode of ['auto', 'preguntar', 'total']) {
     assert.equal(verdict(mode, `cat "${path.join(internal, 'datos', 'orb.db')}"`), 'deny', `core ${mode}`);
-    assert.equal(verdict(mode, 'sudo rm x'), 'deny', `sudo ${mode}`);
-    assert.equal(verdict(mode, 'cmdkey /list'), 'deny', `credential store ${mode}`);
+    // full access does what the person can do: only Orb's own core stays closed to it
+    assert.equal(verdict(mode, 'sudo rm x'), mode === 'total' ? 'allow' : 'deny', `sudo ${mode}`);
+    assert.equal(verdict(mode, 'cmdkey /list'), mode === 'total' ? 'allow' : 'deny', `credential store ${mode}`);
   }
   assert.equal(railList().filter((r) => r.fijo && !r.activo).length, 0);
   reset();
