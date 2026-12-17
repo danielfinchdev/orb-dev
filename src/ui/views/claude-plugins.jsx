@@ -35,7 +35,8 @@ export function ClaudePluginsPanel() {
 
   const apply = (s) => { if (s && Array.isArray(s.installed)) { setState(s); setFailed(false); } };
   useEffect(() => { call('claudePlugins.state').then(apply).catch(() => setFailed(true)); }, []);
-  const reload = useCallback(() => call('claudePlugins.state').then(apply).catch(() => {}), []);
+  // a failed reload keeps the list on screen: only an empty panel turns into the error
+  const reload = useCallback(() => call('claudePlugins.state').then(apply).catch(() => setFailed(true)), []);
   const refresh = async () => {
     setRefreshing(true);
     try { apply(await call('claudePlugins.refresh')); } catch { setFailed(true); } finally { setRefreshing(false); }
