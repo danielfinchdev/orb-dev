@@ -172,6 +172,13 @@ export function cursorRules(requested, internalDir, { android = false } = {}) {
     // the folder Orb is installed in: readable, never written.
     for (const dir of appRootsNow()) for (const p of [dir, dir.replace(/\\/g, '/')]) deny.push(`Write(${p}/**)`);
   }
+  // A shell reaches any folder, and Cursor cannot ask Orb's guard: in EVERY mode (total too) a command that names the core,
+  // a guarded folder, Orb's own data or its install folder is refused. Both slash forms and the lower case, since Windows
+  // paths are case-insensitive and Cursor matches the text of the command.
+  const shellNaming = [...(internalDir ? [internalDir] : []), ...guardedRootsNow(), ...personalRootsFor(permission), ...appRootsNow()];
+  for (const dir of shellNaming) {
+    for (const p of new Set([dir, dir.replace(/\\/g, '/')])) for (const q of new Set([p, p.toLowerCase()])) deny.push(`Shell(*${q}*)`);
+  }
   return [...new Set(deny)];
 }
 
