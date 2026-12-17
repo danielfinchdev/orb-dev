@@ -322,8 +322,9 @@ export function workMethods({ trash, project, cut, accept, taskRejected, modelLa
         try { const made = chatTrees.create({ id: created.id, project: proj, base: str(p.base, 'rama', 200, { optional: true }) || undefined }); sessions.update(created.id, { cwd: made.cwd }); } catch (error) { sessions.remove(created.id); throw error; }
       }
       // «Empezar los chats con acceso total»: only a chat made in this PC's window (a phone, a browser link, an agent through
-      // the MCP bridge, a task or the scheduler pass no desktop principal).
-      if (principal?.channel === 'desktop') grants.startTotal(created.id);
+      // the MCP bridge, a task or the scheduler pass no desktop principal). A level the user picked by hand for this chat
+      // («Solo lectura», say) wins over the switch: the window then sends startTotal: false.
+      if (principal?.channel === 'desktop' && p.startTotal !== false) grants.startTotal(created.id);
       // a title given here stays; without one, Orb names it from its first message.
       return p.title ? sessions.update(created.id, { titled: true }) : sessions.get(created.id);
     },

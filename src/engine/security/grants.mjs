@@ -96,6 +96,18 @@ export function grantMethods({ board, sessions, log = () => {}, android = null }
       const s = sessions.get(id);
       return s && s.kind === 'chat' && !holdsTotal(s) ? give(s, 'inicio') : null;
     },
+    // Orb started with its vault open (no lock in between): a chat holds «total» only while the vault's own list says it was
+    // given. A row written as 'total' in the database, and the «total» of an Orb older than 3.9.3 (which opened far less),
+    // go back like at a lock; the owner gives it again with the password. → how many chats lost it.
+    verifyAtStart() {
+      if (!ctx.master?.unlocked()) return 0;
+      const held = new Set(vaultIds(HELD_ID)); let n = 0;
+      for (const { id } of board.all("SELECT id FROM sessions WHERE kind = 'chat' AND permission = 'total'")) {
+        const s = sessions.get(id);
+        if (s && !held.has(id)) { sessions.update(s.id, { permission: before(s) }); audit(s, 'totalOff', 'inicio (sin sello)'); halt(s); n++; }
+      }
+      return n;
+    },
     // Orb unlocked: the chats that lost «total» to the last lock get it back, only while the setting is on and sealed. Any
     // other chat holding «total» now was written as such while Orb was locked, and goes back like at a lock.
     restoreAfterUnlock() {

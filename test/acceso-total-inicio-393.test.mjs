@@ -56,6 +56,13 @@ test('con el ajuste puesto, solo el chat creado desde la ventana del PC empieza 
   assert.equal(created(DESKTOP).permission, 'total');
   assert.equal(created(principalOf({ device: { id: 'd1', kind: 'phone' } })).permission, 'auto');
   assert.equal(created(undefined).permission, 'auto');
+  // the real door (sessions.create): the window's chat starts with it; a level picked by hand (startTotal: false), a phone
+  // and a caller without a principal do not
+  const viaApi = async (params, principal) => { try { return await api.call('sessions.create', { agent: 'claude', ...params }, principal); } catch { return { permission: 'rechazado' }; } };
+  assert.equal((await viaApi({}, DESKTOP)).permission, 'total');
+  assert.equal((await viaApi({ permission: 'plan', startTotal: false }, DESKTOP)).permission, 'plan', 'el nivel elegido a mano manda');
+  assert.notEqual((await viaApi({}, principalOf({ device: { id: 'd1', kind: 'phone' } }))).permission, 'total');
+  assert.notEqual((await viaApi({}, undefined)).permission, 'total');
   saveConfig({ permissions: { startTotal: false } });
   sealStartTotal(false);
   assert.equal(grants.startTotal(b.id), null, 'apagado no da nada');
@@ -98,7 +105,7 @@ test('el ajuste sin sello (escrito a mano en orb.json) no da ni devuelve acceso 
   saveConfig({ permissions: { startTotal: false } });
 });
 
-test('una fila escrita como total mientras Orb estaba bloqueado no sobrevive al desbloqueo, y la lista forjada tampoco', async () => {
+test('una fila escrita como total mientras Orb estaba bloqueado no sobrevive al desbloqueo', async () => {
   saveConfig({ permissions: { startTotal: true } });
   sealStartTotal(true);
   const grants = grantMethods({ board, sessions });
@@ -109,7 +116,6 @@ test('una fila escrita como total mientras Orb estaba bloqueado no sobrevive al 
   assert.equal(sessions.get(real.id).permission, 'auto');
   // someone writes a row as 'total' and a list in the database while Orb is locked
   sessions.update(fake.id, { permission: 'total' });
-  board.settingJson('total_lost_on_lock', [fake.id]);
   assert.ok(grants.restoreAfterUnlock() >= 1, 'the chats of the earlier tests held it too');
   assert.equal(sessions.get(real.id).permission, 'total', 'lo concedido de verdad vuelve');
   assert.notEqual(sessions.get(fake.id).permission, 'total', 'lo forjado se quita');
@@ -118,6 +124,24 @@ test('una fila escrita como total mientras Orb estaba bloqueado no sobrevive al 
   saveConfig({ permissions: { startTotal: false } });
   assert.equal(grants.restoreAfterUnlock(), 0);
   assert.equal(sessions.get(real.id).permission, 'auto');
+});
+
+test('al arrancar, solo conserva el acceso total el chat que la bóveda dice que lo recibió', async () => {
+  const grants = grantMethods({ board, sessions });
+  const real = sessions.create({ kind: 'chat', agent: 'claude', permission: 'editar', title: 'dado con contraseña' });
+  const fake = sessions.create({ kind: 'chat', agent: 'claude', permission: 'editar', title: 'escrito en la base' });
+  const old = sessions.create({ kind: 'chat', agent: 'claude', permission: 'auto', title: 'de un Orb anterior' });
+  grants.methods['sessions.grantTotal']({ id: real.id });
+  // a row written straight to the database, and the «total» an older Orb left (no entry in the vault's list)
+  sessions.update(fake.id, { permission: 'total' });
+  board.settingJson(`grant_prev:${old.id}`, 'auto'); sessions.update(old.id, { permission: 'total' });
+  assert.ok(grants.verifyAtStart() >= 2);
+  assert.equal(sessions.get(real.id).permission, 'total', 'lo concedido de verdad sigue tras reiniciar Orb');
+  assert.notEqual(sessions.get(fake.id).permission, 'total');
+  assert.equal(sessions.get(old.id).permission, 'auto', 'vuelve a lo que tenía');
+  assert.equal(grants.verifyAtStart(), 0, 'la segunda vez no queda nada que quitar');
+  grants.methods['sessions.revokeGrant']({ id: real.id, grant: 'total' });
+  assert.notEqual(sessions.get(real.id).permission, 'total');
 });
 
 test('el interruptor activado a mano en orb.json con el sello apagado no devuelve nada tras el bloqueo', async () => {
