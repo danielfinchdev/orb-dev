@@ -256,6 +256,8 @@ export function createLive(o) {
     current.promise.finally(() => { try { restore(); } catch (error) { log(`restaurar .cursor: ${error.message}`); } });
     const args = [...o.exe.pre, '-p', '--output-format', 'stream-json', '--stream-partial-output', '--trust', '--workspace', o.cwd, '--approve-mcps', '--background-shell-timeout', '60'];
     if (permission === 'leer') args.push('--mode', 'ask'); else args.push('--force');
+    // Full access runs unsandboxed, as the user's own Cursor would; the deny rules above still close Orb's core.
+    if (permission === 'total') args.push('--sandbox', 'disabled');
     // «Auto» is Cursor's own choice per request (--model auto), not the model in use in Cursor.
     if (model) args.push('--model', model);
     if (live.sessionId) args.push('--resume', live.sessionId);

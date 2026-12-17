@@ -604,7 +604,8 @@ export function createLive(o) {
     // does not know them ends before it says hello: it is started again without them and works the old way.
     let profiles = native || permission === 'leer';
     if (profiles) {
-      const args = profileArgs({ denied: o.internalDir ? closedFolders(o.internalDir, { read: true }) : [], git: await gitFolders(o.cwd ?? '.'), publish: o.pushBarrier === false, win });
+      // Full access has no sandbox to describe: the user's own default_permissions and profiles in config.toml stay as they are.
+      const args = permission === 'total' ? [] : profileArgs({ denied: o.internalDir ? closedFolders(o.internalDir, { read: true }) : [], git: await gitFolders(o.cwd ?? '.'), publish: o.pushBarrier === false, win });
       if (!fitsCommandLine([...args, ...barrierArgs])) { log('codex sin perfiles de permisos: la lista de carpetas cerradas no cabe en la línea de órdenes'); profiles = false; await boot(barrierArgs, env); }
       else try { await boot([...args, ...barrierArgs], env); } catch (error) {
         if (closing) throw error;
