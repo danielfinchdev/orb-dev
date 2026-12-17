@@ -43,7 +43,7 @@ test('every guide has its title, its lines and its button in es and en, and no l
 });
 
 test('the guides only name Ajustes sections that exist', () => {
-  const ids = ['general', 'apariencia', 'agentes', 'permisos', 'magiclink', 'extensiones', 'atajos', 'datos', 'avanzado', 'acerca'];
+  const ids = ['general', 'apariencia', 'agentes', 'permisos', 'magiclink', 'extensiones', 'plugins', 'atajos', 'datos', 'avanzado', 'acerca'];
   for (const [lang, dict, word] of [['es', es, 'Ajustes'], ['en', en, 'Settings']]) {
     const names = ids.map((id) => all[lang][`settings.section.${id}`]);
     assert.ok(names.every(Boolean), `${lang} section names`);

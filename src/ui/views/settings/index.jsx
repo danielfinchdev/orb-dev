@@ -1,7 +1,7 @@
-// Settings, in ten sections: General, Apariencia, Agentes y cuentas, Permisos y seguridad, Dispositivos, Extensiones,
+// Settings, in eleven sections: General, Apariencia, Agentes y cuentas, Permisos y seguridad, Dispositivos, Extensiones, Plugins de Claude,
 // Atajos de teclado, Datos, Avanzado and Acerca de. Every setting saves as it changes (the header says «Guardado»).
 import { useEffect, useState } from 'react';
-import { Database, SlidersHorizontal, Settings, Smartphone, Bot, Info, Puzzle, ShieldCheck, Palette, Keyboard } from 'lucide-react';
+import { Database, SlidersHorizontal, Settings, Smartphone, Bot, Info, Puzzle, Blocks, ShieldCheck, Palette, Keyboard } from 'lucide-react';
 import { ToolIcon } from '@/components/agent-icon.jsx';
 import { PRODUCT, AUTHOR } from '../../../shared/product.mjs';
 import { Dialog, DialogContent, DialogTitle, BubbleTip, Tabs, TabsList, TabsTrigger } from '@/components/ui/overlay.jsx';
@@ -11,6 +11,7 @@ import { t, useT } from '@/lib/i18n.js';
 import { MagicLinkPanel, SubSection } from '../magic-link.jsx';
 import { DataCards } from '../data.jsx';
 import { ExtensionsPanel } from '../extensions.jsx';
+import { ClaudePluginsPanel } from '../claude-plugins.jsx';
 import { Block, SavedNotice } from './rows.jsx';
 import { ShortcutsCard } from './shortcuts.jsx';
 import { MasterCard } from '../master.jsx';
@@ -41,7 +42,7 @@ function AgentsTabs({ c }) {
   );
 }
 
-// Ajustes is a window over the app: ten sections on the left. groups: the parts of a section, each
+// Ajustes is a window over the app: eleven sections on the left. groups: the parts of a section, each
 // with its heading; the active section lists them under its name in the menu, to jump to one.
 const SECTIONS = [
   { id: 'general', icon: Settings, groups: ['actualizaciones'],
@@ -55,6 +56,8 @@ const SECTIONS = [
     cards: () => <><MagicLinkPanel grouped phoneAccess={(more) => <MobileCard more={more} />} /><AndroidCard /></> },
   // every skill and MCP server of core (src/ui/views/extensions.jsx); this PC only.
   { id: 'extensiones', icon: Puzzle, pcOnly: true, cards: () => <ExtensionsPanel /> },
+  // Claude Code plugins installed with one click (src/ui/views/claude-plugins.jsx); this PC only.
+  { id: 'plugins', icon: Blocks, pcOnly: true, cards: () => <ClaudePluginsPanel /> },
   { id: 'atajos', icon: Keyboard, cards: () => <ShortcutsCard /> },
   { id: 'datos', icon: Database, cards: () => <DataCards /> },
   { id: 'avanzado', icon: SlidersHorizontal, groups: () => ['herramientas', ...(fullPc() ? ['experto'] : [])],
@@ -66,7 +69,7 @@ const SECTIONS = [
 ];
 // The names used before the ten-section layout (links in tutorials, notices and the sidebar) → [section, part].
 const ALIASES = { conexiones: ['magiclink', 'dispositivos'], movil: ['magiclink', 'dispositivos'], dispositivos: ['magiclink'], uso: ['agentes'], teclado: ['atajos'], atajos: ['atajos'], actualizaciones: ['general', 'actualizaciones'], tareas: ['agentes'],
-  herramientas: ['avanzado', 'herramientas'], mcp: ['extensiones'], skills: ['extensiones'], experto: ['avanzado', 'experto'], monitor: ['avanzado', 'herramientas'], contribuye: ['acerca', 'contribuye'], apps: ['acerca', 'apps'] };
+  herramientas: ['avanzado', 'herramientas'], mcp: ['extensiones'], 'claude-plugins': ['plugins'], skills: ['extensiones'], experto: ['avanzado', 'experto'], monitor: ['avanzado', 'herramientas'], contribuye: ['acerca', 'contribuye'], apps: ['acerca', 'apps'] };
 function resolveSection(open) {
   if (!open || open === true) return ['general', null];
   const [id, part = null] = String(open).split(':');

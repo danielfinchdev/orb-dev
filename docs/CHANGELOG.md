@@ -1,15 +1,24 @@
 ## Download
 
-### [Download for Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.3/Orb-3.9.3-instalador.exe)
+### [Download for Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.4/Orb-3.9.4-instalador.exe)
 
-`Orb-3.9.3-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
+`Orb-3.9.4-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
 It needs Microsoft Edge WebView2, which Windows 11 and an up-to-date Windows 10 already have (if it is missing, the
 installer gets it). Since it isn't signed yet, SmartScreen warns you the first time: "More info" → "Run anyway".
 
-### [Download for Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.3/Orb-3.9.3-android.apk)
+### [Download for Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.4/Orb-3.9.4-android.apk)
 
-`Orb-3.9.3-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
+`Orb-3.9.4-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
 the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](docs/ANDROID.md).
+
+## What's new in 3.9.4
+
+### Added
+
+- Settings > Claude plugins: browse the Claude Code plugin marketplaces (official and directory) and install a plugin with one click. Search, filter by marketplace and see install counts.
+- Installed plugins can be turned on or off, updated and uninstalled from the same screen; expanding one shows its skills, agents, hooks, MCP servers and its always-on token cost. Plugins synced from claude.ai are marked and cannot be uninstalled there.
+- When a marketplace declares a command that runs on install, Orb shows that exact command and asks before running it.
+- "Your skills" lists the skills in your Claude Code skills folder.
 
 ## What's new in 3.9.3
 

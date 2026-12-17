@@ -17,7 +17,7 @@ const agents = read('src/ui/views/agents.jsx');
 const fontsCss = read('src/ui/fonts.css');
 const settingsDir = 'src/ui/views/settings/';
 
-const IDS = ['general', 'apariencia', 'agentes', 'permisos', 'magiclink', 'extensiones', 'atajos', 'datos', 'avanzado', 'acerca'];
+const IDS = ['general', 'apariencia', 'agentes', 'permisos', 'magiclink', 'extensiones', 'plugins', 'atajos', 'datos', 'avanzado', 'acerca'];
 
 test('las diez pestañas, en el orden de la maqueta, con nombre y descripción en es y en', () => {
   const found = [...index.matchAll(/^  \{ id: '(\w+)'/gm)].map((m) => m[1]);
