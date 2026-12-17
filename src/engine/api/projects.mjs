@@ -247,6 +247,9 @@ export function projectMethods({ emit, realHome, insideHome, project, holding, c
     'android.pairState': () => android.pairState(),
     'android.pairCancel': () => android.pairCancel(),
     'android.pairCode': ({ address, code, connect }) => android.pairCode({ address: str(address, 'dirección', 80), code: str(code, 'código', 6), connect: str(connect, 'dirección', 80, { optional: true }) || null }),
+    'android.connectAddress': ({ address }) => android.connectAddress({ address: str(address, 'dirección', 80) }),
+    'android.connectState': () => android.connectState(),
+    'android.discover': () => android.discover(),
     'android.devices': () => android.devices(),
     // the emulators of this PC's Android SDK (never downloaded by Orb)
     'android.emulators': () => android.emulators(),

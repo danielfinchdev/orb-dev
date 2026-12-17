@@ -292,6 +292,7 @@ export default {
   // Android tools (adb)
   'sys.android.noDownload': 'no download available for {platform}',
   'sys.android.downloadHttp': 'download: HTTP {status}',
+  'sys.android.badManifest': 'Google’s tool list is not valid; adb was not downloaded.',
   'sys.android.noAdb': 'the package does not include adb',
   'sys.scheduler.copyInstalling': '\n\n## The copy is still being prepared\nOrb is installing this copy’s dependencies in the background ({n} setup command(s)). Until it ends do not install packages, run tests or edit package.json or lockfiles: start by reading and planning. A failure shows in the copy’s card.',
   'sys.scheduler.launchFailed': 'could not start {name}: {error}',
