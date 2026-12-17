@@ -1,8 +1,9 @@
 // The user's desktop as an agent's hands under «Acceso total»: a picture of the screen and mouse/keyboard input through
 // SendInput, with no helper program and no script (antivirus engines block those). The engine asks through the host
 // request `host.desktop` (src/engine/host/desktop.mjs); every request is parsed and bounded again here.
-// Coordinates the agent sends are pixels of the LAST picture it was given (the shell remembers that picture's geometry),
-// so the picture can be shrunk freely and a click still lands on the physical pixel the agent saw.
+// Coordinates the agent sends are pixels of the LAST picture THAT CHAT was given (the shell remembers each chat's
+// geometry apart), so the picture can be shrunk freely and a click still lands on the physical pixel the agent saw.
+// Orb's own windows are off limits: input is refused when it would reach them and they are left out of the pictures.
 use serde_json::{json, Value};
 
 /// A rectangle of the virtual desktop, in physical pixels.
@@ -44,6 +45,22 @@ pub enum DesktopRequest {
   /// Virtual-key codes in press order: the modifiers first, the key last.
   Key(Vec<u16>),
   Scroll { x: i64, y: i64, dir: Dir, amount: i64 },
+}
+
+/// One request with the chat it comes from: the geometry of a picture belongs to the chat that took it.
+#[derive(Debug, PartialEq)]
+pub struct DesktopCall {
+  pub chat: String,
+  pub req: DesktopRequest,
+}
+
+/// A window of the same process as the shell is Orb's own (its settings, the approval of another chat's action).
+/// An agent never drives it: that would let a chat approve its own pending actions or change the guard.
+pub fn own_window_refusal(target_pid: u32, own_pid: u32) -> Result<(), String> {
+  if target_pid != 0 && target_pid == own_pid {
+    return Err("Orb no deja que un agente toque sus propias ventanas".into());
+  }
+  Ok(())
 }
 
 /// What the last picture showed: the region of the desktop it covers and its size once shrunk.
@@ -204,6 +221,15 @@ fn int(params: &Value, k: &str) -> Result<i64, String> {
   Ok(v)
 }
 
+/// The params of `host.desktop` with the chat that sends them (an id the engine made: short, printable).
+pub fn parse_call(params: &Value) -> Result<DesktopCall, String> {
+  let chat = params.get("chat").and_then(Value::as_str).ok_or("falta chat")?;
+  if chat.is_empty() || chat.chars().count() > 100 || chat.chars().any(|c| c.is_control()) {
+    return Err("chat no válido".into());
+  }
+  Ok(DesktopCall { chat: chat.to_string(), req: parse_request(params)? })
+}
+
 /// The params of `host.desktop`, bounded: `action` and what it needs, nothing else is read.
 pub fn parse_request(params: &Value) -> Result<DesktopRequest, String> {
   let action = params.get("action").and_then(Value::as_str).unwrap_or("");
@@ -257,13 +283,13 @@ pub fn parse_request(params: &Value) -> Result<DesktopRequest, String> {
 }
 
 #[cfg(not(windows))]
-pub async fn run(_req: DesktopRequest) -> Result<Value, String> {
+pub async fn run(_call: DesktopCall) -> Result<Value, String> {
   Err("el escritorio solo se puede usar en Windows".into())
 }
 
 #[cfg(windows)]
-pub async fn run(req: DesktopRequest) -> Result<Value, String> {
-  tauri::async_runtime::spawn_blocking(move || win::run_blocking(req)).await.map_err(|e| e.to_string())?
+pub async fn run(call: DesktopCall) -> Result<Value, String> {
+  tauri::async_runtime::spawn_blocking(move || win::run_blocking(call)).await.map_err(|e| e.to_string())?
 }
 
 #[cfg(windows)]
@@ -272,25 +298,107 @@ mod win {
   use crate::screenshot::{capture_jpeg, virtual_rect, Com, Dpi};
   use base64::Engine;
   use std::sync::Mutex;
-  use windows::Win32::Foundation::{LPARAM, RECT};
+  use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+  use windows::Win32::System::Threading::GetCurrentProcessId;
+  use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetAncestor, GetForegroundWindow, GetWindowDisplayAffinity, GetWindowThreadProcessId, IsWindowVisible, SetWindowDisplayAffinity,
+    WindowFromPoint, GA_ROOT, WINDOW_DISPLAY_AFFINITY,
+  };
   use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
   use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
-  // The picture the agent's coordinates refer to. One agent at a time works the desktop; a newer picture replaces it.
-  static LAST: Mutex<Option<Geometry>> = Mutex::new(None);
+  // The picture each chat's coordinates refer to: a chat's click never maps through another chat's picture. A chat's newer
+  // picture replaces its older one; the oldest chats drop out past the cap.
+  static LAST: Mutex<Vec<(String, Geometry)>> = Mutex::new(Vec::new());
+  const MAX_CHATS: usize = 64;
 
-  pub fn run_blocking(req: DesktopRequest) -> Result<Value, String> {
+  fn remember(chat: &str, g: Geometry) -> Result<(), String> {
+    let mut all = LAST.lock().map_err(|_| "estado de captura no disponible".to_string())?;
+    all.retain(|(c, _)| c != chat);
+    if all.len() >= MAX_CHATS {
+      all.remove(0);
+    }
+    all.push((chat.to_string(), g));
+    Ok(())
+  }
+
+  fn pid_of(w: HWND) -> u32 {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(w, Some(&mut pid)) };
+    pid
+  }
+
+  /// True when the top-level window holding `w` (WebView2 draws in child windows of Orb's own) belongs to this process.
+  fn refuse_window(w: HWND) -> Result<(), String> {
+    if w.is_invalid() {
+      return Ok(());
+    }
+    let own = unsafe { GetCurrentProcessId() };
+    let root = unsafe { GetAncestor(w, GA_ROOT) };
+    own_window_refusal(pid_of(w), own)?;
+    if !root.is_invalid() {
+      own_window_refusal(pid_of(root), own)?;
+    }
+    Ok(())
+  }
+
+  /// Pointer input goes to the window under the target point: never Orb's.
+  fn refuse_own_under(px: i32, py: i32) -> Result<(), String> {
+    refuse_window(unsafe { WindowFromPoint(POINT { x: px, y: py }) })
+  }
+
+  /// Keys go to the focused window: never Orb's.
+  fn refuse_own_focus() -> Result<(), String> {
+    refuse_window(unsafe { GetForegroundWindow() })
+  }
+
+  /// Orb's visible top-level windows are left out of a capture while it lasts, and their affinity is put back after.
+  struct Hidden(Vec<(HWND, WINDOW_DISPLAY_AFFINITY)>);
+  impl Hidden {
+    fn own_windows() -> Hidden {
+      unsafe extern "system" fn each(w: HWND, data: LPARAM) -> windows::core::BOOL {
+        let list = &mut *(data.0 as *mut Vec<(HWND, WINDOW_DISPLAY_AFFINITY)>);
+        if IsWindowVisible(w).as_bool() && pid_of(w) == GetCurrentProcessId() {
+          let mut old = 0u32;
+          let _ = GetWindowDisplayAffinity(w, &mut old);
+          if SetWindowDisplayAffinity(w, WINDOW_DISPLAY_AFFINITY(0x11)).is_ok() {
+            list.push((w, WINDOW_DISPLAY_AFFINITY(old)));
+          }
+        }
+        true.into()
+      }
+      let mut list: Vec<(HWND, WINDOW_DISPLAY_AFFINITY)> = vec![];
+      unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut list as *mut _ as isize));
+      }
+      Hidden(list)
+    }
+  }
+  impl Drop for Hidden {
+    fn drop(&mut self) {
+      for (w, old) in &self.0 {
+        unsafe {
+          let _ = SetWindowDisplayAffinity(*w, *old);
+        }
+      }
+    }
+  }
+
+  pub fn run_blocking(call: DesktopCall) -> Result<Value, String> {
     let _com = Com::init();
     let _dpi = Dpi::per_monitor();
-    match req {
-      DesktopRequest::Screenshot { monitor } => screenshot(monitor),
+    let chat = call.chat;
+    match call.req {
+      DesktopRequest::Screenshot { monitor } => screenshot(&chat, monitor),
       DesktopRequest::Move { x, y } => {
-        let p = point(x, y)?;
+        let (p, phys) = point(&chat, x, y)?;
+        refuse_own_under(phys.0, phys.1)?;
         send(&[mouse_abs(p)])?;
         Ok(json!({ "ok": true }))
       }
       DesktopRequest::Click { x, y, button, double } => {
-        let p = point(x, y)?;
+        let (p, phys) = point(&chat, x, y)?;
+        refuse_own_under(phys.0, phys.1)?;
         send(&[mouse_abs(p)])?;
         // The pointer must arrive before the press, or the window under the old position gets it.
         std::thread::sleep(std::time::Duration::from_millis(40));
@@ -308,6 +416,7 @@ mod win {
         Ok(json!({ "ok": true }))
       }
       DesktopRequest::Type(text) => {
+        refuse_own_focus()?;
         let mut events = vec![];
         for c in text.chars() {
           match c {
@@ -331,13 +440,15 @@ mod win {
         Ok(json!({ "ok": true, "chars": text.chars().count() }))
       }
       DesktopRequest::Key(keys) => {
+        refuse_own_focus()?;
         let mut events: Vec<INPUT> = keys.iter().map(|k| key_event(*k, false)).collect();
         events.extend(keys.iter().rev().map(|k| key_event(*k, true)));
         send(&events)?;
         Ok(json!({ "ok": true }))
       }
       DesktopRequest::Scroll { x, y, dir, amount } => {
-        let p = point(x, y)?;
+        let (p, phys) = point(&chat, x, y)?;
+        refuse_own_under(phys.0, phys.1)?;
         send(&[mouse_abs(p)])?;
         std::thread::sleep(std::time::Duration::from_millis(40));
         let notch = 120 * amount as i32;
@@ -353,9 +464,15 @@ mod win {
     }
   }
 
-  /// The picture's point as an absolute SendInput position, checked against the desktop as it is now.
-  fn point(x: i64, y: i64) -> Result<(i32, i32), String> {
-    let g = LAST.lock().map_err(|_| "estado de captura no disponible".to_string())?.ok_or("haz primero una captura con orb_desktop_screenshot")?;
+  /// The chat's picture point as an absolute SendInput position and as the physical pixel, checked against the desktop as it is now.
+  fn point(chat: &str, x: i64, y: i64) -> Result<((i32, i32), (i32, i32)), String> {
+    let g = LAST
+      .lock()
+      .map_err(|_| "estado de captura no disponible".to_string())?
+      .iter()
+      .find(|(c, _)| c == chat)
+      .map(|(_, g)| *g)
+      .ok_or("haz primero una captura con orb_desktop_screenshot")?;
     let (px, py) = map_point(&g, x, y)?;
     let v = virtual_rect()?;
     // The desktop changed (a monitor went or the resolution did) since the picture: its coordinates mean nothing now.
@@ -363,7 +480,7 @@ mod win {
     if !inside {
       return Err("la pantalla ha cambiado desde la última captura: haz otra".into());
     }
-    to_absolute(&v, px, py)
+    Ok((to_absolute(&v, px, py)?, (px, py)))
   }
 
   fn monitors() -> Vec<(Rect, bool)> {
@@ -383,14 +500,19 @@ mod win {
     list
   }
 
-  fn screenshot(monitor: Option<u32>) -> Result<Value, String> {
+  fn screenshot(chat: &str, monitor: Option<u32>) -> Result<Value, String> {
     let list = monitors();
     let region = match monitor {
       None => virtual_rect()?,
       Some(n) => list.get(n as usize - 1).map(|m| m.0).ok_or_else(|| format!("no hay monitor {n} (hay {})", list.len()))?,
     };
-    let (jpeg, ow, oh) = capture_jpeg(region, MAX_EDGE)?;
-    *LAST.lock().map_err(|_| "estado de captura no disponible".to_string())? = Some(Geometry { src: region, out_w: ow, out_h: oh });
+    let (jpeg, ow, oh) = {
+      let _hidden = Hidden::own_windows();
+      // Let the compositor drop the windows from the frame before it is grabbed.
+      std::thread::sleep(std::time::Duration::from_millis(60));
+      capture_jpeg(region, MAX_EDGE)?
+    };
+    remember(chat, Geometry { src: region, out_w: ow, out_h: oh })?;
     let monitors: Vec<Value> = list
       .iter()
       .enumerate()
@@ -523,6 +645,24 @@ mod tests {
       assert!(parse_combo(bad).is_err(), "{bad:?}");
     }
     assert!(is_extended(0x25) && is_extended(0x5B) && !is_extended(0x0D) && !is_extended(0x41));
+  }
+
+  #[test]
+  fn own_windows_are_refused() {
+    assert!(own_window_refusal(4242, 4242).is_err());
+    assert!(own_window_refusal(4242, 4242).unwrap_err().contains("Orb no deja"));
+    assert!(own_window_refusal(100, 4242).is_ok());
+    // No owner known (a window that vanished): nothing of Orb's to protect.
+    assert!(own_window_refusal(0, 4242).is_ok());
+  }
+
+  #[test]
+  fn a_call_carries_a_valid_chat_id() {
+    let call = parse_call(&json!({"action": "key", "key": "enter", "chat": "c_1"})).unwrap();
+    assert_eq!(call, DesktopCall { chat: "c_1".into(), req: DesktopRequest::Key(vec![0x0D]) });
+    for bad in [json!({"action": "key", "key": "enter"}), json!({"action": "key", "key": "enter", "chat": ""}), json!({"action": "key", "key": "enter", "chat": "a\nb"}), json!({"action": "key", "key": "enter", "chat": "x".repeat(101)}), json!({"action": "key", "key": "enter", "chat": 7})] {
+      assert!(parse_call(&bad).is_err(), "{bad}");
+    }
   }
 
   #[test]

@@ -37,11 +37,11 @@ test('a granted call sends one validated host request and writes one log line', 
   await t.desktop.tool(total, 'move', { x: 0, y: 0 });
   assert.deepEqual(t.calls.map((c) => c.method), Array(5).fill('host.desktop'));
   assert.deepEqual(t.calls.map((c) => c.params), [
-    { action: 'click', x: 10, y: 20, button: 'right', double: true },
-    { action: 'type', text: 'secreto ñ 😀' },
-    { action: 'key', key: 'ctrl+s' },
-    { action: 'scroll', x: 5, y: 6, direction: 'down', amount: 3 },
-    { action: 'move', x: 0, y: 0 }
+    { action: 'click', x: 10, y: 20, button: 'right', double: true, chat: 'c1' },
+    { action: 'type', text: 'secreto ñ 😀', chat: 'c1' },
+    { action: 'key', key: 'ctrl+s', chat: 'c1' },
+    { action: 'scroll', x: 5, y: 6, direction: 'down', amount: 3, chat: 'c1' },
+    { action: 'move', x: 0, y: 0, chat: 'c1' }
   ]);
   assert.equal(t.logs.length, 5);
   assert.match(t.logs[0], /^desktop: click \(10,20 right doble\) · chat c1$/);
@@ -49,10 +49,16 @@ test('a granted call sends one validated host request and writes one log line', 
   assert.ok(!t.logs.join('\n').includes('secreto'), 'the typed text is never logged');
 });
 
+test('every request names its chat so the app keeps one picture geometry per chat', async () => {
+  const t = rig();
+  await t.desktop.tool({ ...total, id: 'c9' }, 'move', { x: 1, y: 1 });
+  assert.equal(t.calls[0].params.chat, 'c9');
+});
+
 test('the screenshot comes back as an image with its size and the coordinate rule', async () => {
   const t = rig();
   const r = await t.desktop.tool(total, 'screenshot', { monitor: 1 });
-  assert.deepEqual(t.calls[0].params, { action: 'screenshot', monitor: 1 });
+  assert.deepEqual(t.calls[0].params, { action: 'screenshot', monitor: 1, chat: 'c1' });
   assert.equal(r.image, 'AAAA'); assert.equal(r.mime, 'image/jpeg');
   assert.match(r.text, /1568×441/); assert.match(r.text, /5120×1440/);
   assert.deepEqual((await rig().desktop.tool(total, 'screenshot')).text.length > 0, true);

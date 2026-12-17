@@ -75,7 +75,7 @@ export function createDesktop({ log, call = hostCall, platform = process.platfor
       if (!spec) throw userError('msg.desktop.unknownTool', { name });
       if (platform !== 'win32') throw userError('msg.desktop.windowsOnly');
       const a = args && typeof args === 'object' ? args : {};
-      const params = spec.params(a);
+      const params = { ...spec.params(a), chat: String(s.id ?? '') };
       log(`desktop: ${name} (${spec.note(a)}) · chat ${s.id}`);
       let r;
       try { r = await call('host.desktop', params, TIMEOUT_MS); }
