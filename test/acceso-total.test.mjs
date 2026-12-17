@@ -127,8 +127,8 @@ test('navegador de los agentes (D8): no abre direcciones de «Elementos protegid
   assert.deepEqual(loaded, [], 'nada se carga');
   await assert.rejects(ACTIONS.open({}, { url: 'example.com' }), /cargada/);
   assert.deepEqual(loaded, ['https://example.com/']);
-  // No Claude in Chrome (the user's own Chrome): Claude Code starts without --chrome.
-  assert.doesNotMatch(fs.readFileSync(new URL('../src/agents/claude.mjs', import.meta.url), 'utf8'), /chrome: null/);
+  // Claude in Chrome (the user's own browser) comes only with «Acceso total» (test/claude-total-393.test.mjs).
+  assert.match(fs.readFileSync(new URL('../src/agents/claude.mjs', import.meta.url), 'utf8'), /chrome: null/);
 });
 
 // 3.8.3 (owner's decision): the usual 5-minute unlock is enough for «Acceso total» and the phone (no password every time).
@@ -402,9 +402,10 @@ test('revisión 3.8.2 (A1, M1, M2): UNC al propio PC, unidades nuevas, elevar y 
     for (const c of ['subst X: C:\\Orb', 'net use Z: \\\\localhost\\C$', 'New-PSDrive -Name O -PSProvider FileSystem -Root C:\\Orb', 'cmd /c "subst Q: ."']) {
       assert.equal(v({ permission: 'total', tool: 'Bash', command: c, internalDir: core, cwd: t.home }), 'deny', c);
     }
-    // M1: raising privileges on Windows, also under «total».
+    // M1: raising privileges on Windows is closed below «total»; under «total» it is the user's own UAC prompt that decides.
     for (const c of ['runas /user:Administrator cmd', 'gsudo type x', 'Start-Process powershell -Verb RunAs', 'saps cmd -verb runas', 'psexec -s -i cmd', 'psexec64.exe -i -s cmd', '(New-Object -ComObject Shell.Application).ShellExecute("cmd", "", "", "runas")', 'nircmd elevate cmd']) {
-      assert.equal(v({ permission: 'total', tool: 'Bash', command: c, internalDir: core, cwd: t.home }), 'deny', c);
+      assert.equal(v({ permission: 'auto', tool: 'Bash', command: c, internalDir: core, cwd: t.home }), 'deny', c);
+      assert.equal(v({ permission: 'total', tool: 'Bash', command: c, internalDir: core, cwd: t.home }), 'allow', c);
     }
     assert.equal(v({ permission: 'total', tool: 'Bash', command: 'Start-Process notepad', internalDir: core, cwd: t.home }), 'allow');
     // M2: .android whole, %HOMEDRIVE%%HOMEPATH%, and copies or archives of a folder that holds a closed one.
