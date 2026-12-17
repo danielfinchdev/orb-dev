@@ -36,6 +36,7 @@ pub async fn handle(app: &AppHandle, method: &str, params: &Value) -> Result<Val
       app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())?;
       json!(true)
     }
+    HostRequest::Desktop(req) => crate::desktop_input::run(req).await?,
     HostRequest::Screenshot(path) => crate::screenshot::capture(path).await?,
     HostRequest::TrashFolder { path, token, forever } => {
       let home = engine.home().ok_or_else(|| "sin carpeta de trabajo".to_string())?;

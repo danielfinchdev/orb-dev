@@ -25,6 +25,7 @@ import { approvalWaitMinutes, approvalWaitAction } from '../../domain/rules/rail
 import { readLog, writeLog, writeHandEntry, logFiles, countLogEntries } from '../../domain/journal/journal.mjs';
 import { ofUserLabel, userLabel, userName } from '../../domain/tasks/board.mjs';
 import { createAndroid } from '../host/android.mjs';
+import { createDesktop } from '../host/desktop.mjs';
 import { grantMethods } from '../security/grants.mjs';
 import { agentAuth } from '../../domain/security/agent-auth.mjs';
 import { createSecretRequests } from '../security/agent-secrets.mjs';
@@ -179,6 +180,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
   const shared = { board, sessions, orchestrator, scheduler, emit, log, version, remoteRef, project, conversationId };
   // the phone the agents test apps on, and what the master password gives a chat (grants.mjs).
   const android = createAndroid({ board, log });
+  const desktop = createDesktop({ log });
   const grants = grantMethods({ board, sessions, log, android });
   // The phone's tools of Orb's MCP server (src/mcp/server.mjs): for the conversation of the server's grant, as it is now.
   // the secrets an agent asks for (agent-secrets.mjs), answered only on this PC's card; the engine runs their command.
@@ -213,6 +215,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     if (method === 'html' && session) return htmlPages.show(asRunning(session), args);
     if (method === 'pr' && session) return prTools.run(asRunning(session), String(args.tool ?? ''), args.args);
     if (method === 'copy' && session) return copyProposals.run(asRunning(session), args);
+    if (method === 'desktop' && session) return desktop.tool(asRunning(session), String(args.tool ?? ''), args.args);
     if (method !== 'android' || !session) throw Object.assign(new Error(tr('msg.android.notAllowed')), { userFacing: true });
     return android.tool(asRunning(session), String(args.tool ?? ''), args.args);
   };

@@ -21,31 +21,9 @@ fn capture_blocking(_path: &std::path::Path) -> Result<Value, String> {
 #[cfg(windows)]
 fn capture_blocking(path: &std::path::Path) -> Result<Value, String> {
   use std::io::Write;
-  // COM is per thread and the blocking pool's threads are shared, so the initialisation is paired with an uninit.
-  struct Com(bool);
-  impl Drop for Com {
-    fn drop(&mut self) {
-      if self.0 {
-        unsafe { windows::Win32::System::Com::CoUninitialize() }
-      }
-    }
-  }
-  let com = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
-  let _guard = Com(com.is_ok());
-  // Real pixels on scaled displays: a thread that is not DPI-aware would read virtualised (smaller) screen metrics.
-  // The previous context is put back when the capture ends, since pool threads are shared.
-  struct Dpi(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT);
-  impl Drop for Dpi {
-    fn drop(&mut self) {
-      if !self.0 .0.is_null() {
-        unsafe { windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(self.0) };
-      }
-    }
-  }
-  let _dpi = Dpi(unsafe {
-    windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
-  });
-  let (w, h, bgr) = grab()?;
+  let _com = Com::init();
+  let _dpi = Dpi::per_monitor();
+  let (w, h, bgr) = grab(virtual_rect()?)?;
   let jpeg = encode(w, h, &bgr)?;
   if jpeg.len() > MAX_BYTES {
     return Err("la captura es demasiado grande".into());
@@ -60,11 +38,82 @@ fn capture_blocking(path: &std::path::Path) -> Result<Value, String> {
   Ok(json!({ "bytes": jpeg.len(), "width": w, "height": h }))
 }
 
-/// The virtual screen as top-down 24-bit BGR rows padded to 4 bytes, plus its size.
+
+// COM is per thread and the blocking pool's threads are shared, so the initialisation is paired with an uninit.
 #[cfg(windows)]
-fn grab() -> Result<(u32, u32, Vec<u8>), String> {
-  use windows::Win32::Graphics::Gdi::*;
+pub(crate) struct Com(bool);
+#[cfg(windows)]
+impl Com {
+  pub(crate) fn init() -> Self {
+    Self(unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) }.is_ok())
+  }
+}
+#[cfg(windows)]
+impl Drop for Com {
+  fn drop(&mut self) {
+    if self.0 {
+      unsafe { windows::Win32::System::Com::CoUninitialize() }
+    }
+  }
+}
+
+// Real pixels on scaled displays: a thread that is not DPI-aware would read virtualised (smaller) screen metrics.
+// The previous context is put back when the work ends, since pool threads are shared.
+#[cfg(windows)]
+pub(crate) struct Dpi(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT);
+#[cfg(windows)]
+impl Dpi {
+  pub(crate) fn per_monitor() -> Self {
+    Self(unsafe {
+      windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+    })
+  }
+}
+#[cfg(windows)]
+impl Drop for Dpi {
+  fn drop(&mut self) {
+    if !self.0 .0.is_null() {
+      unsafe { windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(self.0) };
+    }
+  }
+}
+
+/// The whole virtual desktop in physical pixels (the calling thread must be per-monitor DPI aware).
+#[cfg(windows)]
+pub(crate) fn virtual_rect() -> Result<crate::desktop_input::Rect, String> {
   use windows::Win32::UI::WindowsAndMessaging::*;
+  let r = unsafe {
+    crate::desktop_input::Rect {
+      x: GetSystemMetrics(SM_XVIRTUALSCREEN),
+      y: GetSystemMetrics(SM_YVIRTUALSCREEN),
+      w: GetSystemMetrics(SM_CXVIRTUALSCREEN),
+      h: GetSystemMetrics(SM_CYVIRTUALSCREEN),
+    }
+  };
+  if r.w <= 0 || r.h <= 0 || r.w > 32768 || r.h > 32768 {
+    return Err("tamaño de pantalla no válido".into());
+  }
+  Ok(r)
+}
+
+/// JPEG of `region` (physical pixels), shrunk so that its longest side is at most `max_edge`. Returns the JPEG and the
+/// size of the picture it holds.
+#[cfg(windows)]
+pub(crate) fn capture_jpeg(region: crate::desktop_input::Rect, max_edge: i32) -> Result<(Vec<u8>, i32, i32), String> {
+  let (w, h, bgr) = grab(region)?;
+  let (ow, oh) = crate::desktop_input::fit(w as i32, h as i32, max_edge);
+  let (bgr, stride_w) = if (ow, oh) == (w as i32, h as i32) { (bgr, w) } else { (crate::desktop_input::downscale_bgr(&bgr, w as usize, h as usize, ow as usize, oh as usize), ow as u32) };
+  let jpeg = encode(stride_w, oh as u32, &bgr)?;
+  if jpeg.len() > MAX_BYTES {
+    return Err("la captura es demasiado grande".into());
+  }
+  Ok((jpeg, ow, oh))
+}
+
+/// The region as top-down 24-bit BGR rows padded to 4 bytes, plus its size.
+#[cfg(windows)]
+fn grab(region: crate::desktop_input::Rect) -> Result<(u32, u32, Vec<u8>), String> {
+  use windows::Win32::Graphics::Gdi::*;
   // Releases every GDI handle on any exit path.
   struct Gdi {
     screen: HDC,
@@ -91,11 +140,7 @@ fn grab() -> Result<(u32, u32, Vec<u8>), String> {
     }
   }
   unsafe {
-    let (x, y) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
-    let (w, h) = (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
-    if w <= 0 || h <= 0 || w > 32768 || h > 32768 {
-      return Err("tamaño de pantalla no válido".into());
-    }
+    let crate::desktop_input::Rect { x, y, w, h } = region;
     let mut g = Gdi { screen: GetDC(None), mem: HDC::default(), bmp: HBITMAP::default(), old: HGDIOBJ::default() };
     if g.screen.is_invalid() {
       return Err("no se pudo abrir la pantalla".into());

@@ -16,7 +16,7 @@ import { EDITOR_IDS } from './editors.mjs';
 const BROWSER_METHODS = Object.freeze(['host.browser.open', 'host.browser.cdp', 'host.browser.close', 'host.browser.rest', 'host.pip.show', 'host.pip.hide', 'host.pip.state', 'host.pip.frame']);
 // Orb's and git's own folders are never opened by the app (also checked in src-tauri/src/protocol.rs › relative_file)
 const RESERVED = new Set(['.git', '.orb', '.orb-adjuntos']);
-export const HOST_METHODS = Object.freeze(['host.openUrl', 'host.openPath', 'host.openTerminal', 'host.openEditor', 'host.runAction', 'host.screenshot', 'host.trashFolder', 'host.uninstallCheck', ...BROWSER_METHODS]);
+export const HOST_METHODS = Object.freeze(['host.openUrl', 'host.openPath', 'host.openTerminal', 'host.openEditor', 'host.runAction', 'host.screenshot', 'host.desktop', 'host.trashFolder', 'host.uninstallCheck', ...BROWSER_METHODS]);
 let send = null; let next = 0; const pending = new Map();
 // the ports of this engine's own servers (the phone's access, dev-control). The agents' browser never
 // opens them on this PC's loopback (Rust refuses them: browser_rules.rs › url_allowed).
@@ -76,6 +76,8 @@ export function checkHostRequest(method, params, { isDir } = {}) {
     if (!localPath(p.path) || !/^\d{1,16}-[0-9a-f]{8}\.jpg$/.test(path.basename(p.path)) || path.basename(d) !== 'capturas-movil' || (isDir && !isDir(d))) throw new Error('ruta de captura no válida');
     return { path: p.path };
   }
+  // «Acceso total»'s desktop: the engine already bounded the arguments (desktop.mjs), the app bounds them again.
+  if (method === 'host.desktop') return { ...p };
   if (method === 'host.openTerminal') return { dir: folder(p.dir, 'carpeta no válida'), choice: TERMINAL_CHOICES.includes(p.choice) ? p.choice : 'auto' };
   if (method === 'host.openEditor') {
     if (!EDITOR_IDS.includes(p.which)) throw new Error('editor no válido');
