@@ -53,10 +53,12 @@ mod imp {
 mod imp {
   use super::Locked;
   use std::io::Write;
-  use std::path::PathBuf;
+  use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+  use std::path::{Path, PathBuf};
+  use zeroize::Zeroizing;
 
   /// <app data>/claves/maquina.key: the app's data folder is ORB_USER_DATA (tests, measurements) or Orb.dev under the
-  /// user's data folder, the same one src-tauri/src/lib.rs picks.
+  /// user's data folder, the same one src-tauri/src/lib.rs picks (a relative XDG_DATA_HOME is ignored, as the dirs crate does).
   fn key_file() -> Result<PathBuf, String> {
     let base = match std::env::var_os("ORB_USER_DATA").filter(|v| !v.is_empty()) {
       Some(p) => PathBuf::from(p),
@@ -65,7 +67,7 @@ mod imp {
         let data = if cfg!(target_os = "macos") {
           home.join("Library").join("Application Support")
         } else {
-          std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".local").join("share"))
+          std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".local").join("share"))
         };
         data.join("Orb.dev")
       }
@@ -73,45 +75,89 @@ mod imp {
     Ok(base.join("claves").join("maquina.key"))
   }
 
-  fn read_key(file: &PathBuf) -> Option<Locked> {
-    let text = std::fs::read_to_string(file).ok()?;
-    let raw = crate::crypto::unb64(text.trim())?;
-    (raw.len() == 32).then(|| Locked::from_slice(&raw))
+  enum Read {
+    /// Not there yet.
+    Missing,
+    /// Could not be read now (an I/O error, a lock): try again.
+    Io,
+    /// There, but not a key of this user (empty or cut, wrong size, another owner).
+    Bad,
   }
 
-  /// The key of this PC and user; made once (created with create_new, so two starts never write over each other).
-  fn key(create: bool) -> Result<Locked, String> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    let file = key_file()?;
-    if let Some(k) = read_key(&file) {
-      return Ok(k);
+  /// The key; a file that others could read is closed to them first, one of another user is refused.
+  fn read_key(file: &Path) -> Result<Locked, Read> {
+    let meta = match std::fs::metadata(file) {
+      Ok(m) => m,
+      Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Read::Missing),
+      Err(_) => return Err(Read::Io),
+    };
+    // SAFETY: geteuid has no arguments and cannot fail.
+    if meta.uid() != unsafe { libc::geteuid() } {
+      return Err(Read::Bad);
     }
-    if !create {
-      return Err("sin clave de este equipo".into());
+    if meta.mode() & 0o077 != 0 {
+      let _ = std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600));
     }
+    let text = Zeroizing::new(std::fs::read_to_string(file).map_err(|_| Read::Io)?);
+    let raw = Zeroizing::new(crate::crypto::unb64(text.trim()).ok_or(Read::Bad)?);
+    if raw.len() == 32 {
+      Ok(Locked::from_slice(&raw))
+    } else {
+      Err(Read::Bad)
+    }
+  }
+
+  /// Written whole to a file of its own, flushed, then published with a hard link (it fails when the key is already
+  /// there, never replaces it): the key's name only ever shows a complete key, also after a crash or a power cut, and two
+  /// starts never write over each other. The folder is flushed too, so the entry survives a power cut.
+  fn make(file: &Path) -> Result<Locked, String> {
     let dir = file.parent().ok_or("ruta sin carpeta")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
     let fresh = crate::crypto::random(32);
-    match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&file) {
-      Ok(mut f) => {
-        f.write_all(crate::crypto::b64(fresh.as_slice()).as_bytes()).and_then(|_| f.sync_all()).map_err(|e| e.to_string())?;
+    let tmp = dir.join(format!("maquina.key.{}-{}.tmp", std::process::id(), crate::crypto::b64url(crate::crypto::random(6).as_slice())));
+    let text = Zeroizing::new(crate::crypto::b64(fresh.as_slice()));
+    let written = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).and_then(|mut f| f.write_all(text.as_bytes()).and_then(|_| f.sync_all()));
+    let linked = written.and_then(|_| std::fs::hard_link(&tmp, file));
+    let _ = std::fs::remove_file(&tmp);
+    match linked {
+      Ok(()) => {
+        std::fs::File::open(dir).and_then(|d| d.sync_all()).map_err(|e| format!("no se pudo guardar la clave de este equipo: {e}"))?;
         Ok(fresh)
       }
-      // Another start made it first.
-      Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => read_key(&file).ok_or_else(|| "clave de este equipo ilegible".to_string()),
+      // Another start made it first: its key is the one.
+      Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => read_key(file).map_err(|_| "clave de este equipo ilegible".to_string()),
       Err(e) => Err(e.to_string()),
     }
   }
 
   pub fn protect(data: &[u8], entropy: &[u8]) -> Result<Vec<u8>, String> {
-    let k = key(true)?;
+    let file = key_file()?;
+    let k = match read_key(&file) {
+      Ok(k) => k,
+      Err(Read::Missing) => make(&file)?,
+      Err(Read::Io) => return Err("no se pudo leer la clave de este equipo".into()),
+      Err(Read::Bad) => return Err("clave de este equipo ilegible".into()),
+    };
     Ok(crate::crypto::seal(k.as_slice(), data, &String::from_utf8_lossy(entropy)).into_bytes())
   }
-  pub fn unprotect(blob: &[u8], entropy: &[u8]) -> Result<Locked, ()> {
-    let k = key(false).map_err(drop)?;
-    crate::crypto::unseal(k.as_slice(), std::str::from_utf8(blob).map_err(drop)?, &String::from_utf8_lossy(entropy)).ok_or(())
+  /// Err: "io" is for now (the key file could not be read), "dpapi" is how the key or the blob is (see machine.rs › Sealer).
+  pub fn unprotect(blob: &[u8], entropy: &[u8]) -> Result<Locked, &'static str> {
+    let k = match read_key(&key_file().map_err(|_| "dpapi")?) {
+      Ok(k) => k,
+      Err(Read::Io) => return Err("io"),
+      Err(_) => return Err("dpapi"),
+    };
+    crate::crypto::unseal(k.as_slice(), std::str::from_utf8(blob).map_err(|_| "dpapi")?, &String::from_utf8_lossy(entropy)).ok_or("dpapi")
   }
+}
+
+/// This PC's secret, opened: Err "io" is for now (try again); anything else is how the key or the blob is.
+pub fn unprotect_code(blob: &[u8], entropy: &[u8]) -> Result<Locked, &'static str> {
+  #[cfg(windows)]
+  return imp::unprotect(blob, entropy).map_err(|_| "dpapi");
+  #[cfg(not(windows))]
+  imp::unprotect(blob, entropy)
 }
 
 pub use imp::{protect, unprotect};

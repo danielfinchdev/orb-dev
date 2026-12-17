@@ -184,7 +184,8 @@ impl EngineChannel {
     let parent = std::env::temp_dir().join(random_name("orb-boveda-"));
     std::fs::DirBuilder::new().mode(0o700).create(&parent)?;
     std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o700))?;
-    Self::named(&parent.join("c").display().to_string())
+    // The folder goes away again if the channel cannot be made.
+    Self::named(&parent.join("c").display().to_string()).inspect_err(|_| drop(std::fs::remove_dir_all(&parent)))
   }
   /// The tests on Linux: the folder (made by the caller, private) gets two FIFOs, req and res.
   #[cfg(unix)]
