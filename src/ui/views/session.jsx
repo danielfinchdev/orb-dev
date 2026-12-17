@@ -575,6 +575,13 @@ export function SessionView({ route }) {
           </DropdownMenuContent>
         </DropdownMenu>
       </PageHeader>
+      {/* while the chat holds «Acceso total»: always in view, and one click takes it back (a phone sees it but cannot take it: that is this PC's). */}
+      {s.kind === 'chat' && s.permission === 'total' ? (
+        <div className="bg-warning-soft text-warning-ink flex shrink-0 items-center justify-center gap-3 border-b px-3.5 py-1.5 text-control" role="status" data-testid="session-total-banner">
+          <Tip label={t('session.totalBannerTip')}><span tabIndex={0} className="inline-flex items-center gap-1.5 font-medium"><ShieldAlert className="size-4" />{t('session.totalBanner')}</span></Tip>
+          {bridge.mobile ? null : <Button variant="outline" size="sm" onClick={() => act(call('sessions.revokeGrant', { id: s.id, grant: 'total' }))} data-testid="session-total-revoke">{t('session.totalBannerOff')}</Button>}
+        </div>
+      ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={trail.ref} onScroll={scroll.onScroll} className="chat-fade min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
         {/* as wide as the text box, whose edges the messages line up with (see the same column in chat.jsx) */}
@@ -660,7 +667,6 @@ export function SessionView({ route }) {
                 if (s.permission === 'total') { const back = await act(call('sessions.revokeGrant', { id: s.id, grant: 'total' })); if (!back || back.permission === permission) return; }
                 act(call('sessions.update', { id: s.id, permission }), t('mode.changed', { name: PERMISSION[permission] }));
               }} />
-            {s.permission === 'total' ? <Tip label={t('session.fullPcTip')}><span tabIndex={0} className="inline-flex h-[var(--ctl)] shrink-0 items-center gap-1.5 rounded-[var(--r-ctl)] bg-warning-soft px-2 text-control whitespace-nowrap text-warning-ink" data-testid="session-fullpc"><ShieldAlert className="size-4" />{t('session.fullPcChip')}</span></Tip> : null}
             {/* says that the phone is in use and opens the permissions on its switch, where it is taken back. */}
             {s.android && s.permission !== 'total' ? <button type="button" onClick={() => setPermAsk({ at: Date.now(), focus: 'android' })} title={t('session.androidChipTip')} className="inline-flex h-[var(--ctl)] cursor-pointer items-center gap-1.5 rounded-[var(--r-ctl)] bg-success-soft px-2 text-control text-success outline-none focus-visible:ring-2 focus-visible:ring-ring/50" data-testid="session-android-chip"><Smartphone className="size-4" />{t('session.androidChip')}</button> : null}
           </>) : null}

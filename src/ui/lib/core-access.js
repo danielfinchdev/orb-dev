@@ -24,7 +24,7 @@ export const heldUnlock = (now = Date.now(), { needsPassword = false } = {}) => 
 export const heldUntil = (now = Date.now()) => (held && held.until - 5000 > now ? held.until : null);
 
 // action: 'open' | 'restore' | 'backupFolder' | 'recovery' | 'legacy' | 'secrets' | 'connector' | 'protected' | 'unlink' |
-// 'deleteProject' | 'removeExtension' | 'previousKey' | 'androidPair' | 'androidEmulator' | 'fullAccess' | 'android' |
+// 'deleteProject' | 'removeExtension' | 'previousKey' | 'androidPair' | 'androidEmulator' | 'fullAccess' | 'startTotal' | 'android' |
 // 'secretSave' | 'secretSaved' | 'rails' | 'ruleSeed' | 'rules' | 'linkCode'.
 // FRESH_ACTIONS ask for the password every time (src/domain/security/permissions.mjs › FRESH_UNLOCK): a held unlock does
 // not count, and their token (for that action only) is not kept for the next one. They are deleting a project, saving
@@ -35,7 +35,7 @@ export const FRESH_ACTIONS = Object.freeze(['deleteProject', 'secretSave', 'secr
 // The actions only the password (or the phone's approval) opens, never Windows Hello: what shows, saves or hands out a secret,
 // restoring a copy (it brings the secrets of another PC), the new key and turning Hello on. Mirrors PASSWORD_ONLY_METHODS and
 // SECRET_PURPOSES; the engine refuses a Hello token for them anyway, this only keeps the window from offering it.
-export const PASSWORD_ACTIONS = Object.freeze(['restore', 'secrets', 'connector', 'secretSave', 'secretSaved', 'fullAccess', 'mcpExt', 'newKey', 'hello']);
+export const PASSWORD_ACTIONS = Object.freeze(['restore', 'secrets', 'connector', 'secretSave', 'secretSaved', 'fullAccess', 'startTotal', 'mcpExt', 'newKey', 'hello']);
 // The «ask every time» actions Windows Hello may approve (permissions.mjs › HELLO_PURPOSES).
 const HELLO_FRESH = Object.freeze(['deleteProject', 'rails', 'ruleSeed', 'linkCode']);
 export const canUseHello = (action) => !PASSWORD_ACTIONS.includes(action) && (!FRESH_ACTIONS.includes(action) || HELLO_FRESH.includes(action));

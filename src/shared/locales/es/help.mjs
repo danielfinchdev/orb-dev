@@ -169,7 +169,7 @@ export default {
   'help.tut.android.l3': 'Los avisos te llegan con la app cerrada: mensajes nuevos y tareas que esperan tu OK. Puedes responder desde el aviso.',
   'help.tut.android.l4': 'Con tu huella o tu cara, la app puede aprobar acciones delicadas del PC. Lo permites en el PC, en Ajustes › Dispositivos.',
   'help.tut.android.l5': 'La app se bloquea con tu huella, tu cara o el PIN del móvil. Lo activas en Este móvil › Bloqueo de la app.',
-  'help.tut.android.l6': 'En Ajustes › Avanzado puedes además emparejar un móvil Android para que los agentes prueben apps en él. Es otra función, distinta de la app de Orb.',
+  'help.tut.android.l6': 'En Ajustes › Dispositivos puedes además emparejar un móvil Android para que los agentes prueben apps en él. Es otra función, distinta de la app de Orb.',
   'help.tut.android.go': 'Abrir Dispositivos',
 
   'help.tut.dictation.title': 'Dictado',

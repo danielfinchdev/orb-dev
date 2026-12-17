@@ -30,7 +30,7 @@ test('the phone keeps its calls and the master password', () => {
   assert.match(session, /call\('sessions\.revokeGrant', \{ id: s\.id, grant: 'android' \}\)/);
   assert.match(session, /unlockCore\('android'\)/);
   assert.match(session, /call\('sessions\.grantAndroid', \{ id: s\.id, unlock \}\)/);
-  assert.match(session, /bridge\.mobile \|\| \(!s\.project && s\.permission === 'total'\) \? \[\]/);
+  assert.match(session, /bridge\.mobile \|\| s\.permission === 'total' \? \[\]/);
 });
 
 test('the permission levels and their calls are the same as before', () => {
@@ -103,7 +103,7 @@ const TESTIDS = {
   'components/context-slot.jsx': ['context-slot'],
   'components/conversation/attach-menu.jsx': ['attach', 'capture-window'],
   'components/rich-blocks.jsx': ['mermaid'],
-  'views/session.jsx': ['approval-card', 'approve-allow', 'approve-deny', 'archive', 'attach-open', 'bar-games', 'delete', 'continue-agent', 'continue-agent-pick', 'details', 'fork', 'handoff-line', 'open-folder', 'opti-old', 'partial', 'pending-comments', 'queue', 'session-fullpc', 'session-more', 'session-terminal', 'subagent', 'tool-group', 'turn-changes-toggle']
+  'views/session.jsx': ['approval-card', 'approve-allow', 'approve-deny', 'archive', 'attach-open', 'bar-games', 'delete', 'continue-agent', 'continue-agent-pick', 'details', 'fork', 'handoff-line', 'open-folder', 'opti-old', 'partial', 'pending-comments', 'queue', 'session-total-banner', 'session-more', 'session-terminal', 'subagent', 'tool-group', 'turn-changes-toggle']
 };
 test('every test id these files had is still there', () => {
   for (const [file, ids] of Object.entries(TESTIDS)) {

@@ -290,6 +290,8 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
       return { ok: true };
     },
     'config.save': ({ patch, unlock }, _principal, { unlocked = false } = {}) => {
+      // «Empezar los chats con acceso total» changes only through permissions.setStartTotal (the password for turning it on).
+      if (patch && typeof patch === 'object' && patch.permissions && typeof patch.permissions === 'object' && Object.hasOwn(patch.permissions, 'startTotal')) fail(tr('msg.grants.startTotalOnlyHere'));
       // a connector's keys never reach orb.json: they go into the vault and orb.json keeps references. With the window
       // unlocked by the password (a change that needs it: checkUnlock; Windows Hello's token does not count), the keys are tied to the connectors' commands as they are now.
       const p = patch ?? {};
@@ -360,6 +362,16 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
       const m = chatMode !== undefined ? oneOf(chatMode, CHAT_MODES, 'modo') : oneOf(mode, ['auto', 'preguntar'], 'modo') === 'auto' ? 'auto' : globalPermission() === 'auto' ? 'editar' : globalPermission();
       const c = saveConfig({ permissions: { mode: m === 'auto' ? 'auto' : 'preguntar', chatMode: m } }); emit('config:changed', c);
       return { mode: c.permissions.mode, chatMode: m };
+    },
+
+    // «Empezar los chats con acceso total» (Ajustes › Permisos y seguridad): the dispatcher asks for the master password
+    // before this runs when `on` is true (permissions.mjs › needsUnlock / needsPassword); a phone or a browser never gets here ('pc').
+    'permissions.setStartTotal': ({ on }) => {
+      if (typeof on !== 'boolean') fail(tr('msg.api.badParams'));
+      const c = saveConfig({ permissions: { startTotal: on } }); emit('config:changed', c);
+      // off: nothing is given back after the next unlock
+      if (!on) board.settingJson('total_lost_on_lock', null);
+      return { startTotal: c.permissions.startTotal === true };
     },
 
     // The phone read its notices: the PC's bell is a window thing (local storage), so the window is told. The phone's ids are
@@ -510,7 +522,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     // Orb locked (or a new password): the grants go, and so does whatever waits for a secret or runs with one.
     // One step failing never stops the others.
     // under the lock screen the user's terminals take nothing and show nothing (user-terminal.mjs).
-    ...masterMethods({ ...shared, onUnlocked: () => { restorePages(); orbAccount.account.unlocked(); onUnlocked(); }, onLock: (why) => { for (const step of [() => secrets.wipe(), () => prTools.wipe(), () => copyProposals.wipe(), () => htmlPages.wipe(), onLocked, orbAccount.account.cancel]) { try { step(); } catch (error) { log(`bloqueo: ${error.message}`); } } return grants.revokeAll(why); }, onScreen: (v) => { const atStart = !screenKnown; screenKnown = true; terminals.setLocked(v); if (v) screenWasUp = true; else if (screenWasUp || (atStart && ctx.master?.unlocked())) { screenWasUp = false; restorePages(); } } }),
+    ...masterMethods({ ...shared, onUnlocked: () => { restorePages(); orbAccount.account.unlocked(); onUnlocked(); }, onLock: (why) => { for (const step of [() => secrets.wipe(), () => prTools.wipe(), () => copyProposals.wipe(), () => htmlPages.wipe(), onLocked, orbAccount.account.cancel]) { try { step(); } catch (error) { log(`bloqueo: ${error.message}`); } } return grants.revokeAll(why); }, onScreen: (v) => { const atStart = !screenKnown; screenKnown = true; terminals.setLocked(v); if (v) screenWasUp = true; else if (screenWasUp || (atStart && ctx.master?.unlocked())) { if (screenWasUp) { try { grants.restoreAfterUnlock(); } catch (error) { log(`acceso: ${error.message}`); } } screenWasUp = false; restorePages(); } } }),
     // the private card of a secret an agent asked for (this PC only; saving or using a saved one asks for
     // the master password: permissions.mjs › needsUnlock).
     'secrets.pending': () => secrets.pending(),

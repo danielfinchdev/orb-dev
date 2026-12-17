@@ -16,7 +16,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { tempHome, startEngine, until, fake } from './helpers.mjs';
 import { decide, runsAdb, setGuardedRoots, setAppRoots, localPath } from '../src/domain/security/guard.mjs';
 import zlib from 'node:zlib';
-import { needsUnlock, FRESH_UNLOCK, METHODS } from '../src/domain/security/permissions.mjs';
+import { needsUnlock, needsPassword, FRESH_UNLOCK, METHODS } from '../src/domain/security/permissions.mjs';
 import { useHome, ctx } from '../src/platform/context.mjs';
 import { AgentAuth } from '../src/domain/security/agent-auth.mjs';
 import { redeem } from '../src/mcp/auth-client.mjs';
@@ -461,4 +461,53 @@ test('revisión 3.8.2 (A2, B2, B3, M3): huellas de adb, paquete del apk, navegac
     const key = (p) => Sessions.prototype.liveKey.call({ asked: new Map() }, { id: 's', agent: 'codex', cwd: 'x', reasoning: 'medium', permission: p }, { id: 'a' });
     assert.notEqual(key('total'), key('editar'));
   } finally { t.cleanup(); }
+});
+
+test('«Empezar los chats con acceso total»: contraseña para activarlo, solo desde el PC, vuelve al desbloquear y no con la contraseña nueva', async () => {
+  const t = tempHome();
+  const e = await startEngine(t.home);
+  const PASS = 'una frase larga de prueba';
+  try {
+    assert.equal(METHODS['permissions.setStartTotal'], 'pc');
+    assert.ok(needsUnlock('permissions.setStartTotal', { on: true }) && needsPassword('permissions.setStartTotal', { on: true }));
+    assert.equal(needsUnlock('permissions.setStartTotal', { on: false }), false, 'apagarlo no pide nada');
+    const { unlock } = await e.call('master.create', { password: PASS });
+    // never through the generic settings write (a phone is refused by METHODS: 'pc')
+    await assert.rejects(e.call('config.save', { patch: { permissions: { startTotal: true } } }), /Empezar los chats/);
+    await assert.rejects(e.call('permissions.setStartTotal', { on: true }), /contraseña maestra/, 'sin la contraseña no');
+    assert.equal((await e.call('sessions.create', { agent: 'claude' })).permission, 'auto', 'apagado: nada cambia');
+    // on: a chat made in this PC's window starts in «total»; a phone's does not
+    await e.call('permissions.setStartTotal', { on: true, unlock });
+    const mine = await e.call('sessions.create', { agent: 'claude' });
+    assert.equal(mine.permission, 'total');
+    assert.equal((await e.call('permissions.setMode', { chatMode: 'editar' })).chatMode, 'editar');
+    assert.equal((await e.call('app.state')).config.permissions.startTotal, true, 'cambiar el modo no lo apaga');
+    // lock revokes; unlock gives it back to the chats that lost it
+    await e.call('master.lock', { reason: 'idle' });
+    assert.notEqual((await e.call('sessions.list')).find((x) => x.id === mine.id).permission, 'total');
+    await e.call('master.unlock', { password: PASS });
+    assert.equal((await e.call('sessions.list')).find((x) => x.id === mine.id).permission, 'total', 'vuelve sin pedir la contraseña');
+    const log = fs.readFileSync(path.join(t.home, 'core', 'ejecuciones', 'motor.log'), 'utf8');
+    assert.match(log, /acceso: totalOn · chat .* · inicio/);
+    assert.match(log, /acceso: totalOn · chat .* · desbloqueo/);
+    // the setting off: a lock takes it and nothing comes back
+    await e.call('permissions.setStartTotal', { on: false });
+    await e.call('master.lock', { reason: 'hand' });
+    await e.call('master.unlock', { password: PASS });
+    assert.notEqual((await e.call('sessions.list')).find((x) => x.id === mine.id).permission, 'total');
+    // on again, a lock, then a new password: it does not come back
+    const fresh = (await e.call('master.unlock', { password: PASS })).unlock;
+    await e.call('permissions.setStartTotal', { on: true, unlock: fresh });
+    const c = await e.call('sessions.create', { agent: 'claude' });
+    assert.equal(c.permission, 'total');
+    await e.call('master.lock', { reason: 'idle' });
+    await e.call('master.unlock', { password: PASS });
+    const again = await e.call('sessions.list');
+    assert.equal(again.find((x) => x.id === c.id).permission, 'total');
+    await e.call('master.change', { current: PASS, next: `${PASS} nueva` });
+    assert.notEqual((await e.call('sessions.list')).find((x) => x.id === c.id).permission, 'total', 'la contraseña nueva lo retira');
+    await e.call('master.lock', { reason: 'idle' });
+    await e.call('master.unlock', { password: `${PASS} nueva` });
+    assert.notEqual((await e.call('sessions.list')).find((x) => x.id === c.id).permission, 'total', 'y no vuelve');
+  } finally { await e.stop(); t.cleanup(); }
 });

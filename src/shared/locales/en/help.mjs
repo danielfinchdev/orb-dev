@@ -168,7 +168,7 @@ export default {
   'help.tut.android.l3': 'Notices reach you with the app closed: new messages and tasks waiting for your OK. You can reply from the notice.',
   'help.tut.android.l4': 'With your fingerprint or face, the app can approve delicate PC actions. You allow it on the PC, in Settings › Devices.',
   'help.tut.android.l5': 'The app locks with your fingerprint, your face or the phone’s PIN. You turn it on in This phone › App lock.',
-  'help.tut.android.l6': 'In Settings › Advanced you can also pair an Android phone so agents can test apps on it. It’s a different feature from the Orb app.',
+  'help.tut.android.l6': 'In Settings › Devices you can also pair an Android phone so agents can test apps on it. It’s a different feature from the Orb app.',
   'help.tut.android.go': 'Open Devices',
 
   'help.tut.dictation.title': 'Dictation',

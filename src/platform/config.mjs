@@ -193,6 +193,7 @@ export function validateConfig(c) {
   // «Auto» or «Preguntar» for tasks (src/domain/security/guard.mjs › globalAutonomy) and, apart so an older Orb still accepts the
 // file, the mode new chats start in, «total» excluded (chatMode, › globalPermission).
   if (c.permissions !== undefined && (!c.permissions || typeof c.permissions !== 'object' || Array.isArray(c.permissions) || !['auto', 'preguntar'].includes(c.permissions.mode) || (c.permissions.chatMode !== undefined && !['auto', 'editar', 'preguntar', 'plan'].includes(c.permissions.chatMode)))) throw new Error(tr('msg.ctx.badAppearance', { name: 'permissions' }));
+  if (c.permissions?.startTotal !== undefined && typeof c.permissions.startTotal !== 'boolean') throw new Error(tr('msg.ctx.badAppearance', { name: 'permissions.startTotal' }));
   if (c.budget?.stopAt != null && !(Number(c.budget.stopAt) >= 0.5 && Number(c.budget.stopAt) <= 1)) throw new Error(tr('msg.ctx.stopAt'));
   if (c.budget?.weeklyStopAt != null && !(Number(c.budget.weeklyStopAt) >= 0.5 && Number(c.budget.weeklyStopAt) <= 1)) throw new Error(tr('msg.ctx.weeklyStopAt'));
   // The heads-up level (0 = none): not a rail value, since it only tells and never stops or loosens anything.
