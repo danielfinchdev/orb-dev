@@ -331,19 +331,11 @@ private fun DirectList(
             state = listState, modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (state.loadingOlder) item(key = "older", contentType = "older") {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { OrbSpinner(size = 20.dp) }
-            }
             if (items.isEmpty() && !state.busy) item(key = "empty", contentType = "empty") {
                 Text(ChatTexts.emptyDirect(state.agentName), Modifier.fillMaxWidth().padding(vertical = 48.dp), color = OrbTheme.colors.text2, textAlign = TextAlign.Center)
             }
             items(items, key = { it.key }, contentType = { it.contentType }) { item ->
-                val enter = Modifier.animateItem(
-                    fadeInSpec = tween(OrbMotion.Medium, easing = OrbMotion.EaseOut),
-                    placementSpec = tween(OrbMotion.Medium, easing = OrbMotion.EaseStd),
-                    fadeOutSpec = tween(OrbMotion.Fast),
-                )
-                DirectRow(item, state, now, actions, enter)
+                DirectRow(item, state, now, actions, messageRowMotion())
             }
             if (state.busy) item(key = "live", contentType = "live") {
                 val live by vm.liveText.collectAsStateWithLifecycle()
@@ -362,6 +354,7 @@ private fun DirectList(
                 QueueCard(state.queue, state.online, editingId, onEditQueued, vm::removeQueued, vm::moveQueued, Modifier.animateItem())
             }
         }
+        OlderSpinner(state.loadingOlder)
         AnimatedVisibility(
             !stick && unseen, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
             enter = fadeIn(tween(OrbMotion.Short)) + scaleIn(tween(OrbMotion.Short)), exit = fadeOut(tween(OrbMotion.Fast)) + scaleOut(tween(OrbMotion.Fast)),
