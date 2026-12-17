@@ -42,6 +42,7 @@ import copia from './en/copia.mjs';
 import orbchats from './en/orbchats.mjs';
 import notes from './en/notes.mjs';
 import ext from './en/ext.mjs';
+import plugins from './en/plugins.mjs';
 import acceso from './en/acceso.mjs';
 import auto from './en/auto.mjs';
 import rails from './en/rails.mjs';
@@ -95,6 +96,7 @@ export default {
   ...orbchats,
   ...notes,
   ...ext,
+  ...plugins,
   ...acceso,
   ...auto,
   ...rails,
