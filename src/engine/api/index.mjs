@@ -34,6 +34,7 @@ import { createCiWatch } from '../scheduler/ci-watch.mjs';
 import { createHtmlPages } from '../host/html-pages.mjs';
 import { createTerminals } from '../host/user-terminal.mjs';
 import { extensionMethods } from './extensions.mjs';
+import { claudePluginMethods } from './claude-plugins.mjs';
 import { rulesMethods } from './rules.mjs';
 import { layoutPlan, layoutApply, guardOutside } from '../workspace-layout.mjs';
 import { modelCatalog, chooseModel, LEVELS } from '../usage/catalog.mjs';
@@ -582,6 +583,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     'terminal.write': ({ id, text }) => terminals.write({ id: int(id, 'terminal'), text: typeof text === 'string' ? text : '' }),
     'terminal.close': ({ id }) => terminals.close({ id: int(id, 'terminal') }),
     ...extensionMethods(shared),
+    ...claudePluginMethods(shared), // Ajustes › Plugins de Claude (the claude CLI's plugin commands)
     ...rulesMethods(shared), // the text rules and the rails (core/normas, orb.json rails)
     ...appMethods({ home: ctx.home, version, folders: () => [...board.projects().map((p) => p.path), ...board.all('SELECT DISTINCT workdir FROM tasks WHERE workdir IS NOT NULL').map((x) => x.workdir)] }), // this PC's tools (terminal, editors, feedback…)
   };

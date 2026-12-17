@@ -120,6 +120,9 @@ export const METHODS = Object.freeze({
   'history.list': 'pc', 'history.read': 'pc', 'history.usage': 'pc',
   'extensions.list': 'pc', 'extensions.toggle': 'pc', 'extensions.scope': 'pc', 'extensions.import': 'pc', 'extensions.remove': 'pc', 'extensions.approve': 'pc',
   'extensions.reject': 'pc', 'extensions.edit': 'pc', 'extensions.adopt': 'pc', 'extensions.applyCheck': 'pc', 'extensions.apply': 'pc',
+  // Ajustes › Plugins de Claude (src/engine/api/claude-plugins.mjs): installs run the claude CLI, so only this PC's window may call them
+  'claudePlugins.state': 'pc', 'claudePlugins.search': 'pc', 'claudePlugins.details': 'pc', 'claudePlugins.install': 'pc', 'claudePlugins.uninstall': 'pc',
+  'claudePlugins.setEnabled': 'pc', 'claudePlugins.update': 'pc', 'claudePlugins.refresh': 'pc',
   // the text rules and the rails (src/engine/api/rules.mjs): the phone may only read them, every change is made here
   'rules.list': 'remote', 'rules.read': 'remote', 'rails.list': 'remote',
   'rules.save': 'pc', 'rules.create': 'pc', 'rules.pause': 'pc', 'rules.resume': 'pc', 'rules.delete': 'pc', 'rules.restoreDefaults': 'pc', 'rails.set': 'pc', 'rails.restore': 'pc'
