@@ -10,7 +10,7 @@ import { clip, describeInput, mcpEnvByRef, isAuthFailure, TYPES_TEXT } from './c
 import { Turn, spawnAgent, killTree, onProcessEnd } from './live.mjs';
 import { tr } from '../platform/context.mjs';
 import { isModelLimitText, parseReset, untilText } from '../domain/usage/budget.mjs';
-import { guardedRootsNow, appRootsNow, personalRootsFor } from '../domain/security/guard.mjs';
+import { guardedRootsNow, appRootsNow, personalRootsFor, defaultOrbOwnRoots } from '../domain/security/guard.mjs';
 import { asOldGuard } from '../domain/security/native-modes.mjs';
 
 export const id = 'cursor';
@@ -152,6 +152,17 @@ const RISKY_ANYWHERE = ['git push', 'git -C * push', 'git remote add', 'git remo
   'gh pr ', 'gh release', 'gh repo', 'gh api', 'gh secret', 'npm publish', 'pnpm publish', 'yarn publish', 'cargo publish', 'twine upload',
   'rm -rf', 'rm -fr', 'taskkill', 'Stop-Process', 'stop-process', 'Invoke-Expression', 'invoke-expression', 'Set-ExecutionPolicy',
   'schtasks', 'Restart-Computer', 'Stop-Computer', 'reg add', 'reg delete', 'diskpart', 'bcdedit', '-EncodedCommand', '-encodedcommand'];
+// The trailing path of a folder that is specific to Orb, in both slash forms and the lower case.
+export function shellTails(dir) {
+  const parts = String(dir).split(/[\\/]+/).filter(Boolean);
+  if (!parts.length) return [];
+  const last = parts[parts.length - 1];
+  const distinctive = /orb/i.test(last) || /[.-]/.test(last);
+  const tail = distinctive || parts.length < 2 ? [last] : parts.slice(-2);
+  const out = new Set();
+  for (const sep of ['\\', '/']) for (const t of [tail.join(sep), tail.join(sep).toLowerCase()]) out.add(t);
+  return [...out];
+}
 export function cursorRules(requested, internalDir, { android = false } = {}) {
   const permission = asOldGuard(requested);
   // «total» drops the risky-command rules, never the protected folders below (Cursor cannot ask Orb's guard).
@@ -178,6 +189,12 @@ export function cursorRules(requested, internalDir, { android = false } = {}) {
   const shellNaming = [...(internalDir ? [internalDir] : []), ...guardedRootsNow(), ...personalRootsFor(permission), ...appRootsNow()];
   for (const dir of shellNaming) {
     for (const p of new Set([dir, dir.replace(/\\/g, '/')])) for (const q of new Set([p, p.toLowerCase()])) deny.push(`Shell(*${q}*)`);
+  }
+  // A command can name a folder without its full path (cd into the parent, a variable, an 8.3 or UNC spelling), so the
+  // distinctive end of each Orb-own folder is refused too. A generic last name («core», «Handy») would catch unrelated
+  // commands: those keep their parent as well («Orb\\core»).
+  for (const dir of [...(internalDir ? [internalDir] : []), ...personalRootsFor('total'), ...defaultOrbOwnRoots()]) {
+    for (const tail of shellTails(dir)) deny.push(`Shell(*${tail}*)`);
   }
   return [...new Set(deny)];
 }

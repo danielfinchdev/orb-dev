@@ -21,3 +21,13 @@ test('Cursor refuses shell commands naming Orb\'s own data under «total»', () 
   assert.ok(rules.includes(`Shell(*${orbOwn}*)`));
   assert.ok(rules.includes(`Shell(*${orbOwn.replace(/\\/g, '/')}*)`));
 });
+
+test('Cursor also refuses the distinctive last names of Orb\'s own folders', () => {
+  const rules = cursorRules('total', core);
+  for (const r of ['Shell(*dev.orb.app*)', 'Shell(*Orb.dev*)', 'Shell(*orb.dev*)', 'Shell(*orb-voz*)', 'Shell(*Orb\\core*)', 'Shell(*Orb/core*)', 'Shell(*orb\\core*)', 'Shell(*orb/core*)']) {
+    assert.ok(rules.includes(r), r);
+  }
+  // a generic last name alone would catch unrelated commands
+  assert.ok(!rules.includes('Shell(*core*)'));
+  assert.ok(!rules.includes('Shell(*Handy*)'));
+});
