@@ -63,6 +63,64 @@ pub fn own_window_refusal(target_pid: u32, own_pid: u32) -> Result<(), String> {
   Ok(())
 }
 
+/// A process as the Toolhelp snapshot lists it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProcInfo {
+  pub parent: u32,
+  pub exe: String,
+}
+
+fn is_webview_host(info: &ProcInfo) -> bool {
+  info.exe.eq_ignore_ascii_case("msedgewebview2.exe")
+}
+
+/// True when `pid` is Orb's process or one of its WebView2 host processes. WebView2 draws context menus and native
+/// `<select>` popups in a window of its browser process, a child of Orb whose own renderers sit one level below it, so
+/// the process id of the window alone does not say whose it is. Only WebView2 hosts count as Orb's: a program an agent
+/// started through Orb is the user's PC like any other.
+pub fn belongs_to_orb(pid: u32, own: u32, lookup: &dyn Fn(u32) -> Option<ProcInfo>) -> bool {
+  if pid == 0 || own == 0 {
+    return false;
+  }
+  if pid == own {
+    return true;
+  }
+  let mut cur = pid;
+  for _ in 0..2 {
+    let Some(info) = lookup(cur) else { return false };
+    if !is_webview_host(&info) {
+      return false;
+    }
+    if info.parent == own {
+      return true;
+    }
+    cur = info.parent;
+  }
+  false
+}
+
+/// The owner process ids of one window (itself, its root and its root owner): none may be Orb's.
+pub fn refuse_pids(pids: &[u32], own: u32, lookup: &dyn Fn(u32) -> Option<ProcInfo>) -> Result<(), String> {
+  for pid in pids {
+    if belongs_to_orb(*pid, own, lookup) {
+      return own_window_refusal(own, own);
+    }
+  }
+  Ok(())
+}
+
+/// Keys and text go to whatever has the focus: with no window focused there is nothing safe to type into.
+pub fn require_focus(has_focus: bool) -> Result<(), String> {
+  if has_focus {
+    Ok(())
+  } else {
+    Err("no hay ninguna ventana con el foco: Orb no escribe sin saber a quién".into())
+  }
+}
+
+/// Keystrokes per SendInput batch of `type`: the focus is checked again before each one.
+pub const TYPE_CHUNK_KEYS: usize = 20;
+
 /// What the last picture showed: the region of the desktop it covers and its size once shrunk.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Geometry {
@@ -297,12 +355,14 @@ mod win {
   use super::*;
   use crate::screenshot::{capture_jpeg, virtual_rect, Com, Dpi};
   use base64::Engine;
+  use std::collections::HashMap;
   use std::sync::Mutex;
-  use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+  use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
+  use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
   use windows::Win32::System::Threading::GetCurrentProcessId;
   use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetAncestor, GetForegroundWindow, GetWindowDisplayAffinity, GetWindowThreadProcessId, IsWindowVisible, SetWindowDisplayAffinity,
-    WindowFromPoint, GA_ROOT, WINDOW_DISPLAY_AFFINITY,
+    WindowFromPoint, GA_ROOT, GA_ROOTOWNER, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
   };
   use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
   use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -322,24 +382,50 @@ mod win {
     Ok(())
   }
 
+  // Every desktop action and capture runs one at a time: a capture hides Orb's windows for a moment and an action checks
+  // what is under the pointer, and two chats interleaving would make either read the other's half-done state.
+  static BUSY: Mutex<()> = Mutex::new(());
+
   fn pid_of(w: HWND) -> u32 {
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(w, Some(&mut pid)) };
     pid
   }
 
-  /// True when the top-level window holding `w` (WebView2 draws in child windows of Orb's own) belongs to this process.
+  fn processes() -> HashMap<u32, ProcInfo> {
+    let mut map = HashMap::new();
+    unsafe {
+      let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return map };
+      let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+      if Process32FirstW(snap, &mut e).is_ok() {
+        loop {
+          let len = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
+          map.insert(e.th32ProcessID, ProcInfo { parent: e.th32ParentProcessID, exe: String::from_utf16_lossy(&e.szExeFile[..len]) });
+          if Process32NextW(snap, &mut e).is_err() {
+            break;
+          }
+        }
+      }
+      let _ = CloseHandle(snap);
+    }
+    map
+  }
+
+  /// Refuse a window that is Orb's: its own process, or a WebView2 host under it, as the window, its root or its root owner.
   fn refuse_window(w: HWND) -> Result<(), String> {
     if w.is_invalid() {
       return Ok(());
     }
     let own = unsafe { GetCurrentProcessId() };
-    let root = unsafe { GetAncestor(w, GA_ROOT) };
-    own_window_refusal(pid_of(w), own)?;
-    if !root.is_invalid() {
-      own_window_refusal(pid_of(root), own)?;
+    let mut pids = vec![pid_of(w)];
+    for kind in [GA_ROOT, GA_ROOTOWNER] {
+      let r = unsafe { GetAncestor(w, kind) };
+      if !r.is_invalid() {
+        pids.push(pid_of(r));
+      }
     }
-    Ok(())
+    let table = processes();
+    refuse_pids(&pids, own, &|p| table.get(&p).cloned())
   }
 
   /// Pointer input goes to the window under the target point: never Orb's.
@@ -347,44 +433,63 @@ mod win {
     refuse_window(unsafe { WindowFromPoint(POINT { x: px, y: py }) })
   }
 
-  /// Keys go to the focused window: never Orb's.
+  /// Keys go to the focused window: never Orb's, and there must be one.
   fn refuse_own_focus() -> Result<(), String> {
-    refuse_window(unsafe { GetForegroundWindow() })
+    let w = unsafe { GetForegroundWindow() };
+    require_focus(!w.is_invalid())?;
+    refuse_window(w)
   }
 
-  /// Orb's visible top-level windows are left out of a capture while it lasts, and their affinity is put back after.
-  struct Hidden(Vec<(HWND, WINDOW_DISPLAY_AFFINITY)>);
+  /// Orb's visible top-level windows are left out of a capture while it lasts. Only windows this capture changed are
+  /// touched again afterwards, and they always go back to "no protection": reading the old value could capture a state
+  /// another capture had left, and Orb never sets an affinity of its own.
+  struct Hidden(Vec<HWND>);
   impl Hidden {
     fn own_windows() -> Hidden {
+      struct Ctx {
+        own: u32,
+        table: HashMap<u32, ProcInfo>,
+        hidden: Vec<HWND>,
+      }
       unsafe extern "system" fn each(w: HWND, data: LPARAM) -> windows::core::BOOL {
-        let list = &mut *(data.0 as *mut Vec<(HWND, WINDOW_DISPLAY_AFFINITY)>);
-        if IsWindowVisible(w).as_bool() && pid_of(w) == GetCurrentProcessId() {
-          let mut old = 0u32;
-          let _ = GetWindowDisplayAffinity(w, &mut old);
-          if SetWindowDisplayAffinity(w, WINDOW_DISPLAY_AFFINITY(0x11)).is_ok() {
-            list.push((w, WINDOW_DISPLAY_AFFINITY(old)));
+        let ctx = &mut *(data.0 as *mut Ctx);
+        if IsWindowVisible(w).as_bool() {
+          let pid = pid_of(w);
+          let table = &ctx.table;
+          if belongs_to_orb(pid, ctx.own, &|p| table.get(&p).cloned()) {
+            let mut old = 0u32;
+            let _ = GetWindowDisplayAffinity(w, &mut old);
+            if old != WDA_EXCLUDEFROMCAPTURE.0 && SetWindowDisplayAffinity(w, WDA_EXCLUDEFROMCAPTURE).is_ok() {
+              ctx.hidden.push(w);
+            }
           }
         }
         true.into()
       }
-      let mut list: Vec<(HWND, WINDOW_DISPLAY_AFFINITY)> = vec![];
+      let mut ctx = Ctx { own: unsafe { GetCurrentProcessId() }, table: processes(), hidden: vec![] };
       unsafe {
-        let _ = EnumWindows(Some(each), LPARAM(&mut list as *mut _ as isize));
+        let _ = EnumWindows(Some(each), LPARAM(&mut ctx as *mut _ as isize));
       }
-      Hidden(list)
+      Hidden(ctx.hidden)
     }
   }
   impl Drop for Hidden {
     fn drop(&mut self) {
-      for (w, old) in &self.0 {
+      for w in &self.0 {
         unsafe {
-          let _ = SetWindowDisplayAffinity(*w, *old);
+          let _ = SetWindowDisplayAffinity(*w, WDA_NONE);
         }
       }
     }
   }
 
   pub fn run_blocking(call: DesktopCall) -> Result<Value, String> {
+    // A poisoned lock only means an earlier call panicked; the guarded state is the desktop itself.
+    let _turn = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    run_one(call)
+  }
+
+  fn run_one(call: DesktopCall) -> Result<Value, String> {
     let _com = Com::init();
     let _dpi = Dpi::per_monitor();
     let chat = call.chat;
@@ -407,11 +512,10 @@ mod win {
           Button::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
           Button::Middle => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
         };
-        let one = [mouse_flags(down, 0), mouse_flags(up, 0)];
-        send(&one)?;
+        press(phys, down, up)?;
         if double {
           std::thread::sleep(std::time::Duration::from_millis(60));
-          send(&one)?;
+          press(phys, down, up)?;
         }
         Ok(json!({ "ok": true }))
       }
@@ -432,8 +536,10 @@ mod win {
             }
           }
         }
-        // Chunks, so a long text does not flood the target's input queue in one call.
-        for chunk in events.chunks(200) {
+        // Every unit is a down and an up event, so a chunk of an even size never splits a keystroke. The focus is checked
+        // before each chunk: a window of Orb's (or a popup of it) can take it while a long text is still being typed.
+        for chunk in events.chunks(TYPE_CHUNK_KEYS * 2) {
+          refuse_own_focus()?;
           send(chunk)?;
           std::thread::sleep(std::time::Duration::from_millis(10));
         }
@@ -462,6 +568,16 @@ mod win {
         Ok(json!({ "ok": true }))
       }
     }
+  }
+
+  /// One press and release at `phys`. The window under the point is checked again right before each half, because a popup
+  /// of Orb's can open under the pointer between the move and the press; a press that was sent is always released.
+  fn press(phys: (i32, i32), down: MOUSE_EVENT_FLAGS, up: MOUSE_EVENT_FLAGS) -> Result<(), String> {
+    refuse_own_under(phys.0, phys.1)?;
+    send(&[mouse_flags(down, 0)])?;
+    let again = refuse_own_under(phys.0, phys.1);
+    send(&[mouse_flags(up, 0)])?;
+    again
   }
 
   /// The chat's picture point as an absolute SendInput position and as the physical pixel, checked against the desktop as it is now.
@@ -654,6 +770,44 @@ mod tests {
     assert!(own_window_refusal(100, 4242).is_ok());
     // No owner known (a window that vanished): nothing of Orb's to protect.
     assert!(own_window_refusal(0, 4242).is_ok());
+  }
+
+  fn table(rows: &[(u32, u32, &str)]) -> impl Fn(u32) -> Option<ProcInfo> {
+    let rows: Vec<(u32, ProcInfo)> = rows.iter().map(|(p, par, exe)| (*p, ProcInfo { parent: *par, exe: exe.to_string() })).collect();
+    move |p| rows.iter().find(|(q, _)| *q == p).map(|(_, i)| i.clone())
+  }
+
+  #[test]
+  fn webview_hosts_under_orb_are_orbs() {
+    // Orb 10 -> browser process 20 -> renderer 30; Notepad 50 started by an agent under a child 40.
+    let t = table(&[(10, 1, "Orb.exe"), (20, 10, "msedgewebview2.exe"), (30, 20, "MSEDGEWEBVIEW2.EXE"), (40, 10, "claude.exe"), (50, 40, "notepad.exe"), (60, 1, "msedgewebview2.exe")]);
+    assert!(belongs_to_orb(10, 10, &t));
+    assert!(belongs_to_orb(20, 10, &t));
+    assert!(belongs_to_orb(30, 10, &t));
+    assert!(!belongs_to_orb(40, 10, &t), "an agent's own process is the user's PC");
+    assert!(!belongs_to_orb(50, 10, &t));
+    assert!(!belongs_to_orb(60, 10, &t), "another app's WebView2");
+    assert!(!belongs_to_orb(0, 10, &t));
+    assert!(!belongs_to_orb(99, 10, &t));
+    // Three levels down is beyond what WebView2 does.
+    let deep = table(&[(20, 10, "msedgewebview2.exe"), (30, 20, "msedgewebview2.exe"), (31, 30, "msedgewebview2.exe")]);
+    assert!(!belongs_to_orb(31, 10, &deep));
+  }
+
+  #[test]
+  fn a_window_is_refused_when_any_owner_is_orbs() {
+    let t = table(&[(10, 1, "Orb.exe"), (20, 10, "msedgewebview2.exe"), (50, 1, "notepad.exe")]);
+    assert!(refuse_pids(&[50, 50, 50], 10, &t).is_ok());
+    assert!(refuse_pids(&[50, 20], 10, &t).is_err(), "a popup owned by Orb's WebView2");
+    assert!(refuse_pids(&[50, 50, 10], 10, &t).is_err(), "root owner is Orb");
+    assert!(refuse_pids(&[0], 10, &t).is_ok());
+  }
+
+  #[test]
+  fn typing_needs_a_focused_window() {
+    assert!(require_focus(true).is_ok());
+    assert!(require_focus(false).is_err());
+    assert!(TYPE_CHUNK_KEYS <= 20);
   }
 
   #[test]
