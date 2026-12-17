@@ -168,7 +168,7 @@ export default {
   'help.tut.android.l3': 'Notices reach you with the app closed: new messages and tasks waiting for your OK. You can reply from the notice.',
   'help.tut.android.l4': 'With your fingerprint or face, the app can approve delicate PC actions. You allow it on the PC, in Settings › Devices.',
   'help.tut.android.l5': 'The app locks with your fingerprint, your face or the phone’s PIN. You turn it on in This phone › App lock.',
-  'help.tut.android.l6': 'In Settings › Advanced you can also pair an Android phone so agents can test apps on it. It’s a different feature from the Orb app.',
+  'help.tut.android.l6': 'In Settings › Devices you can also pair an Android phone so agents can test apps on it. It’s a different feature from the Orb app.',
   'help.tut.android.go': 'Open Devices',
 
   'help.tut.dictation.title': 'Dictation',
@@ -207,7 +207,7 @@ export default {
   'help.tut.privacy.l1': 'Orb uses no cloud servers: everything runs on your PC. Only the agents, with their own accounts, and phone access if you turn it on, reach the internet.',
   'help.tut.privacy.l2': 'Each agent handles its own sign-in and Orb never sees your passwords. Connector keys are stored encrypted with your master password and the agents can’t see them.',
   'help.tut.privacy.l3': 'Risky actions, such as push, publish, download and run, delete folders or change the system, ask for confirmation with Allow, Always or Deny. Agents never publish on their own.',
-  'help.tut.privacy.l4': 'Agents can’t reach Orb’s internal data or the protected items in Settings › Permissions and security. They also can’t pose as another agent or close other agents’ tasks.',
+  'help.tut.privacy.l4': 'Agents can’t reach Orb’s internal data or, except in a chat with Full access, the protected items in Settings › Permissions and security. They also can’t pose as another agent or close other agents’ tasks.',
   'help.tut.privacy.l5': 'What agents return is treated as data, never as orders. The journals hide your keys.',
   'help.tut.privacy.l6': 'Fixed protections can’t be turned off. You see them in Journal › Rules.',
 

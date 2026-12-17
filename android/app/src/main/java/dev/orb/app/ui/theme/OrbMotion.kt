@@ -10,6 +10,7 @@ object OrbMotion {
     const val Short = 167
     const val Medium = 250
     const val Long = 333
+    const val FadeIn = 200
 
     val EaseOut = CubicBezierEasing(0f, 0f, 0f, 1f)
     val EaseIn = CubicBezierEasing(1f, 0f, 1f, 1f)

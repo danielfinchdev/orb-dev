@@ -623,6 +623,7 @@ export default {
   "msg.sessions.stillWorking": "el agente sigue trabajando en esta conversación. Espera a que termine o detenlo",
   "msg.sessions.stopFirst": "la conversación está en curso. Detenla antes de continuar",
   "msg.sessions.stopped": "Detenido.",
+  "msg.sessions.usageLimit": "{account} ha llegado a su límite de uso y no puede seguir hasta las {time}. Orb no enviará nada a esta cuenta antes; puedes seguir con otra cuenta u otro agente.",
   "msg.sessions.taskSession": "la conversación de una tarea se elimina con la tarea",
   "msg.sessions.thinking": "pensando…",
   "msg.sessions.timeout": "Se ha alcanzado el tiempo máximo de trabajo ({min} min, sin contar las esperas de tu permiso). Se ha detenido.",

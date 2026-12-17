@@ -22,14 +22,14 @@ import { translate } from '../../shared/i18n.mjs';
 import { ctx } from '../../platform/context.mjs';
 import { isRailOn, riskRailOn } from '../rules/rails.mjs';
 import { expandEnv, pathWords, unquoted } from './guard/shell-text.mjs';
-import { personalRoots, withFsCache } from './guard/roots.mjs';
+import { personalRoots, withFsCache, withPersonalFor } from './guard/roots.mjs';
 import { deletesProjectOrGit, insideProject, isGitRunsFile, projectRoots, resolveTarget, writesGitRunsFile, writesBuildOutside, writesOutside, writesProjectFile } from './guard/project-writes.mjs';
 import { copiesClosedParent, linkIntoCore, runsSkillScript, searchesClosedParent, touchesInternal } from './guard/core-access.mjs';
 import { aliasesDrive, cleansIgnored, escalates, readsCredentialStore, risksOf, runsAdb } from './guard/risks.mjs';
 import { heredocExempt, loneSearch, searchExempt } from './guard/exemptions.mjs';
 import { AGENT_CONFIG_IN, isAgentConfig, otherSecret, protectedHitRail } from './guard/protected-files.mjs';
 export { risksOf, riskOf, riskCategories, readsCredentialStore, escalates, aliasesDrive, runsAdb, pidKills } from './guard/risks.mjs';
-export { localPath, setGuardedRoots, guardedRootsNow, setAppRoots, appRootsNow, defaultPersonalRoots, setPersonalRoots, personalRootsNow, isOrbData } from './guard/roots.mjs';
+export { localPath, setGuardedRoots, guardedRootsNow, setAppRoots, appRootsNow, defaultPersonalRoots, defaultOrbOwnRoots, defaultCredentialRoots, setPersonalRoots, personalRootsNow, personalRootsFor, isOrbData } from './guard/roots.mjs';
 export { expandEnv, winPath, workDirs, unwrapShell, statements } from './guard/shell-text.mjs';
 export { isAgentConfig, protectedList, protectedHit, protectedHitRail, touchesProtected, isSecretFile } from './guard/protected-files.mjs';
 export { writesProjectFile, projectRoots, resolveTarget, insideProject, writesOutside, isGitRunsFile } from './guard/project-writes.mjs';
@@ -78,7 +78,7 @@ function namesPersonal({ command, paths, patterns, cwd }) {
 // The checks look at the same paths over and over (real path, volume id), so one call keeps what it has found (guard/roots.mjs).
 // A guard that fails never lets anything through: an error while judging is a denial.
 export const decide = (action) => {
-  try { return withFsCache(() => decideNow(action)); } catch {
+  try { return withFsCache(() => withPersonalFor(action?.permission, () => decideNow(action))); } catch {
     return { decision: 'deny', reason: action?.lang === 'en' ? 'the guard could not judge it' : 'la guardia no pudo evaluarlo' };
   }
 };
@@ -102,21 +102,25 @@ function decideNow({ permission: given = 'editar', tool, kind, command = '', pat
     if (skillsOnly && cls === 'exec' && permission !== 'leer' && !escalates(command) && !protectedNow(text) && runsSkillScript(command, internalDir, cwd)) return auto ? autoAllow(T('internalSkillsRun')) : { decision: 'ask', reason: T('internalSkillsRun') };
     return { decision: 'deny', reason: T(logsOnly ? 'internalLogs' : skillsOnly ? 'internalSkills' : 'internal') };
   }
-  if (escalates(command)) return { decision: 'deny', reason: T('sudo') };
-  if (readsCredentialStore(command)) return { decision: 'deny', reason: T('credentials') };
+  // «Acceso total» acts as the user does in his own Windows session: elevation (he accepts the UAC prompt), the
+  // credential store, other projects' secrets, the protected rail and adb by hand are his to use. Orb's own core, the
+  // links into it and the closed parents (above) stay closed.
+  const total = permission === 'total';
+  if (!total && escalates(command)) return { decision: 'deny', reason: T('sudo') };
+  if (!total && readsCredentialStore(command)) return { decision: 'deny', reason: T('credentials') };
   if (cls !== 'read' && aliasesDrive(command)) return { decision: 'deny', reason: T('driveAlias') };
   if (cls !== 'read' && copiesClosedParent(command, internalDir, cwd)) return { decision: 'deny', reason: T('copyParent') };
   if (searchesClosedParent({ tool, cls, command, paths, cwd, internalDir })) return { decision: 'deny', reason: T('searchParent') };
-  const hit = protectedNow(text);
+  const hit = total ? null : protectedNow(text);
   if (hit) return { decision: 'deny', reason: translate(lang, 'msg.guard.protected', { name: hit }) };
   const project = projectDir === undefined ? cwd : projectDir;
   const roots = projectRoots({ projectDir: project, internalDir });
   // another project's .env, keys or certificates: never (in every mode).
   const names = /^(glob|ls)$/i.test(String(tool ?? '').replace(/^mcp__[^_]+__/, ''));
-  if (cls !== 'orb' && cls !== 'mcp' && otherSecret({ command, paths, patterns, cwd, roots, names })) return { decision: 'deny', reason: T('otherSecret') };
-  // Android's adb by hand only with «Acceso total» and «Usar mi móvil Android» (android): otherwise the agent has
-  // Orb's own tools (orb_android_*), which check the grant on every call.
-  if (cls !== 'read' && cls !== 'orb' && isRailOn('usar-adb') && runsAdb(command) && !(permission === 'total' && android)) return { decision: 'deny', reason: T('adb') };
+  if (!total && cls !== 'orb' && cls !== 'mcp' && otherSecret({ command, paths, patterns, cwd, roots, names })) return { decision: 'deny', reason: T('otherSecret') };
+  // Android's adb by hand only with «Acceso total»: otherwise the agent has Orb's own tools (orb_android_*), which
+  // check the grant on every call. (`android` is no longer needed under «total».)
+  if (cls !== 'read' && cls !== 'orb' && isRailOn('usar-adb') && runsAdb(command) && !total) return { decision: 'deny', reason: T('adb') };
   // A paused risk rail only relaxes «Auto». «Preguntar» (editar), «Preguntar todo», «probar», «leer» and «total» keep
   // every risk (the first two ask anyway). Pausing «formatear-disco» never goes below asking, so that risk stays in the
   // list either way.

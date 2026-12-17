@@ -56,8 +56,11 @@ const PATH_KEY = /(?:path|file|dir|directory|folder)$/i;
 export const pathValues = (input) => Object.entries(input && typeof input === 'object' ? input : {}).filter(([k, v]) => PATH_KEY.test(k) && typeof v === 'string' && v).map(([, v]) => v);
 
 // Tool inputs shown as one line: the most telling field first.
-export function describeInput(input) {
+// A tool that types on the user's keyboard (orb_desktop_type) shows how much it types, never the text: it can be a password.
+export const TYPES_TEXT = /(?:^|__|:)orb_desktop_type$/;
+export function describeInput(input, tool) {
   if (!input || typeof input !== 'object') return clip(input, 300);
+  if (TYPES_TEXT.test(String(tool ?? ''))) return `escribe ${[...String(input.text ?? '')].length} caracteres`;
   for (const key of ['command', 'file_path', 'path', 'pattern', 'url', 'query', 'description', 'prompt']) if (input[key]) return clip(String(input[key]), 300);
   return clip(input, 300);
 }

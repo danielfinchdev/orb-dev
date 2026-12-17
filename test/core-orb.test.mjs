@@ -63,7 +63,10 @@ test('unir una copia con conflicto: la carpeta no se toca y se dice qué choca',
 });
 
 test('Cursor: las reglas del guardia y las herramientas de Orb solo durante el turno, respetando los archivos del usuario', () => {
-  assert.deepEqual(cursorRules('total', undefined, { android: true }), [], '3.8.2: adb by hand only with the phone too');
+  // full access drops the risky-command and adb rules; the only ones left keep the shell out of Orb's own folders
+  const total = cursorRules('total', undefined, { android: true });
+  assert.ok(!total.some((r) => /adb|git push|taskkill|Write\(/.test(r)), 'full access: no risky-command or adb rules');
+  assert.ok(total.every((r) => /^Shell\(\*.+\*\)$/.test(r)), 'full access: only the rules that name a folder of Orb');
   const editar = cursorRules('editar', 'C:\\Orb\\.orb');
   for (const rule of ['Shell(git push)', 'Shell(taskkill)', 'Shell(*Remove-Item*-Recurse*)', 'Shell(gh pr)', 'Shell(*git push*)', 'Shell(*git -C * push*)']) assert.ok(editar.includes(rule), rule);
   assert.ok(!editar.includes('Write(**)'));

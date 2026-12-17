@@ -57,6 +57,7 @@ export const approvalTitle = ({ tool, command, paths, lang }) => (typeof command
 export const COORDINATOR_DENIED = ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Skill', 'PushNotification'];
 // Lighter processes: only the project's own settings, and only the MCP servers Orb passes (strict-mcp-config).
 const LEAN_SOURCES = ['project', 'local'];
+export const FULL_SOURCES = ['user', 'project', 'local'];
 
 // what in a project's .claude/settings*.json would let one agent change the next ones (a task can write that
 // folder; the next agent may be another conversation's): programs Claude runs by itself (apiKeyHelper ran from a trusted
@@ -252,7 +253,7 @@ export function createLive(o) {
   const ask = (id, toolName, toolInput, reason, { once = false } = {}) => {
     const { command, paths } = inputOf(toolName, toolInput);
     // summary: what the agent itself says the command is for (Claude's Bash tool asks it for a description).
-    return approvals.ask({ id: id ?? `${toolName}-${Date.now()}`, tool: toolName, title: approvalTitle({ tool: toolName, command, paths, lang: o.lang }), raw: typeof command === 'string' ? command : null, reason, input: describeInput(toolInput), summary: typeof toolInput?.description === 'string' ? toolInput.description.slice(0, 200) : undefined, once });
+    return approvals.ask({ id: id ?? `${toolName}-${Date.now()}`, tool: toolName, title: approvalTitle({ tool: toolName, command, paths, lang: o.lang }), raw: typeof command === 'string' ? command : null, reason, input: describeInput(toolInput, toolName), summary: typeof toolInput?.description === 'string' ? toolInput.description.slice(0, 200) : undefined, once });
   };
   // «Siempre» keeps the rules Claude Code proposes for this process only. Never a change of mode: that is Orb's to make.
   const sticky = (ctx) => { const rules = (ctx.suggestions ?? []).filter((s) => s?.type === 'addRules').map((s) => ({ ...s, destination: 'session' })); return rules.length ? { updatedPermissions: rules } : {}; };
@@ -389,7 +390,7 @@ export function createLive(o) {
         if (part.type === 'text' && part.text?.trim()) { onEvent({ type: 'item', role: 'assistant', kind: 'text', body: part.text, sub }); if (!sub) turn?.addText(part.text); }
         if (part.type === 'thinking' && part.thinking?.trim()) onEvent({ type: 'item', role: 'assistant', kind: 'reasoning', body: clip(part.thinking, 4000) });
         if (part.type === 'tool_use') calls.set(part.id, { name: part.name, input: part.input });
-        if (part.type === 'tool_use') onEvent({ type: 'item', role: 'tool', kind: 'tool', body: { id: part.id, name: String(part.name ?? '').replace(/^mcp__orb__/, 'orb:'), input: describeInput(part.input), sub, ...stepOf(m), ...subagentOf(part.name, part.input) } });
+        if (part.type === 'tool_use') onEvent({ type: 'item', role: 'tool', kind: 'tool', body: { id: part.id, name: String(part.name ?? '').replace(/^mcp__orb__/, 'orb:'), input: describeInput(part.input, part.name), sub, ...stepOf(m), ...subagentOf(part.name, part.input) } });
       }
     }
     if (m.type === 'user') {
@@ -477,8 +478,12 @@ export function createLive(o) {
       model: o.model || undefined,
       effort: claudeEffort(o.reasoning),
       includePartialMessages: true,
-      settingSources: risky.length ? [] : LEAN_SOURCES,
-      extraArgs: { 'strict-mcp-config': null },
+      // Full access runs as Claude Code does for the user: his user/project/local settings, CLAUDE.md, memory, plugins, skills,
+      // MCP servers and hooks, plus Claude in Chrome. Orb's own hook and its core's deny rules still apply (managedSettings).
+      // A project whose settings could run programs or change the environment (risky) still loses its own files: only the
+      // user's settings load, and the project's CLAUDE.md reaches Claude through the system prompt.
+      settingSources: bypass ? (risky.length ? ['user'] : FULL_SOURCES) : risky.length ? [] : LEAN_SOURCES,
+      extraArgs: bypass ? { chrome: null } : { 'strict-mcp-config': null },
       // a stdio server is a Windows program: it cannot run in the distro (and must not be started through interop)
       mcpServers: orbAlwaysLoaded(o.wsl ? Object.fromEntries(Object.entries(mcp.servers ?? {}).filter(([, v]) => v?.url)) : mcp.servers),
       additionalDirectories: o.addDirs ?? [],
@@ -493,12 +498,12 @@ export function createLive(o) {
       // nor the commands a skill or a slash command runs when it loads (!`…` in its text): checked with the real
       // Claude Code, they ran without asking canUseTool. (A skill's allowed-tools skipped it too: the skills of core reach
       // Claude without it, src/domain/extensions/extensions.mjs › exposeSkills.)
-      settings: { fastMode: false, disableAllHooks: true, disableSkillShellExecution: true },
+      settings: { fastMode: false, disableAllHooks: !bypass, disableSkillShellExecution: !bypass || risky.length > 0 },
       // nor its permission rules: an allow rule there (Bash, Edit…) would let Claude act without asking Orb's
       // guard (canUseTool), past «leer», «probar» and «Cosas que nadie toca». Only policy rules count (checked with the
       // real Claude Code: a trusted project's "allow": ["Bash"] does not skip the guard, and CLAUDE.md still loads).
       // Orb's own tools never ask, and its core and credential folders are closed to Claude's own file tools in every mode.
-      managedSettings: { allowManagedPermissionRulesOnly: true, permissions: { allow: [...MANAGED_ALLOW], deny: o.internalDir ? claudeDenyRules(o.internalDir) : [] } },
+      managedSettings: { allowManagedPermissionRulesOnly: true, permissions: { allow: [...MANAGED_ALLOW], deny: o.internalDir ? claudeDenyRules(o.internalDir, born) : [] } },
       // spawn Claude Code ourselves so Orb knows its process (live.pid) and can stop its whole tree when the task
       // ends — otherwise its background shells (bash.exe) can outlive the turn, holding an isolated copy's folder open and
       // leaving test servers behind. The signal is forwarded by the SDK after its own graceful stdin-close window.
@@ -519,8 +524,8 @@ export function createLive(o) {
     // owner is told through Orb's notices, and the assistant has orb_notify_phone for it. No agent uses it.
     const disallowed = [...new Set(['PushNotification', ...(o.tools?.disallowed ?? []), ...(born === 'leer' ? ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : born === 'probar' ? ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : [])])];
     if (disallowed.length) options.disallowedTools = disallowed;
-    // no Claude in Chrome (it drives the user's own Chrome); every agent's browser is Orb's
-    // (orb_browser_*), with Orb's browser rules. Under «Acceso total» the PC is used through the terminal.
+    // Claude in Chrome (it drives the user's own browser) only under «Acceso total» (--chrome above); every other agent's
+    // browser is Orb's (orb_browser_*), with Orb's browser rules.
     if (o.budgetUsd) options.maxBudgetUsd = o.budgetUsd;
     // the skills of core that are on, as a plugin Orb makes (src/domain/extensions/extensions.mjs › exposeSkills): Claude lists
     // them («orb-skills:<name>») and loads one when it fits. Checked with the real Claude Code (supportedCommands).

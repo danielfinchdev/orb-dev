@@ -143,11 +143,23 @@ export function setAppRoots(list) {
   appRoots = [...new Set(appAsGiven.flatMap(rootsOf))];
 }
 export const appRootsNow = () => [...appAsGiven];
-// «siempre bloqueado»: the owner's personal credentials, closed like core in every mode
-// (also «total»), for reading too: SSH and GPG keys, the browsers' profiles (saved passwords, cookies), the agents' own
-// logins (Claude Code, Codex, Cursor, GitHub CLI), git's stored credentials, Windows' credential store and the app data of
-// Orb itself (its sealed secrets' copies). The agents' CLIs read their own login themselves, never through a tool.
-export function defaultPersonalRoots(env = process.env, home = os.homedir()) {
+// Orb's own data and the programs it runs: closed in every mode, «total» included, so no agent can switch off Orb's
+// security or tamper with what it runs (the app data copies of its sealed secrets, the voice kit, Handy).
+export function defaultOrbOwnRoots(env = process.env, home = os.homedir()) {
+  const roaming = env.APPDATA || path.join(home, 'AppData', 'Roaming');
+  const local = env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+  return [
+    path.join(roaming, 'dev.orb.app'), path.join(local, 'dev.orb.app'), path.join(roaming, 'Orb.dev'), path.join(local, 'Orb.dev'),
+    // the greeting voice kit: a program Orb runs, so no agent may change it (src/engine/host/voice.mjs)
+    ...kitDirs({ env, home }),
+    // Handy: a program Orb's microphone runs, so no agent may replace it (src/engine/host/handy.mjs)
+    ...handyDirs({ env, home })
+  ];
+}
+// The owner's personal credentials: SSH and GPG keys, the browsers' profiles (saved passwords, cookies), the agents' own
+// logins (Claude Code, Codex, Cursor, GitHub CLI), git's stored credentials and Windows' credential store. Closed in
+// every mode except «total», where the agent acts as the user does in his own Windows session.
+export function defaultCredentialRoots(env = process.env, home = os.homedir()) {
   const roaming = env.APPDATA || path.join(home, 'AppData', 'Roaming');
   const local = env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
   return [
@@ -158,20 +170,36 @@ export function defaultPersonalRoots(env = process.env, home = os.homedir()) {
     path.join(home, '.config', 'gh', 'hosts.yml'), path.join(roaming, 'GitHub CLI', 'hosts.yml'), path.join(roaming, 'Cursor', 'User', 'globalStorage'),
     path.join(local, 'Google', 'Chrome', 'User Data'), path.join(local, 'Microsoft', 'Edge', 'User Data'), path.join(local, 'BraveSoftware', 'Brave-Browser', 'User Data'),
     path.join(local, 'Vivaldi', 'User Data'), path.join(roaming, 'Opera Software'), path.join(roaming, 'Mozilla', 'Firefox'),
-    path.join(roaming, 'Microsoft', 'Credentials'), path.join(local, 'Microsoft', 'Credentials'), path.join(roaming, 'Microsoft', 'Protect'), path.join(local, 'Microsoft', 'Vault'),
-    path.join(roaming, 'dev.orb.app'), path.join(local, 'dev.orb.app'), path.join(roaming, 'Orb.dev'), path.join(local, 'Orb.dev'),
-    // the greeting voice kit: a program Orb runs, so no agent may change it (src/engine/host/voice.mjs)
-    ...kitDirs({ env, home }),
-    // Handy: a program Orb's microphone runs, so no agent may replace it (src/engine/host/handy.mjs)
-    ...handyDirs({ env, home })
+    path.join(roaming, 'Microsoft', 'Credentials'), path.join(local, 'Microsoft', 'Credentials'), path.join(roaming, 'Microsoft', 'Protect'), path.join(local, 'Microsoft', 'Vault')
   ];
 }
+export const defaultPersonalRoots = (env = process.env, home = os.homedir()) => [...defaultCredentialRoots(env, home), ...defaultOrbOwnRoots(env, home)];
+// personalRoots: the roots closed right now. Outside decide() it is the union; decide() narrows it to Orb's own roots
+// while it judges a «total» chat (withPersonalFor), so every check that reads it follows without threading a flag.
 export let personalRoots = []; let personalAsGiven = [];
-export function setPersonalRoots(list) {
-  personalAsGiven = [...new Set((list ?? []).filter((d) => typeof d === 'string' && path.isAbsolute(d)).map((d) => path.resolve(d)))];
-  personalRoots = [...new Set(personalAsGiven.flatMap(rootsOf))];
+let allAsGiven = []; let ownAsGiven = [];
+const ownKeys = (list) => new Set(list.map((d) => path.resolve(d).toLowerCase()));
+// own: the subset of list that stays closed under «total» (default: the ones that are Orb's own by default).
+export function setPersonalRoots(list, own) {
+  allAsGiven = [...new Set((list ?? []).filter((d) => typeof d === 'string' && path.isAbsolute(d)).map((d) => path.resolve(d)))];
+  const keys = ownKeys(own ?? defaultOrbOwnRoots());
+  ownAsGiven = allAsGiven.filter((d) => keys.has(d.toLowerCase()));
+  applyPersonal(allAsGiven);
 }
-export const personalRootsNow = () => [...personalAsGiven];
+function applyPersonal(given) {
+  personalAsGiven = given;
+  personalRoots = [...new Set(given.flatMap(rootsOf))];
+}
+export const personalRootsNow = () => [...allAsGiven];
+// the personal roots closed for a permission: all of them, but under «total» only Orb's own.
+export const personalRootsFor = (permission) => (permission === 'total' ? [...ownAsGiven] : [...allAsGiven]);
+// personalRoots (and the volume-id check) read the roots in force: while a «total» chat is judged only Orb's own count,
+// so every check follows without threading a flag. Synchronous, so nothing else sees the narrowed list.
+export function withPersonalFor(permission, fn) {
+  if (permission !== 'total') return fn();
+  applyPersonal(ownAsGiven);
+  try { return fn(); } finally { applyPersonal(allAsGiven); }
+}
 setPersonalRoots(defaultPersonalRoots());
 // coreOnly: only core and the guarded copies count (the personal and install folders are left to the agent's own rules).
 export function isOrbData(target, internalDir, cwd, { read = false, coreOnly = false } = {}) {

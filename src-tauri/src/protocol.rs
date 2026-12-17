@@ -180,6 +180,8 @@ pub enum HostRequest {
   OpenUrl(String),
   OpenPath(PathBuf),
   Screenshot(PathBuf),
+  /// The user's desktop under «Acceso total»: a picture, the pointer or the keyboard (desktop_input.rs).
+  Desktop(crate::desktop_input::DesktopCall),
   OpenTerminal { dir: PathBuf, choice: String },
   OpenEditor { which: String, dir: PathBuf, file: Option<PathBuf>, line: Option<u32> },
   RunAction { command: String, dir: PathBuf, choice: String },
@@ -286,6 +288,7 @@ pub fn check_host(method: &str, params: &Value, is_dir: impl Fn(&Path) -> bool) 
       Ok(HostRequest::TrashFolder { path: folder("path", "solo carpetas")?, token, forever })
     }
     "host.uninstallCheck" => Ok(HostRequest::UninstallCheck),
+    "host.desktop" => Ok(HostRequest::Desktop(crate::desktop_input::parse_call(params)?)),
     "host.screenshot" => Ok(HostRequest::Screenshot(screenshot_path(&text("path"), &is_dir)?)),
     "host.openTerminal" => Ok(HostRequest::OpenTerminal { dir: folder("dir", "carpeta no válida")?, choice: choice(params) }),
     "host.openEditor" => {
@@ -465,6 +468,14 @@ mod tests {
       Ok(HostRequest::RunAction { command: "npm run dev".into(), dir: dir.clone(), choice: "wt".into() })
     );
     assert!(ok("host.runAction", json!({"command": "  ", "dir": dir})).is_err());
+    // The desktop: parsed and bounded by desktop_input.rs; an unknown action or a missing coordinate never gets through.
+    assert_eq!(
+      ok("host.desktop", json!({"action": "key", "key": "ctrl+s", "chat": "c1"})),
+      Ok(HostRequest::Desktop(crate::desktop_input::DesktopCall { chat: "c1".into(), req: crate::desktop_input::DesktopRequest::Key(vec![0x11, 0x53]) }))
+    );
+    assert!(ok("host.desktop", json!({"action": "key", "key": "ctrl+s"})).is_err(), "a request without its chat");
+    assert!(ok("host.desktop", json!({"action": "click", "x": 1, "chat": "c1"})).is_err());
+    assert!(ok("host.desktop", json!({"action": "exec", "command": "calc", "chat": "c1"})).is_err());
     // Screenshots: only <ms>-<8 hex>.jpg inside an existing capturas-movil folder.
     let shots = PathBuf::from("C:\\datos\\capturas-movil");
     let shot_dir = |p: &Path| p == Path::new("C:\\datos\\capturas-movil");

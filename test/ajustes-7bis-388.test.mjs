@@ -38,10 +38,9 @@ test('pantalla de bloqueo: un interruptor que guarda los mismos dos valores', ()
   assert.doesNotMatch(dev, /PREVIEWS/);
 });
 
-test('avanzado: navegador, modo experto, Android y agentes de fuera en el orden de la maqueta', () => {
+test('avanzado: navegador, modo experto y agentes de fuera en orden (Android pasó a Dispositivos)', () => {
   const adv = index.slice(index.indexOf("{ id: 'avanzado'"), index.indexOf("{ id: 'acerca'"));
-  assert.ok(adv.indexOf('<BrowserCard') < adv.indexOf('<ExpertCard') && adv.indexOf('<ExpertCard') < adv.indexOf('<AndroidCard'));
-  assert.ok(adv.indexOf('<AndroidCard') < adv.indexOf('<McpExtCard'));
+  assert.ok(adv.indexOf('<BrowserCard') < adv.indexOf('<ExpertCard') && adv.indexOf('<ExpertCard') < adv.indexOf('<McpExtCard'));
 });
 
 test('acerca de: comentarios, Orb, apoyo y más aplicaciones, como la maqueta', () => {

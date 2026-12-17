@@ -98,9 +98,12 @@ test('datos: copias, clave, datos 3.7, papelera, copias de chats y carpeta core'
   assert.match(data, /export function DataCards\(\) \{ return <><BackupsCard \/><KeyCard \/><LegacyCard \/><TrashCard \/><WorktreesCard \/><CoreCard \/><PreviousBlock \/><UninstallBlock \/><\/>; \}/);
 });
 
-test('avanzado: navegador (con la ventana en directo), modo experto (con sus paneles), Android y agentes de fuera', () => {
+test('avanzado: navegador (con la ventana en directo), modo experto (con sus paneles) y agentes de fuera; Android está en Dispositivos', () => {
   const sec = index.slice(index.indexOf("{ id: 'avanzado'"), index.indexOf("{ id: 'acerca'"));
-  for (const card of ['BrowserCard', 'ExpertCard', 'AndroidCard', 'McpExtCard']) assert.ok(sec.includes(`<${card}`), card);
+  for (const card of ['BrowserCard', 'ExpertCard', 'McpExtCard']) assert.ok(sec.includes(`<${card}`), card);
+  assert.ok(!sec.includes('<AndroidCard'), 'Android ya no está en Avanzado');
+  const disp = index.slice(index.indexOf("{ id: 'magiclink'"), index.indexOf("{ id: 'extensiones'"));
+  assert.ok(disp.includes('<AndroidCard') && disp.indexOf('<MagicLinkPanel') < disp.indexOf('<AndroidCard'), 'Android, en Dispositivos');
   assert.doesNotMatch(sec, /MoreOptions|LiveWindowCard|ExpertPanelsCard/);
   assert.match(read(settingsDir + 'devices.jsx'), /data-testid="live-window"/);
   assert.match(general, /data-testid="expert-panels"/);

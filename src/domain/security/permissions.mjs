@@ -63,8 +63,11 @@ export const METHODS = Object.freeze({
   'sessions.stop': 'remote', 'sessions.subagent': 'remote', 'sessions.sideAsk': 'pc', 'sessions.sides': 'remote', 'sessions.sideClose': 'remote', 'sessions.suggestCancel': 'remote', 'sessions.modes': 'remote', 'sessions.goal': 'remote', 'sessions.compact': 'remote', 'sessions.update': 'remote', 'sessions.holdWait': 'remote', 'sessions.remove': 'pc', 'worktrees.branches': 'remote', 'worktrees.status': 'pc', 'worktrees.list': 'pc', 'worktrees.discard': 'pc', 'sessions.trash': 'remote', 'sessions.restore': 'remote', 'trash.list': 'remote',
   // «Auto» / «Preguntar» for everything (Ajustes › Agentes and the assistant's chat), also from the phone
   'permissions.setMode': 'remote',
-  // «Acceso total al PC» and «Usar mi móvil Android» (src/engine/security/grants.mjs): given and taken back only here
-  'sessions.grantTotal': 'pc', 'sessions.grantAndroid': 'pc', 'sessions.revokeGrant': 'pc',
+  // «Empezar los chats con acceso total»: this PC's window only (turning it on asks for the master password, see needsPassword)
+  'permissions.setStartTotal': 'pc',
+  // «Acceso total al PC» and «Usar mi móvil Android» (src/engine/security/grants.mjs): given only here, with the password.
+  // Taking one away is always safe, so a linked phone or browser may do it too.
+  'sessions.grantTotal': 'pc', 'sessions.grantAndroid': 'pc', 'sessions.revokeGrant': 'remote',
   // scheduled tasks
   'schedules.list': 'remote', 'schedules.create': 'remote', 'schedules.update': 'remote', 'schedules.run': 'remote', 'schedules.remove': 'pc',
   // the chat list (pins, sections, read marks)
@@ -200,6 +203,7 @@ export function freshPurpose(method, params, facts = {}) {
 // connector that has keys is changed (the touchesKeys case), or a connector's keys are written in clear.
 export function needsPassword(method, params, current = {}) {
   if (PASSWORD_ONLY_METHODS.has(method)) return true;
+  if (method === 'permissions.setStartTotal') return params?.on === true;
   if (method === 'secrets.answer') return params?.save === true || params?.saved === true;
   if (method !== 'config.save') return false;
   const servers = params?.patch?.mcpServers;
@@ -215,6 +219,8 @@ export function needsUnlock(method, params, current = {}) {
   if (method === 'secrets.answer') return params?.save === true || params?.saved === true;
   // switching the MCP server for outside agents on asks; switching it off (taking access back) needs nothing
   if (method === 'mcpExt.setEnabled') return params?.enabled === true;
+  // turning «Empezar los chats con acceso total» on asks (with the password: needsPassword); off needs nothing
+  if (method === 'permissions.setStartTotal') return params?.on === true;
   if (method !== 'config.save') return false;
   const patch = params?.patch ?? {};
   if (patch.rails !== undefined) return true;

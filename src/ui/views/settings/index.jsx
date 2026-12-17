@@ -52,7 +52,7 @@ const SECTIONS = [
   { id: 'permisos', icon: ShieldCheck, cards: (c) => <><PermissionsCard c={c} /><ApprovalWaitCard c={c} /><ProtectedCard c={c} /><MasterCard /><ProjectScriptsCard /></> },
   // Who can enter this Orb: the linked phones and browsers.
   { id: 'magiclink', icon: Smartphone, groups: ['dispositivos'],
-    cards: () => <MagicLinkPanel grouped phoneAccess={(more) => <MobileCard more={more} />} /> },
+    cards: () => <><MagicLinkPanel grouped phoneAccess={(more) => <MobileCard more={more} />} /><AndroidCard /></> },
   // every skill and MCP server of core (src/ui/views/extensions.jsx); this PC only.
   { id: 'extensiones', icon: Puzzle, pcOnly: true, cards: () => <ExtensionsPanel /> },
   { id: 'atajos', icon: Keyboard, cards: () => <ShortcutsCard /> },
@@ -60,7 +60,7 @@ const SECTIONS = [
   { id: 'avanzado', icon: SlidersHorizontal, groups: () => ['herramientas', ...(fullPc() ? ['experto'] : [])],
     cards: (c) => <><SubSection id="herramientas" title={t('settings.group.herramientas')}><BrowserCard c={c} /></SubSection>
       {fullPc() ? <SubSection id="experto" title={t('settings.group.experto')}><ExpertCard c={c} /></SubSection> : null}
-      <AndroidCard />{bridge.mobile ? null : <McpExtCard />}</> },
+      {bridge.mobile ? null : <McpExtCard />}</> },
   { id: 'acerca', icon: Info, groups: ['contribuye', 'apps'],
     cards: (c, app) => <><SubSection id="contribuye" title={t('settings.group.contribuye')}><FeedbackCard /></SubSection><AboutCard version={app.version} /><SupportCard /><SubSection id="apps" title={t('settings.group.apps')}><MoreAppsCard /></SubSection></> }
 ];

@@ -270,6 +270,17 @@ test('Cursor: CLI en streaming, un proceso por turno que continúa el mismo chat
   assert.equal(live.steer({ text: 'x' }), false, 'Cursor no corrige en marcha: espera en la cola');
 });
 
+test('Cursor: «total» runs without its sandbox, the others keep it', async () => {
+  const total = openCursor({ permission: 'total', model: 'auto' });
+  await total.live.send({ text: 'hola' });
+  const args = total.log()[0].args;
+  assert.ok(args.includes('--force') && args.includes('--approve-mcps'));
+  assert.equal(args[args.indexOf('--sandbox') + 1], 'disabled');
+  const auto = openCursor({ permission: 'auto', model: 'auto' });
+  await auto.live.send({ text: 'hola' });
+  assert.ok(!auto.log()[0].args.includes('--sandbox'));
+});
+
 test('Cursor: solo lectura sin --force, encargos largos por archivo, límite de uso y detener', async () => {
   const ro = openCursor({ permission: 'leer', model: 'auto' });
   await ro.live.send({ text: 'mira' });

@@ -69,6 +69,7 @@ object ApiMethods {
     val SESSIONS_STOP = m("sessions.stop")
     val SESSIONS_COMPACT = m("sessions.compact")
     val SESSIONS_UPDATE = m("sessions.update")
+    val SESSIONS_REVOKE_GRANT = m("sessions.revokeGrant", requiresPc = "3.9.3")
     val TASKS_LIST = m("tasks.list")
     val TASKS_LIVE = m("tasks.live")
     val TASKS_GET = m("tasks.get")
@@ -228,6 +229,7 @@ class OrbApi(private val pc: PcCaller, private val newId: () -> String = { UUID.
         suspend fun stop(params: JsonObject = NONE) = run(ApiMethods.SESSIONS_STOP, params)
         suspend fun compact(params: JsonObject = NONE) = run(ApiMethods.SESSIONS_COMPACT, params)
         suspend fun update(params: JsonObject = NONE) = run(ApiMethods.SESSIONS_UPDATE, params)
+        suspend fun revokeGrant(params: JsonObject = NONE) = run(ApiMethods.SESSIONS_REVOKE_GRANT, params)
     }
 
     val sessions = Sessions()

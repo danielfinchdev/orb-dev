@@ -25,7 +25,8 @@ import { approvalWaitMinutes, approvalWaitAction } from '../../domain/rules/rail
 import { readLog, writeLog, writeHandEntry, logFiles, countLogEntries } from '../../domain/journal/journal.mjs';
 import { ofUserLabel, userLabel, userName } from '../../domain/tasks/board.mjs';
 import { createAndroid } from '../host/android.mjs';
-import { grantMethods } from '../security/grants.mjs';
+import { createDesktop } from '../host/desktop.mjs';
+import { grantMethods, sealStartTotal } from '../security/grants.mjs';
 import { agentAuth } from '../../domain/security/agent-auth.mjs';
 import { createSecretRequests } from '../security/agent-secrets.mjs';
 import { createPrTools } from '../host/pr-tools.mjs';
@@ -179,6 +180,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
   const shared = { board, sessions, orchestrator, scheduler, emit, log, version, remoteRef, project, conversationId };
   // the phone the agents test apps on, and what the master password gives a chat (grants.mjs).
   const android = createAndroid({ board, log });
+  const desktop = createDesktop({ log });
   const grants = grantMethods({ board, sessions, log, android });
   // The phone's tools of Orb's MCP server (src/mcp/server.mjs): for the conversation of the server's grant, as it is now.
   // the secrets an agent asks for (agent-secrets.mjs), answered only on this PC's card; the engine runs their command.
@@ -213,6 +215,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     if (method === 'html' && session) return htmlPages.show(asRunning(session), args);
     if (method === 'pr' && session) return prTools.run(asRunning(session), String(args.tool ?? ''), args.args);
     if (method === 'copy' && session) return copyProposals.run(asRunning(session), args);
+    if (method === 'desktop' && session) return desktop.tool(asRunning(session), String(args.tool ?? ''), args.args);
     if (method !== 'android' || !session) throw Object.assign(new Error(tr('msg.android.notAllowed')), { userFacing: true });
     return android.tool(asRunning(session), String(args.tool ?? ''), args.args);
   };
@@ -287,6 +290,8 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
       return { ok: true };
     },
     'config.save': ({ patch, unlock }, _principal, { unlocked = false } = {}) => {
+      // «Empezar los chats con acceso total» changes only through permissions.setStartTotal (the password for turning it on).
+      if (patch && typeof patch === 'object' && patch.permissions && typeof patch.permissions === 'object' && Object.hasOwn(patch.permissions, 'startTotal')) fail(tr('msg.grants.startTotalOnlyHere'));
       // a connector's keys never reach orb.json: they go into the vault and orb.json keeps references. With the window
       // unlocked by the password (a change that needs it: checkUnlock; Windows Hello's token does not count), the keys are tied to the connectors' commands as they are now.
       const p = patch ?? {};
@@ -357,6 +362,16 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
       const m = chatMode !== undefined ? oneOf(chatMode, CHAT_MODES, 'modo') : oneOf(mode, ['auto', 'preguntar'], 'modo') === 'auto' ? 'auto' : globalPermission() === 'auto' ? 'editar' : globalPermission();
       const c = saveConfig({ permissions: { mode: m === 'auto' ? 'auto' : 'preguntar', chatMode: m } }); emit('config:changed', c);
       return { mode: c.permissions.mode, chatMode: m };
+    },
+
+    // «Empezar los chats con acceso total» (Ajustes › Permisos y seguridad): the dispatcher asks for the master password
+    // before this runs when `on` is true (permissions.mjs › needsUnlock / needsPassword); a phone or a browser never gets here ('pc').
+    'permissions.setStartTotal': ({ on }) => {
+      if (typeof on !== 'boolean') fail(tr('msg.api.badParams'));
+      // The vault takes the sealed switch first: the setting alone (a file) never brings «total» back.
+      try { sealStartTotal(on); } catch { fail(tr('msg.master.needUnlock')); }
+      const c = saveConfig({ permissions: { startTotal: on } }); emit('config:changed', c);
+      return { startTotal: c.permissions.startTotal === true };
     },
 
     // The phone read its notices: the PC's bell is a window thing (local storage), so the window is told. The phone's ids are
@@ -507,7 +522,7 @@ export function buildApi({ board, sessions, orchestrator, scheduler, emit: emitR
     // Orb locked (or a new password): the grants go, and so does whatever waits for a secret or runs with one.
     // One step failing never stops the others.
     // under the lock screen the user's terminals take nothing and show nothing (user-terminal.mjs).
-    ...masterMethods({ ...shared, onUnlocked: () => { restorePages(); orbAccount.account.unlocked(); onUnlocked(); }, onLock: (why) => { for (const step of [() => secrets.wipe(), () => prTools.wipe(), () => copyProposals.wipe(), () => htmlPages.wipe(), onLocked, orbAccount.account.cancel]) { try { step(); } catch (error) { log(`bloqueo: ${error.message}`); } } return grants.revokeAll(why); }, onScreen: (v) => { const atStart = !screenKnown; screenKnown = true; terminals.setLocked(v); if (v) screenWasUp = true; else if (screenWasUp || (atStart && ctx.master?.unlocked())) { screenWasUp = false; restorePages(); } } }),
+    ...masterMethods({ ...shared, beforeLock: () => grants.sealBeforeLock(), onUnlocked: () => { restorePages(); orbAccount.account.unlocked(); onUnlocked(); }, onLock: (why) => { for (const step of [() => secrets.wipe(), () => prTools.wipe(), () => copyProposals.wipe(), () => htmlPages.wipe(), onLocked, orbAccount.account.cancel]) { try { step(); } catch (error) { log(`bloqueo: ${error.message}`); } } return grants.revokeAll(why); }, onScreen: (v) => { const atStart = !screenKnown; screenKnown = true; terminals.setLocked(v); if (v) screenWasUp = true; else if (screenWasUp || (atStart && ctx.master?.unlocked())) { try { if (screenWasUp) grants.restoreAfterUnlock(); else grants.verifyAtStart(); } catch (error) { log(`acceso: ${error.message}`); } screenWasUp = false; restorePages(); } } }),
     // the private card of a secret an agent asked for (this PC only; saving or using a saved one asks for
     // the master password: permissions.mjs › needsUnlock).
     'secrets.pending': () => secrets.pending(),

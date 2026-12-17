@@ -13,7 +13,7 @@ export function activityLabel(t, kind) {
 
 // The tools of Orb in plain words; the families collapse (every orb_browser_* is «usar el navegador»).
 function toolLabel(t, name) {
-  const short = name.replace(/^orb_/, '').replace(/^browser_.*/, 'browser').replace(/^android_.*/, 'android');
+  const short = name.replace(/^orb_/, '').replace(/^browser_.*/, 'browser').replace(/^android_.*/, 'android').replace(/^desktop_.*/, 'desktop');
   const key = `activity.tool.${short}`;
   const label = t(key);
   return label === key ? t('activity.tool') : label;

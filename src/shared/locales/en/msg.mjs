@@ -623,6 +623,7 @@ export default {
   "msg.sessions.stillWorking": "the agent is still working on this conversation. Wait for it to finish or stop it",
   "msg.sessions.stopFirst": "the conversation is in progress. Stop it before continuing",
   "msg.sessions.stopped": "Stopped.",
+  "msg.sessions.usageLimit": "{account} has hit its usage limit and cannot continue until {time}. Orb will not send anything to this account before then; you can go on with another account or agent.",
   "msg.sessions.taskSession": "a task’s conversation is deleted together with the task",
   "msg.sessions.thinking": "thinking…",
   "msg.sessions.timeout": "The working time limit ({min} min, not counting waits for your permission) has been reached. It has been stopped.",

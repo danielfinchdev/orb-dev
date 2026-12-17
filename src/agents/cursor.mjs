@@ -6,11 +6,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { IS_WIN, firstFile, inPath, appDataDirs, userHome, readOutput } from '../platform/proc.mjs';
-import { clip, describeInput, mcpEnvByRef, isAuthFailure } from './common.mjs';
+import { clip, describeInput, mcpEnvByRef, isAuthFailure, TYPES_TEXT } from './common.mjs';
 import { Turn, spawnAgent, killTree, onProcessEnd } from './live.mjs';
 import { tr } from '../platform/context.mjs';
 import { isModelLimitText, parseReset, untilText } from '../domain/usage/budget.mjs';
-import { guardedRootsNow, appRootsNow, personalRootsNow } from '../domain/security/guard.mjs';
+import { guardedRootsNow, appRootsNow, personalRootsFor, defaultOrbOwnRoots } from '../domain/security/guard.mjs';
 import { asOldGuard } from '../domain/security/native-modes.mjs';
 
 export const id = 'cursor';
@@ -114,7 +114,7 @@ function toolOf(call) {
     const server = a.serverIdentifier ?? a.providerIdentifier ?? '';
     const tool = a.toolName ?? String(a.name ?? '').replace(new RegExp(`^${server}-`), '');
     const shown = mcpToolLabel(server, tool, a.args ?? {});
-    return { name: shown.name, input: shown.input || value?.description || describeInput(a.args), args: a.args, result: value?.result };
+    return { name: shown.name, input: shown.input || (TYPES_TEXT.test(tool) ? describeInput(a.args, tool) : value?.description) || describeInput(a.args, tool), args: a.args, result: value?.result };
   }
   return { name: key ? String(key).replace(/ToolCall$/, '') : tr('sys.agents.tool.other'), args: value?.args, result: value?.result };
 }
@@ -152,12 +152,23 @@ const RISKY_ANYWHERE = ['git push', 'git -C * push', 'git remote add', 'git remo
   'gh pr ', 'gh release', 'gh repo', 'gh api', 'gh secret', 'npm publish', 'pnpm publish', 'yarn publish', 'cargo publish', 'twine upload',
   'rm -rf', 'rm -fr', 'taskkill', 'Stop-Process', 'stop-process', 'Invoke-Expression', 'invoke-expression', 'Set-ExecutionPolicy',
   'schtasks', 'Restart-Computer', 'Stop-Computer', 'reg add', 'reg delete', 'diskpart', 'bcdedit', '-EncodedCommand', '-encodedcommand'];
+// The trailing path of a folder that is specific to Orb, in both slash forms and the lower case.
+export function shellTails(dir) {
+  const parts = String(dir).split(/[\\/]+/).filter(Boolean);
+  if (!parts.length) return [];
+  const last = parts[parts.length - 1];
+  const distinctive = /orb/i.test(last) || /[.-]/.test(last);
+  const tail = distinctive || parts.length < 2 ? [last] : parts.slice(-2);
+  const out = new Set();
+  for (const sep of ['\\', '/']) for (const t of [tail.join(sep), tail.join(sep).toLowerCase()]) out.add(t);
+  return [...out];
+}
 export function cursorRules(requested, internalDir, { android = false } = {}) {
   const permission = asOldGuard(requested);
   // «total» drops the risky-command rules, never the protected folders below (Cursor cannot ask Orb's guard).
   const deny = permission === 'total' ? [] : [...RISKY_SHELL.map((c) => `Shell(${c})`), ...RISKY_ANYWHERE.map((c) => `Shell(*${c}*)`)];
-  // adb by hand only with «total» and «Usar mi móvil Android» (the phone itself goes through Orb's tools, which check the chat's grant).
-  if (!(permission === 'total' && android)) deny.push('Shell(adb)', 'Shell(adb *)', 'Shell(adb.exe *)', 'Shell(*adb.exe*)');
+  // adb by hand only with «total» (the phone itself goes through Orb's tools, which check the chat's grant).
+  if (permission !== 'total') deny.push('Shell(adb)', 'Shell(adb *)', 'Shell(adb.exe *)', 'Shell(*adb.exe*)');
   // «Preguntar antes»: every command would ask; Cursor cannot ask, so it runs none.
   if (permission === 'preguntar') deny.push('Shell(*)');
   // «Revisar y probar»: commands yes, changing files no.
@@ -167,10 +178,23 @@ export function cursorRules(requested, internalDir, { android = false } = {}) {
     for (const dir of [...['datos', 'ejecuciones', path.join('copias', 'fotos'), 'secretos'].map((sub) => path.join(internalDir, sub)), ...guardedRootsNow()]) {
       for (const p of [dir, dir.replace(/\\/g, '/')]) deny.push(`Read(${p}/**)`, `Write(${p}/**)`);
     }
-    // the owner's personal credentials (keys, browsers, the agents' logins), in every mode.
-    for (const dir of personalRootsNow()) for (const p of [dir, dir.replace(/\\/g, '/')]) deny.push(`Read(${p})`, `Read(${p}/**)`, `Write(${p})`, `Write(${p}/**)`);
+    // the owner's personal credentials (keys, browsers, the agents' logins) in every mode but «total»; Orb's own data always.
+    for (const dir of personalRootsFor(permission)) for (const p of [dir, dir.replace(/\\/g, '/')]) deny.push(`Read(${p})`, `Read(${p}/**)`, `Write(${p})`, `Write(${p}/**)`);
     // the folder Orb is installed in: readable, never written.
     for (const dir of appRootsNow()) for (const p of [dir, dir.replace(/\\/g, '/')]) deny.push(`Write(${p}/**)`);
+  }
+  // A shell reaches any folder, and Cursor cannot ask Orb's guard: in EVERY mode (total too) a command that names the core,
+  // a guarded folder, Orb's own data or its install folder is refused. Both slash forms and the lower case, since Windows
+  // paths are case-insensitive and Cursor matches the text of the command.
+  const shellNaming = [...(internalDir ? [internalDir] : []), ...guardedRootsNow(), ...personalRootsFor(permission), ...appRootsNow()];
+  for (const dir of shellNaming) {
+    for (const p of new Set([dir, dir.replace(/\\/g, '/')])) for (const q of new Set([p, p.toLowerCase()])) deny.push(`Shell(*${q}*)`);
+  }
+  // A command can name a folder without its full path (cd into the parent, a variable, an 8.3 or UNC spelling), so the
+  // distinctive end of each Orb-own folder is refused too. A generic last name («core», «Handy») would catch unrelated
+  // commands: those keep their parent as well («Orb\\core»).
+  for (const dir of [...(internalDir ? [internalDir] : []), ...personalRootsFor('total'), ...defaultOrbOwnRoots()]) {
+    for (const tail of shellTails(dir)) deny.push(`Shell(*${tail}*)`);
   }
   return [...new Set(deny)];
 }
@@ -256,6 +280,8 @@ export function createLive(o) {
     current.promise.finally(() => { try { restore(); } catch (error) { log(`restaurar .cursor: ${error.message}`); } });
     const args = [...o.exe.pre, '-p', '--output-format', 'stream-json', '--stream-partial-output', '--trust', '--workspace', o.cwd, '--approve-mcps', '--background-shell-timeout', '60'];
     if (permission === 'leer') args.push('--mode', 'ask'); else args.push('--force');
+    // Full access runs unsandboxed, as the user's own Cursor would; the deny rules above still close Orb's core.
+    if (permission === 'total') args.push('--sandbox', 'disabled');
     // «Auto» is Cursor's own choice per request (--model auto), not the model in use in Cursor.
     if (model) args.push('--model', model);
     if (live.sessionId) args.push('--resume', live.sessionId);

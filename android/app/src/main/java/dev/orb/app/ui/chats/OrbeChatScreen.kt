@@ -10,6 +10,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -266,23 +268,16 @@ private fun MessageList(
         snapshotFlow { listState.firstVisibleItemIndex }.collect { if (it == 0) vm.loadOlder() }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalTypingKey provides vm) { Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState, modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (state.loadingOlder) item(key = "older", contentType = "older") {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { OrbSpinner(size = 20.dp) }
-            }
             if (items.isEmpty() && !hasLive && state.liveTasks.isEmpty()) item(key = "empty", contentType = "empty") {
                 Text(ChatTexts.EMPTY_CHAT, Modifier.fillMaxWidth().padding(vertical = 48.dp), color = OrbTheme.colors.text2, textAlign = TextAlign.Center)
             }
             items(items, key = { it.key }, contentType = { it.contentType }) { item ->
-                val enter = Modifier.animateItem(
-                    fadeInSpec = tween(OrbMotion.Medium, easing = OrbMotion.EaseOut),
-                    placementSpec = tween(OrbMotion.Medium, easing = OrbMotion.EaseStd),
-                    fadeOutSpec = tween(OrbMotion.Fast),
-                )
+                val enter = messageRowMotion()
                 when (item) {
                     is ChatItem.Msg -> MessageRow(item, state, now, actions, enter, draft)
                     is ChatItem.Waiting -> PendingRow(
@@ -299,13 +294,14 @@ private fun MessageList(
                 LiveBubble(liveInfo, text = { live.text }, modifier = liveRowMotion())
             }
         }
+        OlderSpinner(state.loadingOlder)
         AnimatedVisibility(
             !stick && unseen, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
             enter = fadeIn(tween(OrbMotion.Short)) + scaleIn(tween(OrbMotion.Short)), exit = fadeOut(tween(OrbMotion.Fast)) + scaleOut(tween(OrbMotion.Fast)),
         ) {
             OrbFab(ChatTexts.NEW_BELOW, OrbIcons.ArrowDown, { onStick(true); unseen = false }, Modifier.semantics { contentDescription = ChatTexts.NEW_BELOW_DESC })
         }
-    }
+    } }
 }
 
 
@@ -316,6 +312,27 @@ private fun MessageList(
  */
 internal fun LazyItemScope.liveRowMotion(): Modifier =
     Modifier.animateItem(fadeInSpec = tween(OrbMotion.Medium), placementSpec = null, fadeOutSpec = null)
+
+/**
+ * Motion of a message row. A row only leaves the list when another row replaces it under a different key (a provisional line
+ * by its saved version, a queued message by the PC's own line), so it leaves at once: a fading-out row stays drawn at its
+ * old offset while the list scrolls, and the person sees the same text twice until the chat is opened again.
+ */
+internal fun LazyItemScope.messageRowMotion(): Modifier =
+    Modifier.animateItem(
+        fadeInSpec = tween(OrbMotion.Medium, easing = OrbMotion.EaseOut),
+        placementSpec = tween(OrbMotion.Medium, easing = OrbMotion.EaseStd),
+        fadeOutSpec = null,
+    )
+
+/**
+ * The older-page spinner floats over the top of the list instead of being its first row: as a row it became the scroll
+ * anchor while the person read upwards, and its removal shifted every visible row (which then animated into place).
+ */
+@Composable
+internal fun BoxScope.OlderSpinner(loading: Boolean) {
+    if (loading) Box(Modifier.align(Alignment.TopCenter).padding(top = 12.dp)) { OrbSpinner(size = 20.dp) }
+}
 
 internal suspend fun LazyListState.toEnd() {
     val last = layoutInfo.totalItemsCount - 1

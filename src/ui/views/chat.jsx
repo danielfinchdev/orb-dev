@@ -578,16 +578,17 @@ export function ChatView({ route, onConversation, project: inProject }) {
         // «Orquestador» off: the user hands out the work, and the conversation is directly with the agent chosen below
         // (in God mode, in the project chosen there).
         const project = inProject ?? app.activeProject?.name ?? null;
-        // «Acceso total» is never sent at creation: it is granted below, with the master password.
+        // «Acceso total» is never sent at creation: it is granted below, with the master password. A level picked by hand
+        // wins over «Empezar los chats con acceso total» (startTotal: false); with none picked, the engine applies the switch.
         const level = access.permission;
-        const s = await act(call('sessions.create', { agent: brain.agent, account: brain.account && brain.account !== brain.agent && brain.account !== AUTO ? brain.account : undefined, model: brain.model || undefined, reasoning: brain.reasoning, project, ...(level && level !== 'total' ? { permission: level } : {}), ...(project && where.mode === 'worktree' ? { workspace: 'worktree', ...(where.base ? { base: where.base } : {}) } : {}) }));
+        const s = await act(call('sessions.create', { agent: brain.agent, account: brain.account && brain.account !== brain.agent && brain.account !== AUTO ? brain.account : undefined, model: brain.model || undefined, reasoning: brain.reasoning, project, ...(level && level !== 'total' ? { permission: level, startTotal: false } : {}), ...(project && where.mode === 'worktree' ? { workspace: 'worktree', ...(where.base ? { base: where.base } : {}) } : {}) }));
         if (!s) { dropPending(mine); if (!moved()) giveBack(); return; }
         movePending(mine, `session:${s.id}`);
         // One unlock (5 minutes) covers both grants. If a grant the user asked for is not given, the message is not sent: it
         // goes back to the box and the chat already made stays at the lower level.
         const grants = [];
-        if (level === 'total') grants.push(['fullAccess', 'sessions.grantTotal']);
-        if (access.android && !(!project && level === 'total')) grants.push(['android', 'sessions.grantAndroid']);
+        if (level === 'total' && s.permission !== 'total') grants.push(['fullAccess', 'sessions.grantTotal']);
+        if (access.android && level !== 'total' && s.permission !== 'total') grants.push(['android', 'sessions.grantAndroid']);
         for (const [action, method] of grants) {
           const unlock = await unlockCore(action, method === 'sessions.grantTotal' ? { request: { method, params: { id: s.id } } } : {});
           if (!unlock || (await act(call(method, { id: s.id, unlock }))) === undefined) {
@@ -616,12 +617,14 @@ export function ChatView({ route, onConversation, project: inProject }) {
   const setGlobalMode = (p) => act(call('permissions.setMode', { chatMode: p }), t('mode.changed', { name: PERMISSION[p] })).then(() => refresh());
   const globalLevel = globalMode(app?.config);
   const newProject = inProject ?? app?.activeProject?.name ?? null;
-  const fullHere = access.permission === 'total';
+  // «Empezar los chats con acceso total» (this PC's window only): a new direct chat starts with it unless another level is picked.
+  const startsTotal = !bridge.mobile && app?.config?.permissions?.startTotal === true;
+  const fullHere = access.permission === 'total' || (!orchestrate && startsTotal && !access.permission);
   // The «Modo» menu of a new chat is the one of a started chat (session.jsx). With the assistant it sets the mode of new
   // chats and of the tasks it creates (the global one); in a direct chat, the mode that chat starts in. «Omitir permisos»
   // and the phone only exist in a direct chat, so choosing one turns the «Orquestador» off.
   const newChatAccess = {
-    value: orchestrate ? globalLevel : access.permission || globalLevel,
+    value: orchestrate ? globalLevel : access.permission || (startsTotal ? 'total' : globalLevel),
     agent: orchestrate ? null : brain.agent,
     more: bridge.mobile ? [] : [{ value: 'total', label: PERMISSION.total }],
     extra: bridge.mobile || fullHere ? [] : [{ key: 'android', testid: 'session-android', Icon: Smartphone, label: t('session.android'), tip: access.android ? t('session.androidOn') : t('session.androidOff'), checked: access.android, onToggle: () => { setAccess((a) => ({ ...a, android: !a.android })); if (orchestrate) goDirect(); } }],

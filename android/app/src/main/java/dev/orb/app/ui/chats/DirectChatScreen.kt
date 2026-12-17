@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -114,6 +116,7 @@ fun DirectChatScreen(
                     else -> DirectList(vm, state, actions, nowMs, stick, onStick = { stick = it }, editingId = editingId, onEditQueued = { editingId = it.id })
                 }
             }
+            if (!state.deleted && state.permission == "total") TotalStrip(state.online, vm::revokeTotal)
             if (!state.deleted) {
                 val choices = remember(state.busy, state.canSteer, vm) {
                     if (!state.busy) emptyList()
@@ -261,6 +264,19 @@ private fun modeIcon(permission: String?) = when (permission) {
     "leer", "plan" -> OrbIcons.Eye; "preguntar" -> OrbIcons.ShieldQuestion; "editar" -> OrbIcons.FilePen; "auto" -> OrbIcons.ShieldCheck; "total" -> OrbIcons.ShieldAlert; else -> null
 }
 
+/** While the chat holds «Acceso total» (given on the PC): always in view, and the phone can take it away. */
+@Composable
+private fun TotalStrip(online: Boolean, onRevoke: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(OrbKit.warningSoft).padding(horizontal = 14.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        Icon(OrbIcons.ShieldAlert, null, Modifier.size(16.dp), tint = OrbKit.warningInk)
+        Text(ChatTexts.TOTAL_ACTIVE, color = OrbKit.warningInk, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+        OrbButton(ChatTexts.TOTAL_REMOVE, onRevoke, kind = OrbButtonKind.Ghost, small = true, enabled = online)
+    }
+}
+
 /** The mode the agent works in, in the box's bottom row: it opens the «Modo» sheet. Where it cannot be said, the agent's name. */
 @Composable
 private fun PermissionLabel(state: DirectChatState, onClick: () -> Unit) {
@@ -326,24 +342,16 @@ private fun DirectList(
         snapshotFlow { listState.firstVisibleItemIndex }.collect { if (it == 0) vm.loadOlder() }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalTypingKey provides vm) { Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState, modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (state.loadingOlder) item(key = "older", contentType = "older") {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { OrbSpinner(size = 20.dp) }
-            }
             if (items.isEmpty() && !state.busy) item(key = "empty", contentType = "empty") {
                 Text(ChatTexts.emptyDirect(state.agentName), Modifier.fillMaxWidth().padding(vertical = 48.dp), color = OrbTheme.colors.text2, textAlign = TextAlign.Center)
             }
             items(items, key = { it.key }, contentType = { it.contentType }) { item ->
-                val enter = Modifier.animateItem(
-                    fadeInSpec = tween(OrbMotion.Medium, easing = OrbMotion.EaseOut),
-                    placementSpec = tween(OrbMotion.Medium, easing = OrbMotion.EaseStd),
-                    fadeOutSpec = tween(OrbMotion.Fast),
-                )
-                DirectRow(item, state, now, actions, enter)
+                DirectRow(item, state, now, actions, messageRowMotion())
             }
             if (state.busy) item(key = "live", contentType = "live") {
                 val live by vm.liveText.collectAsStateWithLifecycle()
@@ -362,11 +370,12 @@ private fun DirectList(
                 QueueCard(state.queue, state.online, editingId, onEditQueued, vm::removeQueued, vm::moveQueued, Modifier.animateItem())
             }
         }
+        OlderSpinner(state.loadingOlder)
         AnimatedVisibility(
             !stick && unseen, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
             enter = fadeIn(tween(OrbMotion.Short)) + scaleIn(tween(OrbMotion.Short)), exit = fadeOut(tween(OrbMotion.Fast)) + scaleOut(tween(OrbMotion.Fast)),
         ) {
             OrbFab(ChatTexts.NEW_BELOW, OrbIcons.ArrowDown, { onStick(true); unseen = false }, Modifier.semantics { contentDescription = ChatTexts.NEW_BELOW_DESC })
         }
-    }
+    } }
 }

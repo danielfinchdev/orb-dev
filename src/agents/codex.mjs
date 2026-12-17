@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { IS_WIN, firstFile, inPath, npmPrefixes, appDataDirs, userHome, discoverDir, cleanEnv } from '../platform/proc.mjs';
-import { clip } from './common.mjs';
+import { clip, describeInput, TYPES_TEXT } from './common.mjs';
 import { Turn, Approvals, JsonRpcPeer, spawnAgent, killTree, hidingEnvValues, onProcessEnd } from './live.mjs';
 import { decide } from '../domain/security/guard.mjs';
 import { asOldGuard, usesNative, codexMode, lowerThan, MODES } from '../domain/security/native-modes.mjs';
@@ -171,7 +171,8 @@ export function codexScript(command) {
 export function deniedRun(command, o = {}) {
   const c = unmark(Array.isArray(command) ? command.join(' ') : codexScript(command) ?? command);
   if (!c.trim()) return null;
-  const verdict = decide({ permission: 'total', tool: 'Bash', kind: 'execute', command: c, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir });
+  // judged as «Preguntar» (never denies for the chat's level), or as «total» when the chat has it
+  const verdict = decide({ permission: o.permission === 'total' ? 'total' : 'preguntar', tool: 'Bash', kind: 'execute', command: c, internalDir: o.internalDir, cwd: o.cwd, lang: o.lang, android: Boolean(o.android?.()), projectDir: o.projectDir });
   return verdict.decision === 'deny' ? verdict.reason : null;
 }
 // Whether a Codex permissions request asks for the network and nothing else (no folder, no other grant).
@@ -185,7 +186,7 @@ export const effort = (r) => (r === 'max' ? 'xhigh' : r || 'medium');
 
 const ITEM_TOOL = (item) => {
   if (item.type === 'commandExecution') return { name: tr('sys.agents.tool.execute'), input: clip(unmark(item.command), 300) };
-  if (item.type === 'mcpToolCall') return { name: `${item.server}:${item.tool}`, input: clip(item.arguments ?? '', 300) };
+  if (item.type === 'mcpToolCall') return { name: `${item.server}:${item.tool}`, input: TYPES_TEXT.test(String(item.tool)) ? describeInput(item.arguments ?? {}, item.tool) : clip(item.arguments ?? '', 300) };
   if (item.type === 'webSearch') return { name: tr('sys.agents.tool.webSearch'), input: clip(item.query ?? item.action?.query ?? '', 300) };
   if (item.type === 'dynamicToolCall') return { name: item.tool, input: clip(item.arguments ?? '', 300) };
   if (item.type === 'collabAgentToolCall') return { name: tr('sys.agents.tool.subagent', { tool: item.tool }), input: clip(item.prompt ?? '', 300), ...collabAgent(item) };
@@ -275,6 +276,33 @@ export function modeSettings(permission, { ready = true, leerSandboxed = true, s
 // options: exe, cwd, model, reasoning, permission, resumeId, forkSession, mcpServers, env, internalDir, log, onEvent, skills
 // Codex loads the skills of core by itself (an extra root); agents without this get them in their brief.
 export const nativeSkills = true;
+// When Codex says the usage limit will be over: «try again at 12:10 PM», «try again at Dec 20th, 2026 12:10 AM» or
+// «try again in 4 days 3 hours 2 minutes». Epoch ms, or null when the text does not say.
+export function resetFromLimitText(text, now = Date.now()) {
+  const s = String(text ?? '');
+  const inn = s.match(/try again in\s+((?:\d+\s*(?:days?|d|hours?|hrs?|h|minutes?|mins?|m)\b[\s,and]*)+)/i);
+  if (inn) {
+    let ms = 0;
+    for (const m of inn[1].matchAll(/(\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m)\b/gi)) ms += Number(m[1]) * (/^d/i.test(m[2]) ? 86_400_000 : /^h/i.test(m[2]) ? 3_600_000 : 60_000);
+    if (ms > 0) return now + ms;
+  }
+  const at = s.match(/try again at\s+(?:([A-Za-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?,?\s*(?:(\d{4}),?\s*)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i);
+  if (!at) return null;
+  let hour = Number(at[4]); const minute = Number(at[5] ?? 0); const ampm = at[6]?.toLowerCase();
+  if (ampm === 'pm' && hour < 12) hour += 12;
+  if (ampm === 'am' && hour === 12) hour = 0;
+  if (hour > 23 || minute > 59) return null;
+  const d = new Date(now);
+  if (at[1]) {
+    const month = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(at[1].slice(0, 3).toLowerCase());
+    if (month < 0) return null;
+    d.setFullYear(at[3] ? Number(at[3]) : d.getFullYear(), month, Number(at[2])); d.setHours(hour, minute, 0, 0);
+    if (!at[3] && d.getTime() <= now) d.setFullYear(d.getFullYear() + 1);
+    if (d.getTime() <= now) return null; // a full date already past says nothing about when it ends
+  } else { d.setHours(hour, minute, 0, 0); if (d.getTime() <= now) d.setDate(d.getDate() + 1); }
+  return d.getTime() - now <= 62 * 86_400_000 ? d.getTime() : null;
+}
+
 export function createLive(o) {
   const onEvent = o.onEvent ?? (() => {});
   const log = hidingEnvValues(o.log ?? (() => {}), o.mcpServers);
@@ -438,6 +466,19 @@ export function createLive(o) {
     throw new Error(tr('sys.agents.requestNotSupported', { method }));
   };
 
+  // The windows of the plan Codex reported last, and the usage limit told as an error (not as a rate update): the account
+  // goes into cooldown until the reset the error states, else until the window that ran out resets.
+  let lastWindows = [];
+  const limitHit = (text) => {
+    if (turn?.limit?.resetAt) return;
+    const full = lastWindows.filter((w) => w.usedPercent >= 100 && w.resetsAt).sort((a, b) => b.resetsAt - a.resetsAt)[0]; // every full window must be over
+    const fromText = resetFromLimitText(text);
+    const resetAt = fromText ?? (full ? full.resetsAt * 1000 : null);
+    const window = full?.windowDurationMins ? `${full.windowDurationMins}min` : null;
+    if (resetAt) onEvent({ type: 'rate', status: 'rejected', resetAt, utilization: 1, window: window ?? 'limit' });
+    if (!turn?.limit) onEvent({ type: 'limit', resetAt, message: tr('sys.agents.limit', { name: 'Codex' }) });
+    if (turn) turn.limit = { resetAt };
+  };
   const onNotification = (method, p) => {
     // Codex goes ahead when a hook fails to run: if it is Orb's, the turn stops. Checked before the thread filter, so a
     // subagent's thread counts too.
@@ -462,7 +503,7 @@ export function createLive(o) {
       // Last line of defence, should a command ever run without asking (codex-gate.mjs not in place). One the guard would deny (reading core, the owner's keys, another project's .env) stops the
       // turn at once, before a next step can send what it read out (in «Auto» Codex has the network).
       // (the old guard's rule: in a native mode the sandbox and Orb's hook hold the limits, and this would stop honest work)
-      const why = settings().kind === 'guard' && p.item?.type === 'commandExecution' ? deniedRun(p.item.command, o) : null;
+      const why = settings().kind === 'guard' && p.item?.type === 'commandExecution' ? deniedRun(p.item.command, { ...o, permission }) : null;
       if (!why) return;
       // With Orb's hook trusted and its no-op in the command, Codex is about to ask: declining that request is enough.
       // The turn still stops if the command shows any sign of running unasked, or the question does not come.
@@ -531,6 +572,7 @@ export function createLive(o) {
     if (method === 'account/rateLimits/updated') {
       // Both windows of the plan (5 h and weekly), each as its own report: the usage panel shows them all.
       const r = p.rateLimits ?? {};
+      lastWindows = [r.primary, r.secondary].filter(Boolean);
       // The limit reached (if any) is the one whose window ran out: the weekly one only when Codex says so.
       const weekly = /second|week/i.test(String(r.rateLimitReachedType ?? ''));
       for (const w of [r.primary, r.secondary].filter(Boolean)) {
@@ -541,13 +583,14 @@ export function createLive(o) {
       // The cooldown lasts until the window that ran out resets.
       const out = (weekly ? r.secondary : r.primary) ?? r.primary ?? r.secondary;
       const resetAt = out?.resetsAt ? out.resetsAt * 1000 : null;
-      if (r.rateLimitReachedType) { onEvent({ type: 'limit', resetAt, message: tr('sys.agents.limit', { name: 'Codex' }) }); if (turn) turn.limit = { resetAt }; }
+      // (a read asked by Orb only reports the windows: it never ends the running turn as limited)
+      if (r.rateLimitReachedType && !p.fromRead) { onEvent({ type: 'limit', resetAt, message: tr('sys.agents.limit', { name: 'Codex' }) }); if (turn) turn.limit = { resetAt }; }
       return;
     }
     if (method === 'error') {
       const e = p.error ?? {};
       if (!p.willRetry) onEvent({ type: 'item', role: 'error', kind: 'text', body: clip(e.message ?? 'error', 3000) });
-      if (/usageLimitExceeded|rateLimitExceeded/.test(JSON.stringify(e.codexErrorInfo ?? '')) && turn) turn.limit = turn.limit ?? { resetAt: null };
+      if (/usageLimitExceeded|rateLimitExceeded/.test(JSON.stringify(e.codexErrorInfo ?? '')) || /usage limit/i.test(e.message ?? '')) limitHit(e.message);
       return;
     }
     if (method === 'turn/completed') {
@@ -555,7 +598,7 @@ export function createLive(o) {
       if (t.id && turnId && t.id !== turnId) return;
       const isError = t.status === 'failed';
       const errInfo = JSON.stringify(t.error?.codexErrorInfo ?? '');
-      if (/usageLimitExceeded|rateLimitExceeded/.test(errInfo) && turn) turn.limit = turn.limit ?? { resetAt: null };
+      if (/usageLimitExceeded|rateLimitExceeded/.test(errInfo) || (isError && /usage limit/i.test(t.error?.message ?? ''))) limitHit(t.error?.message);
       // the turn ended and a denied command was never asked about: told as a stop, so it does not pass as finished.
       const unasked = [...held.values()].find((h) => !h.asked);
       releaseAll(); declined.clear(); answeredInHook.clear(); inSandbox.clear(); sentBack.clear();
@@ -603,7 +646,8 @@ export function createLive(o) {
     // does not know them ends before it says hello: it is started again without them and works the old way.
     let profiles = native || permission === 'leer';
     if (profiles) {
-      const args = profileArgs({ denied: o.internalDir ? closedFolders(o.internalDir, { read: true }) : [], git: await gitFolders(o.cwd ?? '.'), publish: o.pushBarrier === false, win });
+      // Full access has no sandbox to describe: the user's own default_permissions and profiles in config.toml stay as they are.
+      const args = permission === 'total' ? [] : profileArgs({ denied: o.internalDir ? closedFolders(o.internalDir, { read: true }) : [], git: await gitFolders(o.cwd ?? '.'), publish: o.pushBarrier === false, win });
       if (!fitsCommandLine([...args, ...barrierArgs])) { log('codex sin perfiles de permisos: la lista de carpetas cerradas no cabe en la línea de órdenes'); profiles = false; await boot(barrierArgs, env); }
       else try { await boot([...args, ...barrierArgs], env); } catch (error) {
         if (closing) throw error;
@@ -661,6 +705,7 @@ export function createLive(o) {
   // The error of a start that failed (e.g. thread/resume of a thread that no longer exists), kept so the first send()
   // reports it instead of "session closed": that error is what makes the caller drop the old id and start afresh.
   let startError = null;
+  let rateRead = false;
   const startOnce = () => (started ??= start().catch((error) => { startError = error; live.close(); throw error; }));
   const startFailedFinal = (error) => (/malformed|resume|not found/i.test(error.message) ? tr('sys.agents.resumeFailed', { name: 'Codex', error: error.message }) : `Codex: ${error.message}`);
   live.startFailed = () => startError;
@@ -673,6 +718,8 @@ export function createLive(o) {
     try {
       // A start that fails (no reply, thread not found) closes this live: the next message gets a fresh process.
       await startOnce();
+      // The plan's windows as they are now (usage spent in the Codex app or CLI too): a read, no turn, nothing spent.
+      if (!rateRead) { rateRead = true; live.refreshUsage?.().catch?.(() => {}); }
       // The answer is only the acknowledgement of the turn; a server that never gives it would leave the turn open for ever.
       const firstNote = pendingNote; pendingNote = null;
       const note = firstNote ? sandboxNote(permission, firstNote.res, text, { fallback: settings().fallback }) : null;
@@ -738,7 +785,7 @@ export function createLive(o) {
   // the plan's windows now (the usage panel's «Recargar»), handled as if Codex had sent them.
   live.refreshUsage = async () => {
     if (closed || !peer) return false;
-    try { const r = await peer.request('account/rateLimits/read', {}, { timeoutMs: 8000 }); if (!r?.rateLimits) return false; onNotification('account/rateLimits/updated', { rateLimits: r.rateLimits }); return true; } catch { return false; }
+    try { const r = await peer.request('account/rateLimits/read', {}, { timeoutMs: 8000 }); if (!r?.rateLimits) return false; onNotification('account/rateLimits/updated', { rateLimits: r.rateLimits, fromRead: true }); return true; } catch { return false; }
   };
   // Who this process is signed in as (account/read never refreshes the token and is no turn): the fingerprint and the hint, or
   // null when Codex does not say. The start runs first so a mismatch is found before the first message goes.

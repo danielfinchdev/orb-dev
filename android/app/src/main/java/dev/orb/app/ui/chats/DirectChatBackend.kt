@@ -71,6 +71,8 @@ interface DirectChatBackend {
     suspend fun settle(session: String): Result<Unit>
     /** The chat's permission mode (`sessions.update`); the PC refuses «total» from a phone. */
     suspend fun setPermission(session: String, permission: String): Result<Unit>
+    /** Takes «Acceso total» away from the chat (`sessions.revokeGrant`); a phone may only take it away, never give it. */
+    suspend fun revokeTotal(session: String): Result<Unit>
     suspend fun archive(session: String): Result<Unit>
     suspend fun rename(session: String, title: String): Result<Unit>
 }
@@ -169,6 +171,9 @@ class RuntimeDirectChatBackend(private val container: AppContainer, private val 
 
     override suspend fun setPermission(session: String, permission: String) =
         api.sessions.update(buildJsonObject { put("id", session); put("permission", permission) }).map { }
+
+    override suspend fun revokeTotal(session: String) =
+        api.sessions.revokeGrant(buildJsonObject { put("id", session); put("grant", "total") }).map { }
 
     override suspend fun archive(session: String) =
         api.sessions.update(buildJsonObject { put("id", session); put("archived", true) }).map { }

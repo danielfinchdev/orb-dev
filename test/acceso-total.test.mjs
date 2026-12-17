@@ -16,11 +16,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { tempHome, startEngine, until, fake } from './helpers.mjs';
 import { decide, runsAdb, setGuardedRoots, setAppRoots, localPath } from '../src/domain/security/guard.mjs';
 import zlib from 'node:zlib';
-import { needsUnlock, FRESH_UNLOCK, METHODS } from '../src/domain/security/permissions.mjs';
+import { needsUnlock, needsPassword, FRESH_UNLOCK, METHODS } from '../src/domain/security/permissions.mjs';
 import { useHome, ctx } from '../src/platform/context.mjs';
 import { AgentAuth } from '../src/domain/security/agent-auth.mjs';
 import { redeem } from '../src/mcp/auth-client.mjs';
 import { cursorRules } from '../src/agents/cursor.mjs';
+import { claudeDenyRules } from '../src/domain/security/claude-rules.mjs';
 import { createActions } from '../src/engine/browser/browser-protocol.mjs';
 import { sdkModeOf } from '../src/agents/claude.mjs';
 import { pairingQr, newPairing, parseMdns, parseDevices, pairedGuid, apkPackage, verifyAdb, fingerprints, inputText, ensureAdb, checkArchive, createAndroid, androidAllowed, shellAllowed, adbStatus } from '../src/engine/host/android.mjs';
@@ -48,8 +49,28 @@ test('guard «total»: todo menos lo protegido (core, lo guardado fuera, la carp
     assert.equal(v({ ...base, tool: 'Read', paths: [path.join(core, 'datos', 'clave.bin')] }), 'deny');
     assert.equal(v({ ...base, tool: 'Write', paths: [path.join(app, 'resources', 'engine.mjs')] }), 'deny', 'la carpeta donde está instalado Orb');
     assert.equal(v({ ...base, tool: 'Read', paths: [path.join(app, 'resources', 'engine.mjs')] }), 'allow', 'leerla sí');
-    assert.equal(v({ ...base, tool: 'Bash', command: 'type C:\\Users\\x\\Vaultwarden\\db.sqlite3' }), 'deny', 'Elementos protegidos');
-    assert.equal(v({ ...base, tool: 'Bash', command: 'sudo rm -rf /' }), 'deny');
+    // What the user can do in his own Windows session is allowed: «Elementos protegidos», elevation, the credential
+    // store, the owner's keys and other projects' secrets.
+    assert.equal(v({ ...base, tool: 'Bash', command: 'type C:\\Users\\x\\Vaultwarden\\db.sqlite3' }), 'allow', 'Elementos protegidos');
+    assert.equal(v({ ...base, tool: 'Bash', command: 'sudo rm -rf /tmp/x' }), 'allow');
+    assert.equal(v({ ...base, tool: 'Bash', command: 'cmdkey /list' }), 'allow', 'el almacén de credenciales');
+    assert.equal(v({ ...base, tool: 'Bash', command: 'adb devices' }), 'allow', 'adb a mano');
+    const ssh = path.join(os.homedir(), '.ssh', 'id_ed25519');
+    assert.equal(v({ ...base, tool: 'Read', paths: [ssh] }), 'allow', '~/.ssh, leer');
+    assert.equal(v({ ...base, tool: 'Write', paths: [ssh] }), 'allow', '~/.ssh, escribir');
+    assert.equal(v({ ...base, tool: 'Bash', command: 'type ~/.ssh/id_ed25519' }), 'allow');
+    assert.equal(v({ ...base, tool: 'Read', paths: [path.join(t.home, 'otro', '.env')] }), 'allow', 'secretos de otro proyecto');
+    // …but not Orb's own data, whatever the mode.
+    for (const p of [path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'dev.orb.app', 'x'), path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Orb.dev', 'x')]) {
+      assert.equal(v({ ...base, tool: 'Write', paths: [p] }), 'deny', p);
+      assert.equal(v({ ...base, tool: 'Read', paths: [p] }), 'deny', p);
+    }
+    // the other modes keep every one of these closed
+    for (const permission of ['preguntar', 'auto']) {
+      assert.equal(v({ ...base, permission, tool: 'Bash', command: 'sudo rm -rf /tmp/x' }), 'deny', permission);
+      assert.equal(v({ ...base, permission, tool: 'Read', paths: [ssh] }), 'deny', permission);
+      assert.equal(v({ ...base, permission, tool: 'Bash', command: 'type C:\\Users\\x\\Vaultwarden\\db.sqlite3' }), 'deny', permission);
+    }
     assert.equal(v({ ...base, tool: 'Bash', command: `mklink /J enlace "${core}"` }), 'deny', 'un enlace hacia core');
     // Junction: a folder outside that points into core.
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-fuera-'));
@@ -74,16 +95,26 @@ test('guard «total»: todo menos lo protegido (core, lo guardado fuera, la carp
 test('guard: adb a mano solo con «Acceso total» y el móvil', () => {
   for (const c of ['adb devices', 'adb.exe -s x shell ls', 'C:\\Orb\\core\\herramientas\\adb\\adb.exe install a.apk', 'cmd /c "adb shell"', 'x && adb install a.apk', '& "adb" kill-server']) assert.ok(runsAdb(c), c);
   for (const c of ['npm run adbtools', 'echo badb', 'git log', 'gradlew installDebug']) assert.equal(runsAdb(c), false, c);
-  for (const permission of ['leer', 'probar', 'editar', 'preguntar', 'total']) assert.equal(v({ permission, tool: 'Bash', command: 'adb shell ls' }), 'deny', permission);
+  for (const permission of ['leer', 'probar', 'editar', 'preguntar']) assert.equal(v({ permission, tool: 'Bash', command: 'adb shell ls' }), 'deny', permission);
+  assert.equal(v({ permission: 'total', tool: 'Bash', command: 'adb shell ls' }), 'allow', 'con acceso total, sin el interruptor del móvil');
   assert.equal(v({ permission: 'editar', tool: 'Bash', command: 'adb shell ls', android: true }), 'deny', 'el móvil sin acceso total: sus herramientas');
   assert.equal(v({ permission: 'total', tool: 'Bash', command: 'adb shell ls', android: true }), 'allow');
   assert.equal(v({ permission: 'editar', tool: 'mcp__orb__orb_android_tap' }), 'allow', 'las herramientas de Orb las comprueba el motor');
   // Cursor (no questions): its rules say the same.
   assert.ok(cursorRules('editar', null).includes('Shell(adb *)'));
-  assert.ok(cursorRules('total', null).includes('Shell(adb *)'));
-  assert.equal(cursorRules('total', null, { android: true }).some((r) => /adb/.test(r)), false);
+  assert.equal(cursorRules('total', null).some((r) => /adb/.test(r)), false);
   const core = path.join(os.tmpdir(), 'Orb', 'core');
   assert.ok(cursorRules('total', core).some((r) => r.includes(path.join(core, 'datos'))), 'Cursor con total: core sigue cerrado');
+  // Claude's and Cursor's own file rules: «total» opens the owner's credential folders, never Orb's own data.
+  const ssh = path.join(os.homedir(), '.ssh');
+  const orbOwn = path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'dev.orb.app');
+  assert.ok(claudeDenyRules(core, 'auto').some((r) => r.includes('/.ssh')), 'sin total, ~/.ssh cerrado');
+  const forTotal = claudeDenyRules(core, 'total').join('\n');
+  assert.ok(!forTotal.includes('/.ssh') && !forTotal.includes('/.gnupg'), 'con total, ~/.ssh abierto');
+  assert.ok(forTotal.includes('dev.orb.app') && forTotal.includes('/datos'), 'con total, lo de Orb sigue cerrado');
+  assert.ok(cursorRules('auto', core).includes(`Read(${ssh}/**)`));
+  assert.ok(!cursorRules('total', core).includes(`Read(${ssh}/**)`));
+  assert.ok(cursorRules('total', core).includes(`Read(${orbOwn}/**)`));
   // Claude: «total» is its own bypass mode; Orb's fixed limits still reach it through the PreToolUse hook.
   assert.equal(sdkModeOf('total').mode, 'bypassPermissions');
 });
@@ -96,13 +127,14 @@ test('navegador de los agentes (D8): no abre direcciones de «Elementos protegid
   assert.deepEqual(loaded, [], 'nada se carga');
   await assert.rejects(ACTIONS.open({}, { url: 'example.com' }), /cargada/);
   assert.deepEqual(loaded, ['https://example.com/']);
-  // No Claude in Chrome (the user's own Chrome): Claude Code starts without --chrome.
-  assert.doesNotMatch(fs.readFileSync(new URL('../src/agents/claude.mjs', import.meta.url), 'utf8'), /chrome: null/);
+  // Claude in Chrome (the user's own browser) comes only with «Acceso total» (test/claude-total-393.test.mjs).
+  assert.match(fs.readFileSync(new URL('../src/agents/claude.mjs', import.meta.url), 'utf8'), /chrome: null/);
 });
 
 // 3.8.3 (owner's decision): the usual 5-minute unlock is enough for «Acceso total» and the phone (no password every time).
 test('permisos: dar acceso total o el móvil pide la contraseña maestra (el desbloqueo de 5 minutos), solo desde este PC', () => {
-  for (const m of ['sessions.grantTotal', 'sessions.grantAndroid', 'sessions.revokeGrant', 'android.pairStart', 'android.pairCode', 'android.devices']) assert.equal(METHODS[m], 'pc', m);
+  for (const m of ['sessions.grantTotal', 'sessions.grantAndroid', 'android.pairStart', 'android.pairCode', 'android.devices']) assert.equal(METHODS[m], 'pc', m);
+  assert.equal(METHODS['sessions.revokeGrant'], 'remote', 'a phone or browser may take full access away');
   assert.equal(FRESH_UNLOCK['sessions.grantTotal'], undefined);
   assert.equal(FRESH_UNLOCK['sessions.grantAndroid'], undefined);
   assert.ok(needsUnlock('sessions.grantTotal', {}) && needsUnlock('sessions.grantAndroid', {}));
@@ -110,7 +142,7 @@ test('permisos: dar acceso total o el móvil pide la contraseña maestra (el des
   assert.equal(needsUnlock('sessions.revokeGrant', {}), false, 'retirarlo no pide nada');
   assert.ok(androidAllowed({ kind: 'chat', android: true, permission: 'editar', project: 'web' }));
   assert.ok(androidAllowed({ kind: 'chat', android: false, permission: 'total', project: null }), 'el acceso total al PC lo incluye');
-  assert.equal(androidAllowed({ kind: 'chat', android: false, permission: 'total', project: 'web' }), false, 'el «total» de un proyecto no');
+  assert.ok(androidAllowed({ kind: 'chat', android: false, permission: 'total', project: 'web' }), 'el «total» de un proyecto también');
   assert.equal(androidAllowed({ kind: 'task', android: true, permission: 'editar' }), false);
   assert.equal(shellAllowed({ kind: 'chat', android: true, permission: 'editar', project: 'web' }), false);
   assert.ok(shellAllowed({ kind: 'chat', android: true, permission: 'total', project: 'web' }));
@@ -370,9 +402,10 @@ test('revisión 3.8.2 (A1, M1, M2): UNC al propio PC, unidades nuevas, elevar y 
     for (const c of ['subst X: C:\\Orb', 'net use Z: \\\\localhost\\C$', 'New-PSDrive -Name O -PSProvider FileSystem -Root C:\\Orb', 'cmd /c "subst Q: ."']) {
       assert.equal(v({ permission: 'total', tool: 'Bash', command: c, internalDir: core, cwd: t.home }), 'deny', c);
     }
-    // M1: raising privileges on Windows, also under «total».
+    // M1: raising privileges on Windows is closed below «total»; under «total» it is the user's own UAC prompt that decides.
     for (const c of ['runas /user:Administrator cmd', 'gsudo type x', 'Start-Process powershell -Verb RunAs', 'saps cmd -verb runas', 'psexec -s -i cmd', 'psexec64.exe -i -s cmd', '(New-Object -ComObject Shell.Application).ShellExecute("cmd", "", "", "runas")', 'nircmd elevate cmd']) {
-      assert.equal(v({ permission: 'total', tool: 'Bash', command: c, internalDir: core, cwd: t.home }), 'deny', c);
+      assert.equal(v({ permission: 'auto', tool: 'Bash', command: c, internalDir: core, cwd: t.home }), 'deny', c);
+      assert.equal(v({ permission: 'total', tool: 'Bash', command: c, internalDir: core, cwd: t.home }), 'allow', c);
     }
     assert.equal(v({ permission: 'total', tool: 'Bash', command: 'Start-Process notepad', internalDir: core, cwd: t.home }), 'allow');
     // M2: .android whole, %HOMEDRIVE%%HOMEPATH%, and copies or archives of a folder that holds a closed one.
@@ -430,4 +463,53 @@ test('revisión 3.8.2 (A2, B2, B3, M3): huellas de adb, paquete del apk, navegac
     const key = (p) => Sessions.prototype.liveKey.call({ asked: new Map() }, { id: 's', agent: 'codex', cwd: 'x', reasoning: 'medium', permission: p }, { id: 'a' });
     assert.notEqual(key('total'), key('editar'));
   } finally { t.cleanup(); }
+});
+
+test('«Empezar los chats con acceso total»: contraseña para activarlo, solo desde el PC, vuelve al desbloquear y no con la contraseña nueva', async () => {
+  const t = tempHome();
+  const e = await startEngine(t.home);
+  const PASS = 'una frase larga de prueba';
+  try {
+    assert.equal(METHODS['permissions.setStartTotal'], 'pc');
+    assert.ok(needsUnlock('permissions.setStartTotal', { on: true }) && needsPassword('permissions.setStartTotal', { on: true }));
+    assert.equal(needsUnlock('permissions.setStartTotal', { on: false }), false, 'apagarlo no pide nada');
+    const { unlock } = await e.call('master.create', { password: PASS });
+    // never through the generic settings write (a phone is refused by METHODS: 'pc')
+    await assert.rejects(e.call('config.save', { patch: { permissions: { startTotal: true } } }), /Empezar los chats/);
+    await assert.rejects(e.call('permissions.setStartTotal', { on: true }), /contraseña maestra/, 'sin la contraseña no');
+    assert.equal((await e.call('sessions.create', { agent: 'claude' })).permission, 'auto', 'apagado: nada cambia');
+    // on: a chat made in this PC's window starts in «total»; a phone's does not
+    await e.call('permissions.setStartTotal', { on: true, unlock });
+    const mine = await e.call('sessions.create', { agent: 'claude' });
+    assert.equal(mine.permission, 'total');
+    assert.equal((await e.call('permissions.setMode', { chatMode: 'editar' })).chatMode, 'editar');
+    assert.equal((await e.call('app.state')).config.permissions.startTotal, true, 'cambiar el modo no lo apaga');
+    // lock revokes; unlock gives it back to the chats that lost it
+    await e.call('master.lock', { reason: 'idle' });
+    assert.notEqual((await e.call('sessions.list')).find((x) => x.id === mine.id).permission, 'total');
+    await e.call('master.unlock', { password: PASS });
+    assert.equal((await e.call('sessions.list')).find((x) => x.id === mine.id).permission, 'total', 'vuelve sin pedir la contraseña');
+    const log = fs.readFileSync(path.join(t.home, 'core', 'ejecuciones', 'motor.log'), 'utf8');
+    assert.match(log, /acceso: totalOn · chat .* · inicio/);
+    assert.match(log, /acceso: totalOn · chat .* · desbloqueo/);
+    // the setting off: a lock takes it and nothing comes back
+    await e.call('permissions.setStartTotal', { on: false });
+    await e.call('master.lock', { reason: 'hand' });
+    await e.call('master.unlock', { password: PASS });
+    assert.notEqual((await e.call('sessions.list')).find((x) => x.id === mine.id).permission, 'total');
+    // on again, a lock, then a new password: it does not come back
+    const fresh = (await e.call('master.unlock', { password: PASS })).unlock;
+    await e.call('permissions.setStartTotal', { on: true, unlock: fresh });
+    const c = await e.call('sessions.create', { agent: 'claude' });
+    assert.equal(c.permission, 'total');
+    await e.call('master.lock', { reason: 'idle' });
+    await e.call('master.unlock', { password: PASS });
+    const again = await e.call('sessions.list');
+    assert.equal(again.find((x) => x.id === c.id).permission, 'total');
+    await e.call('master.change', { current: PASS, next: `${PASS} nueva` });
+    assert.notEqual((await e.call('sessions.list')).find((x) => x.id === c.id).permission, 'total', 'la contraseña nueva lo retira');
+    await e.call('master.lock', { reason: 'idle' });
+    await e.call('master.unlock', { password: `${PASS} nueva` });
+    assert.notEqual((await e.call('sessions.list')).find((x) => x.id === c.id).permission, 'total', 'y no vuelve');
+  } finally { await e.stop(); t.cleanup(); }
 });

@@ -25,13 +25,14 @@ import { git, isGitRepo, repoRoot } from '../platform/git.mjs';
 import { account as findAccount, accountEnv, brainAccount, fixedAccountOf } from '../domain/usage/accounts.mjs';
 import { agentKeyEnv } from '../domain/security/agent-keys.mjs';
 import { checkIdentity } from './identity.mjs';
-import { pickAccount, recordSpend, resolveAccount, accountProblemText, accountSwitchText } from '../domain/usage/budget.mjs';
+import { pickAccount, recordSpend, resolveAccount, accountProblemText, accountSwitchText, startCooldown, untilText } from '../domain/usage/budget.mjs';
 import { browserKey } from './browser/browser-key.mjs';
 import { androidAllowed } from './host/android.mjs';
 import { PERMISSIONS, plainAction, pidKills, unwrapShell, globalAutonomy, globalPermission, permissionAfterTotal } from '../domain/security/guard.mjs';
 import { askedByUser } from '../domain/security/approval.mjs';
 import { wantsPushBarrier } from '../domain/security/native-modes.mjs';
 import { processList, taskProcesses, powershell } from '../platform/proc-list.mjs';
+import { pathWith } from '../platform/proc.mjs';
 import { explainFailure } from '../shared/agent-errors.mjs';
 import { rememberModels, modelCatalog, levelsOf, nearestLevel } from './usage/catalog.mjs';
 import { snapshotBeforeTurn, snapshotAfterTurn, dropTurns } from '../domain/conversations/turns.mjs';
@@ -601,7 +602,8 @@ export class Sessions {
       pushBarrier: wantsPushBarrier(s.agent, s.permission, this.asked.get(s.id) ?? []),
       resumeId: forkFrom || s.cli_session || null, forkSession: Boolean(forkFrom), newSessionId,
       mcpServers: mcpServersOf(a, s.agent, { taskId, session: s.id, project: s.project || null }), budgetUsd,
-      env: { ...accountEnv(acc), ...keyEnv, ORB_AGENT: s.agent, ...(taskId ? { ORB_TASK_ID: String(taskId) } : {}) },
+      // Under «total» the agent does what the user does, so `adb` by hand works with Orb's own copy when the user has none.
+      env: { ...accountEnv(acc), ...keyEnv, ...(s.permission === 'total' && fs.existsSync(ctx.paths.adb) ? pathWith(ctx.paths.adb) : {}), ORB_AGENT: s.agent, ...(taskId ? { ORB_TASK_ID: String(taskId) } : {}) },
       internalDir: ctx.paths.internal, lang: ctx.config.language, log: writeLog, cfg: ctx.config.agents[s.agent] ?? {},
       // the project's folder for the guard's inside/outside rules (none in a chat without a project), and what the
       // user's own message of the turn asked for (read on every action: «súbelo» lets «Auto» push).
@@ -1064,6 +1066,10 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
       if (failed && !onFinish) { const why = explainFailure(a.label, result.final, ctx.config.language, { model: this.get(id)?.model }); if (why) this.addItem(id, 'system', 'status', `${why.reason[0].toUpperCase()}${why.reason.slice(1)}. ${why.advice}`); }
       if (run.stopped && !run.timedOut) this.addItem(id, 'system', 'status', tr('msg.sessions.stopped'));
       const limited = Boolean(result.limit);
+      // The account is out of usage: it waits until the reset Codex/Claude gave (the cooldown), and the chat says so plainly.
+      // Only with the reset the agent itself gave: a passing «rate limit» (a 429) names none, and guessing a whole window
+      // would stop the account for hours over a hiccup.
+      if (limited && !onFinish && Number(result.limit.resetAt) > 0) { try { const until = startCooldown(this.board, acc.id, result.final, result.limit.resetAt); this.addItem(id, 'system', 'status', tr('msg.sessions.usageLimit', { account: findAccount(acc.id)?.label ?? a.label, time: untilText(until) })); } catch (error) { this.log(`límite ${id}: ${error.message}`); } }
       this.update(id, { status: limited ? 'limited' : failed ? 'error' : 'idle' });
       if (direct) snapshotAfterTurn(s.cwd, id, alive, { overlap: run.overlap === true });
       // a move to a copy (or a resolution) is waiting for this turn to end: nothing else starts a turn first (read before the hook clears it)

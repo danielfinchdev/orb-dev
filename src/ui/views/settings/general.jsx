@@ -9,6 +9,7 @@ import { confirmTest } from '@/components/health-test-confirm.js';
 import { Button } from '@/components/ui/button.jsx';
 import { Badge, Input, Textarea } from '@/components/ui/basic.jsx';
 import { Segmented } from '@/components/ui/primitives.jsx';
+import { unlockCore } from '@/lib/core-access.js';
 import { Select, Switch, Checkbox, Range, BubbleTip } from '@/components/ui/overlay.jsx';
 import { ModelGuide } from '@/components/model-guide.jsx';
 import { AGENT, PERMISSION } from '@/lib/labels.js';
@@ -286,6 +287,18 @@ export function PermissionsCard({ c }) {
             options={CHAT_MODES.map((value) => ({ value, label: PERMISSION[value], testid: `settings-autonomy-${value}` }))} />
         </Setting>
         <Stack><Hint className="leading-[1.45]">{t('settings.autonomyAlways')}</Hint><Hint className="leading-[1.45]">{t('settings.autonomyMore')}</Hint></Stack>
+        {/* never offered to a phone or a browser link: only this PC's window may turn it on */}
+        {bridge.mobile ? null : (
+          <Setting label={t('settings.startTotal')} hint={t('settings.startTotalHint')}>
+            <Switch checked={c.permissions?.startTotal === true} data-testid="settings-start-total" aria-label={t('settings.startTotal')} onCheckedChange={async (on) => {
+              // turning it on asks for the master password right now; turning it off needs nothing
+              const unlock = on ? await unlockCore('startTotal', { request: { method: 'permissions.setStartTotal', params: { on: true } } }) : null;
+              if (on && !unlock) return;
+              await act(call('permissions.setStartTotal', on ? { on, unlock } : { on }), t(on ? 'settings.startTotalOn' : 'settings.startTotalOff'));
+              refresh();
+            }} />
+          </Setting>
+        )}
       </Panel>
     </Block>
   );

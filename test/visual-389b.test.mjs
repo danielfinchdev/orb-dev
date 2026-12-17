@@ -21,12 +21,12 @@ test('42: the composer shows the orchestrator icon, lit when on and dim when off
 test('43: the new chat has the full permissions menu and applies it to the chat it creates', () => {
   const chat = src('views', 'chat.jsx');
   assert.match(chat, /<AutonomySwitch \{\.\.\.newChatAccess\} testid="chat-autonomy"/);
-  assert.match(chat, /value: orchestrate \? globalLevel : access\.permission \|\| globalLevel/, 'a direct chat shows the mode it is created with, the same with or without a project');
+  assert.match(chat, /value: orchestrate \? globalLevel : access\.permission \|\| \(startsTotal \? 'total' : globalLevel\)/, 'a direct chat shows the mode it is created with, the same with or without a project');
   assert.match(chat, /agent: orchestrate \? null : brain\.agent/);
   assert.doesNotMatch(chat, /permission: 'leer'/, 'a chat without a project is no longer forced to read-only');
   assert.match(chat, /key: 'android'/);
   // the chosen level goes to sessions.create; the total level and the phone are granted with the master password
-  assert.match(chat, /\{ permission: level \}/);
+  assert.match(chat, /\{ permission: level, startTotal: false \}/);
   assert.match(chat, /sessions\.grantTotal/);
   assert.match(chat, /sessions\.grantAndroid/);
   // a chat without a project has the same menu as one with a project
@@ -93,6 +93,6 @@ test('43: a refused grant stops the first message and keeps the draft', () => {
   const chat = src('views', 'chat.jsx');
   assert.match(chat, /chat\.accessNotGiven/);
   assert.match(chat, /grants\.push\(\['android', 'sessions\.grantAndroid'\]\)/);
-  assert.match(chat, /access\.android && !\(!project && level === 'total'\)/, 'the phone is kept next to «Total» when there is a project');
+  assert.match(chat, /access\.android && level !== 'total' && s\.permission !== 'total'/, 'full access already includes the phone: no second grant');
   assert.match(chat, /else setAccess\(\{ permission: null, android: false \}\)/);
 });

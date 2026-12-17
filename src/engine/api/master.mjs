@@ -153,7 +153,7 @@ export function checkUnlock(method, params, { defer = false } = {}) {
 // onLock(why): Orb locked (or its password changed): what the master password gave the chats goes
 // (src/engine/security/grants.mjs › revokeAll).
 // onScreen(locked): Orb's lock screen goes up (true) or down (false); also once at the start.
-export function masterMethods({ board, emit, log, remoteRef, onUnlocked = () => {}, onLock = () => {}, onScreen = () => {} }) {
+export function masterMethods({ board, emit, log, remoteRef, beforeLock = () => {}, onUnlocked = () => {}, onLock = () => {}, onScreen = () => {} }) {
   const locked = (why) => { try { remoteRef.current?.cancelLinkCode?.(); } catch (error) { log(`enlace: ${error.message}`); } try { const r = onLock(why); if (r?.catch) r.catch((error) => log(`acceso: ${error.message}`)); } catch (error) { log(`acceso: ${error.message}`); } };
   const master = () => ctx.master ?? (ctx.master = openMaster(ctx.home, ctx.keys?.inVault ? IN_VAULT : ctx.secret ?? (() => { try { return fs.readFileSync(ctx.paths.key); } catch { return null; } })(), { log }));
   // A password made without the old one cannot open the agents' saved secrets: they are gone, and the owner is told which.
@@ -427,7 +427,10 @@ export function masterMethods({ board, emit, log, remoteRef, onUnlocked = () => 
     // Windows locked or the PC sleeps (the app), Orb unused for a while (the window) or «Bloquear» by hand: every token
     // goes and, with a master password, the window shows the lock screen (screen: true) until it is typed.
     'master.lock': ({ reason } = {}) => {
-      const m = master(); m.lock();
+      const m = master();
+      // The vault closes with the lock: what must outlive it (grants.mjs) is sealed in it first.
+      try { beforeLock(); } catch (error) { log(`acceso: ${error.message}`); }
+      m.lock();
       locked(reason === 'idle' ? 'bloqueo (sin usar)' : reason === 'hand' ? 'bloqueo (a mano)' : 'bloqueo');
       const was = screen; screen = m.hasPassword();
       // The first lock keeps its time and cause: a second one (Windows locks while Orb already shows the lock) does not rewrite them.

@@ -111,7 +111,8 @@ test('start: arguments, thread parameters per mode, per-turn parameters and a re
     const h = open({ permission: mode });
     await h.live.send({ text: 'hola' });
     const argv = h.sent()[0].argv.join('\n');
-    assert.match(argv, /windows\.sandbox="mxc"/); assert.match(argv, /permissions\.orb_edit\.filesystem=\{"[^\n]*core \(1\)[^\n]*"="deny"/);
+    if (mode === 'total') assert.doesNotMatch(argv, /windows\.sandbox|default_permissions|permissions\.orb_/, 'full access leaves the user\'s own permissions config alone');
+    else { assert.match(argv, /windows\.sandbox="mxc"/); assert.match(argv, /permissions\.orb_edit\.filesystem=\{"[^\n]*core \(1\)[^\n]*"="deny"/); }
     const start = h.method('thread/start')[0].params; const turn = h.method('turn/start')[0].params;
     assert.equal(start.approvalPolicy, modeSettings(mode).thread.approvalPolicy);
     assert.equal(start.sandbox, mode === 'total' ? 'danger-full-access' : undefined);

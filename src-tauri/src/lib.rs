@@ -19,6 +19,7 @@ mod browser;
 mod browser_rules;
 mod delete;
 mod desktop;
+mod desktop_input;
 mod engine;
 mod host;
 mod migrate;

@@ -341,6 +341,8 @@ object ChatTexts {
     /** The modes a chat may be given from the phone, in the PC's order («Omitir permisos» is only for the PC). */
     val CHAT_MODES = listOf("auto", "editar", "preguntar", "plan")
     const val MODE_SHEET = "Modo"
+    const val TOTAL_ACTIVE = "Acceso total activo"
+    const val TOTAL_REMOVE = "Quitar"
     const val MODE_ONLY_PC = "«Omitir permisos» solo se activa desde el PC."
     const val MODE_CURSOR_WHY = "Cursor no puede preguntar a Orb, así que no admite este modo."
     /** What a mode does, in the PC's words (src/shared/locales/es/modo.mjs › mode.l1.*). */

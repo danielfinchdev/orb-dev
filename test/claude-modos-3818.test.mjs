@@ -70,7 +70,7 @@ test('each permission starts in Claude\'s own mode; only a total chat may bypass
     const s = await session({ permission });
     assert.equal(s.options.permissionMode, mode, permission);
     assert.equal(Boolean(s.options.allowDangerouslySkipPermissions), permission === 'total', permission);
-    assert.equal(s.options.settings.disableAllHooks, true, 'the project\'s own hooks stay off; the SDK\'s hook still runs');
+    assert.equal(s.options.settings.disableAllHooks, permission !== 'total', 'the project\'s own hooks stay off (but for a total chat); the SDK\'s hook still runs');
     s.live.close();
   }
 });
