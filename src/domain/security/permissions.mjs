@@ -65,8 +65,9 @@ export const METHODS = Object.freeze({
   'permissions.setMode': 'remote',
   // «Empezar los chats con acceso total»: this PC's window only (turning it on asks for the master password, see needsPassword)
   'permissions.setStartTotal': 'pc',
-  // «Acceso total al PC» and «Usar mi móvil Android» (src/engine/security/grants.mjs): given and taken back only here
-  'sessions.grantTotal': 'pc', 'sessions.grantAndroid': 'pc', 'sessions.revokeGrant': 'pc',
+  // «Acceso total al PC» and «Usar mi móvil Android» (src/engine/security/grants.mjs): given only here, with the password.
+  // Taking one away is always safe, so a linked phone or browser may do it too.
+  'sessions.grantTotal': 'pc', 'sessions.grantAndroid': 'pc', 'sessions.revokeGrant': 'remote',
   // scheduled tasks
   'schedules.list': 'remote', 'schedules.create': 'remote', 'schedules.update': 'remote', 'schedules.run': 'remote', 'schedules.remove': 'pc',
   // the chat list (pins, sections, read marks)

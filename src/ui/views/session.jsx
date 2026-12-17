@@ -575,11 +575,11 @@ export function SessionView({ route }) {
           </DropdownMenuContent>
         </DropdownMenu>
       </PageHeader>
-      {/* while the chat holds «Acceso total»: always in view, and one click takes it back (a phone sees it but cannot take it: that is this PC's). */}
+      {/* while the chat holds «Acceso total»: always in view, and one click takes it back (also from a phone or browser: taking it away is safe; giving it stays on this PC). */}
       {s.kind === 'chat' && s.permission === 'total' ? (
         <div className="bg-warning-soft text-warning-ink flex shrink-0 items-center justify-center gap-3 border-b px-3.5 py-1.5 text-control" role="status" data-testid="session-total-banner">
           <Tip label={t('session.totalBannerTip')}><span tabIndex={0} className="inline-flex items-center gap-1.5 font-medium"><ShieldAlert className="size-4" />{t('session.totalBanner')}</span></Tip>
-          {bridge.mobile ? null : <Button variant="outline" size="sm" onClick={() => act(call('sessions.revokeGrant', { id: s.id, grant: 'total' }))} data-testid="session-total-revoke">{t('session.totalBannerOff')}</Button>}
+          <Button variant="outline" size="sm" onClick={() => act(call('sessions.revokeGrant', { id: s.id, grant: 'total' }))} data-testid="session-total-revoke">{t('session.totalBannerOff')}</Button>
         </div>
       ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col">

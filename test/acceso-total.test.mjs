@@ -133,7 +133,8 @@ test('navegador de los agentes (D8): no abre direcciones de «Elementos protegid
 
 // 3.8.3 (owner's decision): the usual 5-minute unlock is enough for «Acceso total» and the phone (no password every time).
 test('permisos: dar acceso total o el móvil pide la contraseña maestra (el desbloqueo de 5 minutos), solo desde este PC', () => {
-  for (const m of ['sessions.grantTotal', 'sessions.grantAndroid', 'sessions.revokeGrant', 'android.pairStart', 'android.pairCode', 'android.devices']) assert.equal(METHODS[m], 'pc', m);
+  for (const m of ['sessions.grantTotal', 'sessions.grantAndroid', 'android.pairStart', 'android.pairCode', 'android.devices']) assert.equal(METHODS[m], 'pc', m);
+  assert.equal(METHODS['sessions.revokeGrant'], 'remote', 'a phone or browser may take full access away');
   assert.equal(FRESH_UNLOCK['sessions.grantTotal'], undefined);
   assert.equal(FRESH_UNLOCK['sessions.grantAndroid'], undefined);
   assert.ok(needsUnlock('sessions.grantTotal', {}) && needsUnlock('sessions.grantAndroid', {}));
