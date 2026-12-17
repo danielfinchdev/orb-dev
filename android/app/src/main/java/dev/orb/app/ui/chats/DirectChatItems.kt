@@ -133,7 +133,7 @@ private fun AssistantLine(m: DItem.Assistant, state: DirectChatState, now: Long,
     val blocks = remember(m.id, m.text) { LightMarkdown.parse(m.text) }
     Column(modifier.fillMaxWidth().forkable(m.id, state.canForkFrom, actions), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OrbAuthor(state.agent, state.agentName ?: ChatTexts.AGENT_FALLBACK)
-        MarkdownBody(blocks)
+        SavedMarkdownBody(m.text, blocks)
     }
 }
 
@@ -346,11 +346,12 @@ fun AgentApprovalCard(
 @Composable
 fun AgentLiveBubble(agent: String?, name: String, activity: String?, text: () -> String, modifier: Modifier = Modifier) {
     val body = text()
-    val blocks = remember(body) { if (body.isEmpty()) emptyList() else LightMarkdown.parse(body) }
+    val typed = rememberTypedBlocks(body, done = false, tailKey = LocalTypingKey.current)
+    val blocks = typed.blocks
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (blocks.isNotEmpty()) {
             OrbAuthor(agent, name)
-            MarkdownBody(blocks, caret = true)
+            MarkdownBody(blocks, caret = true, fadeFrom = typed.fadeFrom)
         }
         // The caret already says the text is arriving; the dots are for what is not visible (a tool, the first token).
         if (activity != null || body.isEmpty()) OrbThinking(activity ?: ChatTexts.THINKING)

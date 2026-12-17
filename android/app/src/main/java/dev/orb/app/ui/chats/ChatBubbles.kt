@@ -51,6 +51,7 @@ import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -157,7 +158,7 @@ private fun spansToText(spans: List<Span>): AnnotatedString {
 
 /** A message body as light Markdown. [blocks] is parsed by the caller so it can be remembered per message. */
 @Composable
-fun MarkdownBody(blocks: List<MdBlock>, modifier: Modifier = Modifier, caret: Boolean = false) {
+fun MarkdownBody(blocks: List<MdBlock>, modifier: Modifier = Modifier, caret: Boolean = false, fadeFrom: Int = Int.MAX_VALUE) {
     val scheme = MaterialTheme.colorScheme
     val holder = remember { CaretHolder() }
     // 15 sp on 1.5 lines, the same as the person's own bubble.
@@ -166,7 +167,7 @@ fun MarkdownBody(blocks: List<MdBlock>, modifier: Modifier = Modifier, caret: Bo
     // The cursor sits at the end of the last line of text, whatever block that is.
     val last = if (caret) blocks.indexOfLast { it is MdBlock.Paragraph || it is MdBlock.Heading || it is MdBlock.Item || it is MdBlock.Quote } else -1
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((i, b) in blocks.withIndex()) when (b) {
+        for ((i, b) in blocks.withIndex()) key(i) { FadeInSlot(i >= fadeFrom) { when (b) {
             is MdBlock.Paragraph -> Text(
                 spansToText(b.spans), Modifier.then(if (i == last) Modifier.endCaret(holder, ink) else Modifier), style = body,
                 onTextLayout = { if (i == last) holder.layout = it },
@@ -195,8 +196,14 @@ fun MarkdownBody(blocks: List<MdBlock>, modifier: Modifier = Modifier, caret: Bo
             } else CodeBlock(b)
             MdBlock.Rule -> Box(Modifier.fillMaxWidth().size(1.dp).background(scheme.outlineVariant))
             is MdBlock.Table -> TableBlock(b, body)
-        }
+        } } }
     }
+}
+
+/** A block of a text being typed fades in once when it appears; any other block is drawn as it is. */
+@Composable
+private fun FadeInSlot(fade: Boolean, content: @Composable () -> Unit) {
+    if (fade) Box(Modifier.fadeInOnce()) { content() } else content()
 }
 
 /** A table scrolls sideways as a whole; each column has a fixed width so cells line up and long text wraps inside its cell. */
@@ -298,7 +305,7 @@ private fun OrbeMessage(m: ChatMessage, state: OrbeChatState, actions: CardActio
             if (card is MsgCard.Question) {
                 QuestionCard(m, card, state.online, m.id in state.busyCards, actions, draft)
             } else {
-                MarkdownBody(blocks)
+                SavedMarkdownBody(m.body, blocks)
                 if (card is MsgCard.Report) ReportCard(m, card, state.online, m.id in state.busyCards, actions)
             }
         }
@@ -398,12 +405,12 @@ fun PendingRow(
  */
 @Composable
 fun LiveBubble(info: LiveInfo, text: () -> String, modifier: Modifier = Modifier) {
-    val body = text()
-    val blocks = remember(body) { if (body.isEmpty()) emptyList() else LightMarkdown.parse(body) }
+    val typed = rememberTypedBlocks(text(), done = false, tailKey = LocalTypingKey.current)
+    val blocks = typed.blocks
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (blocks.isNotEmpty()) {
             OrbAuthor("orbe", "Orbe")
-            MarkdownBody(blocks, caret = true)
+            MarkdownBody(blocks, caret = true, fadeFrom = typed.fadeFrom)
         }
         if (info.waiting && !info.busy) {
             Text(ChatTexts.WAITING_TURN, color = OrbTheme.colors.text2, style = MaterialTheme.typography.bodyMedium)
