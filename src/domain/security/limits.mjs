@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { translate } from '../../shared/i18n.mjs';
 import { expandEnv, winPath } from './guard/shell-text.mjs';
-import { guardedRoots, isOrbData, norm, realOf, rootsOf, withFsCache } from './guard/roots.mjs';
+import { appRoots, guardedRoots, isOrbData, norm, personalRoots, realOf, rootsOf, withFsCache, withPersonalFor } from './guard/roots.mjs';
 export const limits = (action) => {
   try { return withFsCache(() => limitsNow(action ?? {})); } catch {
     return { decision: 'deny', reason: action?.lang === 'en' ? 'the guard could not judge it' : 'la guardia no pudo evaluarlo' };
@@ -142,6 +142,15 @@ function naming(command, internalDir, cwd) {
   return worst;
 }
 const words = (command) => command.trim().match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+// Orb's own data and programs (app data, voice kit, Handy) and, for anything that is not a read, its install folder: closed
+// in every mode, «total» too, whatever the agent's own rules say (the personal credential folders are not judged here).
+// The names are searched as text, the same way core's are.
+function namesOwn(command, cwd, internalDir, read) {
+  return withPersonalFor('total', () => {
+    const roots = [...personalRoots, ...(read ? [] : appRoots)];
+    return texts(command, cwd, rootsOf(internalDir)[0]).some((t) => roots.some((r) => { for (let i = t.indexOf(r); i >= 0; i = t.indexOf(r, i + 1)) if (!/[a-z0-9_.-]/.test(t[i - 1] ?? '') && NAME_END.test(t.slice(i + r.length))) return true; return false; }));
+  });
+}
 // The only shell use of core's logs and skills: one plain reader, its few options, one literal path, no metacharacter.
 function oneReader(command) {
   if (/[;&|<>(){}`$%^*?!\r\n]/.test(command)) return false;
@@ -218,6 +227,11 @@ function limitsNow({ permission = 'editar', tool, kind, command, paths, patterns
     if (!isOrbData(p, internalDir, from, { read, coreOnly: true })) continue;
     return deny(T(!read && !isOrbData(p, internalDir, from, { read: ['bitacora'], coreOnly: true }) ? 'internalLogs' : !read && !isOrbData(p, internalDir, from, { read: ['skills'], coreOnly: true }) ? 'internalSkills' : 'internal'));
   }
+  if (internalDir) {
+    for (const [p, from] of [...targets.map((x) => [x, cwd]), ...pats.map((x) => [x, base])]) {
+      if (withPersonalFor('total', () => isOrbData(p, internalDir, from, { read }))) return deny(T('internal'));
+    }
+  }
   // WebSearch, WebFetch and ToolSearch search no folder, whatever kind the agent files them under
   if (read && internalDir && !/^(websearch|webfetch|toolsearch)$/i.test(name) && (/^(grep|search|glob)$/i.test(name) || String(kind).toLowerCase() === 'search')) {
     const starts = [...targets.map((p) => path.resolve(cwd ?? '', p)), ...pats.map(patternRoot).filter(Boolean).map((p) => path.resolve(base ?? '', p))];
@@ -227,6 +241,7 @@ function limitsNow({ permission = 'editar', tool, kind, command, paths, patterns
   const named = internalDir ? naming(cmd, internalDir, cwd) : 0;
   if (named === 3) return deny(lang === 'en' ? 'the command names too many paths to check: split it into smaller commands' : 'la orden nombra demasiadas rutas para comprobarlas: divídela en órdenes más pequeñas');
   if (named === 2 || (named === 1 && !oneReader(cmd) && !(!['plan', 'leer'].includes(permission) && runsSkill(cmd, internalDir, cwd)))) return deny(T(named === 2 ? 'internal' : 'internalLogs'));
+  if (internalDir && namesOwn(cmd, cwd, internalDir, read)) return deny(T('internal'));
   const publishing = permission !== 'total' && !userAsked.includes('publish') ? publishes(cmd, pushBarrier) : null;
   if (publishing) return { decision: 'ask', reason: T(publishing) };
   return null;

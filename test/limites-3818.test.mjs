@@ -133,15 +133,17 @@ test('skills with scripts: one interpreter, the script first, a real file in cor
   assert.equal(sh(`node ${run}`, { permission: 'total' }), null);
 });
 
-test('core and the guarded copies only: the personal and install folders are left to the agent', WIN_ONLY, () => {
+test('core, the guarded copies, Orb\'s own data and its install folder (write only): the credential folders are left to the agent', WIN_ONLY, () => {
   setGuardedRoots([guardDir]); setPersonalRoots(defaultPersonalRoots(process.env, home)); setAppRoots([appDir]);
   try {
     assert.equal(L({ tool: 'Read', kind: 'read', paths: [path.join(guardDir, 'x')] }).decision, 'deny');
     assert.equal(sh(`cat ${path.join(guardDir, 'x')}`).decision, 'deny');
     assert.equal(sh(`cat ${fwd(guardDir)}*`).decision, 'deny');
     assert.equal(L({ tool: 'Grep', kind: 'read', paths: [base] }).decision, 'deny');
-    for (const p of [path.join(home, '.ssh', 'id_rsa'), path.join(appDir, 'Orb.exe')]) { assert.equal(L({ tool: 'Edit', kind: 'edit', paths: [p] }), null, p); assert.equal(L({ tool: 'Read', kind: 'read', paths: [p] }), null, p); }
-    allowed(['cat ~/.ssh/id_rsa', 'cat %USERPROFILE%/.ssh/id_rsa', `rm ${path.join(appDir, 'Orb.exe')}`, `cat ${gitBash(path.join(home, '.ssh', 'id_rsa'))}`]);
+    { const p = path.join(home, '.ssh', 'id_rsa'); assert.equal(L({ tool: 'Edit', kind: 'edit', paths: [p] }), null, p); assert.equal(L({ tool: 'Read', kind: 'read', paths: [p] }), null, p); }
+    { const p = path.join(appDir, 'Orb.exe'); assert.equal(L({ tool: 'Edit', kind: 'edit', paths: [p] }).decision, 'deny', p); assert.equal(L({ tool: 'Read', kind: 'read', paths: [p] }), null, p); }
+    allowed(['cat ~/.ssh/id_rsa', 'cat %USERPROFILE%/.ssh/id_rsa', `cat ${gitBash(path.join(home, '.ssh', 'id_rsa'))}`]);
+    denied([`rm ${path.join(appDir, 'Orb.exe')}`]);
     assert.equal(L({ tool: 'Grep', kind: 'read', paths: [home] }), null);
   } finally { setGuardedRoots([]); setPersonalRoots([]); setAppRoots([]); }
 });
