@@ -253,7 +253,7 @@ export function createLive(o) {
   const ask = (id, toolName, toolInput, reason, { once = false } = {}) => {
     const { command, paths } = inputOf(toolName, toolInput);
     // summary: what the agent itself says the command is for (Claude's Bash tool asks it for a description).
-    return approvals.ask({ id: id ?? `${toolName}-${Date.now()}`, tool: toolName, title: approvalTitle({ tool: toolName, command, paths, lang: o.lang }), raw: typeof command === 'string' ? command : null, reason, input: describeInput(toolInput), summary: typeof toolInput?.description === 'string' ? toolInput.description.slice(0, 200) : undefined, once });
+    return approvals.ask({ id: id ?? `${toolName}-${Date.now()}`, tool: toolName, title: approvalTitle({ tool: toolName, command, paths, lang: o.lang }), raw: typeof command === 'string' ? command : null, reason, input: describeInput(toolInput, toolName), summary: typeof toolInput?.description === 'string' ? toolInput.description.slice(0, 200) : undefined, once });
   };
   // «Siempre» keeps the rules Claude Code proposes for this process only. Never a change of mode: that is Orb's to make.
   const sticky = (ctx) => { const rules = (ctx.suggestions ?? []).filter((s) => s?.type === 'addRules').map((s) => ({ ...s, destination: 'session' })); return rules.length ? { updatedPermissions: rules } : {}; };
@@ -390,7 +390,7 @@ export function createLive(o) {
         if (part.type === 'text' && part.text?.trim()) { onEvent({ type: 'item', role: 'assistant', kind: 'text', body: part.text, sub }); if (!sub) turn?.addText(part.text); }
         if (part.type === 'thinking' && part.thinking?.trim()) onEvent({ type: 'item', role: 'assistant', kind: 'reasoning', body: clip(part.thinking, 4000) });
         if (part.type === 'tool_use') calls.set(part.id, { name: part.name, input: part.input });
-        if (part.type === 'tool_use') onEvent({ type: 'item', role: 'tool', kind: 'tool', body: { id: part.id, name: String(part.name ?? '').replace(/^mcp__orb__/, 'orb:'), input: describeInput(part.input), sub, ...stepOf(m), ...subagentOf(part.name, part.input) } });
+        if (part.type === 'tool_use') onEvent({ type: 'item', role: 'tool', kind: 'tool', body: { id: part.id, name: String(part.name ?? '').replace(/^mcp__orb__/, 'orb:'), input: describeInput(part.input, part.name), sub, ...stepOf(m), ...subagentOf(part.name, part.input) } });
       }
     }
     if (m.type === 'user') {

@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { IS_WIN, firstFile, inPath, appDataDirs, userHome, readOutput } from '../platform/proc.mjs';
-import { clip, describeInput, mcpEnvByRef, isAuthFailure } from './common.mjs';
+import { clip, describeInput, mcpEnvByRef, isAuthFailure, TYPES_TEXT } from './common.mjs';
 import { Turn, spawnAgent, killTree, onProcessEnd } from './live.mjs';
 import { tr } from '../platform/context.mjs';
 import { isModelLimitText, parseReset, untilText } from '../domain/usage/budget.mjs';
@@ -114,7 +114,7 @@ function toolOf(call) {
     const server = a.serverIdentifier ?? a.providerIdentifier ?? '';
     const tool = a.toolName ?? String(a.name ?? '').replace(new RegExp(`^${server}-`), '');
     const shown = mcpToolLabel(server, tool, a.args ?? {});
-    return { name: shown.name, input: shown.input || value?.description || describeInput(a.args), args: a.args, result: value?.result };
+    return { name: shown.name, input: shown.input || (TYPES_TEXT.test(tool) ? describeInput(a.args, tool) : value?.description) || describeInput(a.args, tool), args: a.args, result: value?.result };
   }
   return { name: key ? String(key).replace(/ToolCall$/, '') : tr('sys.agents.tool.other'), args: value?.args, result: value?.result };
 }
