@@ -2,6 +2,8 @@
 //   npm run tauri:build:e2e && node test/smoke.e2e.mjs                         the test build, window hidden, over CDP
 //   node test/smoke.e2e.mjs --exe src-tauri/target/release/Orb.exe --visible   a release build (no DevTools port: its
 //                                                                            window shows; only in CI or with --visible)
+//   node test/smoke.e2e.mjs --exe <usr/bin/Orb> --resources <usr/lib/Orb>      Linux: the .deb unpacked (dpkg -x), run under xvfb
+//                                                                            (--resources: the folder that holds node/ and app/)
 // Test build: it starts with an assistant called «Nova» (its folder is still Orb), the engine answers with this version,
 // the interface size and a switch of Ajustes work and the chat list is there. Both: the engine started from the bundled
 // node (core\ejecuciones\motor.log) and the MCP server the agents use starts from inside the package with that node.
@@ -33,6 +35,16 @@ const userData = path.join(tmp, 'datos-app'); fs.mkdirSync(userData);
 fs.writeFileSync(path.join(userData, 'ubicacion.json'), JSON.stringify({ home }));
 const until = async (fn, what, ms = 60000) => { const end = Date.now() + ms; while (Date.now() < end) { try { const v = await fn(); if (v) return v; } catch { /* not yet */ } await new Promise((r) => setTimeout(r, 300)); } throw new Error(`no llegó: ${what}`); };
 const env = { ...sandboxEnv(tmp), ORB_NO_UPDATE: '1' };
+const WIN = process.platform === 'win32';
+// Where node/ and app/ are: next to Orb.exe on Windows, Tauri's resource folder elsewhere (--resources).
+const argRes = process.argv.indexOf('--resources');
+const resources = argRes > 0 ? path.resolve(process.argv[argRes + 1]) : path.dirname(exe);
+const stop = async (child) => {
+  if (child.exitCode !== null) return;
+  if (WIN) { try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* gone */ } return; }
+  child.kill('SIGTERM');
+  await new Promise((r) => { const t = setTimeout(() => { child.kill('SIGKILL'); r(); }, 8000); child.once('exit', () => { clearTimeout(t); r(); }); });
+};
 
 let orb = null; let plain = null;
 try {
@@ -71,8 +83,8 @@ try {
   await until(() => fs.existsSync(log) && fs.readFileSync(log, 'utf8').includes(`motor arrancado (versión ${VERSION})`), `motor arrancado (versión ${VERSION})`, 90000);
 
   // The MCP server the agents load, started like they do: the bundled node with the bundled code.
-  const node = path.join(path.dirname(exe), 'node', 'node.exe');
-  const script = path.join(path.dirname(exe), 'app', 'src', 'mcp', 'server.mjs');
+  const node = path.join(resources, 'node', WIN ? 'node.exe' : 'node');
+  const script = path.join(resources, 'app', 'src', 'mcp', 'server.mjs');
   for (const f of [node, script]) assert.ok(fs.existsSync(f), `falta ${f}`);
   const mcp = spawn(node, [script], { env: { ...process.env, ORB_HOME: home, ORB_AGENT: 'claude' }, stdio: ['pipe', 'pipe', 'pipe'] });
   let out = ''; mcp.stdout.on('data', (c) => { out += c; });
@@ -85,6 +97,6 @@ try {
   process.exitCode = 1;
 } finally {
   await orb?.close().catch(() => {});
-  if (plain && plain.exitCode === null) { try { execFileSync('taskkill', ['/PID', String(plain.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* gone */ } }
+  if (plain) await stop(plain);
   setTimeout(() => { try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); } catch { /* Windows may hold files a moment */ } process.exit(); }, 1500);
 }

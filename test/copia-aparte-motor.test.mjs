@@ -45,7 +45,7 @@ before(() => {
   // the simulated agent writes in the folder the chat works in: «write f=x», «del f», «commit», «stage f»
   sessions.getLive = (s) => ({ lastUsed: Date.now(), logFile: null, live: { caps: {}, close() {}, isClosed: () => false, async send({ text }) {
     sent.push({ id: s.id, text, cwd: s.cwd, resume: s.cli_session });
-    for (const w of text.matchAll(/write (\S+)=(\S+)/g)) { fs.mkdirSync(path.dirname(path.join(s.cwd, w[1])), { recursive: true }); fs.writeFileSync(path.join(s.cwd, w[1]), `${w[2]}\n`); }
+    for (const w of text.matchAll(/write (\S+)=(\S+)/g)) { fs.mkdirSync(path.dirname(path.join(s.cwd, w[1])), { recursive: true }); writeBumped(path.join(s.cwd, w[1]), `${w[2]}\n`); }
     for (const d of text.matchAll(/del (\S+)/g)) fs.rmSync(path.join(s.cwd, d[1]), { force: true });
     const st = /stage (\S+)/.exec(text); if (st) git(s.cwd, 'add', st[1]);
     if (/\bcommit\b/.test(text)) { git(s.cwd, 'add', '-A'); git(s.cwd, ...ident, 'commit', '-q', '-m', 'agent'); }
@@ -62,6 +62,14 @@ before(() => {
 after(() => { try { sessions.stopAll(); board.db.close(); } catch { /* closed */ } t.cleanup(); });
 
 // a project of its own per test, so what one does never reaches another
+// A rewrite of a file with the same size ('one' → 'two') must never look unchanged to git's stat cache: on macOS the runner's
+// file dates are coarse enough for a quick rewrite to keep the same date, so the new date is always later than the old one.
+function writeBumped(file, text) {
+  const before = fs.existsSync(file) ? fs.statSync(file).mtimeMs : 0;
+  fs.writeFileSync(file, text);
+  const at = new Date(Math.max(Date.now(), before + 2000));
+  fs.utimesSync(file, at, at);
+}
 function mkProject(files = {}) {
   const name = `copia${++counter}`; const dir = path.join(t.home, 'web', name); fs.mkdirSync(dir, { recursive: true });
   git(dir, 'init', '-q', '-b', 'main');

@@ -45,7 +45,7 @@ impl Sealer for Dpapi {
   }
   fn unseal(&self, blob: &[u8]) -> Result<Locked, &'static str> {
     let rest = blob.strip_prefix(ORB2).ok_or("format")?;
-    crate::dpapi::unprotect(rest, ENTROPY).map_err(|_| "dpapi")
+    crate::dpapi::unprotect_code(rest, ENTROPY)
   }
 }
 
