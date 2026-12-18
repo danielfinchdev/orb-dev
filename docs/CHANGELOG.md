@@ -1,15 +1,43 @@
 ## Download
 
-### [Download for Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.4/Orb-3.9.4-instalador.exe)
+### [Download for Windows](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.5/Orb-3.9.5-instalador.exe)
 
-`Orb-3.9.4-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
+`Orb-3.9.5-instalador.exe`: installs for your user, without administrator rights, and updates itself. Windows 10/11.
 It needs Microsoft Edge WebView2, which Windows 11 and an up-to-date Windows 10 already have (if it is missing, the
 installer gets it). Since it isn't signed yet, SmartScreen warns you the first time: "More info" → "Run anyway".
 
-### [Download for Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.4/Orb-3.9.4-android.apk)
+### [Download for Android](https://github.com/danielfinchdev/orb-dev/releases/download/v3.9.5/Orb-3.9.5-android.apk)
 
-`Orb-3.9.4-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
+`Orb-3.9.5-android.apk`: the native app. Open it on the phone to install it (or on top of an earlier Orb for Android:
 the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](docs/ANDROID.md).
+
+## What's new in 3.9.5
+
+### Added
+
+- Model picker redesigned: models are grouped by agent, with the ones you use most on top and the rest behind "Show more models". Clicking a model opens a small menu with the reasoning levels that model allows. Right click (or long press, the menu key, or the "⋯" button) adds a model to favourites, which sit in a short row at the top. Searching shows one flat list across agents.
+- A failed load now says so and offers "Try again" instead of looking like an empty list: Claude plugins, extensions, backups, activity, schedules, agents, logs, devices and pairing, the changes of a turn, the PR tab, the God mode git panel and the chats themselves.
+
+### Fixed
+
+- Settings > Claude plugins never loaded in the desktop app: the window could not call its methods. Reading the plugin list also waits longer, since Claude Code can take over a minute to refresh its marketplaces.
+- Desktop tools: typed text lost or repeated characters in some applications ("hola desde Orb" came out as "hola bbb" in Notepad). Each keystroke is now sent on its own.
+- The permission modes menu was cut off at the top in a short window.
+- Security: Claude's Monitor tool was treated as read-only, so it could run any command in the read-only and review modes; it is now judged like a shell command. Cursor can no longer run a turn without its guard rules when preparing them fails. A review asks before tools that act outside the conversation.
+- Security: the live content and the pending approvals of a chat with full access no longer reach linked phones and browsers, and a phone can remove full access from a chat.
+- Git: a branch name can no longer turn a push into a forced one, and the check for secrets before a push fails closed when git fails.
+- Tasks: an isolated copy whose work could not be committed is kept instead of removed. "Join into my folder", undoing it and switching back work for a project kept in a subfolder of its repository, and joining after resolving a conflict no longer reverts the folder.
+- Follow-up messages sent while another was waiting are joined instead of replaced; a very long chat line is no longer stored broken.
+- Schedules: enabling a schedule recomputes its next run; one that keeps failing tells you why; one bound to a chat in the trash stops writing to it.
+- Renaming a project keeps its actions and compare groups.
+- Whiteboard: a drawing that failed to load is never saved as an empty one, and leaving the screen saves only what changed.
+- Chat: a conversation shown in the second pane of the split view or in God mode now loads; pasted screenshots are attached; "Show earlier" no longer drops or duplicates messages; opening a task's chat keeps your tabs and the split view; a link to a task opens that task.
+- Desktop app: a string cut inside an emoji no longer makes a whole engine message disappear; cmd and PowerShell windows opened by Orb stay open; a downloaded update is not installed while uninstalling or switching workspace; the engine is given time to stop; the main window fits small or scaled screens; a touchpad pinch zooms one step at a time.
+- A settings file that is not valid is set aside and the last good copy is used; one that merely cannot be read is never replaced.
+- Linked phone or browser: deleting a chat works (it goes to the trash); pasted and dropped pictures upload; the results of /side, /goal and /debug show; notices sent while the phone was reconnecting arrive; compacting no longer reports a failure after a minute; actions that only work on the PC are no longer offered.
+- Android app: the app lock no longer erases the message being written; the fingerprint prompt comes back when you return to a locked app; a share is not repeated when reopening the app from recents; approval requests show their text instead of a method name.
+- Settings: switches go back when saving fails; the QR and link code survive renaming a device; "Run now" cannot be pressed twice; connector arguments keep their spaces; missing texts of the master password dialog added.
+- Accessibility: links in answers, project action buttons and the calendar work from the keyboard; "Arrange folders" is a real dialog; project action shortcuts no longer fire while typing.
 
 ## What's new in 3.9.4
 
