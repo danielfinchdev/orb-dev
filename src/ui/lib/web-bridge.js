@@ -324,7 +324,8 @@ if (!window.orb) {
     pickAttachments: pickImages,
     openPath: async () => { throw new Error(await tl('app.foldersPc')); },
     openExternal: async (url) => { if (/^https:\/\//.test(url)) window.open(url, '_blank', 'noopener'); },
-    pathForFile: () => null
+    // pasted or dropped pictures take the same upload as the picker; other files have no path on the PC
+    pathForFile: (file) => (file && /^image\//.test(file.type) ? uploadOne(file).catch((e) => { console.error(e); return null; }) : null)
   };
   // The app's extras (scan the QR, dictate, share, notifications): they need the bridge's own pieces.
   host?.extend?.(window.orb, { tl, fire, pairWith, resolveLink, uploadOne, unpaired, record });

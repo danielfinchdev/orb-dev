@@ -1,6 +1,7 @@
 // A direct conversation with one agent, live: the answer streams as it is written, commands and changed
 // files appear as the agent works, risky actions wait for a click (approval cards), messages written meanwhile correct the
 // agent on the fly or wait in a queue, and the context meter shows how full the conversation is. Task runs open here too.
+import { removeMethod } from '@/lib/chat-remove.js';
 import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react';
 import { Info, PanelRight, FolderOpen, Archive, Trash2, Pencil, Terminal, ChevronRight, ChevronUp, FileText, Search, Globe, Wrench, FilePlus2, FileEdit, FileMinus2, ImageIcon, Film, Music, FileArchive, File as FileIcon, FileCode, X, ClipboardCheck, CircleAlert, ShieldAlert, Check, CheckCheck, GitFork, Play, Bot, ListOrdered, ArrowUp as ArrowUpIcon, ArrowDown, CornerDownRight, Gamepad2, Smartphone, Shuffle, SquareTerminal, FolderOutput } from 'lucide-react';
 import { unlockCore } from '@/lib/core-access.js';
@@ -570,7 +571,7 @@ export function SessionView({ route }) {
             {fullPc() ? <DropdownMenuItem onSelect={openGames} data-testid="bar-games"><Gamepad2 /><MenuText label={t('bar.games')} hint={t('session.hint.games')} /></DropdownMenuItem> : null}
             {s.kind === 'chat' ? <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={async () => { if (await confirm(t('session.deleteTitle'), t('session.deleteBody') + (await hasWorktree(s) ? ` ${t('session.wt.deleteKept')}` : ''), { ok: t('session.delete'), danger: true })) { await act(call('sessions.remove', { id: s.id })); go('chat'); } }} data-testid="delete"><Trash2 /><MenuText label={t('session.menu.delete')} hint={t('session.hint.delete')} /></DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onSelect={async () => { if (await confirm(t('session.deleteTitle'), t('session.deleteBody') + (fullPc() && await hasWorktree(s) ? ` ${t('session.wt.deleteKept')}` : ''), { ok: t('session.delete'), danger: true })) { await act(call(removeMethod('sessions', !fullPc()), { id: s.id })); go('chat'); } }} data-testid="delete"><Trash2 /><MenuText label={t('session.menu.delete')} hint={t('session.hint.delete')} /></DropdownMenuItem>
             </> : null}
           </DropdownMenuContent>
         </DropdownMenu>

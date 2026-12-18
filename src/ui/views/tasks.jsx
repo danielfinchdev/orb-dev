@@ -178,7 +178,7 @@ function TaskDetail({ id, live }) {
         {!['running', 'done'].includes(t.status) ? <A onClick={reassign}><Shuffle />{tr('tasks.reassign.btn')}</A> : null}
         {/* (A held task has «Deshacer» on its card below, next to «Aceptar».) */}
         {t.hasCheckpoint && t.status !== 'running' && !t.held ? <A onClick={undo}><Undo2 />{tr('tasks.undo.btn')}</A> : null}
-        {t.branch && t.status === 'done' && !t.compareOf ? (<>
+        {fullPc() && t.branch && t.status === 'done' && !t.compareOf ? (<>
           <A onClick={merge}><GitMerge />{tr('tasks.merge')}</A>
           <A onClick={createPr}><GitPullRequest />{tr('tasks.pr.title')}</A>
           <Button size="sm" variant="danger" onClick={discard}><Trash2 />{tr('tasks.discard')}</Button>
