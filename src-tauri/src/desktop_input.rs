@@ -126,10 +126,7 @@ pub const TYPE_KEY_PAUSE_MS: u64 = 12;
 /// Between the press and the release of one keystroke.
 pub const TYPE_KEY_HOLD_MS: u64 = 3;
 
-/// How long typing a text takes at most, for whoever waits for the answer.
-pub fn type_duration_ms(keystrokes: usize) -> u64 {
-  keystrokes as u64 * (TYPE_KEY_PAUSE_MS + TYPE_KEY_HOLD_MS)
-}
+
 
 /// What the last picture showed: the region of the desktop it covers and its size once shrunk.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -828,7 +825,7 @@ mod tests {
     assert!(require_focus(false).is_err());
     // the longest text must be typed well inside the engine's wait (src/engine/host/desktop.mjs)
     assert!(TYPE_KEY_PAUSE_MS >= 10);
-    assert!(type_duration_ms(MAX_TEXT * 2) <= 60_000);
+    assert!((MAX_TEXT as u64 * 2) * (TYPE_KEY_PAUSE_MS + TYPE_KEY_HOLD_MS) <= 60_000);
   }
 
   #[test]

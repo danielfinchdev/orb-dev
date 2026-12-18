@@ -67,7 +67,9 @@ async fn engine_call(window: WebviewWindow, method: String, params: Option<Value
   if !protocol::valid_method(&method) {
     return Err(engine.t("sys.main.badAction", &[]));
   }
-  engine.call(&method, params.unwrap_or_else(|| json!({})), Duration::from_secs(10 * 60)).await
+  // Only a guard against a hung engine (a dead one fails every pending call at once): a restore of many GB or an uninstall
+  // with big folders legitimately takes far longer than 10 minutes, and giving up would leave the window out of step.
+  engine.call(&method, params.unwrap_or_else(|| json!({})), Duration::from_secs(6 * 60 * 60)).await
 }
 
 #[tauri::command]
@@ -144,6 +146,8 @@ async fn app_switch_home(window: WebviewWindow, target: String) -> Result<(), St
   let app = window.app_handle().clone();
   let engine = engine::get(&app);
   engine.switch_home(&target).await?;
+  // The restart below must not turn into an installation that ends Orb without reopening it.
+  updater::skip_install_on_exit(true);
   engine.begin_quit();
   app.restart();
 }
@@ -472,8 +476,8 @@ pub fn run() {
     if let RunEvent::Exit = event {
       // A downloaded version installs on closing: its backup first, while the engine still runs.
       updater::before_exit(app);
-      // The engine gives `tailscale serve` up to 4.3 s to stop (engine.mjs › shutdown): a little more here.
-      engine::get(app).shutdown(Duration::from_secs(5));
+      // Longer than the engine's own shutdown (its scheduler drain takes up to 10 s), so a kill never cuts its writes.
+      engine::get(app).shutdown(engine::Engine::STOP_WAIT);
       // A new version downloaded and left for later installs now (it ends the process).
       updater::on_exit(app);
     }

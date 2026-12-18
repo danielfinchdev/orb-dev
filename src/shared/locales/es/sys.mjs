@@ -26,6 +26,7 @@ export default {
   'sys.main.noJob': '{name} no ha podido vigilar los procesos del motor: si se cierra de golpe, pueden quedar agentes abiertos. Más detalles en motor-salida.log.',
   'sys.main.engineOff': '{name} no está en ejecución',
   'sys.main.engineTimeout': '{name} no respondió a tiempo',
+  'sys.main.engineBadReply': '{name} envió una respuesta ilegible',
   'sys.main.folderProbeStuck': 'Orb no pudo devolver su nombre a la carpeta del proyecto (algún programa, como el antivirus, la tomó justo entonces). Ahora está en {path}. Pulsa «Reintentar» en un momento: Orb intentará devolvérselo.',
   'sys.main.badAction': 'acción no válida',
   'sys.main.noFolderYet': 'todavía no hay ninguna carpeta',

@@ -16,6 +16,8 @@ import readline from 'node:readline';
 const told = new Set();
 const tell = (kind) => { if (!told.has(kind)) { told.add(kind); try { process.stderr.write(`motor: un ${kind} viajó como JSON convertido\n`); } catch { /* no stderr */ } } };
 function replacer(_key, value) {
+  // A string cut in the middle of an emoji holds a lone surrogate; serde_json refuses the whole line for it.
+  if (typeof value === 'string') return value.isWellFormed() ? value : value.toWellFormed();
   if (value && typeof value === 'object' && value.type === 'Buffer' && Array.isArray(value.data)) { tell('Buffer'); return Buffer.from(value.data).toString('base64'); }
   if (value instanceof Map) { tell('Map'); return Object.fromEntries(value); }
   if (value instanceof Set) { tell('Set'); return [...value]; }

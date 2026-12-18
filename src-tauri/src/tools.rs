@@ -165,6 +165,12 @@ pub fn action_plan(command: &str, dir: &Path, found: &Terminals, choice: &str) -
   Program { cmd, args, cwd: dir.to_path_buf() }
 }
 
+/// The shells Orb opens in their own console window (they need the console's handles, see host.rs › spawn_detached).
+pub fn is_console_program(cmd: &Path) -> bool {
+  let name = cmd.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+  matches!(name.as_str(), "cmd.exe" | "powershell.exe" | "pwsh.exe")
+}
+
 /// encodeURIComponent.
 fn encode_component(s: &str) -> String {
   let mut out = String::new();
@@ -211,6 +217,16 @@ pub fn plain_path(p: &Path) -> PathBuf {
 mod tests {
   use super::*;
   use std::collections::{HashMap, HashSet};
+
+  #[test]
+  fn only_the_shells_count_as_console_programs() {
+    for yes in ["C:\\Windows\\System32\\cmd.exe", "C:\\x\\PowerShell.EXE", "C:\\x\\pwsh.exe"] {
+      assert!(is_console_program(Path::new(yes)), "{yes}");
+    }
+    for no in ["C:\\x\\wt.exe", "C:\\x\\Warp.exe", "C:\\x\\Code.exe", "C:\\x\\cmd.exe.bak"] {
+      assert!(!is_console_program(Path::new(no)), "{no}");
+    }
+  }
 
   #[test]
   fn plain_path_drops_the_long_path_prefix() {

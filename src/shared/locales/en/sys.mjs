@@ -24,6 +24,7 @@ export default {
   'sys.main.noJob': '{name} could not watch the engine’s processes: if it is closed abruptly, agents may be left running. Details in motor-salida.log.',
   'sys.main.engineOff': '{name} is not running',
   'sys.main.engineTimeout': '{name} did not respond in time',
+  'sys.main.engineBadReply': '{name} sent an unreadable reply',
   'sys.main.folderProbeStuck': 'Orb could not give the project\'s folder its name back (some program, such as the antivirus, took it just then). It is now at {path}. Press “Retry” in a moment: Orb will try to give it back.',
   'sys.main.badAction': 'invalid action',
   'sys.main.noFolderYet': 'there is no folder yet',
