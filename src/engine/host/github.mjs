@@ -50,8 +50,9 @@ const seam = { exe: ghExe, run };
 export function setGhForTests(fake) { seam.exe = fake?.exe ?? ghExe; seam.run = fake?.run ?? run; }
 const gh = (args, opts) => { const exe = seam.exe(); if (!exe) throw new Error(tr('msg.github.ghMissing')); return seam.run(exe, args, opts); };
 const must = (r, what) => { if (!r.ok) throw new Error(`${what}: ${oneLine(r.err || r.out, 400)}`); return r; };
-// It goes into a refspec as its own argument (never through a shell): what git itself refuses is refused, nothing more.
-const BAD_BRANCH = /[\s\x00-\x1f\x7f~^:?*[\\]|\.\.|@\{|\/\/|\/$|\.lock$|\.$|^@$/;
+// What git itself refuses is refused, and so is anything a shell would read (; $ ` | & < > quotes, parentheses, !, %):
+// it travels as its own argument, but a tool reached through a .cmd shim on Windows passes by cmd.exe all the same.
+const BAD_BRANCH = /[\s\x00-\x1f\x7f~^:?*[\\+;$`|&<>'"()!%]|\.\.|@\{|\/\/|\/$|\.lock$|\.$|^@$/;
 export const branchName = (b) => { const v = String(b ?? ''); if (!v || v.length > 255 || v.startsWith('-') || v.startsWith('/') || BAD_BRANCH.test(v)) throw new Error(tr('msg.github.badBranch', { b })); return b; };
 
 export async function status() {
@@ -388,7 +389,8 @@ export async function mergeBranch(project, branch) {
 // nothing that looks like a key leaves the PC. Checks the commits of the branch that no remote has yet (all of them
 // for a repository without remotes): files named like secrets and added lines that look like keys.
 export async function unpushedSecrets(dir, branch = 'HEAD', { max } = {}) {
-  const g = async (...args) => { const r = await gitAsyncWith(dir, { timeout: 120_000, ...(max ? { max } : {}) }, ...args); if (r.cut || r.timedOut) throw new Error(tr('msg.github.gitIncomplete')); return r; };
+  const g = async (...args) => { const r = await gitAsyncWith(dir, { timeout: 120_000, ...(max ? { max } : {}) }, ...args); // a failed log (bad revision, broken repository) must not read as «no secrets»
+    if (r.cut || r.timedOut || r.status !== 0) throw new Error(tr('msg.github.gitIncomplete')); return r; };
   const range = [branch, '--not', '--remotes'];
   const names = (await g('-c', 'core.quotePath=false', 'log', '-n', '500', '--format=', '--name-only', '--diff-filter=AM', ...range)).stdout.split(/\r?\n/).filter(Boolean);
   const byName = [...new Set(names.filter(isSecretPath))];
@@ -412,7 +414,7 @@ export const safeNetArgs = (sub, ...rest) => [...NO_EXT, sub, PACK[sub], EXTRA[s
 export async function push(project, branch) {
   branchName(branch);
   await checkUnpushed(project.path, branch);
-  must(await run('git', ['-C', project.path, ...safeNetArgs('push', '-u', 'origin', branch)], { timeoutMs: 180_000 }), tr('msg.github.pushFailed'));
+  must(await run('git', ['-C', project.path, ...safeNetArgs('push', '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`)], { timeoutMs: 180_000 }), tr('msg.github.pushFailed'));
   return { ok: true };
 }
 
@@ -501,9 +503,10 @@ export async function clone(repo, name, category) {
   const exe = ghExe();
   const r = exe ? await run(exe, ['repo', 'clone', String(repo).trim(), folder], { timeoutMs: 600_000 })
     : await run('git', [...safeNetArgs('clone', '--', /^https:/.test(repo) ? repo : `https://github.com/${repo}.git`, folder)], { timeoutMs: 600_000 });
+  // the folder did not exist when the clone began (checked above), so what is there now is only the clone's leftovers
+  if (!r.ok) fs.rmSync(folder, { recursive: true, force: true });
   // the usual case (a wrong name or a private repository of someone else) in the user's words, not gh's.
   if (!r.ok && /could not resolve to a repository|repository not found|not found|HTTP 404|does not exist/i.test(`${r.err} ${r.out}`)) {
-    fs.rmSync(folder, { recursive: true, force: true });
     throw new Error(tr('msg.github.cloneNotFound', { repo: oneLine(repo, 200) }));
   }
   must(r, tr('msg.github.cloneFailed'));

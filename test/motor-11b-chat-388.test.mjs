@@ -151,7 +151,7 @@ test('projects.branchPr: la PR más nueva de la rama en cualquier estado, con ar
 
 test('projects.branchPr rechaza ramas que no son un nombre (nada de opciones de gh) y falla claro sin gh', async () => {
   calls.length = 0;
-  for (const bad of ['--web', '-x', 'a..b', 'a b', '', 'a;b']) await assert.rejects(call('projects.branchPr', { name: 'chat11b', branch: bad }), undefined, bad);
+  for (const bad of ['--web', '-x', 'a..b', 'a b', '', '+main', 'a:b', 'a;b', 'ra$ro;`x`', 'a&b', 'a|b']) await assert.rejects(call('projects.branchPr', { name: 'chat11b', branch: bad }), undefined, bad);
   assert.equal(calls.length, 0);
   setGhForTests({ exe: () => null });
   await assert.rejects(call('projects.branchPr', { name: 'chat11b', branch: 'main' }), /GitHub CLI/);
@@ -192,7 +192,7 @@ test('liveBranch: un HEAD enorme, un nombre raro y un gitdir de red no se siguen
     return dir;
   };
   assert.equal(liveBranch(mk('h-ok', 'ref: refs/heads/feat/ok-1\n')), 'feat/ok-1');
-  assert.equal(liveBranch(mk('h-raro', 'ref: refs/heads/ra$ro;`x`\n')), null);
+  assert.equal(liveBranch(mk('h-raro', 'ref: refs/heads/ra ro\n')), null);
   assert.equal(liveBranch(mk('h-largo', `ref: refs/heads/${'a'.repeat(300)}\n`)), null);
   // a huge file is read only in part: the name is cut and refused instead of loading it all
   assert.equal(liveBranch(mk('h-enorme', `ref: refs/heads/${'b'.repeat(5_000_000)}`)), null);

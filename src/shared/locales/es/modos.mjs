@@ -15,6 +15,7 @@ export default {
   "msg.modes.status.limit": "tope de turnos",
   "msg.modes.status.stopped": "parado",
   "msg.modes.noGoalToResume": "No hay ningún objetivo en pausa, bloqueado o en su tope de turnos que continuar.",
+  "msg.modes.goalMoving": "Objetivo en pausa: el chat se está moviendo a una copia. Escribe «/goal continuar» para seguir cuando termine.",
   "msg.modes.goalInterrupted": "Objetivo en pausa: interrumpiste el turno. Escribe «/goal continuar» para seguir.",
   "msg.modes.goalLimit": "Objetivo en pausa: el agente llegó a su límite de uso. Escribe «/goal continuar» cuando se renueve.",
   "msg.modes.goalDone": "Objetivo cumplido en {turns} turnos.",

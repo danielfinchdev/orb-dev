@@ -28,6 +28,12 @@ import { FinishPart } from './finish.mjs';
 import { ComparePart } from './compare.mjs';
 export { contractNote } from './common.mjs';
 
+// A system resume line goes in front of a user message that was still waiting, so the message is not lost.
+export function keepPendingFollowup(prev, line) {
+  const waiting = prev && !prev.resume && String(prev.text ?? '').trim();
+  return waiting ? { text: `${line}\n\n${prev.text}`.slice(0, 20000), images: prev.images ?? [], resume: true } : { text: line, images: [], resume: true };
+}
+
 export class Scheduler {
   constructor(board, sessions, { log = () => {}, orchestrator = null, emit = () => {}, announce = () => {} } = {}) {
     this.board = board; this.sessions = sessions; this.log = log; this.orchestrator = orchestrator; this.emit = emit;
@@ -45,7 +51,7 @@ export class Scheduler {
     for (const t of board.tasks({ status: 'running', limit: 500 })) {
       if (ctx.config.continuity?.resumeAfterRestart !== false) {
         board.patch(t.id, { status: 'blocked', pid: null }, 'orb', 'task.interrupted');
-        board.settingJson(`followup:${t.id}`, { text: `${assistantName()} se cerró mientras trabajabas en esta tarea. Continúa donde lo dejaste (revisa el estado de la carpeta antes).`, images: [], resume: true });
+        board.settingJson(`followup:${t.id}`, keepPendingFollowup(board.settingJson(`followup:${t.id}`), `${assistantName()} se cerró mientras trabajabas en esta tarea. Continúa donde lo dejaste (revisa el estado de la carpeta antes).`));
         try {
           // a manual task the user started anyway has no conversation to claim it again: it goes on by itself
           board.requeue(t.id, 'orb', 'task.resumed', { own: true });
@@ -422,7 +428,7 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
     for (const t of this.board.tasks({ status: 'limited', limit: 200 })) {
       const until = Date.parse(t.limited_until ?? '') || 0;
       if (until > Date.now()) continue;
-      this.board.settingJson(`followup:${t.id}`, { text: 'El límite de uso se ha reiniciado. Continúa la tarea donde la dejaste.', images: [], resume: true });
+      this.board.settingJson(`followup:${t.id}`, keepPendingFollowup(this.board.settingJson(`followup:${t.id}`), 'El límite de uso se ha reiniciado. Continúa la tarea donde la dejaste.'));
       this.board.patch(t.id, { limited_until: null }, 'orb', 'task.limit_reset');
       this.board.requeue(t.id, 'orb', 'task.resumed', { own: true });
       this.board.notice(tr('msg.scheduler.limitReset', { id: t.id, title: oneLine(t.title) }), 'success');
@@ -433,7 +439,7 @@ Si necesita algo, resuélvelo con el tablero o contéstale con orb_send_message 
   // conversation says until when and how to hand it to another agent, and the assistant offers the user to do it (once
   // per task): before, it waited for hours with only an internal event.
   waitFor(task, ranked) {
-    const until = Math.min(...ranked.map((r) => r.check.paused ?? 0));
+    const until = Math.min(...ranked.map((r) => r.check.paused ?? r.check.resetAt ?? 0));
     const long = until > 0 && until - Date.now() >= 30 * 60_000;
     const reason = ranked.map((r) => r.check.reason).join('; ');
     // the account that comes back first is the one the task waits for
@@ -493,7 +499,11 @@ Díselo a ${userName()} en 1-2 líneas, con esa hora, y ofrécele pasarla a otro
     const task = this.board.task(taskId); if (!task) throw new Error(tr('msg.scheduler.noTask', { id: taskId }));
     if (!String(text ?? '').trim()) throw new Error(tr('msg.scheduler.followupNoMessage'));
     if (task.status === 'cancelled') throw new Error(tr('msg.scheduler.followupCancelled'));
-    this.board.settingJson(`followup:${task.id}`, { text: String(text).slice(0, 20000), images });
+    // A second message while the first still waits is appended: the slot holds one object, and overwriting it would drop the first.
+    const prev = this.board.settingJson(`followup:${task.id}`);
+    this.board.settingJson(`followup:${task.id}`, prev && !prev.resume && !prev.implicit && String(prev.text ?? '').trim()
+      ? { text: `${prev.text}\n\n${text}`.slice(0, 20000), images: [...(prev.images ?? []), ...images] }
+      : { text: String(text).slice(0, 20000), images });
     this.board.event(task.id, 'usuario', 'user.message', oneLine(text, 300));
     if (task.status !== 'running') this.board.requeue(task.id, 'usuario');
     return this.board.task(task.id);

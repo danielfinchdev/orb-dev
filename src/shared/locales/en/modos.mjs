@@ -15,6 +15,7 @@ export default {
   "msg.modes.status.limit": "turn cap reached",
   "msg.modes.status.stopped": "stopped",
   "msg.modes.noGoalToResume": "There is no paused, blocked or capped goal to continue.",
+  "msg.modes.goalMoving": "Goal paused: the chat is being moved to a copy. Type «/goal continuar» to go on once it is done.",
   "msg.modes.goalInterrupted": "Goal paused: you interrupted the turn. Type «/goal continuar» to go on.",
   "msg.modes.goalLimit": "Goal paused: the agent reached its usage limit. Type «/goal continuar» when it renews.",
   "msg.modes.goalDone": "Goal done in {turns} turns.",

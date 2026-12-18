@@ -4,6 +4,7 @@
 // so an old answer is never used and a later read of one field does not keep the other alive.
 import fs from 'node:fs';
 import path from 'node:path';
+import { branchName } from './github.mjs';
 
 const TTL_MS = 30 * 60_000;
 const MAX = 200;
@@ -59,7 +60,8 @@ function readSmall(file) {
   const fd = fs.openSync(file, 'r');
   try { const buf = Buffer.alloc(4096); const n = fs.readSync(fd, buf, 0, buf.length, 0); return buf.toString('utf8', 0, n); } finally { fs.closeSync(fd); }
 }
-const BRANCH_RE = /^[\w./-]{1,255}$/;
+// The same rule as the branch names git itself accepts (non-ASCII letters included, never a leading «-»); github.mjs uses it for every branch it hands to git.
+const validBranch = (name) => { try { branchName(name); return true; } catch { return false; } };
 function readHead(dir) {
   let at = path.resolve(dir);
   for (let depth = 0; depth < 8; depth++) {
@@ -78,7 +80,7 @@ function readHead(dir) {
         }
         const ref = /^ref:[ \t]*refs\/heads\/(.+)$/m.exec(readSmall(path.join(gitDir, 'HEAD')));
         const name = ref?.[1].trim();
-        return name ? (BRANCH_RE.test(name) ? name : null) : null;
+        return name ? (validBranch(name) ? name : null) : null;
       } catch { return undefined; }
     }
     const up = path.dirname(at);
