@@ -141,16 +141,21 @@ function readReasoning(config) {
 
 // A settings file that cannot be read must not stop Orb from opening: the broken file is kept aside (never deleted), the
 // last good copy (written before each save) is used if there is one, and the defaults otherwise.
+export function isValidConfigFile(file) {
+  try { return isObject(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { return false; }
+}
 export function loadConfig(home) {
   const file = paths(home).config;
   const parse = (f) => { const v = JSON.parse(fs.readFileSync(f, 'utf8')); if (!isObject(v)) throw new Error('not an object'); return v; };
   let stored = {};
   try { stored = parse(file); } catch (error) {
-    if (error.code !== 'ENOENT') {
-      try { fs.renameSync(file, `${file}.roto-${Date.now()}`); } catch { /* read-only folder: the file stays */ }
-      try { stored = parse(`${file}.bak`); } catch { stored = {}; }
-      console.warn(`${CONFIG_FILE} no es válido (${error.message}): se guarda aparte y se usa la última copia buena o los valores por defecto`);
-    }
+    if (error.code === 'ENOENT') return configFrom(stored);
+    // Only a file that was READ and is not valid counts as broken. One that could not be read (locked by an antivirus or
+    // a sync client, no permission) may be perfectly good: starting on the defaults would end with them saved over it.
+    if (error.code) throw error;
+    try { fs.renameSync(file, `${file}.roto-${Date.now()}`); } catch { /* read-only folder: the file stays */ }
+    try { stored = parse(`${file}.bak`); } catch { stored = {}; }
+    console.warn(`${CONFIG_FILE} no es válido (${error.message}): se guarda aparte y se usa la última copia buena o los valores por defecto`);
   }
   return configFrom(stored);
 }

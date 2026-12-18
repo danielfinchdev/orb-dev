@@ -225,3 +225,10 @@ test("Claude's Monitor runs a shell command, so it is judged like Bash in every 
   assert.equal(decide({ permission: 'probar', tool: 'Monitor', command: 'git push --force origin main' }).decision, 'ask');
   assert.equal(toolClass('BashOutput'), 'read', 'reading the output of a shell already started runs nothing');
 });
+
+test('a review asks before a tool that acts outside the conversation', () => {
+  for (const tool of ['ExitWorktree', 'RemoteTrigger', 'Workflow', 'CronCreate']) {
+    assert.equal(decide({ tool, input: {}, cwd: process.cwd(), permission: 'probar' }).decision, 'ask', tool);
+  }
+  assert.equal(decide({ tool: 'AskUserQuestion', input: {}, cwd: process.cwd(), permission: 'probar' }).decision, 'allow');
+});

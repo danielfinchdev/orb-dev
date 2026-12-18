@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ctx, tr } from './context.mjs';
 import { paths, writeJson } from './paths.mjs';
-import { merge, AGENT_IDS, DEFAULT_CONFIG, storedConfig } from './config-file.mjs';
+import { merge, AGENT_IDS, DEFAULT_CONFIG, storedConfig, isValidConfigFile } from './config-file.mjs';
 import { switchableIds } from '../shared/rails-registry.mjs';
 import { relabelEmptyLogs } from './journal-files.mjs';
 import { inside as insideOf } from './fsx.mjs';
@@ -54,7 +54,8 @@ export function saveConfig(patch) {
   const next = merge(tidyStored(ctx.config), patch);
   validateConfig(next);
   // the last good file, for loadConfig to fall back on if the next write is ever damaged
-  try { fs.copyFileSync(ctx.paths.config, `${ctx.paths.config}.bak`); } catch { /* first save: nothing yet */ }
+  // (only a file that is itself good: a broken one that could not be moved aside must never replace the good copy)
+  if (isValidConfigFile(ctx.paths.config)) { try { fs.copyFileSync(ctx.paths.config, `${ctx.paths.config}.bak`); } catch { /* the copy is a convenience */ } }
   writeJson(ctx.paths.config, storedConfig(next));
   if (next.language !== ctx.config.language) relabelEmptyLogs(ctx.home, ctx.config, next);
   ctx.config = next;

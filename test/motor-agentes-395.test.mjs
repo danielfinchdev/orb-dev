@@ -47,3 +47,18 @@ test('gh/git calls that time out say why, and branch names git accepts are accep
   for (const ok of ['fix/#123-login', 'release@2', 'función-nueva', 'main']) assert.equal(branchName(ok), ok);
   for (const bad of ['-x', 'a..b', 'a b', 'a:b', 'x.lock', 'a@{1}', '', 'a~1']) assert.throws(() => branchName(bad), bad);
 });
+
+test('a settings file that cannot be read is not taken for a broken one', async () => {
+  const fsm = await import('node:fs'); const os = await import('node:os'); const pathm = await import('node:path');
+  const { loadConfig } = await import('../src/platform/config-file.mjs');
+  const { paths } = await import('../src/platform/paths.mjs');
+  const home = fsm.mkdtempSync(pathm.join(os.tmpdir(), 'orb-cfg-'));
+  try {
+    const file = paths(home).config;
+    fsm.mkdirSync(pathm.dirname(file), { recursive: true });
+    // a folder where the file should be: reading fails with a filesystem error (EISDIR), as a locked file would
+    fsm.mkdirSync(file);
+    assert.throws(() => loadConfig(home), (e) => Boolean(e.code));
+    assert.ok(fsm.statSync(file).isDirectory(), 'nothing was moved aside');
+  } finally { fsm.rmSync(home, { recursive: true, force: true }); }
+});
