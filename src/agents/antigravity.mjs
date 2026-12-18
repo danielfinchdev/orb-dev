@@ -7,7 +7,7 @@
 // It has no permission system Orb can use: see unguarded.mjs.
 import path from 'node:path';
 import { IS_WIN, firstFile, inPath, userHome } from '../platform/proc.mjs';
-import { Turn, spawnAgent, killTree, hidingEnvValues, maskingValues } from './live.mjs';
+import { Turn, spawnAgent, onProcessEnd, killTree, hidingEnvValues, maskingValues } from './live.mjs';
 import { tr } from '../platform/context.mjs';
 import { requireLevel, UNGUARDED_LEVELS } from './unguarded.mjs';
 
@@ -45,7 +45,8 @@ export function createLive(o) {
     turn = new Turn(); const current = turn;
     const long = String(message).length > PROMPT_MAX;
     const args = [...o.exe.pre, ...printArgs, ...(o.model ? ['--model', o.model] : []), ...(long ? [] : ['--', String(message)])];
-    child = spawnAgent(o.exe.cmd, args, { cwd: o.cwd, env: o.env, log });
+    try { child = spawnAgent(o.exe.cmd, args, { cwd: o.cwd, env: o.env, log }); }
+    catch (error) { current.finish({ isError: true, final: tr('sys.agents.startFailed', { name: label, error: error.message }) }); return current.promise; }
     live.pid = child.pid;
     let out = '';
     child.stdout.setEncoding('utf8');
@@ -53,7 +54,7 @@ export function createLive(o) {
     child.stdin.on('error', () => {});
     try { child.stdin.end(long ? String(message) : undefined); } catch { /* gone */ }
     child.on('error', (error) => { if (!current.done) current.finish({ isError: true, final: tr('sys.agents.startFailed', { name: label, error: error.message }) }); });
-    child.on('close', (code) => {
+    onProcessEnd(child, (code) => {
       if (current.done) return;
       const answer = mask(out).trim();
       if (code === 0) {

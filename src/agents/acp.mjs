@@ -145,7 +145,7 @@ export function acpAgent(id, spec) {
     const mask = maskingValues(o.secretValues); // the agent's own API key (vault): never in an event, the chat or a log
     const approvals = new Approvals(onEvent);
     let permission = asOldGuard(o.permission ?? 'editar');
-    let child = null; let peer = null; let sessionId = o.resumeId ?? null; let turn = null; let started = null; let closed = false;
+    let child = null; let peer = null; let sessionId = o.resumeId ?? null; let turn = null; let started = null; let closed = false; let modelConfigId = null;
     let agentCaps = {}; let loading = false; let text = ''; let thought = '';
     const live = { sessionId, caps, pid: null, get busy() { return Boolean(turn && !turn.done); } };
 
@@ -241,6 +241,7 @@ export function acpAgent(id, spec) {
       const modelOpt = (res?.configOptions ?? []).find((c) => c.category === 'model' || c.id === 'model');
       const offered = acpModels(res);
       if (offered.length) onEvent({ type: 'models', list: offered });
+      modelConfigId = modelOpt?.id ?? null;
       if (o.model) {
         const opt = modelOpt;
         if (opt) peer.request('session/set_config_option', { sessionId, configId: opt.id, value: o.model }).catch(() => {});
@@ -272,7 +273,8 @@ export function acpAgent(id, spec) {
     live.steer = () => false;
     live.interrupt = async () => { approvals.clear(); if (peer && sessionId) peer.notify('session/cancel', { sessionId }); };
     live.respond = (requestId, decision) => approvals.respond(requestId, decision);
-    live.setModel = (m) => { o.model = m; };
+    // a model picked while the session is already running reaches it too (the process is not restarted for it)
+    live.setModel = (m) => { o.model = m; if (m && peer && sessionId && modelConfigId) peer.request('session/set_config_option', { sessionId, configId: modelConfigId, value: m }).catch(() => {}); };
     live.setPermission = (p) => { permission = asOldGuard(p); };
     live.close = () => { closed = true; approvals.clear(); peer?.close(); killTree(child); };
     live.isClosed = () => closed;

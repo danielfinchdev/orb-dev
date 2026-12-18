@@ -123,7 +123,9 @@ export function homeFor(base) {
 export function writeJson(file, value) {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
+    // fsync before the rename: after a power cut the new name must not point at an empty file.
+    const fd = fs.openSync(tmp, 'w');
+    try { fs.writeSync(fd, `${JSON.stringify(value, null, 2)}\n`); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     fs.renameSync(tmp, file);
   } catch (error) { try { fs.rmSync(tmp, { force: true }); } catch { /* best effort */ } throw error; }
 }

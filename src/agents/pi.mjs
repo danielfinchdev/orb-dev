@@ -86,7 +86,9 @@ export function createLive(o) {
     if (closed) throw new Error(tr('sys.agents.sessionClosed', { name: label }));
     if (turn && !turn.done) throw new Error(tr('sys.agents.busy'));
     turn = new Turn(); const current = turn; text = '';
-    if (!child) start();
+    if (!child) {
+      try { start(); } catch (error) { child = null; current.finish({ isError: true, final: tr('sys.agents.startFailed', { name: label, error: error.message }) }); return current.promise; }
+    }
     if (!send({ type: 'prompt', message })) current.finish({ isError: true, final: tr('sys.agents.sessionClosed', { name: label }) });
     return current.promise;
   };

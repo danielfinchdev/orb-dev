@@ -209,12 +209,15 @@ export const CURSOR_FILES = ['**/.cursor/mcp.json', '**/.cursor/cli.json'];
 //   pass its own environment on to the servers.
 // - During the turn only Orb's servers are in mcp.json: servers a cloned repository declares would otherwise start
 //   unasked (--approve-mcps).
-// - One turn at a time per folder: a second Cursor turn in the same folder while one is running leaves the files alone
-//   (it would save the first one's files as "the user's" and put them back for good).
+// - One turn at a time per folder: a second Cursor turn in the same folder while one is running is refused. Running it
+//   under the first turn's rules (possibly weaker) and without its server environment would drop its own guard, and
+//   preparing again would save the first one's files as "the user's" and put them back for good.
+// - It never leaves the folder half done: a failure puts back whatever was already rewritten and throws, so the caller
+//   can refuse the turn instead of running it without its rules.
 const PREPARED = new Set();
 export function prepareCursorFolder(cwd, { mcpServers = {}, deny = [] } = {}) {
   const key = path.resolve(cwd).toLowerCase();
-  if (PREPARED.has(key)) return Object.assign(() => {}, { env: {} });
+  if (PREPARED.has(key)) throw new Error(tr('sys.agents.cursorFolderBusy'));
   PREPARED.add(key);
   const dir = path.join(cwd, '.cursor');
   const hadDir = fs.existsSync(dir);
@@ -225,7 +228,15 @@ export function prepareCursorFolder(cwd, { mcpServers = {}, deny = [] } = {}) {
     const before = fs.existsSync(file) ? fs.readFileSync(file) : null;
     saved.push({ file, before });
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(merge(before ? read(file) ?? {} : {}), null, 2));
+    const parsed = before ? read(file) : null;
+    fs.writeFileSync(file, JSON.stringify(merge(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}), null, 2));
+  };
+  let done = false;
+  const restore = () => {
+    if (done) return; done = true;
+    for (const { file, before } of saved) { try { if (before) fs.writeFileSync(file, before); else fs.rmSync(file, { force: true }); } catch { /* best effort */ } }
+    if (!hadDir) { try { fs.rmdirSync(dir); } catch { /* not empty: Cursor left something of its own */ } }
+    PREPARED.delete(key);
   };
   try {
     const { servers, env: values } = mcpEnvByRef(mcpServers, (name) => `\${env:${name}}`);
@@ -234,16 +245,10 @@ export function prepareCursorFolder(cwd, { mcpServers = {}, deny = [] } = {}) {
     // Cursor validates the file strictly: permissions needs both lists, allow too (found in a real run: «Required»).
     // without the project's own allow rules while Orb runs it (a task could have left them for the next
     // agents), and without the project's hooks (.cursor/hooks.json), which would run with this agent's environment.
-    if (deny.length) put('cli.json', (cur) => ({ ...cur, permissions: { ...(cur.permissions ?? {}), allow: [], deny: [...new Set([...(cur.permissions?.deny ?? []), ...deny])] } }));
+    const own = (cur) => (cur.permissions && typeof cur.permissions === 'object' && !Array.isArray(cur.permissions) ? cur.permissions : {});
+    if (deny.length) put('cli.json', (cur) => ({ ...cur, permissions: { ...own(cur), allow: [], deny: [...new Set([...(Array.isArray(own(cur).deny) ? own(cur).deny : []), ...deny])] } }));
     if (fs.existsSync(path.join(dir, 'hooks.json'))) put('hooks.json', () => ({ version: 1, hooks: {} }));
-  } catch (error) { PREPARED.delete(key); throw error; }
-  let done = false;
-  const restore = () => {
-    if (done) return; done = true;
-    for (const { file, before } of saved) { try { if (before) fs.writeFileSync(file, before); else fs.rmSync(file, { force: true }); } catch { /* best effort */ } }
-    if (!hadDir) { try { fs.rmdirSync(dir); } catch { /* not empty: Cursor left something of its own */ } }
-    PREPARED.delete(key);
-  };
+  } catch (error) { restore(); throw error; }
   return Object.assign(restore, { env });
 }
 
@@ -252,13 +257,15 @@ export function createLive(o) {
   const onEvent = o.onEvent ?? (() => {});
   const log = o.log ?? (() => {});
   let model = o.model || null; let permission = asOldGuard(o.permission ?? 'editar');
-  let child = null; let turn = null; let closed = false;
+  let child = null; let turn = null; let closed = false; let interrupted = false;
   const live = { sessionId: o.resumeId ?? null, caps, pid: null, get busy() { return Boolean(turn && !turn.done); } };
 
   live.send = async ({ text }) => {
     if (closed) throw new Error(tr('sys.agents.sessionClosed', { name: 'Cursor' }));
     if (turn && !turn.done) throw new Error(tr('sys.agents.busy'));
-    turn = new Turn(); const current = turn;
+    turn = new Turn(); const current = turn; interrupted = false;
+    // a NUL cannot travel in an argument (spawn throws), and a leading "-" would be read as an option of the CLI.
+    text = String(text ?? '').replaceAll('\0', '');
     let prompt = text;
     if (text.length > ARGV_PROMPT_MAX) {
       // In the folder Orb keeps out of git (promptDir), and gone when the turn ends: never part of the agent's work.
@@ -272,11 +279,18 @@ export function createLive(o) {
     // Orb's tools (orb_update_task, messages, the browser) through the project's .cursor/mcp.json, approved for this
     // run (--approve-mcps), and the guard as deny rules; both only for this turn. A command left running in the background
     // (a dev server) does not keep the CLI waiting for ever after its answer (--background-shell-timeout).
-    let restore = Object.assign(() => {}, { env: {} });
+    let restore;
     const servers = (typeof o.mcpServers === 'function' ? o.mcpServers() : o.mcpServers) ?? {};
     current.promise.finally(() => { try { servers.release?.(); } catch (error) { log(`liberar MCP: ${error.message}`); } });
     try { restore = prepareCursorFolder(o.cwd, { mcpServers: servers, deny: cursorRules(permission, o.internalDir, { android: Boolean(o.android?.()) }) }); }
-    catch (error) { log(`preparar .cursor: ${error.message}`); }
+    catch (error) {
+      // Cursor has no callback to Orb: its deny rules are the only guard, so without them the turn does not run.
+      log(`preparar .cursor: ${error.message}`);
+      const final = tr('sys.agents.cursorPrepareFailed', { error: error.message });
+      onEvent({ type: 'item', role: 'error', kind: 'text', body: clip(final, 3000) });
+      current.finish({ isError: true, final });
+      return current.promise;
+    }
     current.promise.finally(() => { try { restore(); } catch (error) { log(`restaurar .cursor: ${error.message}`); } });
     const args = [...o.exe.pre, '-p', '--output-format', 'stream-json', '--stream-partial-output', '--trust', '--workspace', o.cwd, '--approve-mcps', '--background-shell-timeout', '60'];
     if (permission === 'leer') args.push('--mode', 'ask'); else args.push('--force');
@@ -285,9 +299,16 @@ export function createLive(o) {
     // «Auto» is Cursor's own choice per request (--model auto), not the model in use in Cursor.
     if (model) args.push('--model', model);
     if (live.sessionId) args.push('--resume', live.sessionId);
-    args.push(prompt);
+    args.push(prompt.startsWith('-') ? `\n${prompt}` : prompt);
     // The values mcp.json names as ${env:ORB_MCP_…} travel only here (never in a file of the project).
-    child = spawnAgent(o.exe.cmd, args, { cwd: o.cwd, env: { ...o.env, ...restore.env }, log });
+    // spawn can throw synchronously (command line too long): the turn then ends here and the hooks above restore the folder.
+    try { child = spawnAgent(o.exe.cmd, args, { cwd: o.cwd, env: { ...o.env, ...restore.env }, log }); }
+    catch (error) {
+      const final = tr('sys.agents.startFailed', { name: 'Cursor', error: error.message });
+      onEvent({ type: 'item', role: 'error', kind: 'text', body: clip(final, 3000) });
+      current.finish({ isError: true, final });
+      return current.promise;
+    }
     live.pid = child.pid;
     let buffer = ''; let streamed = '';
     // a usage limit in what Cursor said (its result, or its error output when the CLI exits with it). Cursor's API
@@ -321,13 +342,14 @@ export function createLive(o) {
     current.promise.finally(() => clearTimeout(idle));
     const handle = (line) => {
       let ev; try { ev = JSON.parse(line); } catch { return; }
+      if (!ev || typeof ev !== 'object') return;
       log(line);
       quiet();
       if (ev.type === 'tool_call' && ev.call_id) { if (ev.subtype === 'started') open.add(ev.call_id); else if (ev.subtype === 'completed') open.delete(ev.call_id); }
       if (ev.session_id && ev.session_id !== live.sessionId) { live.sessionId = ev.session_id; onEvent({ type: 'session', id: ev.session_id }); }
       if (ev.type === 'system' && ev.subtype === 'init') { if (ev.model) modelLabel = String(ev.model); onEvent({ type: 'item', role: 'system', kind: 'status', body: `${label} · ${ev.model ?? ''}`.trim() }); }
       if (ev.type === 'assistant') {
-        const t = (ev.message?.content ?? []).map((c) => c.text ?? '').join('');
+        const t = (Array.isArray(ev.message?.content) ? ev.message.content : []).map((c) => (c && typeof c === 'object' ? c : {})).map((c) => c.text ?? '').join('');
         // With --stream-partial-output the text arrives in pieces (they carry timestamp_ms), then once complete. The
         // complete one carries timestamp_ms too, with the model call's id (model_call_id): taken as a piece, every text came
         // out twice («Voy a leer…Voy a leer…»).
@@ -358,35 +380,39 @@ export function createLive(o) {
         current.finish({ final, isError, limit, ...(u.inputTokens != null ? { usage } : {}) });
       }
     };
+    const safeHandle = (line) => { try { handle(line); } catch (error) { log(`mensaje del agente: ${error.stack}`); } };
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
       buffer += chunk; let nl;
-      while ((nl = buffer.indexOf('\n')) >= 0) { const line = buffer.slice(0, nl).trim(); buffer = buffer.slice(nl + 1); if (line) handle(line); }
+      while ((nl = buffer.indexOf('\n')) >= 0) { const line = buffer.slice(0, nl).trim(); buffer = buffer.slice(nl + 1); if (line) safeHandle(line); }
       if (buffer.length > 8 * 1024 * 1024) buffer = '';
     });
     onProcessEnd(child, (code) => {
-      if (buffer.trim()) handle(buffer.trim());
+      for (const line of buffer.split('\n')) if (line.trim()) safeHandle(line.trim());
       if (streamed.trim()) { onEvent({ type: 'item', role: 'assistant', kind: 'text', body: streamed }); current.addText(streamed); }
       const stderr = child.stderrText();
-      if (!current.done) {
+      if (!current.done && interrupted) {
+        // our own kill ends the process with a non-zero code: that is the stop, not an error to show.
+        current.finish({ isError: true, stopReason: 'interrupted', final: current.text });
+      } else if (!current.done) {
         // the CLI ends with the usage limit on its error output (ActionRequiredError), not as a result. A limit wins over
         // a sign-in hint in the same output: the task then waits for the reset instead of asking for a login.
         const limit = code !== 0 ? limitOf(stderr) : null;
         const signedOut = code !== 0 && !limit && !current.text && isAuthFailure(stderr);
         const msg = signedOut ? tr('sys.agents.notSignedIn', { name: 'Cursor' }) : current.text || tr('sys.agents.exitedCode', { name: 'Cursor', code, detail: stderr.trim().split('\n').slice(-3).join(' ') }).trim();
         if (code !== 0 && !current.text && !limit) onEvent({ type: 'item', role: 'error', kind: 'text', body: clip(msg, 3000) });
-        current.finish({ isError: code !== 0, ...(signedOut ? { notSignedIn: true } : {}), final: limit && current.text ? `${current.text}\n${limit.text}` : msg, limit });
+        current.finish({ isError: code !== 0, final: limit && current.text ? `${current.text}\n${limit.text}` : msg, limit });
       }
     });
     child.on('error', (error) => { if (!current.done) current.finish({ isError: true, final: tr('sys.agents.startFailed', { name: 'Cursor', error: error.message }) }); });
     return current.promise;
   };
   live.steer = () => false;
-  live.interrupt = async () => { killTree(child); };
+  live.interrupt = async () => { interrupted = true; killTree(child); };
   live.respond = () => false;
   live.setModel = (m) => { model = m || null; };
   live.setPermission = (p) => { permission = asOldGuard(p); };
-  live.close = () => { closed = true; killTree(child); };
+  live.close = () => { closed = true; interrupted = true; killTree(child); };
   live.isClosed = () => closed;
   return live;
 }

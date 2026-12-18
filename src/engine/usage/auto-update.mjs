@@ -61,7 +61,8 @@ export async function lookForUpdates(board, { list, fresh, exe, install, log = (
     if (last?.version === update.latest && now - last.at < RETRY) continue;
     const program = exe(a.id); const how = updateWith(a.id, program, update.latest, { win });
     if (!how || how.error) continue;
-    if (!own && a.id !== 'claude' && using(program.cmd)) continue; // the next look
+    // an agent run through node (npm package) has no locked executable of its own: the interpreter is not what npm replaces
+    if (!own && a.id !== 'claude' && !program.pre?.length && using(program.cmd)) continue; // the next look
     if (!own && !updateInfo(board, a.id, await fresh(a.id))?.available) continue;
     board.settingJson(KEY, { ...saved(), tried: { ...saved().tried, [a.id]: { version: update.latest, at: now } } });
     if (!own) log(`agentes: ${a.id} ${a.version} → ${update.latest}`);
