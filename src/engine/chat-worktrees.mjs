@@ -9,7 +9,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { ctx, tr } from '../platform/context.mjs';
 import { ATTACH_DIR } from './sessions.mjs';
-import { git, gitAsync, isGitRepo, repoRoot, slug, BRANCH_PREFIX } from '../platform/git.mjs';
+import { git, gitAsync, isGitRepo, repoRoot, repoRootAsync, slug, BRANCH_PREFIX } from '../platform/git.mjs';
 import { readyCopy, stopCopy, forgetCopy, sameAsCopied } from './copy-ready.mjs';
 
 const KEY = (id) => `chatwt:${id}`;
@@ -19,6 +19,20 @@ const REF_OK = /^[\w][\w./@-]{0,199}$/;
 // tools only: any other ignored path (.env, *.db, a folder of local data) may be the user's only copy, so it stays work.
 const REGENERABLE_DIRS = new Set(['node_modules', '.venv', 'venv', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', 'dist', 'build', 'out', 'target', '.next', '.nuxt', '.turbo', '.gradle', '.cache', 'coverage']);
 export const regenerable = (p) => { const last = p.replace(/\/+$/, '').split('/').pop(); return REGENERABLE_DIRS.has(last) || /\.py[co]$/.test(last); };
+// The work-tree root of a folder inside a repository (the folder itself when git cannot say, e.g. a bare repository): git
+// paths are relative to it, not to a project that lives in a subfolder.
+const topOf = async (dir) => (dir && fs.existsSync(dir) ? (await repoRootAsync(dir)) || dir : dir);
+// Entries of `git status --porcelain=v1 -z`: [{ xy, path }]. The origin path that follows a rename or copy is skipped.
+export function porcelainZ(out) {
+  const parts = String(out ?? '').split('\0'); const list = [];
+  for (let i = 0; i < parts.length; i++) {
+    const e = parts[i]; if (e.length < 4) continue;
+    list.push({ xy: e.slice(0, 2), path: e.slice(3) });
+    if (/[RC]/.test(e.slice(0, 2))) i++;
+  }
+  return list;
+}
+const ATTACH_RE = new RegExp(`(^|/)${ATTACH_DIR.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(/|$)`);
 const isRepo = async (dir) => Boolean(dir) && fs.existsSync(dir) && (await gitAsync(dir, {}, 'rev-parse', '--git-dir')).status === 0;
 
 export class ChatWorktrees {
@@ -82,14 +96,16 @@ export class ChatWorktrees {
   // Order: the recorded one, the one the worktree itself points at, the project's current folder (repairing the worktree's
   // link to it when the folder was moved by hand). A changed answer is saved. '' when there is none.
   async repoOf(id, info) {
-    if (await this.linked(info.repo, info)) return info.repo;
     const save = (repo) => { info.repo = repo; this.board.settingJson(KEY(id), info); return repo; };
+    // a record made for a project in a subfolder of its repository holds that subfolder: the root is what git paths hang from
+    const recorded = await topOf(info.repo);
+    if (await this.linked(recorded, info)) return recorded === info.repo ? recorded : save(recorded);
     if (fs.existsSync(info.path)) {
       const common = await this.commonDir(info.path);
       if (common) {
         // a normal repository: the folder that holds .git; a bare one (or a separate git dir): the git dir itself is the repository
         const repo = path.basename(common).toLowerCase() === '.git' ? path.dirname(common) : common;
-        if (await isRepo(repo)) return save(repo);
+        if (await isRepo(repo)) return save(await topOf(repo));
       }
     }
     const now = this.board.project(info.project)?.path;
@@ -97,7 +113,8 @@ export class ChatWorktrees {
       // repair re-links the folder to that repository, so only when it is the one that made it: another repository may
       // administer a worktree under the same folder name, and repairing would take that one over
       if (fs.existsSync(info.path) && !(await this.commonDir(info.path)) && await this.madeBy(now, info)) await gitAsync(now, {}, 'worktree', 'repair', '--', info.path);
-      if (await this.linked(now, info)) return save(now);
+      const top = await topOf(now);
+      if (await this.linked(top, info)) return save(top);
     }
     return '';
   }
@@ -144,7 +161,7 @@ export class ChatWorktrees {
     if (git(project.path, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).status === 0) throw new Error(tr('msg.chatWt.exists', { dir: branch }));
     // A project that lives in a subfolder of a repo works in the same subfolder of its worktree.
     const prefix = git(project.path, 'rev-parse', '--show-prefix').stdout.trim().replace(/[\\/]$/, '');
-    const info = { project: project.name, repo: project.path, path: dir, branch, base: from === 'HEAD' ? (git(project.path, 'rev-parse', '--abbrev-ref', 'HEAD').stdout.trim() || 'HEAD') : from, baseSha: sha, prefix, at: new Date().toISOString(), ...(extra ?? {}) };
+    const info = { project: project.name, repo: root, path: dir, branch, base: from === 'HEAD' ? (git(project.path, 'rev-parse', '--abbrev-ref', 'HEAD').stdout.trim() || 'HEAD') : from, baseSha: sha, prefix, at: new Date().toISOString(), ...(extra ?? {}) };
     if (extra) this.board.settingJson(KEY(id), info);
     const res = git(project.path, '-c', 'core.longpaths=true', 'worktree', 'add', '-b', branch, dir, sha);
     if (res.status !== 0) { if (extra) this.board.settingJson(KEY(id), null); throw new Error(tr('msg.workspace.worktreeFailed', { error: res.stderr.trim() })); }
@@ -170,14 +187,13 @@ export class ChatWorktrees {
     } else if (!out.gone) {
       // Ignored files too (.env, local databases): removing the folder would delete them. Only what a tool rebuilds
       // (REGENERABLE_DIRS) is told apart and does not count. Orb's own attachments folder is not work.
-      const [st, ig] = await Promise.all([gitAsync(info.path, {}, 'status', '--porcelain=v1', '-uall'), gitAsync(info.path, {}, 'status', '--porcelain=v1', '--ignored=matching')]);
+      const [st, ig] = await Promise.all([gitAsync(info.path, {}, 'status', '--porcelain=v1', '-z', '-uall'), gitAsync(info.path, {}, 'status', '--porcelain=v1', '-z', '--ignored=matching')]);
       if (st.status !== 0 || ig.status !== 0) { out.unknown = true; out.dirty = ['?']; } else {
-        const lines = (r) => r.stdout.split(/\r?\n/).filter(Boolean);
-        const ignored = lines(ig).filter((l) => l.startsWith('!!')).map((l) => l.slice(3));
+        const ignored = porcelainZ(ig.stdout).filter((e) => e.xy === '!!').map((e) => e.path);
         out.regenerable = ignored.filter(regenerable).length;
         // a file Orb copied in (.env) and nobody changed is not work either
         const mine = (q) => sameAsCopied(this.board, info.path, q, path.join(info.path, q));
-        out.dirty = [...ignored.filter((q) => !regenerable(q) && !mine(q)).map((q) => `${q} (ignored)`), ...lines(st).map((l) => l.slice(3))].filter((q) => !q.startsWith(`${ATTACH_DIR}/`));
+        out.dirty = [...ignored.filter((q) => !regenerable(q) && !mine(q)).map((q) => `${q} (ignored)`), ...porcelainZ(st.stdout).map((e) => e.path)].filter((q) => !ATTACH_RE.test(q));
       }
       // commits made on a detached HEAD belong to no branch: they must be somewhere else before the folder goes
       const head = await gitAsync(info.path, {}, 'rev-parse', 'HEAD');
@@ -242,12 +258,12 @@ export class ChatWorktrees {
         // project is gone) the folder is an orphan: managed() above guarantees it is Orb's own, and st.dirty was checked.
         const r = repo ? await gitAsync(repo, {}, '-c', 'core.longpaths=true', 'worktree', 'remove', ...(force ? ['--force'] : []), '--', info.path) : { status: 1, stderr: '' };
         if (r.status !== 0 && !repo) {
-          try { fs.rmSync(info.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch (error) { return { removed: false, kept: 'locked', error: error.message }; }
+          try { await fs.promises.rm(info.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch (error) { return { removed: false, kept: 'locked', error: error.message }; }
         } else if (r.status !== 0) {
           this.log(`quitar worktree del chat ${id}: ${r.stderr.trim()}`);
           if (!force) return { removed: false, kept: /modified|untracked|changes/i.test(r.stderr) ? 'dirty' : 'locked', error: r.stderr.trim() };
           // a program of the agent still holds the folder open: delete it by hand (only inside Orb's folder, links never followed into)
-          try { fs.rmSync(info.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch (error) { return { removed: false, kept: 'locked', error: error.message }; }
+          try { await fs.promises.rm(info.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch (error) { return { removed: false, kept: 'locked', error: error.message }; }
         }
         removedFolder = !fs.existsSync(info.path);
         if (!removedFolder) return { removed: false, kept: 'locked' };

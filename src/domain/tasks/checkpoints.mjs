@@ -924,17 +924,34 @@ function* integrateFlow(repo, { base, tip }) {
     const onDisk = fs.existsSync(file) ? (yield ask({}, 'hash-object', '--', file)).stdout.trim() : '';
     if (status !== 'A' && onDisk !== before) return { ok: false, conflicts: [rel] };
     if (status === 'A' && onDisk) return { ok: false, conflicts: [rel] };
+    // a folder where the new file goes cannot be written over: that is a conflict to join by hand, not an error to retry
+    if (status === 'A' && fs.existsSync(file) && fs.statSync(file).isDirectory()) return { ok: false, conflicts: [rel] };
     if (!linkFree(repo, file)) return { ok: false, error: `${rel}: pasa por un enlace` };
-    if (status === 'D') { plan.push({ file }); continue; }
+    if (status === 'D') { plan.push({ file, rel, status }); continue; }
     // --filters: as the file is on disk (line endings of core.autocrlf), not git's stored form.
     const blob = yield askBuffer('cat-file', '--filters', `${tree}:${rel}`);
     if (blob.status !== 0) return { ok: false, error: `${rel}: ${String(blob.stderr ?? '').trim()}` };
-    plan.push({ file, data: blob.stdout });
+    plan.push({ file, rel, status, data: blob.stdout });
   }
-  for (const { file, data } of plan) {
-    if (data === undefined) { fs.rmSync(file, { force: true }); continue; }
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, data);
+  // Deletions first (a folder may give way to a file of its name), then the writes. A write that fails (a locked or
+  // read-only file) puts back what was already written, so the join stays whole-or-nothing.
+  plan.sort((a, b) => (a.data === undefined ? 0 : 1) - (b.data === undefined ? 0 : 1));
+  const done = [];
+  try {
+    for (const item of plan) {
+      done.push(item);
+      if (item.data === undefined) fs.rmSync(item.file, { force: true });
+      else { fs.mkdirSync(path.dirname(item.file), { recursive: true }); fs.writeFileSync(item.file, item.data); }
+    }
+  } catch (error) {
+    for (const item of done.reverse()) {
+      try {
+        if (item.status === 'A') { fs.rmSync(item.file, { force: true }); continue; }
+        const old = yield askBuffer('cat-file', '--filters', `${now.commit}:${item.rel}`);
+        if (old.status === 0) { fs.mkdirSync(path.dirname(item.file), { recursive: true }); fs.writeFileSync(item.file, old.stdout); }
+      } catch { /* best effort: the photo taken before keeps the original for «Deshacer» */ }
+    }
+    return { ok: false, error: oneLineOf(`${error.code ?? ''} ${error.message}`) };
   }
   const after = yield* snapshotFlow(repo, { always: true, message: 'orb: carpeta después de unir el trabajo de una copia aislada' });
   return { ok: true, before: now.commit, after: after?.commit ?? tree, changed };

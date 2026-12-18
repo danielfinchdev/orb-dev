@@ -30,6 +30,9 @@ const SHOWN = 30; // files named in a list; the counts are whole
 const HASH = /^[0-9a-f]{40,64}$/;
 const lower = (p) => path.resolve(p).toLowerCase();
 const userError = (key, vars) => Object.assign(new Error(tr(key, vars)), { userFacing: true });
+// Git paths hang from the repository's work-tree root, which is not the project's folder when the project lives in a
+// subfolder of its repository: anything that joins or restores files needs the root.
+const rootFolder = async (dir) => (dir && fs.existsSync(dir) ? (await repoRootAsync(dir)) || dir : dir);
 const sha1 = (parts) => crypto.createHash('sha1').update(parts.join('\n')).digest('hex');
 const sorted = (set) => [...set].sort();
 const take = (list) => list.slice(0, SHOWN);
@@ -298,7 +301,7 @@ export class ChatCopy {
     const info = this.record(id); const j = info?.switching;
     if (!j) return false;
     const project = this.board.project(info.project);
-    const repo = info.repo && fs.existsSync(info.repo) ? info.repo : project?.path;
+    const repo = await rootFolder(info.repo && fs.existsSync(info.repo) ? info.repo : project?.path);
     this.log(`copia aparte ${id}: se deshace (${j.phase})${why ? `: ${why}` : ''}`);
     // 1. the folder. What Orb left written is the photo before the chat (j.zero) for the carried files, so only a file still
     // like that goes back to the start photo: one the user edited meanwhile no longer matches and is left alone.
@@ -409,7 +412,7 @@ export class ChatCopy {
       const left = await this.markersIn(info, files);
       if ((await this.mergeInProgress(info)) || left.length) throw userError('msg.copy.markersLeft', { list: left.slice(0, 10).join(', ') || '…' });
     }
-    await gitAsync(info.path, {}, 'add', '-A');
+    await this.addAll(info);
     const staged = (await gitAsync(info.path, {}, 'diff', '--cached', '--name-only', '-z')).stdout.split('\0').filter(Boolean);
     for (const p of staged.filter(isSecretPath)) await gitAsync(info.path, {}, '--literal-pathspecs', 'rm', '-q', '--cached', '--ignore-unmatch', '--', p);
     const left = (await gitAsync(info.path, {}, 'diff', '--cached', '--quiet')).status !== 0;
@@ -418,6 +421,12 @@ export class ChatCopy {
       if (r.status !== 0) throw new Error(oneLine(r.stderr, 300));
     }
     return { committed: left };
+  }
+
+  // A failed add stages nothing, which reads as «nothing to commit»: the chat would be told it joined with its work left behind.
+  async addAll(info) {
+    const r = await gitAsync(info.path, {}, '-c', 'core.longpaths=true', 'add', '-A');
+    if (r.status !== 0) throw userError('msg.copy.addFailed', { error: oneLine(r.stderr, 300) });
   }
 
   // «Unir a mi carpeta». → { ok: true, joined, files } | { ok: false, conflicts: [paths] }
@@ -433,7 +442,13 @@ export class ChatCopy {
       const tip = (await gitAsync(repo, {}, 'rev-parse', '--verify', '--quiet', `refs/heads/${info.branch}`)).stdout.trim();
       if (!tip) throw userError('msg.copy.noBranch');
       const res = this.board.settingJson(RESOLVE(id));
-      const base = res?.folder && HASH.test(res.folder) ? res.folder : info.baseSha;
+      // The photo of the folder is the base of a join only when the copy really merged it (it is then an ancestor of the tip):
+      // otherwise the copy never took in what the folder gained since, and joining from the photo would revert it.
+      let base = info.baseSha;
+      if (res?.folder && HASH.test(res.folder)) {
+        if ((await gitAsync(repo, {}, 'merge-base', '--is-ancestor', res.folder, tip)).status === 0) base = res.folder;
+        else this.board.settingJson(RESOLVE(id), null);
+      }
       let joined = [];
       let point = null;
       if (tip !== base && tip !== info.baseSha) {
@@ -492,7 +507,9 @@ export class ChatCopy {
     this.working.add(s.id); this.sessions.moving.add(s.id);
     const release = this.hold(project.name);
     try {
-      const out = await undoCheckpointAsync(cp.before, cp.after, { safe: true });
+      // a point saved when the repository root was taken to be the project's subfolder holds that subfolder
+      const root = await rootFolder(cp.before.repo);
+      const out = await undoCheckpointAsync({ ...cp.before, repo: root }, cp.after?.repo ? { ...cp.after, repo: root } : cp.after, { safe: true });
       // the undo point is spent, but the branch and its refs stay until the point would have expired: the chat's work is on them
       this.board.settingJson(POINT(id), { ...cp, undone: true });
       this.sessions.addItem(id, 'system', 'status', tr('msg.copy.joinUndone', { restored: out.restored.length, removed: out.removed.length, skipped: out.skipped.length }));
@@ -531,7 +548,7 @@ export class ChatCopy {
       this.board.settingJson(KEY(id), null);
       this.moveSession(id, project.path, 'local');
       this.addMove(id, 'local');
-      const repo = info.repo && fs.existsSync(info.repo) ? info.repo : project.path;
+      const repo = await rootFolder(info.repo && fs.existsSync(info.repo) ? info.repo : project.path);
       await retirePhotos(repo, id).catch(() => {});
       forgetPhotos(id);
       await this.dropRefs(repo, id);
@@ -561,6 +578,8 @@ export class ChatCopy {
       await gitAsync(repo, {}, 'update-ref', `${REF_PREFIX}/copia/${id}/carpeta`, folder.commit);
       const m = await gitAsync(info.path, {}, ...ORB_GIT, 'merge', '--no-commit', '--no-ff', '-m', 'orb: trae la carpeta a la copia aparte', folder.commit);
       const unmerged = (await gitAsync(info.path, {}, 'diff', '--name-only', '--diff-filter=U', '-z')).stdout.split('\0').filter(Boolean);
+      // git failed for a reason that is not a conflict (a lock, a file in the way): there is nothing for the agent to resolve
+      if (m.status !== 0 && !unmerged.length) throw userError('msg.copy.mergeFailed', { error: oneLine(`${m.stderr} ${m.stdout}`, 300) });
       this.board.settingJson(RESOLVE(id), { folder: folder.commit, tree: (await gitAsync(repo, {}, 'rev-parse', `${folder.commit}^{tree}`)).stdout.trim(), files: unmerged, at: new Date().toISOString() });
       if (m.status === 0 && !unmerged.length) { await this.finishMerge(info); return { ok: true, clean: true, files: [] }; }
       return this.askAgain(id, info, project, { files: unmerged });
@@ -575,7 +594,7 @@ export class ChatCopy {
     return { ok: true, clean: false, files: take(unmerged) };
   }
   async finishMerge(info) {
-    await gitAsync(info.path, {}, 'add', '-A');
+    await this.addAll(info);
     // a secret created while resolving never joins the commit (same rule as commitPending)
     const staged = (await gitAsync(info.path, {}, 'diff', '--cached', '--name-only', '-z')).stdout.split('\0').filter(Boolean);
     for (const p of staged.filter(isSecretPath)) await gitAsync(info.path, {}, '--literal-pathspecs', 'rm', '-q', '--cached', '--ignore-unmatch', '--', p);
@@ -594,7 +613,10 @@ export class ChatCopy {
     // only the files that were in conflict: another file may hold such a line on purpose
     const left = await this.markersIn(info, res.files);
     if (left.length) { this.sessions.addItem(id, 'system', 'status', tr('msg.copy.markersLeft', { list: left.slice(0, 10).join(', ') })); this.resumeQueue(id); return { ok: false, left }; }
-    await this.finishMerge(info);
+    let merged = false;
+    try { merged = await this.finishMerge(info); if (!merged) this.sessions.addItem(id, 'system', 'status', tr('msg.copy.addFailed', { error: 'git commit' })); } catch (error) { this.sessions.addItem(id, 'system', 'status', error.message); }
+    // the join starts only from a merge that was saved in the copy
+    if (!merged) { this.resumeQueue(id); return { ok: false, error: tr('msg.copy.addFailed', { error: 'git commit' }) }; }
     const project = this.board.project(info.project);
     const repo = await this.chatTrees.repoOf(id, info);
     const now = project && repo ? await fullSnapshot(repo, { message: `orb: foto de la carpeta tras resolver el chat ${id}` }) : null;

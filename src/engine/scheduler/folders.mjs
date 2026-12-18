@@ -8,6 +8,7 @@ import { integrateIntoAsync } from '../../domain/tasks/checkpoints.mjs';
 import { lastLaunchId, mergedByHand, partialJoin } from './run-id.mjs';
 import { oneLine } from '../../shared/text.mjs';
 import { stopCopy, forgetCopy } from '../copy-ready.mjs';
+import { ATTACH_DIR } from '../sessions.mjs';
 
 export class FoldersPart {
   // ---- work done alongside others, joined into the project folder
@@ -66,6 +67,26 @@ export class FoldersPart {
     }
     await Promise.all(jobs);
   }
+  // Why a copy must not be removed yet: work in it that is not on its branch (uncommitted, or committed elsewhere) would be
+  // lost with it. '' when it holds nothing else, or when there is no copy.
+  async copyAtRisk(task) {
+    if (!task.branch || !task.workdir || !fs.existsSync(task.workdir)) return '';
+    const g = (...args) => gitAsync(task.workdir, {}, ...args);
+    const head = await g('symbolic-ref', '-q', '--short', 'HEAD');
+    if (head.stdout.trim() !== task.branch) return tr('sys.scheduler.wrongBranch', { head: head.stdout.trim() || 'HEAD', branch: task.branch, dir: task.workdir });
+    const status = await g('status', '--porcelain=v1', '-z', '-uall');
+    if (status.status !== 0) return tr('sys.scheduler.gitStatusFailed', { error: oneLine(status.stderr, 200) });
+    const left = status.stdout.split('\0').filter(Boolean).filter((e) => !new RegExp(`(^|/)${ATTACH_DIR.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(/|$)`).test(e.slice(3)));
+    return left.length ? tr('sys.scheduler.copyUnsaved', { list: oneLine(left.slice(0, 5).map((e) => e.slice(3)).join(', '), 200), dir: task.workdir }) : '';
+  }
+  // The copy stays and the task waits for review: nothing is removed and the join row is closed.
+  keepCopy(task, why) {
+    const { board } = this;
+    board.settingJson(`integrate:${task.id}`, null);
+    board.patch(task.id, { status: 'blocked', result: oneLine(why, 1000) }, 'orb', 'integrate.kept');
+    board.addChat('system', why, { task: task.id });
+    board.notice(why, 'warning');
+  }
   async integrate(task, project, info) {
     const { board } = this;
     const run = lastLaunchId(board, task.id); // the run being joined, read before the awaits
@@ -78,8 +99,15 @@ export class FoldersPart {
       if (cp?.after && cp.after.run !== run) board.settingJson(key, { ...cp, after: { ...cp.after, run } });
     };
     if (!tip) { if (!mergedByHand(board, task.id)) keepPoint(); board.settingJson(`integrate:${task.id}`, null); board.event(task.id, 'orb', 'integrate.skipped', 'no hay rama que unir'); return; }
-    if (tip === info.base) { keepPoint(); this.dropCopy(task, project); board.settingJson(`integrate:${task.id}`, null); board.event(task.id, 'orb', 'files.changed', 'ningún archivo'); return; }
-    const out = await integrateIntoAsync(repo, { base: info.base, tip });
+    if (tip === info.base) {
+      const risk = await this.copyAtRisk(task);
+      if (risk) return this.keepCopy(task, risk);
+      keepPoint(); this.dropCopy(task, project); board.settingJson(`integrate:${task.id}`, null); board.event(task.id, 'orb', 'files.changed', 'ningún archivo'); return;
+    }
+    // A throw while writing (a folder where a file goes, a locked file) is a failed join like any other, so the retry and
+    // the hand join apply instead of the same exception on every tick.
+    let out;
+    try { out = await integrateIntoAsync(repo, { base: info.base, tip }); } catch (error) { out = { ok: false, error: error.message }; }
     // Read again after the awaits: a join closed meanwhile writes nothing more, unless files were already written: then
     // they are noted anyway, so «Deshacer» can give them back.
     if (!board.settingJson(`integrate:${task.id}`)) {
@@ -93,7 +121,9 @@ export class FoldersPart {
       const head = (await gitAsync(repo, {}, 'rev-parse', 'HEAD')).stdout.trim();
       board.settingJson(`checkpoint:${task.id}`, { before: { kind: 'git', repo, ref: `${REF_PREFIX}/t${task.id}-antes-de-unir`, commit: out.before }, after: { kind: 'git', repo, commit: out.after, run }, head, remotes: null, joined: true });
       board.event(task.id, 'orb', 'files.changed', out.changed.length ? out.changed.slice(0, 60).map((c) => `${c.status} ${c.path}`).join(', ') + (out.changed.length > 60 ? ` … y ${out.changed.length - 60} más` : '') : 'ningún archivo');
-      this.dropCopy(task, project); // not waited for: the removal runs off the event loop and the project is not held meanwhile
+      const risk = await this.copyAtRisk(task);
+      if (risk) { this.log(`unir #${task.id}: copia conservada: ${risk}`); board.notice(risk, 'warning'); }
+      else this.dropCopy(task, project); // not waited for: the removal runs off the event loop and the project is not held meanwhile
       board.settingJson(`integrate:${task.id}`, null); board.setting(`integrate_error_at:${task.id}`, '');
       board.event(task.id, 'orb', 'task.integrated', `unida a la carpeta (${out.changed.length} archivo(s))`);
       board.notice(tr('msg.scheduler.joined', { id: task.id, title: oneLine(task.title), n: out.changed.length, name: project.name }), 'success');
@@ -180,7 +210,7 @@ No hagas commit, merge, rebase ni cambies de rama: deja los cambios en los archi
         const r = await g('-c', 'core.longpaths=true', 'worktree', 'remove', '--force', workdir);
         if (r.status !== 0) {
           this.log(`quitar copia #${task.id}: ${r.stderr.trim()}`);
-          try { fs.rmSync(workdir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); await g('worktree', 'prune'); } catch (error) {
+          try { await fs.promises.rm(workdir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); await g('worktree', 'prune'); } catch (error) {
             this.log(`borrar copia #${task.id}: ${error.message}`);
             this.board.settingJson(`orphan_copy:${task.id}`, { path: workdir, at: new Date().toISOString() });
           }

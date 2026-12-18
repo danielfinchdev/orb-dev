@@ -100,14 +100,22 @@ export class SafetyPart {
     const run = lastLaunchId(this.board, task.id); // the run this photo is of, read before the awaits
     const at = Date.now(); // a file older than this that the snapshot missed was hidden from it (missedBy)
     const snap = await snapshotCommitAsync(cp.before.repo, { raw: Boolean(cp.before.raw), always: true, message: `orb: foto después de la tarea #${task.id}` });
-    if (!snap) return '';
+    if (!snap) {
+      // The end state is unknown, so the checks below cannot run: what was already found is not dropped, and the task is held.
+      reasons.push(tr('msg.workspace.noSnapshot'));
+      const why = reasons.join(tr('msg.scheduler.and'));
+      this.board.addChat('system', tr('msg.scheduler.safetyStopped', { id: task.id, title: oneLine(task.title), reasons: why, folder: this.board.projectPathNow(task) ?? task.project }), { task: task.id, ...(phoneNoticeAllowed(this.board, task) ? { quiet: true } : {}) });
+      return tr('msg.scheduler.needsReview', { reasons: why });
+    }
     await gitAsync(cp.before.repo, {}, 'update-ref', `${REF_PREFIX}/t${task.id}-despues`, snap.commit);
     // Read again after the awaits: only the photo this call started from is completed, never one a later round replaced.
     const key = `checkpoint:${task.id}`; const current = this.board.settingJson(key);
     if (current?.before?.commit === cp.before.commit) this.board.settingJson(key, { ...current, after: { kind: 'git', repo: cp.before.repo, commit: snap.commit, at, run } });
     const changed = await changedBetweenAsync(cp.before.repo, cp.before.commit, snap.commit);
     this.board.event(task.id, 'orb', 'files.changed', changed.length ? changed.slice(0, 60).map((c) => `${c.status} ${c.path}`).join(', ') + (changed.length > 60 ? ` … y ${changed.length - 60} más` : '') : 'ningún archivo');
-    if (cp.remotes != null && (await remotesOfAsync(cp.before.repo)) !== cp.remotes) reasons.push(tr('msg.scheduler.safetyRemote'));
+    // A failed git listing comes back empty: it must not read as «the remotes changed» (a fetch still does; that is accepted).
+    const nowRemotes = cp.remotes != null ? await remotesOfAsync(cp.before.repo) : '';
+    if (nowRemotes && nowRemotes !== cp.remotes) reasons.push(tr('msg.scheduler.safetyRemote'));
     const gone = changed.filter((c) => c.status === 'D').map((c) => c.path);
     const autonomy = task.readonly ? 'preguntar' : autonomyOf(task);
     const before = autonomy === 'auto' && gone.length ? (await gitAsync(cp.before.repo, {}, 'ls-tree', '-r', '--name-only', cp.before.commit)).stdout.split('\n').filter((p) => p && !GENERATED.test(p)).length : 0;
