@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ctx, tr } from '../../platform/context.mjs';
 import { oneLine } from '../../shared/text.mjs';
+import { ownerTz, utcToZoned } from '../../shared/tz.mjs';
 import { redactSecrets, porcelainPaths } from '../../shared/secrets-scan.mjs';
 import { generalLogHeader, projectLogHeader } from '../../platform/journal-files.mjs';
 import { AGENT_LABELS } from '../../platform/config-file.mjs';
@@ -14,7 +15,8 @@ import { checkDevTools, devToolsBrief } from '../../platform/dev-tools.mjs';
 import { groupOf } from '../projects/projects.mjs';
 
 
-export const stamp = (d = new Date()) => { const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+// The owner's clock (settings tz), the one the day digest uses to tell which day a heading belongs to.
+export const stamp = (d = new Date()) => utcToZoned(d, ownerTz(ctx.config)).iso.slice(0, 16).replace('T', ' ');
 // Every kind of line break becomes «\n» before any text is split or counted: «^### » in a multiline regex also matches after
 // \r, U+2028 and U+2029, so a stray separator could open a heading of its own.
 export const lineBreaks = (v) => String(v ?? '').replace(/\r\n|[\r\u{2028}\u{2029}\u{85}]/gu, '\n');

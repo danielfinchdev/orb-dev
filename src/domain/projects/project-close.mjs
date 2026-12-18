@@ -25,6 +25,7 @@ import crypto from 'node:crypto';
 import { tr } from '../../platform/context.mjs';
 import { CATEGORIES, folderKey, isReservedInCategory } from '../../platform/paths.mjs';
 import { FINISHED_PROJECTS, DELETING_PROJECTS } from '../../platform/state.mjs';
+import { listSchedules, enableSchedule } from '../schedules/schedules.mjs';
 
 // FINISHED_PROJECTS (a setting): [{ name, path, key (folderKey), category, at, schedules (the ones it paused),
 //   archived (the name its rows wait under), missingSince (its folder not found since then) }]
@@ -97,7 +98,8 @@ const pauseSchedules = (board, name) => {
 };
 const resumeSchedules = (board, name, list) => {
   const ids = (Array.isArray(list) ? list : []).map(Number).filter(Number.isInteger);
-  if (ids.length) { board.run(`UPDATE schedules SET enabled = 1 WHERE project = ? AND id IN (${ids.map(() => '?').join(', ')})`, name, ...ids); board.changed('schedules'); }
+  // not a bare enabled = 1: a next_run from before the pause would launch every one of them on the next tick
+  if (ids.length) { for (const s of listSchedules(board)) if (s.project === name && ids.includes(s.id)) enableSchedule(board, s); board.changed('schedules'); }
 };
 
 // Its pending tasks cancelled, and every task, conversation and direct conversation of it in «Completadas».
@@ -116,6 +118,9 @@ const rowsUnder = (board, name) => ROW_TABLES.some((table) => board.one(`SELECT 
 function moveRows(board, from, to) {
   if (from === to) return;
   for (const table of ROW_TABLES) board.run(`UPDATE ${table} SET project = ? WHERE project = ?`, to, from);
+  // the project's saved actions are keyed by its lowercased name (engine/api/projects.mjs); they follow the rows
+  const [a, b] = [`actions:${from.toLowerCase()}`, `actions:${to.toLowerCase()}`];
+  if (a !== b && board.setting(a) !== undefined && board.setting(b) === undefined) { board.setting(b, board.setting(a)); board.settingJson(a, null); }
   try { board.moveProjectLog(from, to); } catch { /* the log stays where it was */ }
   for (const what of ROW_TABLES) board.changed(what);
 }
@@ -242,6 +247,7 @@ export function deleteProject(board, home, name, actor, { ticket, trashed = fals
   for (const t of board.all("SELECT id FROM tasks WHERE project = ? AND status = 'running'", p.name)) { try { board.cancel(t.id, actor); } catch { /* finished meanwhile */ } }
   board.run('DELETE FROM schedules WHERE project = ?', p.name);
   board.changed('schedules');
+  board.settingJson(`actions:${p.name.toLowerCase()}`, null);
   dropCompareGroups(board, p.name);
   board.removeProject(p.name, actor);
   moveRows(board, p.name, archiveName(board, p.name, 'deleted'));

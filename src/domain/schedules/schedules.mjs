@@ -94,6 +94,20 @@ export function clampAutonomy(want, current, desktop) {
   return next === 'preguntar' || desktop === true ? next : current ?? null;
 }
 
+// The next instant of a stored schedule after `from` (null for a «once» whose time has passed).
+const nextOfRow = (s, from = now()) => nextRun({ every: s.every, at_time: s.every === 'every_hours' ? '00:00' : s.at_time, weekdays: s.weekdays, hours: Number(s.at_time), month_day: s.month_day ?? 1 }, from, validScheduleTz(s.tz) ? s.tz : ownerTz(ctx.config));
+
+// Switches a schedule on again. Its stored next_run is from before it was paused, so a past one is recomputed: otherwise
+// the next tick would launch a task nobody asked for. A «once» whose time has passed cannot run again: it stays off (false).
+export function enableSchedule(board, s) {
+  const stale = !s.next_run || !(Date.parse(s.next_run) > Date.now());
+  let next = s.next_run;
+  if (s.every === 'once' || stale) { const n = nextOfRow(s); next = n ? n.toISOString() : null; }
+  if (!next) return false;
+  board.run('UPDATE schedules SET enabled = 1, next_run = ? WHERE id = ?', next, s.id);
+  return true;
+}
+
 export function createSchedule(board, a, actor, { desktop = false } = {}) {
   validate(board, a);
   const { at, monthDay, tz, next } = timingOf(a);
@@ -118,6 +132,12 @@ export function updateSchedule(board, id, patch, { desktop = false } = {}) {
   const s = getSchedule(board, id); if (!s) throw new Error(tr('msg.schedules.noSchedule'));
   const fields = {};
   if (patch.enabled !== undefined) fields.enabled = Number(Boolean(patch.enabled));
+  // Off to on without a new timing: the stored next_run may be long past (or spent), so it is worked out again.
+  if (patch.enabled && !s.enabled && !TIMING.some((k) => given(patch, k))) {
+    const next = s.every === 'once' || !s.next_run || !(Date.parse(s.next_run) > Date.now()) ? nextOfRow(s) : null;
+    if (s.every === 'once' && !next) throw new Error(tr('sys.schedules.badDate'));
+    if (next) fields.next_run = next.toISOString();
+  }
   if (patch.approved) {
     // The fingerprint covers the stored schedule, so an approval that also edits it would approve text nobody saw.
     if (patch.enabled !== undefined || patch.title !== undefined || patch.description !== undefined || EDITABLE.some((k) => given(patch, k))) throw new Error(tr('msg.schedules.approveAlone'));
@@ -167,7 +187,9 @@ export function removeSchedule(board, id) { board.run('DELETE FROM schedules WHE
 // chats), kept for the next runs. A deleted chat is replaced on the next run.
 function chatOf(board, s) {
   if (!s.same_chat) return null;
-  if (s.conversation_id != null && board.conversation(s.conversation_id)) return s.conversation_id;
+  // a chat in the trash counts as gone: its report lines would be invisible and its purge would cancel the open run
+  const kept = s.conversation_id != null ? board.conversation(s.conversation_id) : null;
+  if (kept && !kept.trashed_at) return s.conversation_id;
   const o = ctx.config?.orchestrator ?? {};
   const c = board.createConversation({ title: s.title, project: s.project, agent: o.agent || 'claude', ...brainAccount(configuredAccount(o, o.agent || 'claude'), o.agent || 'claude'), model: o.model || null, reasoning: o.reasoning || 'medium' });
   board.updateConversation(c.id, { titled: true });
@@ -180,13 +202,14 @@ export function runSchedule(board, s, actor = 'usuario') {
   // an agent that is no longer on this PC does not stop the schedule: this run goes to any available agent.
   const gone = s.agent && s.agent !== 'any' && board.availableAgents() && !board.availableAgents().includes(s.agent);
   // the next run first: if it cannot be worked out (a row written by hand), no task is created
-  const next = s.every === 'once' ? null : nextRun({ every: s.every, at_time: s.every === 'every_hours' ? '00:00' : s.at_time, weekdays: s.weekdays, hours: Number(s.at_time), month_day: s.month_day ?? 1 }, now(), validScheduleTz(s.tz) ? s.tz : ownerTz(ctx.config));
+  const next = s.every === 'once' ? null : nextOfRow(s);
   const task = board.createTask({ project: s.project, title: tr('msg.schedules.runTitle', { title: s.title }), description: s.description, agent: gone ? 'any' : s.agent, model: gone ? null : s.model, readonly: s.readonly, schedule_id: s.id, conversation_id: chatOf(board, s), ...(s.autonomy === 'preguntar' ? { autonomy: 'preguntar' } : {}), ...(s.approved && s.publish ? { publishAsked: true } : {}) }, s.approved ? 'usuario' : actor);
   if (gone) board.event(task.id, 'orb', 'note', `${s.agent} no está disponible en este PC: la ejecución va a cualquier agente disponible`);
   if (s.every === 'once') board.run('UPDATE schedules SET last_run = ?, last_task = ?, next_run = NULL, enabled = 0 WHERE id = ?', now().toISOString(), task.id, s.id);
   else {
     board.run('UPDATE schedules SET last_run = ?, last_task = ?, next_run = ? WHERE id = ?', now().toISOString(), task.id, next.toISOString(), s.id);
   }
+  board.settingJson(`schedule_failed:${s.id}`, null);
   board.changed('schedules');
   return task;
 }
@@ -198,7 +221,13 @@ export function runDue(board, log = () => {}) {
     if (!s.enabled || !s.approved || !s.next_run || Date.parse(s.next_run) > Date.now()) continue;
     const last = s.last_task ? board.task(s.last_task) : null;
     if (last && open.has(last.status)) continue; // the previous run is not over: no pile-up
-    try { runSchedule(board, s, 'usuario'); } catch (error) { log(`programada #${s.id}: ${error.message}`); board.run('UPDATE schedules SET next_run = ? WHERE id = ?', nextRun({ every: 'every_hours', hours: 1 }).toISOString(), s.id); }
+    try { runSchedule(board, s, 'usuario'); } catch (error) {
+      log(`programada #${s.id}: ${error.message}`);
+      board.run('UPDATE schedules SET next_run = ? WHERE id = ?', nextRun({ every: 'every_hours', hours: 1 }).toISOString(), s.id);
+      // Tell the user once per reason: retrying every hour in silence leaves a schedule that looks alive and never runs.
+      const key = `schedule_failed:${s.id}`; const reason = String(error.message).slice(0, 300);
+      if (board.setting(key) !== reason) { board.setting(key, reason); try { board.notice(tr('msg.schedules.failed', { title: s.title, reason }), 'warning'); } catch { /* the notice is only a courtesy */ } }
+    }
   }
 }
 
