@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,6 +19,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.orb.app.lock.AppLock
 import dev.orb.app.lock.LockNotice
@@ -39,7 +41,9 @@ import dev.orb.app.ui.theme.OrbFonts
 fun LockScreen(lock: AppLock, modifier: Modifier = Modifier) {
     val notice by lock.notice.collectAsStateWithLifecycle()
     val busy by lock.busy.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { lock.unlock() }
+    // Asked on every resume, not once on entry: the gate locks while the activity is only started (the system may cancel a prompt
+    // shown then), and a prompt cancelled by leaving the app must come back with it. A resume that already unlocked asks nothing.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (lock.gate.locked.value) lock.unlock() }
     LockContent(notice, busy, onUnlock = { lock.unlock() }, onPin = { lock.unlock(pin = true) }, modifier)
 }
 
@@ -77,9 +81,14 @@ fun LockContent(notice: LockNotice?, busy: Boolean, onUnlock: () -> Unit, onPin:
 /**
  * Shows [content] only while the app is open. While locked nothing of it is composed, so whatever waits for the
  * screen (a tapped notice, shared content) stays pending until the person unlocks, then goes on to its destination.
+ * The content's `rememberSaveable` state (a draft, an open dialog, a scroll position) is parked in a holder that outlives
+ * the lock, so locking never erases what the person was writing.
  */
 @Composable
 fun LockGate(lock: AppLock, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val locked by lock.gate.locked.collectAsStateWithLifecycle()
-    if (locked) LockScreen(lock, modifier) else content()
+    val holder = rememberSaveableStateHolder()
+    if (locked) LockScreen(lock, modifier) else holder.SaveableStateProvider(CONTENT_KEY, content)
 }
+
+private const val CONTENT_KEY = "app-content"

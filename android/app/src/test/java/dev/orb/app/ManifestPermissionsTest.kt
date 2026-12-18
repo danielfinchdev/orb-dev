@@ -38,6 +38,8 @@ class ManifestPermissionsTest {
             "android.permission.RECEIVE_BOOT_COMPLETED",
             // A chat or approval notice lights the screen for a few seconds: a timed wake lock, never held longer.
             "android.permission.WAKE_LOCK",
+            // Without it Android 14 and later ignore the flag that lights the screen for that notice.
+            "android.permission.TURN_SCREEN_ON",
             // The QR scanner only; the short code works without it.
             "android.permission.CAMERA",
             // The app lock (androidx.biometric: the second one is for Android 8 and 9).

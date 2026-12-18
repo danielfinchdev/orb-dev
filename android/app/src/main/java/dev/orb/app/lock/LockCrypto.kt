@@ -21,6 +21,9 @@ sealed interface LockCipher {
 
     /** The key can no longer be used (a new fingerprint, or the screen lock was removed) or is gone. */
     data object Invalidated : LockCipher
+
+    /** The Keystore failed for a reason that says nothing about the key (busy, daemon error): try again, do not replace the key. */
+    data object Failed : LockCipher
 }
 
 /**
@@ -104,13 +107,13 @@ class KeystoreLockCrypto(private val store: KeyValueStore, private val log: (Str
             putString(SEALED, Base64.encodeToString(sealed, Base64.NO_WRAP))
         }
         true
-    } catch (e: GeneralSecurityException) {
+    } catch (e: Exception) {
         false
     }
 
     override fun prepareUnlock(): LockCipher {
-        val iv = store.getString(IV)?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return LockCipher.Invalidated
         return try {
+            val iv = store.getString(IV)?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return LockCipher.Invalidated
             val key = key() ?: return LockCipher.Invalidated
             val cipher = Cipher.getInstance(TRANSFORM)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
@@ -119,6 +122,12 @@ class KeystoreLockCrypto(private val store: KeyValueStore, private val log: (Str
             LockCipher.Invalidated
         } catch (e: GeneralSecurityException) {
             LockCipher.Invalidated
+        } catch (e: IllegalArgumentException) {
+            // A stored challenge that cannot even be decoded is no use any more: renew it with the PIN.
+            LockCipher.Invalidated
+        } catch (e: RuntimeException) {
+            // AndroidKeyStore reports a busy keystore as a ProviderException: the key may be fine, so it is not replaced.
+            LockCipher.Failed
         }
     }
 
@@ -126,12 +135,12 @@ class KeystoreLockCrypto(private val store: KeyValueStore, private val log: (Str
         val sealed = store.getString(SEALED)?.let { Base64.decode(it, Base64.NO_WRAP) }
         // GCM checks its tag: a wrong key or a changed challenge throws, so a result at all means the door may open.
         sealed != null && cipher.doFinal(sealed).size == CHALLENGE_BYTES
-    } catch (e: GeneralSecurityException) {
+    } catch (e: Exception) {
         false
     }
 
     override fun clear() {
-        try { keyStore().deleteEntry(ALIAS) } catch (e: GeneralSecurityException) { /* nothing to delete */ }
+        try { keyStore().deleteEntry(ALIAS) } catch (e: Exception) { /* nothing to delete */ }
         store.edit { putString(IV, null); putString(SEALED, null) }
     }
 

@@ -16,6 +16,7 @@ import javax.crypto.spec.GCMParameterSpec
 class SoftLockCrypto : LockCrypto {
     var key: SecretKey? = null
     var invalidated = false
+    var failing = false
     var cleared = 0
     private var iv: ByteArray? = null
     private var sealed: ByteArray? = null
@@ -36,6 +37,7 @@ class SoftLockCrypto : LockCrypto {
     override fun prepareUnlock(): LockCipher {
         val k = key
         val v = iv
+        if (failing) return LockCipher.Failed
         if (invalidated || k == null || v == null) return LockCipher.Invalidated
         return LockCipher.Ready(Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, v)) })
     }
@@ -85,6 +87,22 @@ class KeyedLockTest {
         auth.answer(AuthResult.Crypto(auth.requests.last().cipher!!))
         assertTrue(lock.gate.isOpen())
         assertTrue(logs.any { it.startsWith("lock opened") })
+    }
+
+    @Test fun aKeystoreFailureKeepsTheKeyAndTheLockAndAllowsAnotherTry() {
+        turnOn()
+        crypto.failing = true
+        lock.unlock()
+        assertFalse(lock.gate.isOpen())
+        assertEquals(LockNotice.Failed, lock.notice.value)
+        assertFalse(lock.busy.value)
+        assertEquals(0, crypto.cleared)
+        assertNotNull(crypto.key)
+        assertTrue(prefs.settings.value.enabled)
+        crypto.failing = false
+        lock.unlock()
+        auth.answer(AuthResult.Crypto(auth.requests.last().cipher!!))
+        assertTrue(lock.gate.isOpen())
     }
 
     @Test fun aCipherThatDoesNotOpenTheChallengeKeepsTheDoorShut() {

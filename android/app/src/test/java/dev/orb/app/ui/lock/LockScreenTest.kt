@@ -4,6 +4,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -123,6 +124,32 @@ class LockScreenTest {
         rule.waitForIdle()
         rule.onNodeWithText("contenido").assertDoesNotExist()
         rule.onNodeWithText(LockTexts.LOCKED_TITLE).assertIsDisplayed()
+    }
+
+    @Test fun theStateTheContentSavedSurvivesALockAndTheContentIsGoneWhileLocked() {
+        val (lock, auth) = lock()
+        rule.setContent {
+            OrbTheme(OrbPaletteChoice.Grafito, dark = false) {
+                LockGate(lock) {
+                    var draft by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
+                    androidx.compose.material3.TextButton({ draft += "x" }) { Text("escribir") }
+                    Text("borrador:$draft")
+                }
+            }
+        }
+        rule.waitForIdle()
+        auth.answer(AuthResult.Success)
+        rule.waitForIdle()
+        rule.onNodeWithText("escribir").performClick()
+        rule.onNodeWithText("escribir").performClick()
+        rule.onNodeWithText("borrador:xx").assertIsDisplayed()
+        lock.prefs.setDelay(dev.orb.app.lock.LockDelay.Immediate)
+        lock.gate.onBackground(); lock.gate.onForeground()
+        rule.waitForIdle()
+        rule.onNodeWithText("borrador:xx").assertDoesNotExist()
+        auth.answer(AuthResult.Success)
+        rule.waitForIdle()
+        rule.onNodeWithText("borrador:xx").assertIsDisplayed()
     }
 
     private fun content(notice: LockNotice?, onUnlock: () -> Unit = {}, onPin: () -> Unit = {}) =

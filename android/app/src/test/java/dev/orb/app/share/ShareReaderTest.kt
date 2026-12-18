@@ -75,6 +75,9 @@ class ShareReaderTest {
         assertEquals("hola", r.text)
         assertEquals(1, r.files.size)
         assertNull(ShareReader.detach(Intent(Intent.ACTION_MAIN)))
+        // The recents list replays the intent that started the task; it is not a new share.
+        val replayed = Intent(Intent.ACTION_SEND).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        assertNull(ShareReader.detach(replayed))
     }
 
     @Test fun textWithItsSubject() {

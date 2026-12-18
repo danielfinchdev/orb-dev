@@ -216,6 +216,11 @@ class AppLock(
             // The key died (a new fingerprint or no screen lock any more) or never existed (a lock made before the key):
             // the phone's PIN proves the person and a new key replaces it.
             LockCipher.Invalidated -> renewKey(auth) { _busy.value = false }
+            // A Keystore hiccup must not replace a healthy key: say so and let the person try again.
+            LockCipher.Failed -> {
+                _busy.value = false
+                _notice.value = LockNotice.Failed
+            }
         }
     }
 
