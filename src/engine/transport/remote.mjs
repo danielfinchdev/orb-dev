@@ -25,7 +25,7 @@ import { SHOT_NAME, SHOT_DIR, SHOT_TTL_MS, sweepShots } from '../host/screenshot
 import { principalOf, REMOTE_METHODS } from '../../domain/security/permissions.mjs';
 import { isLegacy } from '../../domain/data/legacy/migrate-38.mjs';
 import { ownPorts } from '../host/host.mjs';
-import { RENDERER, SESSION_DAYS, PAIR_MINUTES, UPLOAD_MAX, UPLOADS_TOTAL, UPLOADS_DAYS, STREAM_BACKLOG, STREAMS_PER_DEVICE, NETWORK_CHECK_MS, PING_MS, CALL_MS, now, PAIR_KINDS, PAIR_FAILS_MAX, PAIR_PASSWORD_TRIES } from './remote-common.mjs';
+import { RENDERER, SESSION_DAYS, PAIR_MINUTES, UPLOAD_MAX, UPLOADS_TOTAL, UPLOADS_DAYS, STREAM_BACKLOG, STREAMS_PER_DEVICE, NETWORK_CHECK_MS, PING_MS, callMs, now, PAIR_KINDS, PAIR_FAILS_MAX, PAIR_PASSWORD_TRIES } from './remote-common.mjs';
 import { guardCall, hiddenFromPhones, withDeadline, pushPreview, IMAGE_NAME, UPLOAD_TYPES, sniffUpload, sanitizeUploadName, withoutPaths, shapeResult } from './remote-calls.mjs';
 import { viaTailscale, privateSource, orbNameOf, ipOf, kindOf, kindForPairing, localName, plainHttpBrowser, parseMeta, metaVOf, APP_CORS, appOrigin, tailscaleExe, tailscaleAddress, tailscaleAdapterUp, lanAddresses } from './remote-net.mjs';
 import { TYPES, HEADERS, SERVICE_WORKER } from './remote-web.mjs';
@@ -39,7 +39,9 @@ export { kindForPairing, lanAddresses, localName, orbNameOf, plainHttpBrowser, p
 
 const EVENTS = new Set(['board:changed', 'chat:state', 'chat:new', 'notice', 'session:item', 'session:update', 'session:removed', 'config:changed', 'session:delta', 'session:queue', 'session:reset', 'approval:changed',
   // a chat list changed
-  'inbox:changed']);
+  'inbox:changed',
+  // per-chat live state the phone's chat view renders (side chats, /goal, /debug, the next-message suggestion, the account hold)
+  'session:side', 'session:goal', 'session:debug', 'session:suggest', 'session:account']);
 
 export function createRemote({ board, api, log, emit = () => {}, version = null }) {
   let servers = []; // http servers (one per address)
@@ -346,7 +348,7 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
       // What this device may call (src/domain/security/permissions.mjs), and the settings without paths or secrets (phoneConfig).
       // A call that never ends is answered with a clear error (the work itself cannot be stopped from here). A retry of
       // the same nonce gets that error too, and does not start the work again.
-      const raw = await withDeadline(() => api.call(method, params, principal), CALL_MS, () => Object.assign(new Error(tr('msg.remote.callTimeout')), { reason: 'timeout', status: 504 }));
+      const raw = await withDeadline(() => api.call(method, params, principal), callMs(method), () => Object.assign(new Error(tr('msg.remote.callTimeout')), { reason: 'timeout', status: 504 }));
       const result = shapeResult(method, raw ?? null);
       return answer(device, msg.nonce, { ok: true, result });
     }
@@ -655,8 +657,8 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
     }
     return out;
   }
-  // One line of a chat, to every linked device (the preview and the mute of Ajustes); the apps open get it as a
-  // sealed «note» event (the Android app shows it while in the background), the others a Web Push.
+  // One line of a chat, to every linked device (the preview and the mute of Ajustes): a sealed «note» event to the open
+  // streams (the Android app shows it while in the background; also replayed after a reconnection) and a Web Push to the browsers without one.
   function deliverNote({ conversation = null, line }) {
     let chat; try { chat = chatOf(conversation); } catch { chat = null; }
     if (!chat) return false;
@@ -688,10 +690,15 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
     // The row is written before the delivery; if it cannot be written the notice goes out without `nid`.
     let n = note;
     try { n = { ...note, nid: recordNote(board, { key: n.key, kind: n.kind, title: n.title, body: n.body, hidden: n.hidden, route: n.route, line: n.line, target: targetOfNote(n) }, { conversation }) }; } catch (error) { log(`avisos: ${error.message}`); }
+    // Journaled like any numbered event: a phone whose stream was down when this went out gets it on its `Last-Event-ID` replay.
+    const value = { e: 'note', p: n };
+    const id = journal.add(value);
+    // A device counts as open only while a stream of it can still be written to.
     const openNow = new Set();
     for (const c of clients) {
+      if (c.res.writableEnded || c.res.destroyed) continue;
       openNow.add(c.device);
-      try { c.res.write(`data: ${sealText(c.key, { e: 'note', p: n }, AAD.event(c.device))}\n\n`); } catch { /* gone */ }
+      try { c.res.write(`id: ${id}\ndata: ${sealText(c.key, value, AAD.event(c.device))}\n\n`); } catch { /* gone */ }
     }
     for (const d of board.all('SELECT * FROM devices WHERE push IS NOT NULL')) {
       if (openNow.has(d.id) || !validDevice(d)) continue;

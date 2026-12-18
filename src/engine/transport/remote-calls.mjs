@@ -22,7 +22,7 @@ export function phoneConfig(c) {
 // Whether a conversation holds «Acceso total»: the PC alone reads and drives it, so a phone gets neither its calls nor its stream.
 export const isTotalSession = (board, id) => id != null && board.one('SELECT permission FROM sessions WHERE id = ?', String(id))?.permission === 'total';
 // The per-conversation events that carry what the conversation says or does (the rest only say that it exists or its state).
-const CONTENT_EVENTS = new Set(['session:item', 'session:delta', 'session:queue', 'session:reset', 'session:goal', 'session:debug']);
+const CONTENT_EVENTS = new Set(['session:item', 'session:delta', 'session:queue', 'session:reset', 'session:goal', 'session:debug', 'session:side', 'session:suggest', 'session:account']);
 export const hiddenFromPhones = (board, event, payload) => CONTENT_EVENTS.has(event) && isTotalSession(board, payload?.session_id ?? payload?.id);
 // The checks of a call coming from a phone or a browser: null when it may run, or why not. `uploadsDir`: the pictures
 // that may go with it.
