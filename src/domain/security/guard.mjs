@@ -47,9 +47,9 @@ export const permissionOfAutonomy = (mode) => (mode === 'preguntar' ? 'editar' :
 // it only comes through the master password (src/engine/security/grants.mjs). 'leer' and 'probar' are internal.
 export const CHAT_MODES = Object.freeze(['auto', 'editar', 'preguntar', 'plan']);
 // What a tool does, whatever the agent calls it (Claude tool names, Codex items, ACP kinds).
-const READ = /^(read|glob|grep|ls|search|find|view|notebookread|webfetch|websearch|fetch|think|todowrite|todoread|task|agent|exitplanmode|skill|toolsearch|listmcpresources|readmcpresource|bashoutput|monitor)$/i;
+const READ = /^(read|glob|grep|ls|search|find|view|notebookread|webfetch|websearch|fetch|think|todowrite|todoread|task|agent|exitplanmode|skill|toolsearch|listmcpresources|readmcpresource|bashoutput)$/i;
 const EDIT = /^(edit|write|multiedit|notebookedit|filechange|applypatch|edit_file|write_file|replace|move|delete|create)$/i;
-const EXEC = /^(bash|shell|execute|commandexecution|command|run_shell_command|powershell|killshell|killbash|terminal)$/i;
+const EXEC = /^(bash|shell|execute|commandexecution|command|run_shell_command|powershell|killshell|killbash|monitor|terminal)$/i;
 export function toolClass(tool, kind) {
   const k = String(kind ?? '').toLowerCase();
   if (k === 'read' || k === 'search' || k === 'think' || k === 'fetch') return 'read';

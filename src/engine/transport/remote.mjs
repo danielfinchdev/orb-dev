@@ -26,14 +26,14 @@ import { principalOf, REMOTE_METHODS } from '../../domain/security/permissions.m
 import { isLegacy } from '../../domain/data/legacy/migrate-38.mjs';
 import { ownPorts } from '../host/host.mjs';
 import { RENDERER, SESSION_DAYS, PAIR_MINUTES, UPLOAD_MAX, UPLOADS_TOTAL, UPLOADS_DAYS, STREAM_BACKLOG, STREAMS_PER_DEVICE, NETWORK_CHECK_MS, PING_MS, CALL_MS, now, PAIR_KINDS, PAIR_FAILS_MAX, PAIR_PASSWORD_TRIES } from './remote-common.mjs';
-import { guardCall, withDeadline, pushPreview, IMAGE_NAME, UPLOAD_TYPES, sniffUpload, sanitizeUploadName, withoutPaths, shapeResult } from './remote-calls.mjs';
+import { guardCall, hiddenFromPhones, withDeadline, pushPreview, IMAGE_NAME, UPLOAD_TYPES, sniffUpload, sanitizeUploadName, withoutPaths, shapeResult } from './remote-calls.mjs';
 import { viaTailscale, privateSource, orbNameOf, ipOf, kindOf, kindForPairing, localName, plainHttpBrowser, parseMeta, metaVOf, APP_CORS, appOrigin, tailscaleExe, tailscaleAddress, tailscaleAdapterUp, lanAddresses } from './remote-net.mjs';
 import { TYPES, HEADERS, SERVICE_WORKER } from './remote-web.mjs';
 import { createJournal } from './remote-events.mjs';
 import { createLinkWatcher, createRepairGate } from './remote-watch.mjs';
 
 export { PAIR_KINDS, PAIR_PASSWORD_TRIES } from './remote-common.mjs';
-export { PREVIEWS, guardCall, phoneConfig, pushPreview, shapeResult, withoutPaths } from './remote-calls.mjs';
+export { PREVIEWS, guardCall, hiddenFromPhones, phoneConfig, pushPreview, shapeResult, withoutPaths } from './remote-calls.mjs';
 export { SERVICE_WORKER } from './remote-web.mjs';
 export { kindForPairing, lanAddresses, localName, orbNameOf, plainHttpBrowser, privateSource, startAttention, tailscaleAddress } from './remote-net.mjs';
 
@@ -907,6 +907,8 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
     broadcast(event, payload) {
       if (event === 'chat:new') notify(payload);
       if (!EVENTS.has(event) || !(clients.size || state.running)) return;
+      // What a total-access conversation says or does is not for a phone: not streamed, and not kept for the replay either.
+      if (hiddenFromPhones(board, event, payload)) return;
       // The settings themselves never travel to a phone (the page just reloads what it is allowed to see).
       const value = { e: event, p: event === 'config:changed' ? null : withoutPaths(payload) };
       // Kept even with no phone connected: the one that comes back asks for what it missed.

@@ -19,7 +19,7 @@ const SIDE_TURN_MS = 3 * 60_000;      // one answer
 const MAX_PER_CHAT = 3;
 const LOOKBACK = 40;
 // what a side agent may use: look, never change or run (Claude's tool names; the other agents get «leer» from their adapter)
-export const SIDE_DENIED = ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'Skill'];
+export const SIDE_DENIED = ['Bash', 'Monitor', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'Skill'];
 
 const textOf = (body) => (typeof body === 'string' ? body : body?.text ?? '');
 const parse = (row) => { let body = row.body; if (/^[[{]/.test(body)) { try { body = JSON.parse(body); } catch { /* plain text */ } } return { ...row, body }; };

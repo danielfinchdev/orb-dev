@@ -54,7 +54,7 @@ const stepOf = (m) => (m.parent_tool_use_id ? { parent: m.parent_tool_use_id } :
 const APPROVAL_COMMAND_MAX = 4000;
 export const approvalTitle = ({ tool, command, paths, lang }) => (typeof command === 'string' && command.length > 400
   ? clipCounted(redactSecretsForCard(command, lang), APPROVAL_COMMAND_MAX, lang) : describeAction({ tool, command, paths, lang }));
-export const COORDINATOR_DENIED = ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Skill', 'PushNotification'];
+export const COORDINATOR_DENIED = ['Bash', 'Monitor', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Skill', 'PushNotification'];
 // Lighter processes: only the project's own settings, and only the MCP servers Orb passes (strict-mcp-config).
 const LEAN_SOURCES = ['project', 'local'];
 export const FULL_SOURCES = ['user', 'project', 'local'];
@@ -522,7 +522,7 @@ export function createLive(o) {
     if (o.tools?.allowed?.length) options.allowedTools = o.tools.allowed;
     // PushNotification is Claude Code's own push to the user's phone (it answers «not sent» while the terminal is active): the
     // owner is told through Orb's notices, and the assistant has orb_notify_phone for it. No agent uses it.
-    const disallowed = [...new Set(['PushNotification', ...(o.tools?.disallowed ?? []), ...(born === 'leer' ? ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : born === 'probar' ? ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : [])])];
+    const disallowed = [...new Set(['PushNotification', ...(o.tools?.disallowed ?? []), ...(born === 'leer' ? ['Bash', 'Monitor', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : born === 'probar' ? ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'] : [])])];
     if (disallowed.length) options.disallowedTools = disallowed;
     // Claude in Chrome (it drives the user's own browser) only under «Acceso total» (--chrome above); every other agent's
     // browser is Orb's (orb_browser_*), with Orb's browser rules.

@@ -25,7 +25,7 @@ export async function autoTitle(board, { agent, account: accountId, text }) {
     live = adapter(agent).createLive({
       exe: executable(agent), cwd: helperDir(ctx.home), model: light.model || (agent === 'claude' ? 'haiku' : null), reasoning: 'low', permission: 'leer',
       mcpServers: {}, env: accountEnv(acc), internalDir: ctx.paths.internal, lang: ctx.config.language,
-      ...(agent === 'claude' ? { tools: { allowed: [], disallowed: ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Skill', 'Read', 'Glob', 'Grep'] } } : {}),
+      ...(agent === 'claude' ? { tools: { allowed: [], disallowed: ['Bash', 'Monitor', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Skill', 'Read', 'Glob', 'Grep'] } } : {}),
       onEvent: () => {}
     });
     if ((await checkIdentity({ acc, live })).block) return ''; // another login than the account's: nothing is spent
