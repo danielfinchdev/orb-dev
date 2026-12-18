@@ -66,7 +66,7 @@ const ext = read('src/ui/views/extensions.jsx');
 test('skills y MCP: «Añadir conector MCP» es un formulario en la página con la misma llamada y los conectores se quitan con un botón', () => {
   assert.match(ext, /function AddConnector\(\{ run \}\)/);
   assert.match(ext, /<AddConnector run=\{run\} \/>/);
-  assert.match(ext, /call\('config\.save', \{ patch: \{ mcpServers: \[\.\.\.\(c\?\.mcpServers \?\? \[\]\), entry\] \} \}\)/);
+  assert.match(ext, /call\('config\.save', \{ patch: \{ mcpServers: \[\.\.\.\(current \?\? \[\]\), entry\] \} \}\)/);
   assert.match(ext, /onRemove=\{\(\) => remove\('connector', s\.name\)\}/);
   assert.match(ext, /unlockCore\('removeExtension'\)/);
   assert.match(ext, /data-testid="ext-add"/);

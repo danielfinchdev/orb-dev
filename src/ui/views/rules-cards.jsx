@@ -143,7 +143,9 @@ function RailValues({ rail, onSave }) {
   const t = useT();
   const keys = Object.keys(rail.valores ?? {});
   const [draft, setDraft] = useState(rail.valores ?? {});
-  useEffect(() => { setDraft(rail.valores ?? {}); }, [rail.valores]);
+  // Depends on the content: every reload of the list brings new objects, and that must not wipe values not saved yet.
+  const stored = JSON.stringify(rail.valores ?? {});
+  useEffect(() => { setDraft(JSON.parse(stored)); }, [stored]);
   const scalars = SCALAR.filter((k) => keys.includes(k));
   const hasPaths = keys.includes('protected') && Array.isArray(draft.protected);
   const caps = draft['budget.agents'];

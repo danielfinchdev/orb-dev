@@ -72,7 +72,7 @@ test('Actividad: el interruptor está apagado por defecto y copiar toma todas la
   assert.match(a, /useState\(false\);\s*const \[page/);
   assert.match(a, /visibleLines\(page\.items, showTechnical\)/);
   // copiar y el informe no pasan por el ocultado
-  assert.match(a, /const copy = \(\) => navigator\.clipboard\.writeText\(page\.items\.map/);
+  assert.match(a, /const copy = \(\) => copyText\(page\.items\.map/);
   assert.match(a, /data-testid="activity-technical"/);
   assert.match(a, /totals\.levels\.warn \+ totals\.levels\.error/);
   assert.doesNotMatch(a, /<DateField [^>]*data-testid="activity-from"[\s\S]*<DateField [^>]*data-testid="activity-to"[\s\S]*activity-search/);

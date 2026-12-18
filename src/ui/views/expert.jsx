@@ -202,7 +202,8 @@ function ImagePreview({ file, name }) {
 }
 function Viewer({ project, root, tab, version, onInfo }) {
   if (tab.kind !== 'diff' && root && IMAGE.test(tab.path)) return <ImagePreview file={`${root.replace(/[\\/]+$/, '')}/${tab.path}`} name={tab.path.split('/').pop()} />;
-  return <TextViewer project={project} tab={tab} version={version} onInfo={onInfo} />;
+  // Keyed by what it shows: a new file or the diff starts empty instead of drawing the previous tab's content.
+  return <TextViewer key={`${tab.kind}:${tab.path}`} project={project} tab={tab} version={version} onInfo={onInfo} />;
 }
 function TextViewer({ project, tab, version, onInfo }) {
   const t = useT();
@@ -270,9 +271,10 @@ function Bar({ label, value, max, detail }) {
 }
 function UsagePanel({ version }) {
   const t = useT();
-  const [rows, setRows] = useState([]);
-  useEffect(() => { call('usage.get').then(setRows).catch(quiet); }, [version]);
-  return <Sec label={t('expert.panel.usage')} testid="panel-usage">{rows.map((r) => <Bar key={r.account} label={r.label} value={r.used} max={r.max} detail={r.cooldownUntil && r.cooldownUntil > Date.now() ? t('expert.paused') : t('expert.usageOf', { used: r.used, max: r.max, h: r.windowHours })} />)}</Sec>;
+  const [rows, setRows] = useState(null); // null: not read yet
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { call('usage.get').then((r) => { setRows(r); setFailed(false); }).catch((e) => { quiet(e); setFailed(true); }); }, [version]);
+  return <Sec label={t('expert.panel.usage')} testid="panel-usage">{!rows ? (failed ? <Note>{t('app.loadFailed')}</Note> : <div className="p-1"><Spinner className="size-3" /></div>) : rows.map((r) => <Bar key={r.account} label={r.label} value={r.used} max={r.max} detail={r.cooldownUntil && r.cooldownUntil > Date.now() ? t('expert.paused') : t('expert.usageOf', { used: r.used, max: r.max, h: r.windowHours })} />)}</Sec>;
 }
 function SystemPanel() {
   const t = useT();
@@ -294,11 +296,12 @@ function SystemPanel() {
 function ActivityPanel({ version }) {
   const t = useT();
   const locale = useLocale();
-  const [rows, setRows] = useState([]);
-  useEffect(() => { call('activity.list', { limit: 40 }).then(setRows).catch(quiet); }, [version]);
+  const [rows, setRows] = useState(null); // null: not read yet
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { call('activity.list', { limit: 40 }).then((r) => { setRows(r); setFailed(false); }).catch((e) => { quiet(e); setFailed(true); }); }, [version]);
   return (
     <Sec label={t('expert.activity')} testid="panel-activity">
-      {rows.map((r) => <Row key={r.id} className="items-start text-caption" title={`${r.kind} ${r.detail ?? ''}`}><span className="text-faint-foreground shrink-0 tabular-nums">{new Date(r.at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</span><span className="text-primary-text shrink-0">{AGENT[r.actor] ?? r.actor}</span><span className="min-w-0 truncate">{activityLabel(t, r.kind)}{r.task_id ? ` #${r.task_id}` : ''} <span className="text-muted-foreground">{activityDetail(t, r, locale, AGENT)}</span></span></Row>)}
+      {!rows ? (failed ? <Note>{t('app.loadFailed')}</Note> : <div className="p-1"><Spinner className="size-3" /></div>) : rows.map((r) => <Row key={r.id} className="items-start text-caption" title={`${r.kind} ${r.detail ?? ''}`}><span className="text-faint-foreground shrink-0 tabular-nums">{new Date(r.at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</span><span className="text-primary-text shrink-0">{AGENT[r.actor] ?? r.actor}</span><span className="min-w-0 truncate">{activityLabel(t, r.kind)}{r.task_id ? ` #${r.task_id}` : ''} <span className="text-muted-foreground">{activityDetail(t, r, locale, AGENT)}</span></span></Row>)}
     </Sec>
   );
 }

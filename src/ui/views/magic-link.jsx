@@ -37,6 +37,10 @@ function Segmented({ label, value, options, onChange, testid }) {
 // person asks (the button, or «Link again» on a device); the code lives only in this component, so leaving the section,
 // closing Ajustes or locking Orb takes it off the screen. What is being linked (a phone or a browser) is chosen in
 // «Más opciones» and the way in (Tailscale first, or the local network) here.
+// A code is spent only when a device joins the list: renaming or unlinking another one leaves it valid. `known` holds
+// the ids the list had when the code was made (null when that could not be read: then any change drops the code).
+const deviceIds = () => call('link.devices').then((list) => new Set(list.map((d) => d.id))).catch(() => null);
+const joined = (payload, known) => !known || !Array.isArray(payload) || payload.some((d) => !known.has(d.id));
 const PAIR_FOR = ['phone', 'browser'];
 const PAIR_VIA = ['tailscale', 'wifi'];
 function PairCard({ device, pair, onPair }) {
@@ -47,6 +51,7 @@ function PairCard({ device, pair, onPair }) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const alive = useRef(true);
+  const known = useRef(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => { if (!copied) return undefined; const id = setTimeout(() => setCopied(false), 1500); return () => clearTimeout(id); }, [copied]);
   useEffect(() => { if (!qr) return undefined; const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, [qr]);
@@ -56,11 +61,13 @@ function PairCard({ device, pair, onPair }) {
   useEffect(() => bridge.on('master:locked', () => { reqN.current += 1; setQr(null); setBusy(false); onPair(null); }), []);
   useEffect(() => () => { reqN.current += 1; }, []);
   // A device has just linked: the code is spent, so it leaves the screen.
-  useEffect(() => bridge.on('*', (event) => { if (event === 'link:devices') { reqN.current += 1; setQr(null); setBusy(false); } }), []);
+  useEffect(() => bridge.on('*', (event, payload) => { if (event === 'link:devices' && joined(payload, known.current)) { reqN.current += 1; setQr(null); setBusy(false); } }), []);
   // The way asked for, or the one there is (without Tailscale, the local network): the choice shows what the code uses.
   const make = async (d = device, v = via) => {
     const n = ++reqN.current;
     setBusy(true);
+    known.current = await deviceIds();
+    if (!alive.current || n !== reqN.current) return;
     const r = await act(call('link.qr', { device: d, kind: v }));
     if (!alive.current || n !== reqN.current) return;
     const svg = r ? await QRCode.toString(r.url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null;
@@ -140,7 +147,10 @@ function LinkCodeCard() {
   const alive = useRef(true);
   const reqN = useRef(0);
   const asking = useRef(null);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; reqN.current += 1; }; }, []);
+  const known = useRef(null);
+  const shown = useRef(false);
+  // Leaving with a code on screen cancels it in the engine too (unless the PC's question about a phone is still open).
+  useEffect(() => { alive.current = true; return () => { alive.current = false; reqN.current += 1; if (shown.current && !asking.current) call('link.codeCancel').catch(quiet); }; }, []);
   useEffect(() => { if (!code) return undefined; const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, [code]);
   // The question of the PC: «¿Enlazar «name»?». Answered here, and only here.
   const question = async (q) => {
@@ -153,7 +163,7 @@ function LinkCodeCard() {
   useEffect(() => bridge.on('*', (event, payload) => {
     if (event === 'link:confirm') question(payload);
     // A device linked, or Orb locked: the code is spent or cancelled.
-    if (event === 'link:devices' || event === 'master:locked') { reqN.current += 1; setCode(null); setBusy(false); }
+    if ((event === 'link:devices' && joined(payload, known.current)) || event === 'master:locked') { reqN.current += 1; setCode(null); setBusy(false); }
   }), []);
   useEffect(() => { call('link.codeWaiting').then((q) => { if (q) question(q); }).catch(quiet); }, []);
   const make = async () => {
@@ -166,6 +176,8 @@ function LinkCodeCard() {
     const unlock = await unlockCore('linkCode');
     if (!unlock || !alive.current || n !== reqN.current) return;
     setBusy(true);
+    known.current = await deviceIds();
+    if (!alive.current || n !== reqN.current) return;
     const r = await act(call('link.codeNew', { unlock, kind: via }));
     if (!alive.current || n !== reqN.current) return;
     const svg = r ? await QRCode.toString(r.url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null;
@@ -178,6 +190,7 @@ function LinkCodeCard() {
   // Not while the PC's question about a phone is open: the vault keeps the code alive until it is answered.
   useEffect(() => { if (expired && !asking.current) { setWasExpired(true); setCode(null); call('link.codeCancel').catch(quiet); } }, [expired]);
   const showing = code && !expired;
+  shown.current = Boolean(showing);
   return (
     <Block title={t('link.code.title')} note={t('link.code.hint')} data-testid="link-code-card">
       <Panel>
@@ -251,16 +264,20 @@ function TailscaleCard() {
   const t = useT();
   const [info, setInfo] = useState(null);
   const [busy, setBusy] = useState(false);
+  // Busy ends 60 s after a started install or login (the program takes that long to show its new state), or at once when the call failed.
+  const hold = useRef(null);
+  useEffect(() => () => clearTimeout(hold.current), []);
+  const holdBusy = () => { clearTimeout(hold.current); hold.current = setTimeout(() => setBusy(false), 60_000); };
   const load = () => call('tailscale.status').then(setInfo).catch(() => setInfo({ installed: false, state: 'missing', devices: [] }));
   useEffect(() => { load(); const id = setInterval(load, busy ? 3000 : 15_000); return () => clearInterval(id); }, [busy]);
   if (!info) return null;
-  const install = async () => { setBusy(true); try { await act(call('installer.start', { ids: ['tailscale'] }), t('link.ts.installing')); } finally { setTimeout(() => setBusy(false), 60_000); } };
+  const install = async () => { setBusy(true); const r = await act(call('installer.start', { ids: ['tailscale'] }), t('link.ts.installing')); if (r === undefined) { clearTimeout(hold.current); setBusy(false); } else holdBusy(); };
   const login = async () => {
     setBusy(true);
     try {
       const r = await call('tailscale.login');
-      if (r?.url) await bridge.openExternal(r.url); else if (r?.missing) notifyError(new Error(t('link.ts.notInstalled')));
-    } catch (e) { notifyError(e); } finally { setTimeout(() => setBusy(false), 60_000); }
+      if (r?.url) { await bridge.openExternal(r.url); holdBusy(); } else { if (r?.missing) notifyError(new Error(t('link.ts.notInstalled'))); setBusy(false); }
+    } catch (e) { notifyError(e); setBusy(false); }
   };
   const running = info.state === 'running';
   const note = !info.installed ? t('link.ts.notInstalled') : running ? t('link.ts.account', { account: info.account ?? info.tailnet ?? '' }) : info.state === 'stopped' ? t('link.ts.stopped') : t('link.ts.needsLogin');

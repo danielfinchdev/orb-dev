@@ -22,6 +22,7 @@ import { AGENT, PERMISSION } from '@/lib/labels.js';
 import { activityPlain } from '@/lib/activity.js';
 import { modelsOf } from '@/components/brain-picker.jsx';
 import { canRetryFromRow } from './tasks.jsx';
+import { useSlowVersion } from './view-helpers.js';
 import { ago, cn, errorText } from '@/lib/utils.js';
 import { nextLocalRun, isValidTz } from '../../shared/tz.mjs';
 import { zoneLabel, whenLabel } from '@/lib/zone-label.js';
@@ -183,9 +184,12 @@ function ScheduleDialog({ schedule = null, preset = {}, onDone }) {
     } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
   };
   // «Ejecutar ahora» runs what is saved: with unsaved changes it says so first.
+  const [running, setRunning] = useState(false);
   const runNow = async () => {
     if (dirty && !(await confirm(tr('schedules.runDirty.title'), tr('schedules.runDirty.body'), { ok: tr('schedules.runNow'), tone: 'primary' }))) return;
-    await act(call('schedules.run', { id: schedule.id, hash: seenHash }), tr('schedules.run.done'));
+    if (running) return;
+    setRunning(true);
+    try { await act(call('schedules.run', { id: schedule.id, hash: seenHash }), tr('schedules.run.done')); } finally { setRunning(false); }
   };
   const zoneField = (
     <Field label={tr('schedules.tz')}>
@@ -256,7 +260,7 @@ function ScheduleDialog({ schedule = null, preset = {}, onDone }) {
           </DialogBody>
           <DialogFooter className="flex-none">
             <Button type="button" variant="outline" onClick={requestClose} data-testid="schedule-cancel">{tr('comp.dialogs.cancel')}</Button>
-            {editing ? <Button type="button" variant="outline" onClick={runNow} data-testid="schedule-dialog-run"><Play />{tr('schedules.runNow')}</Button> : null}
+            {editing ? <Button type="button" variant="outline" onClick={runNow} disabled={running} data-testid="schedule-dialog-run"><Play />{tr('schedules.runNow')}</Button> : null}
             <Button type="submit" disabled={busy} aria-busy={busy} data-testid="schedule-save">{busy ? <LoaderCircle className="animate-spin" /> : null}{tr(editing ? 'schedules.edit.ok' : 'schedules.new.ok')}</Button>
           </DialogFooter>
         </form>
@@ -302,7 +306,13 @@ function ScheduleRow({ s, load, catalog, onEdit }) {
   const last = s.lastTask;
   const next = s.enabled && s.approved ? when(s.next_run) : spent(s) ? tr('schedules.spent') : tr('schedules.pausedBadge');
   const lastDate = s.last_run ? new Date(s.last_run).toLocaleString(currentLocale(), { day: 'numeric', month: 'short' }) : null;
-  const run = () => act(call('schedules.run', { id: s.id, hash: s.previewHash }), tr('schedules.run.done')).then(load);
+  // Disabled while the call runs, so a double click cannot queue the task twice.
+  const [running, setRunning] = useState(false);
+  const run = async () => {
+    if (running) return;
+    setRunning(true);
+    try { await act(call('schedules.run', { id: s.id, hash: s.previewHash }), tr('schedules.run.done')); load(); } finally { setRunning(false); }
+  };
   return (
     <ListRow data-testid="schedule-row" className={cn('flex-wrap rounded-none [&>.main]:basis-[16rem]', off && 'off')}
       leading={<ProjectIcon name={s.project} small />}
@@ -326,8 +336,8 @@ function ScheduleRow({ s, load, catalog, onEdit }) {
         <div className="acts flex flex-none items-center gap-1.5">
           {!s.approved
             ? <><Button size="xs" onClick={() => act(call('schedules.update', { id: s.id, approve: true, hash: s.previewHash }), tr('schedules.approve.done')).then(load)} data-testid="schedule-approve"><Check />{tr('schedules.approve')}</Button>
-              <BubbleTip title={tr('schedules.runNow')}><IconButton small label={tr('schedules.runNow')} onClick={run} data-testid="schedule-run"><Play /></IconButton></BubbleTip></>
-            : <Button size="xs" variant="outline" onClick={run} data-testid="schedule-run"><Play />{tr('schedules.runNow')}</Button>}
+              <BubbleTip title={tr('schedules.runNow')}><IconButton small label={tr('schedules.runNow')} onClick={run} disabled={running} data-testid="schedule-run"><Play /></IconButton></BubbleTip></>
+            : <Button size="xs" variant="outline" onClick={run} disabled={running} data-testid="schedule-run"><Play />{tr('schedules.runNow')}</Button>}
           <BubbleTip title={tr('schedules.edit')}><IconButton small label={tr('schedules.edit')} onClick={() => onEdit(s)} data-testid="schedule-edit"><PencilLine /></IconButton></BubbleTip>
           {/* deleting a schedule is this PC's (src/domain/security/permissions.mjs). */}
           {bridge.mobile ? null : <BubbleTip title={tr('schedules.remove')}><IconButton small label={tr('schedules.remove')} onClick={() => removeSchedule(s, load, tr)} data-testid="schedule-remove"><Trash2 /></IconButton></BubbleTip>}
@@ -341,12 +351,14 @@ function ScheduleRow({ s, load, catalog, onEdit }) {
 
 function SchedulesPc() {
   const tr = useT();
-  const version = useStore((s) => s.version);
+  const version = useSlowVersion();
   const tasks = useStore((s) => s.tasks) ?? [];
   const [list, setList] = useState(null);
   const [catalog, setCatalog] = useState(null);
   const [filter, setFilter] = useState('all');
-  const load = () => call('schedules.list').then(setList).catch(() => setList([]));
+  const [loadFailed, setLoadFailed] = useState(false);
+  // A failed read keeps the list on screen; with none yet it shows the error.
+  const load = () => call('schedules.list').then((l) => { setList(l); setLoadFailed(false); }).catch(() => setLoadFailed(true));
   useEffect(() => { load(); }, [version]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { call('models.catalog').then(setCatalog).catch(() => setCatalog([])); }, []);
   const [openDialog, dialogNode] = useScheduleDialog(load);
@@ -387,6 +399,7 @@ function SchedulesPc() {
       <PageBody>
         <div className="mx-auto grid w-full max-w-[1100px] gap-4">
           <p className="text-muted-foreground m-0 text-control">{tr('schedules.note')}</p>
+          {!list && loadFailed ? <ListFailed retry={load} /> : null}
           {list && !list.length ? (
             <Empty icon={CalendarSync} title={tr('schedules.empty.title')}>{tr('schedules.empty.hint')}<div className="mt-3"><Button onClick={create} data-testid="new-schedule">{tr('schedules.newLong')}</Button></div></Empty>
           ) : list ? (
@@ -426,11 +439,35 @@ function SchedulesPc() {
   );
 }
 
+function LegacyRun({ s, load }) {
+  const t = useT();
+  const [running, setRunning] = useState(false);
+  const run = async () => {
+    if (running) return;
+    setRunning(true);
+    try { await act(call('schedules.run', { id: s.id, hash: s.previewHash }), t('schedules.run.done')); load(); } finally { setRunning(false); }
+  };
+  return <BubbleTip title={t('schedules.runNow')}><Button size="icon-sm" variant="ghost" aria-label={t('schedules.runNow')} onClick={run} disabled={running}><Play /></Button></BubbleTip>;
+}
+
+// A list that could not be read is said, with a retry; it is never drawn as «no schedules».
+function ListFailed({ retry }) {
+  const t = useT();
+  return (
+    <div className="flex flex-col items-start gap-3" data-testid="schedules-load-failed">
+      <p role="alert" className="text-muted-foreground m-0 text-control">{t('app.loadFailed')}</p>
+      <Button size="sm" variant="outline" onClick={retry} data-testid="schedules-retry">{t('app.retry')}</Button>
+    </div>
+  );
+}
+
 function SchedulesLegacy() {
   const t = useT();
-  const version = useStore((s) => s.version);
+  const version = useSlowVersion();
   const [list, setList] = useState(null);
-  const load = () => call('schedules.list').then(setList).catch(() => setList([]));
+  const [loadFailed, setLoadFailed] = useState(false);
+  // A failed read keeps the list on screen; with none yet it shows the error.
+  const load = () => call('schedules.list').then((l) => { setList(l); setLoadFailed(false); }).catch(() => setLoadFailed(true));
   useEffect(() => { load(); }, [version]); // eslint-disable-line react-hooks/exhaustive-deps
   const [openDialog, dialogNode] = useScheduleDialog(load);
   const create = () => openDialog();
@@ -442,6 +479,7 @@ function SchedulesLegacy() {
       </PageHeader>
       <PageBody>
         <div className="mx-auto grid max-w-3xl gap-3">
+          {!list && loadFailed ? <ListFailed retry={load} /> : null}
           {list && !list.length ? <Empty title={t('schedules.empty.title')}>{t('schedules.empty.hint')}</Empty> : null}
           {(list ?? []).map((s) => (
             <Card key={s.id} className="py-4">
@@ -456,7 +494,7 @@ function SchedulesLegacy() {
                 <div className="flex shrink-0 items-center gap-2">
                   {!s.approved ? <Button size="sm" onClick={() => act(call('schedules.update', { id: s.id, approve: true, hash: s.previewHash }), t('schedules.approve.done')).then(load)}><Check />{t('schedules.approve')}</Button>
                     : spent(s) ? null : <Switch checked={s.enabled} onCheckedChange={(enabled) => act(call('schedules.update', { id: s.id, enabled })).then(load)} aria-label={t('schedules.enabled')} />}
-                  <BubbleTip title={t('schedules.runNow')}><Button size="icon-sm" variant="ghost" aria-label={t('schedules.runNow')} onClick={() => act(call('schedules.run', { id: s.id, hash: s.previewHash }), t('schedules.run.done')).then(load)}><Play /></Button></BubbleTip>
+                  <LegacyRun s={s} load={load} />
                   {/* deleting a schedule is this PC's (src/domain/security/permissions.mjs). */}
                   {bridge.mobile ? null : <BubbleTip title={t('schedules.remove')}><Button size="icon-sm" variant="danger" aria-label={t('schedules.remove')} onClick={() => removeSchedule(s, load, t)}><Trash2 /></Button></BubbleTip>}
                 </div>

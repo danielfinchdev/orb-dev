@@ -21,6 +21,7 @@ import { LOGIN, OFF_AGENTS } from '@/lib/labels.js';
 import { unlockCore } from '@/lib/core-access.js';
 import { t, useT, useLocale } from '@/lib/i18n.js';
 import { quiet } from '@/lib/quiet.js';
+import { useSlowVersion } from './view-helpers.js';
 import { Block, Setting, Fld, Panel, Row, save as saveSettings } from './settings/rows.jsx';
 
 const INSTALL = { claude: 'https://docs.claude.com/en/docs/claude-code/setup', codex: 'https://developers.openai.com/codex/cli', cursor: 'https://cursor.com/cli',
@@ -611,7 +612,7 @@ function AgentFicha({ a, reload, team }) {
 
 export function AgentsView() {
   const t = useT();
-  const version = useStore((s) => s.version);
+  const version = useSlowVersion();
   const [agents, setAgents] = useState(null);
   const [usage, setUsage] = useState([]);
   const [system, setSystem] = useState(null);
@@ -623,7 +624,9 @@ export function AgentsView() {
   const [upgrades, setUpgrades] = useState(null);
   const [today, setToday] = useState(null);
   useEffect(() => { call('system.check').then(setSystem).catch(quiet); }, []);
-  const load = (refresh = false) => { call('agents.status', { refresh }).then(setAgents).catch(() => setAgents([])); };
+  const [agentsFailed, setAgentsFailed] = useState(false);
+  // A failed read is not «no agents»: it keeps the list on screen, or says so with a retry when there is none yet.
+  const load = (refresh = false) => { call('agents.status', { refresh }).then((a) => { setAgents(a); setAgentsFailed(false); }).catch(() => setAgentsFailed(true)); };
   useEffect(() => load(), []);
   useEffect(() => { call('usage.get').then(setUsage).catch(quiet); call('usage.history', { days: 1 }).then(setToday).catch(quiet); }, [version]);
   const windows = system?.platform === 'win32';
@@ -707,7 +710,12 @@ export function AgentsView() {
             </Note>
           ) : null}
           <Block title={t('agents.mineTitle')} count={agents ? mine.length : null} data-testid="agents-mine">
-            {!agents ? <ListCard className="flex items-center justify-center py-6"><Spinner /></ListCard>
+            {!agents && agentsFailed ? (
+              <ListCard className="flex flex-col items-start gap-3 p-4" data-testid="agents-load-failed">
+                <p role="alert" className="text-muted-foreground m-0 text-control">{t('app.loadFailed')}</p>
+                <Button size="sm" variant="outline" onClick={() => load()} data-testid="agents-retry">{t('app.retry')}</Button>
+              </ListCard>
+            ) : !agents ? <ListCard className="flex items-center justify-center py-6"><Spinner /></ListCard>
               : mine.length ? <ListCard>{mine.map((a) => <AgentRow key={a.id} a={a} reload={reload} usage={usage} team={team} today={today} />)}</ListCard>
                 : <p className="text-muted-foreground text-control">{t('agents.mineEmpty')}</p>}
             <Panel><Row label={t('agents.autoUpdate')} hint={t('agents.autoUpdateHint')}><Switch checked={autoUpdate} onCheckedChange={(on) => saveSettings({ updates: { agents: on } })} data-testid="agents-auto-update" /></Row></Panel>

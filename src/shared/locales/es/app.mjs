@@ -71,6 +71,7 @@ export default {
   "app.linkOldOrb": "Ese Orb es de una versión anterior: actualízalo o escanea su código QR.",
   "app.pcOffline": "No se puede alcanzar tu PC.",
   "app.pcSlow": "Tu PC no ha respondido a tiempo. Inténtalo de nuevo.",
+  "app.uploadFailed": "No se han podido subir {n} imagen(es) al PC: {error}",
   "app.offlineTitle": "Tu PC está apagado o no se puede alcanzar",
   "app.offlineTitleNamed": "{name} está apagado o no se puede alcanzar",
   "app.offlineBody": "Comprueba que el PC está encendido, con Orb abierto, y que el móvil está en la misma wifi o con Tailscale activo.",

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Kbd } from '@/components/ui/basic.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { useT } from '@/lib/i18n.js';
-import { notifyOk } from '@/lib/notify.js';
+import { notifyOk, notifyError } from '@/lib/notify.js';
 import { errorText } from '@/lib/utils.js';
 import { useKeys, saveKeys } from '@/lib/keys.js';
 import { COMMANDS, comboFromEvent, conflictOf, normalizeCombo, withBinding, withoutBinding } from '../../../shared/keybindings.mjs';
@@ -81,7 +81,7 @@ export function ShortcutsCard() {
             );
           })}
         </ul>
-        {rules.length ? <CardFoot className="justify-start"><Button size="sm" variant="outline" onClick={() => { setMsg(null); saveKeys([]).catch(quiet); }}>{t('keys.resetAll')}</Button></CardFoot> : null}
+        {rules.length ? <CardFoot className="justify-start"><Button size="sm" variant="outline" onClick={() => { setMsg(null); saveKeys([]).catch((e) => { quiet(e); notifyError(e); }); }}>{t('keys.resetAll')}</Button></CardFoot> : null}
       </Panel>
     </div>
   );

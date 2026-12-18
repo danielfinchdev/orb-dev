@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button.jsx';
 import { Spinner } from '@/components/ui/basic.jsx';
 import { form } from '@/components/dialogs.jsx';
 import { call } from '@/lib/store.js';
+import { errorText } from '@/lib/utils.js';
 import { waitApproval, countdown } from '@/lib/approve.js';
 import { t as tNow, useT } from '@/lib/i18n.js';
 import { HelloNotes, useHelloUnlock } from './hello.jsx';
@@ -39,7 +40,8 @@ function Steps({ v, set, rb }) {
       if (!live) return;
       if (r.state === 'done') set({ step: 'password' });
       else set({ step: 'hello', id: null, note: t(r.state === 'expired' ? 'approve.expired' : 'approve.refused') });
-    });
+    // a rejected poll goes back to the first step with the reason, not a spinner for ever
+    }).catch((e) => { if (live) set({ step: 'hello', id: null, note: errorText(e) }); });
     return () => { live = false; clearInterval(tick); };
   }, [v.step, v.id]);
   return (<>

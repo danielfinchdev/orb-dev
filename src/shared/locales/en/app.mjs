@@ -71,6 +71,7 @@ export default {
   "app.linkOldOrb": "That Orb is from an older version: update it or scan its QR code.",
   "app.pcOffline": "Your PC can't be reached.",
   "app.pcSlow": "Your PC didn't answer in time. Try again.",
+  "app.uploadFailed": "Could not upload {n} picture(s) to the PC: {error}",
   "app.offlineTitle": "Your PC is off or can't be reached",
   "app.offlineTitleNamed": "{name} is off or can't be reached",
   "app.offlineBody": "Check that the PC is on with Orb open, and that the phone is on the same Wi-Fi or has Tailscale on.",

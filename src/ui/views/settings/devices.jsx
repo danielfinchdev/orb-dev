@@ -1,5 +1,5 @@
 // Ajustes: Android, the phone and the browser linked with this PC (Magic Link), and «Este móvil».
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { notifyInfo } from '@/lib/notify.js';
 import QRCode from 'qrcode';
 import { FolderOpen, Smartphone, PictureInPicture2, QrCode, Play, ExternalLink, Copy } from 'lucide-react';
@@ -21,13 +21,19 @@ import { quiet } from '@/lib/quiet.js';
 function PairPanel({ v, set }) {
   const t = useT();
   const [st, setSt] = useState(null); const [svg, setSvg] = useState('');
+  // false once the panel left the QR view: a pairing that starts after that is cancelled at once.
+  const alive = useRef(true);
+  // A cancelled password or a failed start leaves an error state (with its retry button), never a spinner for ever.
+  const failed = { state: 'error', error: t('app.loadFailed') };
   const start = async () => {
     setSt(null); setSvg('');
-    const unlock = await unlockCore('androidPair'); if (!unlock) return;
+    const unlock = await unlockCore('androidPair'); if (!unlock) { if (alive.current) setSt(failed); return; }
     const r = await act(call('android.pairStart', { unlock }));
-    if (r) { setSt(r); setSvg(await QRCode.toString(r.qr, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })); }
+    if (!alive.current) { if (r) call('android.pairCancel').catch(quiet); return; }
+    if (!r) { setSt(failed); return; }
+    setSt(r); setSvg(await QRCode.toString(r.qr, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }));
   };
-  useEffect(() => { if (!v.manual) start(); return () => { call('android.pairCancel').catch(quiet); }; }, [v.manual]);
+  useEffect(() => { alive.current = true; if (!v.manual) start(); return () => { alive.current = false; call('android.pairCancel').catch(quiet); }; }, [v.manual]);
   useEffect(() => {
     if (st?.state !== 'waiting' && st?.state !== 'pairing') return undefined;
     const id = setInterval(() => { call('android.pairState').then(setSt).catch(quiet); }, 1500);
@@ -66,7 +72,14 @@ function FindPhones({ onLinked }) {
   useEffect(search, []);
   useEffect(() => {
     if (link.state !== 'connecting' && link.state !== 'unauthorized') return undefined;
-    const id = setInterval(() => { call('android.connectState').then((r) => { if (r.state === 'connecting' || r.state === 'unauthorized') setLink(r); }).catch(quiet); }, 1000);
+    // The link may have been started by another screen (or an earlier one): its end, done or failed, is shown here too.
+    const id = setInterval(() => {
+      call('android.connectState').then((r) => {
+        if (r.state === 'connecting' || r.state === 'unauthorized') setLink(r);
+        else if (r.state === 'error') setLink({ state: 'error', address: r.address, error: r.error ?? t('app.loadFailed') });
+        else { setLink(r.state === 'done' ? r : { state: 'idle' }); onLinked(); search(); }
+      }).catch(quiet);
+    }, 1000);
     return () => clearInterval(id);
   }, [link.state]);
   const busy = link.state === 'connecting' || link.state === 'unauthorized';
@@ -197,10 +210,22 @@ export function AndroidCard() {
 export function MobileCard({ more = null }) {
   const t = useT();
   const [st, setSt] = useState(null);
-  const load = () => call('remote.status').then(setSt).catch(quiet);
+  const [failed, setFailed] = useState(false);
+  const load = () => call('remote.status').then((s) => { setSt(s); setFailed(false); }).catch((e) => { quiet(e); setFailed(true); });
   useEffect(() => { load(); }, []);
   const configure = async (patch) => { const r = await act(call('remote.configure', patch)); if (r) setSt(r); };
-  if (!st) return <MoreOptions testid="link-more-options">{more}</MoreOptions>;
+  if (!st) {
+    return (
+      <>
+        {failed ? (
+          <Block title={t('settings.mobile')} data-testid="mobile-card-failed">
+            <Panel><Setting label={<span role="alert">{t('app.loadFailed')}</span>}><Button size="sm" variant="outline" onClick={load} data-testid="mobile-retry">{t('app.retry')}</Button></Setting></Panel>
+          </Block>
+        ) : null}
+        <MoreOptions testid="link-more-options">{more}</MoreOptions>
+      </>
+    );
+  }
   const route = (kind) => st.routes?.find((r) => r.kind === kind);
   const via = (kind) => {
     const r = route(kind);

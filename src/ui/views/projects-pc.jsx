@@ -1,6 +1,7 @@
 // Projects on the PC (orb-ui-2.0 04-proyectos): the list by category with each project's git and work state, the way to
 // add one, the finished ones folded at the end and GitHub's account. A project opens on its own page (project-page.jsx).
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FolderTree, FolderGit2, Plus, ChevronDown, ChevronRight, FolderPlus, Link2, GitFork, RefreshCw, MessageSquarePlus, CircleCheckBig, GitBranch, FilePen, Check, GitPullRequest, ArrowUp } from 'lucide-react';
 import { PageHeader, PageBody } from '@/components/page.jsx';
 import { NotificationBell } from '@/components/notification-center.jsx';
@@ -150,6 +151,27 @@ function NewProject({ onMade }) {
   );
 }
 
+// «Ordenar carpetas»: a full-window panel that behaves as a dialog: under <body> with role=dialog (so the window buttons
+// stay reachable), Escape closes it and Tab stays inside.
+function ArrangeOverlay({ label, onClose, children }) {
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.focus(); }, []);
+  const onKeyDown = (e) => {
+    if (e.defaultPrevented) return;
+    if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
+    if (e.key !== 'Tab') return;
+    const items = [...ref.current.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((el) => el.getClientRects().length);
+    if (!items.length) { e.preventDefault(); return; }
+    const first = items[0]; const last = items.at(-1);
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
+  return createPortal(
+    <div ref={ref} role="dialog" aria-modal="true" aria-label={label} data-modal="" tabIndex={-1} onKeyDown={onKeyDown} className="bg-background fixed inset-0 z-50 overflow-auto outline-none" data-testid="projects-arrange-panel">{children}</div>,
+    document.body
+  );
+}
+
 function ProjectsList() {
   const t = useT();
   const projects = useStore((s) => s.projects);
@@ -232,10 +254,10 @@ function ProjectsList() {
         </div>
       </PageBody>
       {arrange ? (
-        <div className="bg-background fixed inset-0 z-50 overflow-auto" data-testid="projects-arrange-panel">
-          <CloseButton className="fixed top-3 right-3 z-10" label={t('comp.dialogs.cancel')} onClick={() => setArrange(null)} data-testid="projects-arrange-close" />
+        <ArrangeOverlay label={t('projects.arrange')} onClose={() => setArrange(null)}>
+          <CloseButton className="fixed top-3 left-3 z-10" label={t('comp.dialogs.cancel')} onClick={() => setArrange(null)} data-testid="projects-arrange-close" />
           <LayoutReview plan={arrange} applyMethod="projects.layoutApply" onDone={() => { setArrange(null); refresh().catch(quiet); }} />
-        </div>
+        </ArrangeOverlay>
       ) : null}
     </>
   );

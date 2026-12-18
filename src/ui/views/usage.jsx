@@ -24,6 +24,7 @@ import { AccountMark } from '@/components/brain-picker.jsx';
 import { useT, useLocale } from '@/lib/i18n.js';
 import { cn } from '@/lib/utils.js';
 import { quiet } from '@/lib/quiet.js';
+import { useSlowVersion } from './view-helpers.js';
 import { isMissingMethod } from '@/lib/rules-access.js';
 import { Block, Panel, Setting, save } from './settings/rows.jsx';
 
@@ -290,7 +291,7 @@ function Limits({ cfg, windowHours, accounts = [] }) {
 export function UsageView() {
   const t = useT();
   const locale = useLocale();
-  const version = useStore((s) => s.version);
+  const version = useSlowVersion(10_000);
   const cfg = useStore((s) => s.app.config);
   const [view, setView] = useState(null);
   const [period, setPeriod] = useState('7');

@@ -10,12 +10,13 @@ import { Badge, Empty, Spinner } from '@/components/ui/basic.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { BubbleTip, DropdownMenuItem, Select, Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/overlay.jsx';
 import { IconButton, ListCard, NavRow, SearchInput } from '@/components/ui/primitives.jsx';
-import { useStore, call } from '@/lib/store.js';
+import { call } from '@/lib/store.js';
 import { useT, useLocale } from '@/lib/i18n.js';
 import { quiet } from '@/lib/quiet.js';
 import { highlightIn, foldText } from '@/lib/mark-matches.js';
 import { groupLogs, parseEntries, authorAgent, foldedEntries, countFolded } from '@/lib/logbook.js';
 import { BitacorasPage } from './bitacoras-page.jsx';
+import { copyText, useSlowVersion } from './view-helpers.js';
 
 const kb = (size) => `${Math.max(1, Math.ceil(size / 1024))} KB`;
 const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -79,8 +80,9 @@ const displayName = (name, t) => (name === 'general' ? t('logs.general') : name.
 export function LogsView({ route, tabs }) {
   const t = useT();
   const locale = useLocale();
-  const version = useStore((s) => s.version);
+  const version = useSlowVersion();
   const [logs, setLogs] = useState([]);
+  const [listFailed, setListFailed] = useState(false);
   const dir = logs.find((l) => l.dir)?.dir;
   const [selected, setSelected] = useState(route.name ?? 'general');
   const [whole, setWhole] = useState(false);
@@ -99,13 +101,16 @@ export function LogsView({ route, tabs }) {
   const needle = foldText(shown);
   // the text of this log stays on view while the whole one is read (the list keeps its scroll); another log starts empty
   const body = read.log === selected ? read.text : null;
+  const readFailed = read.log === selected && Boolean(read.failed);
   // a search in this log reads it whole: the short reading only has its latest entries
   const full = whole || needle.length > 0;
-  useEffect(() => { call('logs.list').then(setLogs).catch(quiet); }, [version, tick]);
+  useEffect(() => { call('logs.list').then((l) => { setLogs(l); setListFailed(false); }).catch((e) => { quiet(e); setListFailed(true); }); }, [version, tick]);
   useEffect(() => {
     let alive = true;
     const put = (text) => { if (alive) setRead({ log: selected, text }); };
-    call('logs.read', { project: selected, whole: full }).then(put).catch((e) => put(e.message));
+    // A failed read is not a logbook: the text on view stays (if it is this log's) and the failure is flagged.
+    const fail = (e) => { quiet(e); if (alive) setRead((r) => ({ log: selected, text: r.log === selected ? r.text : null, failed: true })); };
+    call('logs.read', { project: selected, whole: full }).then(put).catch(fail);
     return () => { alive = false; };
   }, [selected, full, version, tick]);
   useEffect(() => { cache.current = {}; }, [tick]);
@@ -157,7 +162,7 @@ export function LogsView({ route, tabs }) {
   const mine = logs.find((l) => l.name === selected);
   const loaded = parsed?.entries.length ?? 0;
   const total = Number.isFinite(mine?.entries) ? mine.entries : loaded;
-  const copy = () => navigator.clipboard.writeText(body ?? '').then(() => notifyOk(t('logs.copied')));
+  const copy = () => copyText(body ?? '', t).then((ok) => { if (ok) notifyOk(t('logs.copied')); });
   // the other logs that mention the text, most hits first
   const others = hits ? logs.filter((l) => l.name !== selected && hits[l.name]).sort((a, b) => hits[b.name] - hits[a.name]) : [];
   const ranked = hits ? logs.filter((l) => hits[l.name]).sort((a, b) => hits[b.name] - hits[a.name]) : [];
@@ -241,7 +246,12 @@ export function LogsView({ route, tabs }) {
             ) : null}
             <div className="flex flex-col gap-3" data-testid="log-body">
               {partial && !needle && parsed?.pre ? <p className="text-muted-foreground text-caption">{parsed.pre}</p> : null}
-              {entries == null ? <Spinner /> : entries.length === 0 ? <Empty icon={BookOpen} title={t(needle ? 'logbooks.noEntries' : 'logbooks.noEntriesYet')} /> : entries.map((e) => <Entry key={e.id} e={e} t={t} locale={locale} query={shown} />)}
+              {entries == null && (readFailed || listFailed) ? (
+                <div className="flex flex-col items-start gap-3" data-testid="log-load-failed">
+                  <p role="alert" className="text-muted-foreground m-0 text-control">{t('app.loadFailed')}</p>
+                  <Button size="sm" variant="outline" onClick={() => setTick((n) => n + 1)} data-testid="log-retry">{t('app.retry')}</Button>
+                </div>
+              ) : entries == null ? <Spinner /> : entries.length === 0 ? <Empty icon={BookOpen} title={t(needle ? 'logbooks.noEntries' : 'logbooks.noEntriesYet')} /> : entries.map((e) => <Entry key={e.id} e={e} t={t} locale={locale} query={shown} />)}
               {partial && !whole && !needle && entries?.length ? (
                 <div className="viewing text-muted-foreground flex items-center justify-center gap-2 text-control" data-testid="log-viewing">
                   <span>{t('logbooks.viewing', { n: loaded })}</span><span aria-hidden="true">·</span>

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Bug, Orbit, Bot, User, Monitor, Activity, ClipboardCopy, FilterX, SquareCheck, ArrowRight, ListFilter, Layers, X, CircleHelp } from 'lucide-react';
 import { notifyOk } from '@/lib/notify.js';
 import { Button } from '@/components/ui/button.jsx';
-import { Badge, BusyLabel, Empty } from '@/components/ui/basic.jsx';
+import { Badge, BusyLabel, Empty, Spinner } from '@/components/ui/basic.jsx';
 import { BubbleTip, DropdownMenuItem, Select, Switch } from '@/components/ui/overlay.jsx';
 import { IconButton, ListCard, SearchInput } from '@/components/ui/primitives.jsx';
 import { ProjectIcon } from '@/components/project-icon.jsx';
@@ -18,6 +18,7 @@ import { activityLabel, activityDetail, activitySentence } from '@/lib/activity.
 import { TABS, RANGES, EMPTY_VIEW, resolveFilters, activeChips, clearChip, visibleLines, buildQuery, normalizeActivity, appendPage, hasMethod, countsKey } from '@/lib/activity-filters.js';
 import { quiet } from '@/lib/quiet.js';
 import { ReportDialog } from './activity-report.jsx';
+import { copyText } from './view-helpers.js';
 import { BitacorasPage } from './bitacoras-page.jsx';
 
 // Radix Select has no empty value for «every project»
@@ -45,6 +46,8 @@ export function ActivityView({ tabs }) {
   const [technical, setTechnical] = useState(false);
   const [page, setPage] = useState({ paged: false, items: [], next: null, counts: null });
   const [loading, setLoading] = useState(false);
+  // 'loading' until the first answer: an empty list is only «no activity» once the engine has said so.
+  const [firstRead, setFirstRead] = useState('loading');
   const [canReport, setCanReport] = useState(false);
   const [report, setReport] = useState(false);
   const [moment, setMoment] = useState(null);
@@ -52,6 +55,7 @@ export function ActivityView({ tabs }) {
   const [tick, setTick] = useState(0);
   const gen = useRef(0);
   const lastKey = useRef(null);
+  const lastQuery = useRef(null);
   const set = (patch) => setView((v) => ({ ...v, ...patch }));
   const today = toIso(new Date());
   // the engine query is built from the view; the days of «Hoy / 7 días / 30 días» follow the calendar
@@ -62,7 +66,20 @@ export function ActivityView({ tabs }) {
     const key = JSON.stringify([countsKey(filters), version, tick]);
     const typing = lastKey.current === key;
     lastKey.current = key;
-    const run = (counts) => call('activity.list', buildQuery(filters, null, { counts })).then((r) => { if (gen.current === mine) setPage((p) => { const n = normalizeActivity(r); return counts ? n : { ...n, counts: p.counts }; }); }).catch(quiet);
+    // A refresh that only moved the store version keeps the older pages already loaded: it merges the newest page in.
+    const keyNow = JSON.stringify([filters, tick]);
+    const sameQuery = lastQuery.current === keyNow;
+    lastQuery.current = keyNow;
+    const run = (counts) => call('activity.list', buildQuery(filters, null, { counts })).then((r) => {
+      if (gen.current !== mine) return;
+      setFirstRead('ok');
+      setPage((p) => {
+        const n = normalizeActivity(r);
+        const base = counts ? n : { ...n, counts: p.counts };
+        if (!sameQuery || !p.paged || !n.paged || p.items.length <= n.items.length) return base;
+        return { ...base, items: appendPage(n.items, p.items), next: p.next };
+      });
+    }).catch((e) => { quiet(e); if (gen.current === mine) setFirstRead((s) => (s === 'ok' ? s : 'failed')); });
     const h = setTimeout(() => run(!typing), 200);
     const h2 = typing ? setTimeout(() => run(true), 800) : null;
     return () => { clearTimeout(h); if (h2) clearTimeout(h2); };
@@ -100,7 +117,7 @@ export function ActivityView({ tabs }) {
   }, [page.paged, ownTotals, filters, version, tick]);
   const totals = ownTotals ? counts : allCounts;
   const problems = totals ? totals.levels.warn + totals.levels.error : null;
-  const copy = () => navigator.clipboard.writeText(page.items.map((r) => (r.legacy ? `${r.legacy.at}\t${r.legacy.actor}\t${r.legacy.kind}\t${r.legacy.task_id ? `#${r.legacy.task_id} ` : ''}${r.legacy.detail}` : `${r.at ?? ''}\t${r.source}\t${r.level}\t${r.project ?? ''}\t${r.text}`)).join('\n')).then(() => notifyOk(t('activity.copied')));
+  const copy = () => copyText(page.items.map((r) => (r.legacy ? `${r.legacy.at}\t${r.legacy.actor}\t${r.legacy.kind}\t${r.legacy.task_id ? `#${r.legacy.task_id} ` : ''}${r.legacy.detail}` : `${r.at ?? ''}\t${r.source}\t${r.level}\t${r.project ?? ''}\t${r.text}`)).join('\n'), t).then((ok) => { if (ok) notifyOk(t('activity.copied')); });
   const projectOptions = useMemo(() => [{ value: ALL, label: t('logbooks.allProjects'), icon: <Layers className="size-4" /> }, ...(projects ?? []).map((p) => ({ value: p.name, label: p.name, icon: <ProjectIcon name={p.name} /> }))], [projects, t]);
   const rangeOptions = useMemo(() => RANGES.map((r) => ({ value: r, label: t(`logbooks.range.${r}`) })), [t]);
   const chips = activeChips(view);
@@ -171,7 +188,12 @@ export function ActivityView({ tabs }) {
               <p className="m-0 mb-3">{t('logbooks.noMatchHint')}</p>
               <Button variant="outline" onClick={() => setView(EMPTY_VIEW)} data-testid="activity-clear-empty"><FilterX />{t('logbooks.clear')}</Button>
             </Empty>
-          ) : <Empty icon={Activity} title={t('activity.empty')} />}
+          ) : firstRead === 'loading' ? <div className="grid place-items-center py-6"><Spinner /></div>
+            : firstRead === 'failed' ? (
+              <Empty icon={Activity} title={t('app.loadFailed')}>
+                <Button variant="outline" onClick={() => { setFirstRead('loading'); setTick((n) => n + 1); }} data-testid="activity-retry">{t('app.retry')}</Button>
+              </Empty>
+            ) : <Empty icon={Activity} title={t('activity.empty')} />}
       </ListCard>
       {paged ? (
         <div className="toolbar flex flex-wrap items-center gap-2">
