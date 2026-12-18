@@ -119,12 +119,28 @@ pub fn require_focus(has_focus: bool) -> Result<(), String> {
 }
 
 /// The pause after every keystroke of `type`. A Unicode keystroke (VK_PACKET) carries its character apart from the key
-/// message, and an application that has not read one yet when the next arrives (the Notepad of Windows 11 does this)
-/// gives several of them the character of the last: «hola desde Orb» came out as «hola bbb». One keystroke at a time,
-/// with room to be read, is what a person's typing looks like to the application.
-pub const TYPE_KEY_PAUSE_MS: u64 = 12;
+/// message, in a single slot of the receiving thread: an application that has not translated one yet when the next
+/// arrives (the Notepad of Windows 11 does this) gives it the character of a later one, so «hola desde Orb» came out as
+/// «hola bbb». No fixed pause is safe against a slow application, so `type` also (1) presses the real key whenever the
+/// keyboard layout has one for the character, whose message carries its own key, and (2) after every key event waits
+/// until the application has gone round its message loop (see `settle`). The pauses are still needed: that Notepad
+/// defers its input for a moment when its spelling checker marks a word, without stopping its message loop. Measured
+/// on it: a real key was never lost from 25 ms up; a Unicode keystroke was lost or swapped in half the runs at 12 ms, in
+/// one of sixteen at 30 ms and in none of forty-eight at 80 ms.
+pub const TYPE_KEY_PAUSE_MS: u64 = 30;
+/// The pause after a Unicode keystroke (see TYPE_KEY_PAUSE_MS).
+pub const TYPE_PACKET_PAUSE_MS: u64 = 80;
 /// Between the press and the release of one keystroke.
 pub const TYPE_KEY_HOLD_MS: u64 = 3;
+/// How long a busy application is waited for after one key event before `type` gives up.
+pub const SETTLE_LIMIT_MS: u64 = 5000;
+/// The pause after each key event when the application cannot be asked whether it has handled it (see `settle`).
+pub const TYPE_UNSYNCED_PAUSE_MS: u64 = 15;
+/// Between the steps of a key combination: every modifier is down before the key, and the key is held, as a person's
+/// hand does. A burst (all the presses and releases at once) is missed by applications that read the modifiers' state
+/// when they handle the key: ctrl+n did nothing in the Notepad of Windows 11.
+pub const COMBO_STEP_MS: u64 = 15;
+pub const COMBO_HOLD_MS: u64 = 40;
 
 
 
@@ -364,12 +380,13 @@ mod win {
   use base64::Engine;
   use std::collections::HashMap;
   use std::sync::Mutex;
-  use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
+  use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_TIMEOUT, HWND, LPARAM, POINT, RECT, WPARAM};
   use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
   use windows::Win32::System::Threading::GetCurrentProcessId;
   use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetAncestor, GetForegroundWindow, GetWindowDisplayAffinity, GetWindowThreadProcessId, IsWindowVisible, SetWindowDisplayAffinity,
-    WindowFromPoint, GA_ROOT, GA_ROOTOWNER, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    EnumWindows, GetAncestor, GetForegroundWindow, GetGUIThreadInfo, GetWindowDisplayAffinity, GetWindowThreadProcessId, IsWindowVisible,
+    SendMessageTimeoutW, SetWindowDisplayAffinity, WindowFromPoint, GA_ROOT, GA_ROOTOWNER, GUITHREADINFO, SMTO_NORMAL, WDA_EXCLUDEFROMCAPTURE,
+    WDA_NONE, WM_NULL,
   };
   use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
   use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -392,6 +409,13 @@ mod win {
   // Every desktop action and capture runs one at a time: a capture hides Orb's windows for a moment and an action checks
   // what is under the pointer, and two chats interleaving would make either read the other's half-done state.
   static BUSY: Mutex<()> = Mutex::new(());
+
+  /// The program of the window that has the focus (for the manual typing test, which only types into the one it names).
+  #[cfg(test)]
+  pub fn foreground_exe() -> String {
+    let pid = pid_of(unsafe { GetForegroundWindow() });
+    processes().get(&pid).map(|p| p.exe.to_lowercase()).unwrap_or_default()
+  }
 
   fn pid_of(w: HWND) -> u32 {
     let mut pid = 0u32;
@@ -528,44 +552,106 @@ mod win {
         Ok(json!({ "ok": true }))
       }
       DesktopRequest::Type(text) => {
-        let mut events = vec![];
+        let mut cleared = refuse_own_focus()?;
+        let layout = layout_of(cleared);
+        let caps = unsafe { GetKeyState(VK_CAPITAL.0 as i32) } & 1 != 0;
+        // One keystroke: what goes down, what comes up, and the pause after it.
+        let mut strokes: Vec<(Vec<INPUT>, Vec<INPUT>, u64)> = vec![];
+        let plain = |vk: u16| (vec![key_event(vk, false)], vec![key_event(vk, true)], TYPE_KEY_PAUSE_MS);
         for c in text.chars() {
           match c {
             '\r' => {}
-            '\n' => events.extend(key_pair(super::VK_RETURN)),
-            '\t' => events.extend(key_pair(super::VK_TAB)),
+            '\n' => strokes.push(plain(super::VK_RETURN)),
+            '\t' => strokes.push(plain(super::VK_TAB)),
             c => {
               let mut buf = [0u16; 2];
-              for unit in c.encode_utf16(&mut buf) {
-                events.push(unicode_unit(*unit, false));
-                events.push(unicode_unit(*unit, true));
+              let units = c.encode_utf16(&mut buf);
+              match (units.len() == 1 && !caps).then(|| real_key(units[0], layout)).flatten() {
+                Some(vk) => strokes.push(plain(vk)),
+                None => strokes.extend(units.iter().map(|u| (vec![unicode_unit(*u, false)], vec![unicode_unit(*u, true)], TYPE_PACKET_PAUSE_MS))),
               }
             }
           }
         }
-        // Every unit is a down and an up event, so each pair is one keystroke, sent and waited for on its own (see
-        // TYPE_KEY_PAUSE_MS: a burst loses or repeats characters). The focus is looked at before EVERY
-        // keystroke: a window of Orb's (or a popup of it) can take it while a long text is still being typed, and not one
-        // character (an Enter least of all) may land there. Reading the foreground window is cheap; whose it is (a
-        // process snapshot) is only worked out again when it is not the window already cleared.
-        let mut cleared = refuse_own_focus()?;
-        for stroke in events.chunks(2) {
+        // Every event of every keystroke is sent on its own and the application is waited for before the next (see
+        // TYPE_KEY_PAUSE_MS and `settle`), so a Unicode character is read before the next one arrives. The focus is looked at before EVERY keystroke: a window of Orb's (or a popup of
+        // it) can take it while a long text is still being typed, and not one character (an Enter least of all) may land
+        // there. Reading the foreground window is cheap; whose it is (a process snapshot) is only worked out again when it
+        // is not the window already cleared.
+        let target = pid_of(cleared);
+        let mut synced = true;
+        let mut wait = || -> Result<(), String> {
+          if synced {
+            synced = settle()?;
+          }
+          if !synced {
+            std::thread::sleep(std::time::Duration::from_millis(TYPE_UNSYNCED_PAUSE_MS));
+          }
+          Ok(())
+        };
+        for (down, up, pause) in &strokes {
           if unsafe { GetForegroundWindow() } != cleared {
             cleared = refuse_own_focus()?;
+            // Another program took the focus (a notification, the user): the rest of the text, an Enter included, must not
+            // be typed into it. A dialog of the same program opening or closing is still the place the text was meant for.
+            if pid_of(cleared) != target {
+              return Err("otra ventana ha cogido el foco mientras Orb escribía: se ha dejado el texto a medias; haz una captura para ver hasta dónde llegó".into());
+            }
           }
-          send(&stroke[..1])?;
+          let mut result = Ok(());
+          let mut sent = 0;
+          for event in down {
+            result = send(std::slice::from_ref(event));
+            if result.is_err() {
+              break;
+            }
+            sent += 1;
+            result = wait();
+            if result.is_err() {
+              break;
+            }
+          }
           std::thread::sleep(std::time::Duration::from_millis(TYPE_KEY_HOLD_MS));
-          // the release goes out even if the focus moved meanwhile: a key left down would repeat
-          send(&stroke[1..])?;
-          std::thread::sleep(std::time::Duration::from_millis(TYPE_KEY_PAUSE_MS));
+          // whatever went down comes up, even if the focus moved meanwhile: a key left down would repeat
+          for event in up.iter().skip(down.len() - sent) {
+            let released = send(std::slice::from_ref(event));
+            if result.is_ok() {
+              result = released;
+            }
+            if result.is_ok() {
+              result = wait();
+            }
+          }
+          result?;
+          std::thread::sleep(std::time::Duration::from_millis(*pause));
         }
         Ok(json!({ "ok": true, "chars": text.chars().count() }))
       }
       DesktopRequest::Key(keys) => {
         refuse_own_focus()?;
-        let mut events: Vec<INPUT> = keys.iter().map(|k| key_event(*k, false)).collect();
-        events.extend(keys.iter().rev().map(|k| key_event(*k, true)));
-        send(&events)?;
+        let step = std::time::Duration::from_millis(COMBO_STEP_MS);
+        let mut pressed = vec![];
+        let mut result = Ok(());
+        for k in &keys {
+          result = send(&[key_event(*k, false)]);
+          if result.is_err() {
+            break;
+          }
+          pressed.push(*k);
+          std::thread::sleep(step);
+        }
+        if result.is_ok() {
+          std::thread::sleep(std::time::Duration::from_millis(COMBO_HOLD_MS));
+        }
+        // every key that went down comes up, whatever happened in between
+        for k in pressed.iter().rev() {
+          let up = send(&[key_event(*k, true)]);
+          if result.is_ok() {
+            result = up;
+          }
+          std::thread::sleep(step);
+        }
+        result?;
         Ok(json!({ "ok": true }))
       }
       DesktopRequest::Scroll { x, y, dir, amount } => {
@@ -681,15 +767,77 @@ mod win {
     mouse(0, 0, data, flags)
   }
 
+  /// A real key, with its scan code as a keyboard sends it (some applications read only that).
   fn key_event(vk: u16, up: bool) -> INPUT {
     let mut flags = if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) };
     if is_extended(vk) {
       flags |= KEYEVENTF_EXTENDEDKEY;
     }
-    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }
+    let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16;
+    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }
   }
-  fn key_pair(vk: u16) -> [INPUT; 2] {
-    [key_event(vk, false), key_event(vk, true)]
+
+  /// The keyboard layout of the window that has the focus (this thread's when it has none, as a console does).
+  fn layout_of(w: HWND) -> HKL {
+    let layout = unsafe { GetKeyboardLayout(GetWindowThreadProcessId(w, None)) };
+    if layout.0.is_null() {
+      unsafe { GetKeyboardLayout(0) }
+    } else {
+      layout
+    }
+  }
+
+  /// The key of `layout` that types `unit` by itself, with no modifier. None when the character needs Shift, AltGr, a
+  /// dead key or is not on the keyboard: those go as Unicode keystrokes (a modifier is read by some applications when
+  /// they handle the key, not when it was pressed, and «¿» came out as «¡» however long Shift was held). The answer is
+  /// checked by asking Windows what that key would type (without touching the keyboard's state), so a dead key is never
+  /// pressed.
+  fn real_key(unit: u16, layout: HKL) -> Option<u16> {
+    let found = unsafe { VkKeyScanExW(unit, layout) };
+    if found == -1 {
+      return None;
+    }
+    let (vk, mods) = ((found as u16) & 0xFF, ((found as u16) >> 8) & 0xFF);
+    if mods != 0 {
+      return None;
+    }
+    let state = [0u8; 256];
+    let scan = unsafe { MapVirtualKeyExW(vk as u32, MAPVK_VK_TO_VSC, Some(layout)) };
+    let mut out = [0u16; 8];
+    // flag 4: do not change the keyboard state kept by Windows (a dead key would otherwise stay pending)
+    let n = unsafe { ToUnicodeEx(vk as u32, scan, &state, &mut out, 4, Some(layout)) };
+    (n == 1 && out[0] == unit).then_some(vk)
+  }
+
+  /// Waits until the application with the focus has gone round its message loop three times: a sent message is answered
+  /// when the thread asks for its next message, and a key takes up to three of them (the key, its character, its
+  /// release), so after the third answer a Unicode keystroke's character is fixed. A busy application is waited for
+  /// (the Notepad of Windows 11 stops for a moment to check the spelling of a word): going on without it is what
+  /// garbles the text. Ok(false) when it cannot be asked at all (a window of a higher integrity level), and an error
+  /// when it stays busy for SETTLE_LIMIT_MS.
+  fn settle() -> Result<bool, String> {
+    let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    let target = unsafe {
+      if GetGUIThreadInfo(0, &mut info).is_ok() && !info.hwndFocus.0.is_null() {
+        info.hwndFocus
+      } else {
+        GetForegroundWindow()
+      }
+    };
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    let started = std::time::Instant::now();
+    let mut rounds = 0;
+    while rounds < 3 {
+      let answered = unsafe { SendMessageTimeoutW(target, WM_NULL, WPARAM(0), LPARAM(0), SMTO_NORMAL, 250, None) };
+      if answered.0 != 0 {
+        rounds += 1;
+      } else if unsafe { GetLastError() } != ERROR_TIMEOUT {
+        return Ok(false);
+      } else if started.elapsed().as_millis() as u64 > SETTLE_LIMIT_MS {
+        return Err("la aplicación no responde: Orb ha dejado de escribir para no mezclar el texto".into());
+      }
+    }
+    Ok(true)
   }
   fn unicode_unit(unit: u16, up: bool) -> INPUT {
     let flags = if up { KEYEVENTF_UNICODE | KEYEVENTF_KEYUP } else { KEYEVENTF_UNICODE };
@@ -819,13 +967,35 @@ mod tests {
     assert!(refuse_pids(&[0], 10, &t).is_ok());
   }
 
+  /// Manual: four seconds after it starts, presses ORB_LIVE_KEY (a combination) if set and types ORB_LIVE_TYPE into the
+  /// window that has the focus, only if it is ORB_LIVE_APP's (notepad.exe by default). `cargo test live_typing -- --ignored --nocapture`
+  #[test]
+  #[ignore]
+  #[cfg(windows)]
+  fn live_typing() {
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    let app = std::env::var("ORB_LIVE_APP").unwrap_or_else(|_| "notepad.exe".into());
+    assert_eq!(win::foreground_exe(), app, "the focus is not on the expected program: nothing typed");
+    if let Ok(keys) = std::env::var("ORB_LIVE_KEY") {
+      let r = win::run_blocking(DesktopCall { chat: "live".into(), req: DesktopRequest::Key(parse_combo(&keys).unwrap()) });
+      println!("key: {r:?}");
+    }
+    let text = std::env::var("ORB_LIVE_TYPE").unwrap_or_else(|_| "Hola desde Orb: áéíóú ñ ¿Qué tal? 1234567890 @€ #".into());
+    let started = std::time::Instant::now();
+    let r = win::run_blocking(DesktopCall { chat: "live".into(), req: DesktopRequest::Type(text.clone()) });
+    println!("type: {r:?} in {} ms for {} chars", started.elapsed().as_millis(), text.chars().count());
+    assert!(r.is_ok());
+  }
+
   #[test]
   fn typing_needs_a_focused_window() {
     assert!(require_focus(true).is_ok());
     assert!(require_focus(false).is_err());
     // the longest text must be typed well inside the engine's wait (src/engine/host/desktop.mjs)
-    assert!(TYPE_KEY_PAUSE_MS >= 10);
-    assert!((MAX_TEXT as u64 * 2) * (TYPE_KEY_PAUSE_MS + TYPE_KEY_HOLD_MS) <= 60_000);
+    assert!(TYPE_KEY_PAUSE_MS >= 25);
+    assert!(TYPE_PACKET_PAUSE_MS >= 80);
+    // about 20 ms of waiting for the application on top of the fixed pauses; the engine allows 20 s + 120 ms a character
+    assert!(MAX_TEXT as u64 * (TYPE_PACKET_PAUSE_MS + TYPE_KEY_HOLD_MS + 20) <= 20_000 + MAX_TEXT as u64 * 120);
   }
 
   #[test]
