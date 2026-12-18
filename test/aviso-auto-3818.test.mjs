@@ -11,7 +11,7 @@ const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 
 test('the Automatic notice is held until the window has room and nothing is open on top', () => {
   const src = read('src', 'ui', 'components', 'autonomy-switch.jsx');
-  const room = src.match(/export const noticeRoom = \(\) => (.+);\n/)?.[1];
+  const room = src.match(/export const noticeRoom = \(\) => (.+);\r?\n/)?.[1];
   assert.ok(room, 'noticeRoom is defined');
   assert.match(room, /window\.innerWidth > 640/);
   for (const role of ['dialog', 'alertdialog', 'menu', 'listbox']) assert.ok(room.includes(`[role=${role}]`), `holds while a ${role} is open`);

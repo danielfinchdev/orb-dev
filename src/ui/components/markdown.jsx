@@ -22,7 +22,6 @@ import { Tip } from './ui/overlay.jsx';
 // The whole window's fonts and code colours (Ajustes → Apariencia): loaded here, after app.css, which main.jsx imports first.
 import '../fonts.css';
 import '../code.css';
-import { quiet } from '@/lib/quiet.js';
 
 // "C:\…\x.png", "C:/…/x.png", "/C:/…/x.png" or "file:///C:/…/x.png" → "C:\…\x.png"; anything else → null.
 function localImagePath(href) {

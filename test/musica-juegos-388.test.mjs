@@ -226,11 +226,11 @@ test('every rule is about a sound effect a game really makes', () => {
 test('the player: a game\'s music comes from the engine, with the rules of always', () => {
   const music = read('lib', 'music.js');
   // Made by the engine with the game's theme, both loaded only when a game with music starts.
-  assert.match(music, /await Promise\.all\(\[import\('\.\/adaptive-music\.js'\), import\('\.\/game-music\.js'\)\]\);\n\s+if \(run !== gameRuns\) return;/);
+  assert.match(music, /await Promise\.all\(\[import\('\.\/adaptive-music\.js'\), import\('\.\/game-music\.js'\)\]\);\r?\n\s+if \(run !== gameRuns\) return;/);
   assert.doesNotMatch(music, /^import .*(adaptive-music|game-music)/m);
   assert.match(music, /gameEngine = createAdaptiveMusic\(\{ theme: id, themes: GAME_THEMES, seed: `orb-\$\{id\}-\$\{Date\.now\(\)\}`, volume, context: gameCtx, autoPause: false \}\);/);
   // Only where music is allowed and not muted; the volume is the one of Ajustes, now and when it is moved.
-  assert.match(music, /export async function startGameMusic\(id\) \{\n\s+const run = \+\+gameRuns;\n\s+if \(!available\(\) \|\| !gameMusicOn\(\)\) \{ stopGameMusic\(\); return; \}/);
+  assert.match(music, /export async function startGameMusic\(id\) \{\r?\n\s+const run = \+\+gameRuns;\r?\n\s+if \(!available\(\) \|\| !gameMusicOn\(\)\) \{ stopGameMusic\(\); return; \}/);
   assert.match(music, /const volume = engineVolume\(musicPrefs\(\)\.volume\);/);
   assert.match(music, /engine\?\.setVolume\(engineVolume\(v\)\); gameEngine\?\.setVolume\(engineVolume\(v\)\);/);
   // Never by itself: only games.jsx starts it, from the click that starts a game (or the game's own music button).
@@ -241,9 +241,9 @@ test('the player: a game\'s music comes from the engine, with the rules of alway
   // Stopped when the game is left, when the dialog closes and when Orb locks; its context goes after the fade.
   assert.match(games, /const close = \(\) => \{ stopAll\(\); stopGameMusic\(\);/);
   assert.match(games, /const back = \(\) => \{ stopAll\(\); stopGameMusic\(\);/);
-  assert.match(games, /useEffect\(\(\) => \{ if \(!open\) stopGameMusic\(\); \}, \[open\]\);\n\s+useEffect\(\(\) => stopGameMusic, \[\]\);/);
-  assert.match(music, /gameEngine\.stop\(\);\n[^\n]*\n\s+gameLetGo = setTimeout\(freeGame, 1000\);/);
-  assert.match(music, /gameEngine\?\.destroy\(\); gameEngine = null;\n\s+gameCtx\?\.close\(\)\.catch\(quiet\); gameCtx = null;/);
+  assert.match(games, /useEffect\(\(\) => \{ if \(!open\) stopGameMusic\(\); \}, \[open\]\);\r?\n\s+useEffect\(\(\) => stopGameMusic, \[\]\);/);
+  assert.match(music, /gameEngine\.stop\(\);\n[^\n]*\r?\n\s+gameLetGo = setTimeout\(freeGame, 1000\);/);
+  assert.match(music, /gameEngine\?\.destroy\(\); gameEngine = null;\r?\n\s+gameCtx\?\.close\(\)\.catch\(quiet\); gameCtx = null;/);
   assert.match(music, /clearInterval\(gameMeter\); gameMeter = null; gameMood = null; gameOn = false;/);
   // Hidden: paused and not told; back when the window is shown, only if its game is still there.
   assert.match(music, /if \(!hidden\) gameEngine\.start\(\);/);
@@ -252,9 +252,9 @@ test('the player: a game\'s music comes from the engine, with the rules of alway
   assert.match(music, /if \(gameEngine && gameMood && !hidden\) gameEngine\.setIntensity\(gameMood\.level\(\)\);/);
   // It follows the game: what happens is heard through the sound effects' names, with the effects on or off.
   assert.match(games, /useEffect\(\(\) => \(open \? hearGame\(gameMusicEvent\) : undefined\), \[open\]\);/);
-  assert.match(games, /setOver\(\{ score: s, record: rec \}\);\n\s+endGameMusic\(rec\);/);
+  assert.match(games, /setOver\(\{ score: s, record: rec \}\);\r?\n\s+endGameMusic\(rec\);/);
   const sfx = read('games', 'sfx.js');
-  assert.match(sfx, /export function sfx\(name, arg, \{ delay = 0 \} = \{\}\) \{\n\s+for \(const fn of hearers\) fn\(name, arg\);\n\s+const s = app\(\);\n\s+if \(muted \|\|/, 'told before the mute is looked at');
+  assert.match(sfx, /export function sfx\(name, arg, \{ delay = 0 \} = \{\}\) \{\r?\n\s+for \(const fn of hearers\) fn\(name, arg\);\r?\n\s+const s = app\(\);\r?\n\s+if \(muted \|\|/, 'told before the mute is looked at');
   assert.match(sfx, /export const hearGame = \(fn\) => \{ hearers\.add\(fn\); return \(\) => hearers\.delete\(fn\); \};/);
   // No game knows about its music.
   for (const file of fs.readdirSync(path.join(ROOT, 'src', 'ui', 'games')).filter((f) => f !== 'games.jsx')) assert.doesNotMatch(read('games', file), /^import .*(lib\/music|game-music)|GameMusic/m, file);

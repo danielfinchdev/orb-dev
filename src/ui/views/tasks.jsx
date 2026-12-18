@@ -1,7 +1,7 @@
 // Tasks: the board. Filters, approvals, details and every action on a task (undo, retry, model, merge, pull request, OK).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { notifyOk } from '@/lib/notify.js';
-import { Check, X, Zap, RotateCw, Square, Shuffle, Undo2, MessageSquare, GitMerge, GitPullRequest, Trash2, ClipboardCheck, ThumbsUp, ChevronRight, ScanSearch, MessageSquarePlus, Hourglass, GitBranch, Play, Pause, Plus, Layers, Users, Clock, ShieldAlert, RefreshCw, Activity, CircleStop, CircleX, UserCog, Bot, Calendar, Link, BadgeCheck, Folder, Info, FileDiff, MessagesSquare, Ellipsis } from 'lucide-react';
+import { Check, X, Zap, RotateCw, Square, Shuffle, Undo2, MessageSquare, GitMerge, GitPullRequest, Trash2, ClipboardCheck, ThumbsUp, ChevronRight, ScanSearch, MessageSquarePlus, Hourglass, GitBranch, Play, Pause, Plus, Clock, ShieldAlert, RefreshCw, Activity, CircleStop, CircleX, UserCog, Bot, Calendar, Link, BadgeCheck, Folder, Info, FileDiff, MessagesSquare, Ellipsis } from 'lucide-react';
 import { PageHeader, PageBody, BackButton } from '@/components/page.jsx';
 import { AgentIcon } from '@/components/agent-icon.jsx';
 import { ProjectIcon } from '@/components/project-icon.jsx';
@@ -139,22 +139,30 @@ function useTaskDetailState(id) {
   const version = useStore((s) => s.version);
   const [task, setTask] = useState(null);
   const [settled, setSettled] = useState(null); // the id whose read has ended
+  const [failed, setFailed] = useState(false); // the read failed: said apart from «no such task», with a retry
+  const [again, setAgain] = useState(0);
   useEffect(() => {
-    if (id == null) { setTask(null); setSettled(null); return undefined; }
+    if (id == null) { setTask(null); setSettled(null); setFailed(false); return undefined; }
     let alive = true;
-    call('tasks.get', { id }).then((r) => { if (alive) { setTask(r); setSettled(id); } }).catch(() => { if (alive) { setTask(null); setSettled(id); } });
+    call('tasks.get', { id }).then((r) => { if (alive) { setTask(r); setFailed(false); setSettled(id); } }).catch(() => { if (alive) { setTask(null); setFailed(true); setSettled(id); } });
     return () => { alive = false; };
-  }, [id, version]);
-  return [task && String(task.id) === String(id) ? task : null, id != null && settled !== id];
+  }, [id, version, again]);
+  return [task && String(task.id) === String(id) ? task : null, id != null && settled !== id, failed, () => setAgain((n) => n + 1)];
 }
-const useTaskDetail = (id) => useTaskDetailState(id)[0];
+const useTaskDetail = (id) => useTaskDetailState(id).slice(0, 4);
+
+// A task that could not be read: told as an error, with a way to try again (never the same as «select a task»).
+function TaskReadFailed({ onRetry }) {
+  const tr = useT();
+  return <Empty title={tr('tasks.readFailed')} icon={CircleX}><Button size="sm" variant="outline" onClick={onRetry} data-testid="task-read-retry"><RotateCw />{tr('tasks.readRetry')}</Button></Empty>;
+}
 
 // The detail of the phone and of a linked browser: one card.
 function TaskDetail({ id, live }) {
   const tr = useT();
   const locale = useLocale();
-  const t = useTaskDetail(id);
-  if (!t) return <Card><Empty title={tr('tasks.pick')} icon={ClipboardCheck} /></Card>;
+  const [t, , failed, reread] = useTaskDetail(id);
+  if (!t) return <Card>{failed ? <TaskReadFailed onRetry={reread} /> : <Empty title={tr('tasks.pick')} icon={ClipboardCheck} />}</Card>;
   const who = t.assigned_to ?? t.agent;
   const A = (props) => <Button size="sm" variant="outline" {...props} />;
   const { reassign, createPr, accept, launch, retry, undo, merge, discard, cancel } = taskActions(t, tr);
@@ -469,7 +477,7 @@ function TaskPanelDetail({ t, live, diff, onChanges }) {
 // The Cambios tab of the panel: the actions that act on the work and, under them, the files it changed.
 function TaskPanelChanges({ t, diff, raw }) {
   const tr = useT();
-  const { createPr, undo, merge } = taskActions(t, tr);
+  const { createPr, merge } = taskActions(t, tr);
   const [busy, run] = useBusy();
   const canUndo = t.hasCheckpoint && t.status !== 'running' && !t.held;
   // The comments written on lines wait in the tray of the task's own conversation and go with the next message there.
@@ -632,7 +640,7 @@ function TasksPc({ route }) {
   // task past the loaded 200, another project's): it is read by id.
   const asked = route.id != null && selected === route.id;
   const current = asked || rows.some((x) => x.id === selected) ? selected : panelOpen && rows.length ? rows[0].id : selected;
-  const [sel, loadingSel] = useTaskDetailState(panelOpen ? current : null);
+  const [sel, loadingSel, selFailed, retrySel] = useTaskDetailState(panelOpen ? current : null);
   const raw = useTaskDiffRaw(sel?.id, `${sel?.status}:${sel?.updated_at}`, Boolean(sel?.hasCheckpoint && sel.status !== 'running'));
   const diff = diffOf(raw);
   const shownTab = tab === 'changes' ? 'changes' : 'info';
@@ -684,7 +692,7 @@ function TasksPc({ route }) {
         </PageBody>
       </div>
       <ChatPanel open={panelOpen && current != null} tab={shownTab} onTab={setTab} onClose={() => setPanelOpen(false)} tabs={tabs} label={tr('tasks.panel.label')} closeLabel={tr('tasks.panel.close')} closeTestId="task-panel-close" className={NARROW_PANEL}>
-        {!sel ? (loadingSel ? <div aria-busy="true" data-testid="task-panel-loading" /> : <Empty icon={ClipboardCheck} title={tr('tasks.pick')}>{tr('tasks.pickHint')}</Empty>)
+        {!sel ? (loadingSel ? <div aria-busy="true" data-testid="task-panel-loading" /> : selFailed ? <TaskReadFailed onRetry={retrySel} /> : <Empty icon={ClipboardCheck} title={tr('tasks.pick')}>{tr('tasks.pickHint')}</Empty>)
           : shownTab === 'changes' ? <TaskPanelChanges t={sel} diff={diff} raw={raw} />
             : <TaskPanelDetail t={sel} live={liveOf(live, sel.id)} diff={diff} onChanges={() => setTab('changes')} />}
       </ChatPanel>

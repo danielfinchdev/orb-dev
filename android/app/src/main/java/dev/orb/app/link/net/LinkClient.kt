@@ -457,7 +457,7 @@ class LinkClient(
      */
     suspend fun call(method: String, params: JsonObject = JsonObject(emptyMap())): Result<JsonElement> = guarded {
         val body = buildJsonObject { put("method", method); put("params", params) }
-        unwrap(sealed("call", "/api/call", body, timeouts.call, once = true, resend = true).msg)
+        unwrap(sealed("call", "/api/call", body, if (method in LONG_CALLS) timeouts.longCall else timeouts.call, once = true, resend = true).msg)
     }
 
     /** `/api/me`: who the PC is and which versions each side speaks. Also drives [connection]. */

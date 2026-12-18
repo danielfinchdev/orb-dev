@@ -47,7 +47,7 @@ import { Badge, Textarea, Empty } from '@/components/ui/basic.jsx';
 import { Select, Collapsible, CollapsibleTrigger, CollapsibleContent, Tip, BubbleTip, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, MenuText } from '@/components/ui/overlay.jsx';
 import { useStore, call, act, go, newChat, bridge, refresh, getState, fullPc, openGames, addPending, dropPending, pendingShown, usePending } from '@/lib/store.js';
 import { useShortcut } from '@/lib/keys.js';
-import { AGENT, PERMISSION, REASONING, DECISION, CAN_STEER as AGENT_CAN_STEER, CAN_COMPACT, options } from '@/lib/labels.js';
+import { AGENT, PERMISSION, REASONING, DECISION, CAN_STEER as AGENT_CAN_STEER, CAN_COMPACT } from '@/lib/labels.js';
 import { baseName, cn } from '@/lib/utils.js';
 import { useT, t, useLocale, currentLocale } from '@/lib/i18n.js';
 import { sameBlock } from '@/lib/memo.js';
@@ -371,7 +371,7 @@ export function SessionView({ route }) {
   const [acctHold, setAcctHold] = useState(null);
   const draft = useDraft();
   // text sent here by «Añadir al chat» (a selected text)
-  useAddToChat((text) => draft.set((prev) => appendToBox(prev, text)));
+  useAddToChat((text) => draft.set((prev) => appendToBox(prev, text)), `session:${route.id}`);
   const [images, setImages] = useState([]);
   const PAGE = 200;
   // the user's terminal under the chat (this PC only), and a command pasted into it from the chat.

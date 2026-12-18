@@ -13,6 +13,8 @@ export default {
   'tasks.empty.none': 'No hay tareas',
   'tasks.empty.hint': 'Pídesela al asistente en el chat, con el Orquestador activado. Las que se repiten se crean en Programadas.',
   'tasks.pick': 'Selecciona una tarea',
+  'tasks.readFailed': 'No se ha podido leer la tarea',
+  'tasks.readRetry': 'Reintentar',
   'tasks.pickHint': 'Aquí verás sus instrucciones, el resultado y las acciones disponibles.',
   'tasks.review.titleTask': 'Task Review de la tarea #{id}',
   'tasks.review.titleProject': 'Task Review de {project}',

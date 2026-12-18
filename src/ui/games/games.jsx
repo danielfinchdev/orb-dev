@@ -2,7 +2,7 @@
 // its score and best score (kept on this PC). Opened from the gamepad of the top bar or from the assistant's message.
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Sparkles, RotateCcw, ArrowLeft, X, Volume2, VolumeX, Music, CircleHelp, Maximize2, Minimize2, Worm, Blocks, Crown, Footprints, Grid2x2, BrickWall, Rocket, Ghost } from 'lucide-react';
-import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogClose, DialogTitle, DialogDescription, BubbleTip } from '@/components/ui/overlay.jsx';
+import { Dialog, DialogContent, DialogHeader, DialogClose, DialogTitle, DialogDescription, BubbleTip } from '@/components/ui/overlay.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Badge } from '@/components/ui/basic.jsx';
 import { useStore, setState, robotSkin } from '@/lib/store.js';

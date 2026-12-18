@@ -3,7 +3,7 @@
 // chat and the files opened as tabs; on the right git (changes and history) and the other panels chosen in the header.
 // Everything here only reads; the work is still done by the agents.
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, FilePlus2, Copy, File, FileCode2, FileJson, FileText, FlaskConical, Lock, Folder, FolderOpen, FolderTree, GitBranch, GitCompare, History, LoaderCircle, RefreshCw, X, LayoutPanelLeft, Cpu, Activity, Gauge, SquareTerminal, MessageSquare, FileDiff, Monitor, ImageIcon, Settings, LogOut, CircleCheck, ChevronUp } from 'lucide-react';
+import { ChevronRight, FilePlus2, Copy, File, FileCode2, FileJson, FileText, FlaskConical, Lock, Folder, FolderOpen, FolderTree, GitCompare, History, LoaderCircle, RefreshCw, X, LayoutPanelLeft, Cpu, Activity, Gauge, SquareTerminal, MessageSquare, FileDiff, Monitor, ImageIcon, Settings, LogOut, ChevronUp } from 'lucide-react';
 import { ChatView } from './chat.jsx';
 import { WorkMark } from '@/components/work-mark.jsx';
 import { Button } from '@/components/ui/button.jsx';

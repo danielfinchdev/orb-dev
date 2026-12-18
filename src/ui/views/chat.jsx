@@ -48,12 +48,13 @@ import { AccountActions } from '@/components/account-notice.jsx';
 import { BrainPicker, BrainChip, ReasoningMenu, UsageBubble, useCatalog, useUsageBubble, favoriteLabel, modelLabel, AUTO } from '@/components/brain-picker.jsx';
 import { favoriteBrains } from '@/lib/favorite-brains.js';
 import { stepFavorite } from '../../shared/favorite-brains.mjs';
+import { keyOfRoute } from '../../shared/tabs.mjs';
 import { useShortcut } from '@/lib/keys.js';
 import { useAddToChat, appendToBox } from '@/lib/add-to-chat.js';
 import { ContextSlot } from '@/components/context-slot.jsx';
 import { WorkspacePills } from '@/components/workspace-pills.jsx';
 import { baseName, cn } from '@/lib/utils.js';
-import { DECISION, AGENT, PERMISSION, options } from '@/lib/labels.js';
+import { DECISION, AGENT, PERMISSION } from '@/lib/labels.js';
 import { unlockCore } from '@/lib/core-access.js';
 import { useT, useLocale } from '@/lib/i18n.js';
 import { AutonomySwitch, globalMode } from '@/components/autonomy-switch.jsx';
@@ -446,7 +447,7 @@ export function ChatView({ route, onConversation, project: inProject }) {
   useEffect(() => { setImages([]); }, [id]);
   const idNow = useRef(id); idNow.current = id;
   // text sent here by the project search (Ctrl+P / Ctrl+Shift+F) or by «Añadir al chat»
-  useAddToChat((text) => box.set((prev) => appendToBox(prev, text)));
+  useAddToChat((text) => box.set((prev) => appendToBox(prev, text)), keyOfRoute(route));
   // the Android app: what was shared from another app («Compartir con Orb») is waiting in the text box to be sent.
   useEffect(() => {
     if (!bridge.takeShared) return undefined;
@@ -634,7 +635,6 @@ export function ChatView({ route, onConversation, project: inProject }) {
   const coordinator = ['claude', 'codex'].find((a) => catalog?.some((x) => x.id === a)) ?? null;
   const setGlobalMode = (p) => act(call('permissions.setMode', { chatMode: p }), t('mode.changed', { name: PERMISSION[p] })).then(() => refresh());
   const globalLevel = globalMode(app?.config);
-  const newProject = inProject ?? app?.activeProject?.name ?? null;
   // «Empezar los chats con acceso total» (this PC's window only): a new direct chat starts with it unless another level is picked.
   const startsTotal = !bridge.mobile && app?.config?.permissions?.startTotal === true;
   const fullHere = access.permission === 'total' || (!orchestrate && startsTotal && !access.permission);

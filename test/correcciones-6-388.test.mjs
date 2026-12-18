@@ -10,7 +10,7 @@ const walk = (dir) => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true
 
 test('1: no JSON.stringify reaches a text node of a view or a component; engine events and tools are told in plain words', () => {
   // Legitimate uses only: storage, equality and cache keys, and values of `title` (the raw stays on hover).
-  const allowed = [/localStorage\.setItem/, /JSON\.stringify\(\w+\) !== JSON\.stringify/, /JSON\.stringify\(v\[k\]\)/, /const key = JSON\.stringify\(\[/, /const rawTitle = /];
+  const allowed = [/localStorage\.setItem/, /JSON\.stringify\(\w+\) !== JSON\.stringify/, /JSON\.stringify\(v\[k\]\)/, /const key = JSON\.stringify\(\[/, /const keyNow = JSON\.stringify\(\[/, /const changed = useStore\(\(s\) => JSON\.stringify\(\[/, /const stored = JSON\.stringify\(/, /const rawTitle = /];
   for (const file of [...walk('src/ui/views'), ...walk('src/ui/components')]) {
     read(file).split('\n').forEach((line, i) => {
       if (line.includes('JSON.stringify') && !allowed.some((re) => re.test(line))) assert.fail(`${file}:${i + 1} puts JSON.stringify on screen`);

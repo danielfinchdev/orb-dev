@@ -14,6 +14,7 @@ import { splitArgs } from './text-args.js';
 import { Switch, BubbleTip, Select, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/overlay.jsx';
 import { useStore, call, act, bridge, getState } from '@/lib/store.js';
 import { t, useT } from '@/lib/i18n.js';
+import { quiet } from '@/lib/quiet.js';
 import { unlockCore } from '@/lib/core-access.js';
 import { connectorKeys } from './master.jsx';
 import { CATEGORIES } from '../../shared/layout.mjs';
@@ -281,7 +282,7 @@ function appendConnector(entry) {
     try { current = (await call('app.state'))?.config?.mcpServers ?? current; } catch { /* the store's copy is the fallback */ }
     return call('config.save', { patch: { mcpServers: [...(current ?? []), entry] } });
   });
-  lastAdd = job.catch(() => {});
+  lastAdd = job.catch(quiet); // the caller reports its own failure; the queue goes on
   return job;
 }
 // A connector of the PC (a package run with npx, a program): the command and its arguments, as the mock-up draws it,

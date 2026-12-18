@@ -62,7 +62,7 @@ test('it never starts by itself and stops when Orb locks or hides', () => {
   assert.doesNotMatch(music, /autoplay/);
   // Locked: everything stops (main.jsx, on 'master:locked'), a game's music too.
   const main = read('main.jsx');
-  assert.match(main, /if \(!p\?\.screen\) return;\n\s+pauseAll\(\);/);
+  assert.match(main, /if \(!p\?\.screen\) return;\r?\n\s+pauseAll\(\);/);
   assert.match(music, /export function pauseAll\(\) \{\n\s+disarm\(\);\n\s+stopBackground\(\); stopGameMusic\(\);/);
   // Hidden or minimised: paused, and back when shown.
   assert.match(music, /document\.addEventListener\('visibilitychange', onVisibility\)/);

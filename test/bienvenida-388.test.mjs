@@ -69,7 +69,9 @@ test('4: the recovery code is made only when there is none, shown once, kept now
   assert.match(create, /call\('backup\.status'\)\.then\(\(s\) => setHasCode\(Boolean\(s\?\.recovery\)\)\)/);
   assert.match(create, /if \(hasCode === true\) \{ finish\(\); return; \}/);
   assert.match(create, /\(await call\('master\.state'\)\)\?\.canForget\) return \{ have: true \}/);
-  assert.match(create, /call\('backup\.recovery', \{ unlock, password: v\.next \}\)/);
+  assert.match(create, /call\('backup\.recovery', \{ unlock, password: typed\.current \|\| v\.next \}\)/);
+  // the retry's copy of the password is a ref cleared when the dialog goes away
+  assert.match(create, /useEffect\(\(\) => \(\) => \{ typed\.current = ''; \}, \[\]\)/);
   assert.match(create, /const unlock = heldUnlock\(\);\s*if \(!unlock\) return \{ error: 'expired' \};/);
   assert.match(create, /catch \{ return \{ error: 'failed' \}; \}/);
   // A failed code is no toast: the card says so and the user retries or goes on.

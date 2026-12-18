@@ -170,7 +170,9 @@ test('«Adjuntar» in the composer: any file, drop and paste too', () => {
   const session = ui('views', 'session.jsx');
   assert.match(session, /<AttachMenu onAttach=\{async \(\) => addImages\(await bridge\.pickAttachments\(\)\)\}/);
   assert.match(ui('components', 'conversation', 'attach-menu.jsx'), /<Button [^>]*onClick=\{onAttach\} data-testid="attach"/);
-  assert.match(session, /filter\(\(f\) => !bridge\.mobile \|\| \/\^image\\\/\/\.test\(f\.type\)\)/);
+  // a phone only takes pictures; the paste and the drop go through attachPaths (a screenshot with no path is saved by the engine)
+  assert.match(ui('lib', 'attach-paths.js'), /filter\(\(f\) => !mobile \|\| isImage\(f\)\)/);
+  assert.match(session, /attachPaths\(dt, \{ mobile: Boolean\(bridge\.mobile\)/);
   assert.match(session, /onPaste=\{\(e\) => \{ fromTransfer\(e\.clipboardData\)/);
   assert.match(session, /onDrop=\{\(e\) => \{ fromTransfer\(e\.dataTransfer\)/);
   assert.match(ui('lib', 'tauri-bridge.js'), /pickAttachments: \(\) => invoke\('app_pick_attachments'\)/);

@@ -13,6 +13,8 @@ export default {
   'tasks.empty.none': 'No tasks',
   'tasks.empty.hint': 'Ask the assistant in the chat, with Orchestrator on. Recurring ones are created in Scheduled.',
   'tasks.pick': 'Select a task',
+  'tasks.readFailed': 'The task could not be read',
+  'tasks.readRetry': 'Try again',
   'tasks.pickHint': 'Its instructions, result and available actions will appear here.',
   'tasks.review.titleTask': 'Task Review of task #{id}',
   'tasks.review.titleProject': 'Task Review of {project}',

@@ -3,7 +3,7 @@
 // imported before anything else. Not imported statically: i18n.js needs the store, which reads window.orb when it loads
 // (and this file defines it); the encryption code is loaded only on the phone.
 import * as L from '../../shared/link-payload.mjs'; // tiny and pure: what a QR or a typed code says (also the Android app's)
-import { timedFetch, fetchWithin, isOffline, TIMEOUTS } from './net.js';
+import { timedFetch, fetchWithin, isOffline, TIMEOUTS, callTimeout } from './net.js';
 import { quiet } from './quiet.js';
 import { RESYNC_EVENTS, parseBlock, resumeRequest, reconnectWait, sendOnce } from './link-resume.js';
 const tl = async (key, vars) => (await import('./i18n.js')).t(key, vars);
@@ -283,7 +283,7 @@ if (!window.orb) {
     me: () => me,
     push,
     async call(method, params) {
-      const r = await post('/api/call', 'call', { method, params: params ?? {} });
+      const r = await post('/api/call', 'call', { method, params: params ?? {} }, true, callTimeout(method));
       if (!r.ok) throw Object.assign(new Error(r.error), r.reason ? { reason: r.reason } : {});
       return r.result;
     },

@@ -117,6 +117,7 @@ export function MasterCreate({ onDone, upgrade = false, wizard = false, onBack =
   // The password just typed, kept only until the offer of Windows Hello is answered (it proves turning Hello on).
   const typed = useRef('');
   const [offer, setOffer] = useState(false);
+  useEffect(() => () => { typed.current = ''; }, []); // never outlives the dialog
   const revealNew = useReveal();
   const revealAgain = useReveal();
   useEffect(() => { call('backup.status').then((s) => setHasCode(Boolean(s?.recovery))).catch(quiet); }, []);

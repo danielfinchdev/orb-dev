@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils.js';
 // Where it rests (px from the window's right and bottom edges; the 72 px box leaves room for a bubble on its right) and
 // how close to the window's edges it may be dropped (the top one leaves the window's own buttons free).
 const REST_RIGHT = 246, REST_BOTTOM = 96, EDGE = 8, TOP_EDGE = 60;
-const BOX = 72, BUBBLE_W = 220, GREETING_MS = 5200;
+const BUBBLE_W = 220, GREETING_MS = 5200;
 // the greeting says hello once per start of the app, not at every view change
 let greeted = false;
 // Pointer travel (px) that turns a press into a drag: a shorter one is a click and keeps opening the chat.
