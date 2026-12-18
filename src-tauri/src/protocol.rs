@@ -124,11 +124,12 @@ pub fn decode(line: &str) -> Incoming {
   }
 }
 
-/// The window's engine methods: `^[a-z]+(\.[A-Za-z]+){1,3}$`.
+/// The window's engine methods: `^[a-z][A-Za-z]*(\.[A-Za-z]+){1,3}$`. Only the shape of the name is checked here; what a
+/// method may do is decided by the engine's permissions table.
 pub fn valid_method(method: &str) -> bool {
   let mut parts = method.split('.');
   let first = parts.next().unwrap_or("");
-  if first.is_empty() || !first.bytes().all(|b| b.is_ascii_lowercase()) {
+  if !first.as_bytes().first().is_some_and(u8::is_ascii_lowercase) || !first.bytes().all(|b| b.is_ascii_alphabetic()) {
     return false;
   }
   let rest: Vec<&str> = parts.collect();
@@ -473,10 +474,10 @@ mod tests {
 
   #[test]
   fn window_methods() {
-    for ok in ["app.state", "projects.list", "chat.send", "a.b.c.d", "master.check"] {
+    for ok in ["app.state", "projects.list", "chat.send", "a.b.c.d", "master.check", "agentKeys.save", "mcpExt.createToken", "prConfirm.answer", "copyAsk.answer", "ciWatch.set", "htmlPages.get"] {
       assert!(valid_method(ok), "{ok}");
     }
-    for bad in ["app", "App.state", "app.", ".state", "app.st4te", "a.b.c.d.e", "app.state;x", "", "app..state", "host.openUrl x"] {
+    for bad in ["app", "App.state", "app.", ".state", "app.st4te", "a.b.c.d.e", "app.state;x", "", "app..state", "host.openUrl x", "AgentKeys.save", "agent_keys.save", "agent-keys.save", "agentKeys", "agent2Keys.save", "agentKeys.sa ve", "ágent.save", "1app.state"] {
       assert!(!valid_method(bad), "{bad}");
     }
   }
