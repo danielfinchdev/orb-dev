@@ -67,6 +67,7 @@ test('60: «Guardar cambios» no hace commit de una clave escrita en cualquier a
 test('60: el commit automático de una copia aislada tampoco guarda claves', async () => {
   const p = createProject(board, { name: 'aislada' }, 'usuario');
   fs.writeFileSync(path.join(p.path, 'app.js'), `const key = "${GHP}";\n`);
+  git(p.path, 'checkout', '-q', '-b', 'orb/x'); // a real task's copy is on its own branch
   const self = { board };
   const r = await Scheduler.prototype.commitIsolated.call(self, { id: 1, title: 'x', branch: 'orb/x', workdir: p.path });
   assert.match(r, /app\.js/);

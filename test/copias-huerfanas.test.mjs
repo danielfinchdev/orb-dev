@@ -106,7 +106,13 @@ test('a new task whose folder name is taken by a kept copy gets its own folder, 
   const known = { ...task, branch: made.branch, workdir: made.workdir };
   assert.equal(prepareWorkdir(known, project, ctx.paths.worktrees).workdir, made.workdir);
   run(made.workdir, 'checkout', '-q', '-b', 'otra');
-  assert.throws(() => prepareWorkdir(known, project, ctx.paths.worktrees), /otra/, 'its own folder on another branch is still reported');
+  // clean and nothing would be lost: the task's own copy goes back to its branch
+  assert.equal(prepareWorkdir(known, project, ctx.paths.worktrees).workdir, made.workdir);
+  assert.equal(run(made.workdir, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), made.branch);
+  // with uncommitted work it is left alone and reported
+  run(made.workdir, 'checkout', '-q', 'otra'); write(made.workdir, 'mio.txt', 'sin guardar\n');
+  assert.throws(() => prepareWorkdir(known, project, ctx.paths.worktrees), /otra/, 'its own folder on another branch with work is reported');
+  assert.equal(fs.readFileSync(path.join(made.workdir, 'mio.txt'), 'utf8'), 'sin guardar\n');
 }));
 
 test('the start does not wait for the sweep, and a copy a task went back to meanwhile stays', () => scene(async ({ board, repo, copy, forget }) => {

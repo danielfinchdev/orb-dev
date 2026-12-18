@@ -848,6 +848,19 @@ function respellPath(repo, now, want, done) {
   }
 }
 
+// A task's own copy left on another HEAD goes back to the task's branch, but only when that loses nothing: no uncommitted
+// change, and no commit that only a detached HEAD holds. Anything else stays for the user to look at.
+function backToBranch(workdir, branch, head) {
+  if (git(workdir, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).status !== 0) return false;
+  const st = git(workdir, 'status', '--porcelain=v1', '-uall');
+  if (st.status !== 0 || st.stdout.trim()) return false;
+  if (head === 'HEAD') {
+    const held = git(workdir, 'for-each-ref', '--contains', 'HEAD', '--format=%(refname)', 'refs/heads');
+    if (held.status !== 0 || !held.stdout.trim()) return false;
+  }
+  return git(workdir, 'checkout', '-q', branch).status === 0;
+}
+
 // ---- "aislada" mode
 // startAt: a commit every copy of a comparison starts from (used when no dependency gives a base).
 // deps: [{ id, branch, workdir }] of finished tasks. The copy starts from the first dependency's branch (its work is already
@@ -863,6 +876,7 @@ export function prepareWorkdir(task, project, worktrees, deps = [], startAt = nu
   let workdir = own ? task.workdir : named;
   if (!own) for (let n = 2; fs.existsSync(workdir) && headOf(workdir) !== branch; n++) workdir = `${named}-${n}`;
   const notes = [];
+  let created = false; // the branch was cut by this call: its start is the copy's HEAD right now
   if (!fs.existsSync(workdir)) {
     fs.mkdirSync(worktrees, { recursive: true });
     // A copy deleted by hand is still registered in git ("missing but already registered worktree"): forget it first.
@@ -883,6 +897,7 @@ export function prepareWorkdir(task, project, worktrees, deps = [], startAt = nu
     }
     const res = exists ? git(project.path, '-c', 'core.longpaths=true', 'worktree', 'add', workdir, branch) : git(project.path, '-c', 'core.longpaths=true', 'worktree', 'add', '-b', branch, workdir, ...(base ? [base] : []));
     if (res.status !== 0) throw new Error(tr('msg.workspace.worktreeFailed', { error: res.stderr.trim() }));
+    created = !exists;
     for (const dep of exists ? [] : toMerge) {
       const merge = git(workdir, ...ORB_GIT, 'merge', '--no-edit', '-m', `orb: trae el trabajo de la tarea #${dep.id}`, dep.branch);
       if (merge.status === 0) notes.push(`Ya tiene el trabajo de la tarea #${dep.id} (rama ${dep.branch}).`);
@@ -891,11 +906,11 @@ export function prepareWorkdir(task, project, worktrees, deps = [], startAt = nu
   } else {
     // A folder with the right name but another branch is somebody else's work: never reuse it.
     const head = headOf(workdir);
-    if (head !== branch) throw new Error(tr('msg.workspace.wrongBranch', { workdir, head: head || '?', branch }));
+    if (head !== branch && !(own && backToBranch(workdir, branch, head))) throw new Error(tr('msg.workspace.wrongBranch', { workdir, head: head || '?', branch }));
   }
   // A project that lives in a subfolder of a repo works in the same subfolder of its worktree.
   const prefix = git(project.path, 'rev-parse', '--show-prefix').stdout.trim().replace(/[\/]$/, '');
-  return { workdir, cwd: prefix ? path.join(workdir, prefix) : workdir, branch, isGit: true, notes };
+  return { workdir, cwd: prefix ? path.join(workdir, prefix) : workdir, branch, isGit: true, notes, ...(created ? { startedAt: git(workdir, 'rev-parse', 'HEAD').stdout.trim() } : {}) };
 }
 
 // brings the work of an isolated copy back into the project folder, the way a "carpeta" task would have left it:
@@ -904,9 +919,10 @@ export function prepareWorkdir(task, project, worktrees, deps = [], startAt = nu
 // with the task's work. Clean: the files that change are written (and a file that changed on disk meanwhile stops it all,
 // before anything is written). Conflict: nothing is touched and the conflicting paths are returned.
 // → { ok: true, before, after, changed } | { ok: false, conflicts: [paths] } | { ok: false, error }
-export const integrateInto = (repo, range) => runSync(repo, integrateFlow(repo, range));
-export const integrateIntoAsync = (repo, range) => runAsync(repo, integrateFlow(repo, range));
-function* integrateFlow(repo, { base, tip }) {
+// opts.prefix: the project's subfolder inside the repository; what the work changed outside it is not joined and comes back in `outside`.
+export const integrateInto = (repo, range, opts) => runSync(repo, integrateFlow(repo, range, opts));
+export const integrateIntoAsync = (repo, range, opts) => runAsync(repo, integrateFlow(repo, range, opts));
+function* integrateFlow(repo, { base, tip }, { prefix = '' } = {}) {
   const now = yield* snapshotFlow(repo, { always: true, message: 'orb: carpeta antes de unir el trabajo de una copia aislada' });
   if (!now) return { ok: false, error: tr('msg.workspace.noSnapshot') };
   const m = yield ask({}, 'merge-tree', '--write-tree', '--name-only', '--no-messages', `--merge-base=${base}`, now.commit, tip);
@@ -914,7 +930,10 @@ function* integrateFlow(repo, { base, tip }) {
   if (m.status === 1) return { ok: false, conflicts: [...new Set(lines.slice(1))] };
   if (m.status !== 0 || !/^[0-9a-f]{40,64}$/.test(lines[0] ?? '')) return { ok: false, error: oneLineOf(m.stderr) || 'git merge-tree' };
   const tree = lines[0];
-  const changed = (yield* changedFlow(now.commit, tree)).filter((c) => !isSecretPath(c.path));
+  const inProject = (p) => !prefix || p.startsWith(`${prefix.replace(/\/+$/, '')}/`);
+  const all = (yield* changedFlow(now.commit, tree)).filter((c) => !isSecretPath(c.path));
+  const changed = all.filter((c) => inProject(c.path));
+  const outside = all.filter((c) => !inProject(c.path)).map((c) => c.path);
   // Everything is checked and read BEFORE the first file is touched, so a join either happens whole or not at all:
   // nothing may have moved since the snapshot, no path goes through a link, and every new content can be read.
   const plan = [];
@@ -939,9 +958,12 @@ function* integrateFlow(repo, { base, tip }) {
   const done = [];
   try {
     for (const item of plan) {
-      done.push(item);
+      // A new file is only undone once its write completed: when the write itself failed, the path may hold a file the
+      // user created meanwhile, and removing it would destroy something Orb never wrote. An existing file is put back either way.
+      if (item.status !== 'A') done.push(item);
       if (item.data === undefined) fs.rmSync(item.file, { force: true });
       else { fs.mkdirSync(path.dirname(item.file), { recursive: true }); fs.writeFileSync(item.file, item.data); }
+      if (item.status === 'A') done.push(item);
     }
   } catch (error) {
     for (const item of done.reverse()) {
@@ -954,7 +976,7 @@ function* integrateFlow(repo, { base, tip }) {
     return { ok: false, error: oneLineOf(`${error.code ?? ''} ${error.message}`) };
   }
   const after = yield* snapshotFlow(repo, { always: true, message: 'orb: carpeta después de unir el trabajo de una copia aislada' });
-  return { ok: true, before: now.commit, after: after?.commit ?? tree, changed };
+  return { ok: true, before: now.commit, after: after?.commit ?? tree, changed, outside };
 }
 const oneLineOf = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
 

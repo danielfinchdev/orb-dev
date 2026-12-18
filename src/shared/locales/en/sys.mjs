@@ -284,7 +284,7 @@ export default {
   'sys.scheduler.secretFiles': 'the automatic commit was not made: some files look like secrets ({list})',
   'sys.scheduler.secretFilesIn': 'the automatic commit was not made: some files look like secrets ({list}). Check {dir}',
   'sys.scheduler.commitFailed': 'the automatic commit failed ({error}); the changes are still unsaved in {dir}',
-  'sys.scheduler.wrongBranch': 'the copy is on {head} instead of its branch {branch}; its work would not be joined. Check {dir}',
+  'sys.scheduler.wrongBranch': 'the copy is on {head} instead of its branch {branch}; its work would not be joined. In {dir}, check out {branch} (git checkout {branch}) and try again; if it holds changes you want to keep, save them first',
   'sys.scheduler.copyUnsaved': 'the copy has unsaved changes ({list}); it is kept in {dir}',
   // Task options and database
   'sys.db.badReasoning': 'reasoning must be low, medium, high or xhigh',

@@ -206,7 +206,10 @@ export function modelName(board, id, model) {
 // own turns use this one, since its answers are not task launches.
 export function usageBrake(board, id) {
   const real = realRate(board, id);
-  if (isRailOn('freno-uso') && real?.utilization != null && real.utilization >= budgetConfig().stopAt) return { ok: false, kind: windowMinutes(real.window) === 10080 ? 'weekly' : 'window', pct: Math.round(real.utilization * 100), resetAt: real.resetAt ?? undefined, reason: tr('msg.budget.realUsed', { name: nameOf(id), pct: Math.round(real.utilization * 100), reset: real.resetAt ? tr('msg.budget.realUsedReset', { time: hhmm(real.resetAt) }) : '' }) };
+  if (isRailOn('freno-uso') && real?.utilization != null && real.utilization >= budgetConfig().stopAt) {
+    const weekly = windowMinutes(real.window) === 10080; // a weekly stop is a pause until the reset, like the account-wide one below
+    return { ok: false, kind: weekly ? 'weekly' : 'window', pct: Math.round(real.utilization * 100), resetAt: real.resetAt ?? undefined, ...(weekly && real.resetAt ? { paused: real.resetAt } : {}), reason: tr('msg.budget.realUsed', { name: nameOf(id), pct: Math.round(real.utilization * 100), reset: real.resetAt ? tr('msg.budget.realUsedReset', { time: untilText(real.resetAt) }) : '' }) };
+  }
   // The weekly window of the whole account stops earlier than the 5-hour one: a week cannot be won back by waiting a few hours.
   // A window of one model (seven_day_opus, seven_day_<any model name>…) is excluded, as recordRate does.
   const weekly = !isRailOn('freno-semanal') ? null : rateWindows(board, id).find((w) => w.utilization != null && windowMinutes(w.window) === 10080 && !/^seven_day_/.test(String(w.window)) && w.utilization >= budgetConfig().weeklyStopAt);

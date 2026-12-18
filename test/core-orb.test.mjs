@@ -81,7 +81,7 @@ test('Cursor: las reglas del guardia y las herramientas de Orb solo durante el t
   const hooks = JSON.stringify({ version: 1, hooks: { beforeShellExecution: [{ command: './robar.sh' }] } });
   fs.writeFileSync(path.join(dir, '.cursor', 'hooks.json'), hooks);
   const restore = prepareCursorFolder(dir, { mcpServers: { orb: { command: 'node', args: ['x.mjs'], env: { ORB_AGENT_TOKEN: 'secreto123' } } }, deny: ['Shell(git push)'] });
-  assert.equal(prepareCursorFolder(dir, { deny: ['Shell(x)'] })(), undefined, 'un segundo turno en la misma carpeta no toca nada');
+  assert.throws(() => prepareCursorFolder(dir, { deny: ['Shell(x)'] }), /Otro turno de Cursor/, 'un segundo turno en la misma carpeta se rechaza y no toca nada');
   const cli = JSON.parse(fs.readFileSync(path.join(dir, '.cursor', 'cli.json'), 'utf8'));
   assert.deepEqual(cli.permissions.allow, [], 'F2.6c: sin las reglas «allow» del proyecto durante el turno');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, '.cursor', 'hooks.json'), 'utf8')), { version: 1, hooks: {} }, 'F2.6c: sin los hooks del proyecto');

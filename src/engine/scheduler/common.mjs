@@ -32,7 +32,8 @@ export const whoRan = (task) => { const acc = task.run_account; const name = acc
 export const remotesOf = (dir) => git(dir, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/remotes').stdout;
 export const mainStatus = (dir) => { const r = git(dir, 'status', '--porcelain', '-uall'); return r.status === 0 ? r.stdout : null; };
 // The same two questions without blocking the engine (closing a task).
-export const remotesOfAsync = async (dir) => (await gitAsync(dir, {}, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/remotes')).stdout;
+// null when git failed: that is not the same as «no remotes»
+export const remotesOfAsync = async (dir) => { const r = await gitAsync(dir, {}, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/remotes'); return r.status === 0 ? r.stdout : null; };
 export const mainStatusAsync = async (dir) => { const r = await gitAsync(dir, {}, 'status', '--porcelain', '-uall'); return r.status === 0 ? r.stdout : null; };
 
 // Adds the methods of a part's class to the Scheduler, as class methods (not enumerable), so the class reads as one.

@@ -147,7 +147,8 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
 
   // A request is accepted once: recent and with a nonce not seen before. 'ok', 'replay', or 'clock' when its time is too
   // far from the PC's (the phone's clock is off: it gets the PC's time and stamps its requests with it).
-  function freshness(deviceId, nonce, t) {
+  const nonceTtl = (method) => Math.max(2 * CLOCK_SKEW_MS, callMs(method) + CLOCK_SKEW_MS);
+  function freshness(deviceId, nonce, t, ttl = 2 * CLOCK_SKEW_MS) {
     if (!Number.isFinite(t) || Math.abs(Date.now() - t) > CLOCK_SKEW_MS) return 'clock';
     let m = seen.get(deviceId); if (!m) seen.set(deviceId, (m = new Map()));
     const at = Date.now();
@@ -156,7 +157,7 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
     // a busy phone (thousands of requests in 10 min) is not mistaken for a replay and unpaired: the oldest nonces
     // make room (a Map keeps insertion order).
     while (m.size >= 5000) m.delete(m.keys().next().value);
-    m.set(nonce, at + 2 * CLOCK_SKEW_MS);
+    m.set(nonce, at + ttl);
     return 'ok';
   }
   // Opens a request sealed by this device: { body, nonce }, { clock: true } or null.
@@ -169,7 +170,9 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
       const kept = answers.get(device.id)?.get(box.n);
       if (kept && kept.exp > Date.now() && seen.get(device.id)?.has(box.n)) return { again: kept, nonce: box.n };
     }
-    const f = freshness(device.id, box.n, Number(msg.t));
+    // a long call (compacting) must keep its nonce for as long as it can run, or a resend would run it twice
+    const ttl = expected === 'call' ? nonceTtl(String(msg.b?.method ?? '')) : undefined;
+    const f = freshness(device.id, box.n, Number(msg.t), ttl);
     // Same device, same nonce, still inside its window, and a call already run or running: not a new request. It only
     // got through the device's own key and a fresh time stamp, and what it is given is sealed for that device alone.
     if (f === 'replay' && expected === 'call') {
@@ -326,7 +329,7 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
     for (const [n, a] of mine) if (a.exp < Date.now()) { if (a.held) mine.held--; mine.delete(n); }
     // Only answers already given are pushed out, and the nonce stays as an empty mark (a resend then gets 410).
     for (const a of mine.values()) { if (mine.held < ANSWERS_PER_DEVICE) break; if (a.held) { a.held = false; mine.held--; a.done = Promise.resolve(null); } }
-    let settle; const entry = { exp: Date.now() + 2 * CLOCK_SKEW_MS, held: false, done: new Promise((r) => { settle = r; }) };
+    let settle; const entry = { exp: Date.now() + nonceTtl(method), held: false, done: new Promise((r) => { settle = r; }) };
     mine.set(msg.nonce, entry);
     let answered = false;
     const answer = (dev, nonce, value) => {

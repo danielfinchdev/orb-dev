@@ -501,8 +501,9 @@ Díselo a ${userName()} en 1-2 líneas, con esa hora, y ofrécele pasarla a otro
     if (task.status === 'cancelled') throw new Error(tr('msg.scheduler.followupCancelled'));
     // A second message while the first still waits is appended: the slot holds one object, and overwriting it would drop the first.
     const prev = this.board.settingJson(`followup:${task.id}`);
-    this.board.settingJson(`followup:${task.id}`, prev && !prev.resume && !prev.implicit && String(prev.text ?? '').trim()
-      ? { text: `${prev.text}\n\n${text}`.slice(0, 20000), images: [...(prev.images ?? []), ...images] }
+    // A pending resume line is kept too (with its flag): the user's message is added after it.
+    this.board.settingJson(`followup:${task.id}`, prev && !prev.implicit && String(prev.text ?? '').trim()
+      ? { text: `${prev.text}\n\n${text}`.slice(0, 20000), images: [...(prev.images ?? []), ...images], ...(prev.resume ? { resume: true } : {}) }
       : { text: String(text).slice(0, 20000), images });
     this.board.event(task.id, 'usuario', 'user.message', oneLine(text, 300));
     if (task.status !== 'running') this.board.requeue(task.id, 'usuario');

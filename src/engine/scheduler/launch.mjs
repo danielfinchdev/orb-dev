@@ -121,6 +121,9 @@ ${deps ? `\n## Hecho antes (ya está en ${folder ? 'la carpeta' : 'tu copia'})\n
           const ready = readyCopy({ board, project, copyPath, projectPath: project.path });
           if (ready.setup > 0 && stateOf(copyPath).status === 'preparing') installing = ready.setup;
         }
+        // where an isolated copy started (a snapshot commit when the folder had unsaved work, which is not an ancestor of the
+        // folder's HEAD): the end of the task compares the copy against it. Rewritten only when the copy is cut again.
+        if (workspace.startedAt) board.settingJson(`copybase:${task.id}`, { base: workspace.startedAt });
         // a "carpeta" task working in a copy because the folder was busy: where its copy started, so its work can be
         // joined into the folder when it ends (integratePending). Kept from its first launch (retries reuse the copy).
         if (isolate && workspace.branch && !board.settingJson(`isolated:${task.id}`)) {

@@ -288,7 +288,7 @@ export default {
   'sys.scheduler.secretFiles': 'no se hizo el commit automático: hay archivos que parecen secretos ({list})',
   'sys.scheduler.secretFilesIn': 'no se hizo el commit automático: hay archivos que parecen secretos ({list}). Revisa {dir}',
   'sys.scheduler.commitFailed': 'el commit automático falló ({error}); los cambios siguen sin guardar en {dir}',
-  'sys.scheduler.wrongBranch': 'la copia está en {head} y no en su rama {branch}; el trabajo no se unirá. Revisa {dir}',
+  'sys.scheduler.wrongBranch': 'la copia está en {head} y no en su rama {branch}; el trabajo no se unirá. En {dir}, pasa a la rama {branch} (git checkout {branch}) y reintenta; si tiene cambios que quieras conservar, guárdalos antes',
   'sys.scheduler.copyUnsaved': 'la copia tiene cambios sin guardar ({list}); se conserva en {dir}',
   // Opciones de las tareas y base de datos
   'sys.db.badReasoning': 'reasoning debe ser low, medium, high o xhigh',

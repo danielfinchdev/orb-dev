@@ -425,7 +425,7 @@ export class ChatCopy {
 
   // A failed add stages nothing, which reads as «nothing to commit»: the chat would be told it joined with its work left behind.
   async addAll(info) {
-    const r = await gitAsync(info.path, {}, '-c', 'core.longpaths=true', 'add', '-A');
+    const r = await gitAsync(info.path, {}, '-c', 'core.longpaths=true', 'add', '-A', ...(info.prefix ? ['--', info.prefix] : [])); // only the project's own subfolder: the rest of the repository is not the chat's to join
     if (r.status !== 0) throw userError('msg.copy.addFailed', { error: oneLine(r.stderr, 300) });
   }
 
@@ -449,13 +449,13 @@ export class ChatCopy {
         if ((await gitAsync(repo, {}, 'merge-base', '--is-ancestor', res.folder, tip)).status === 0) base = res.folder;
         else this.board.settingJson(RESOLVE(id), null);
       }
-      let joined = [];
+      let joined = []; let outside = [];
       let point = null;
       if (tip !== base && tip !== info.baseSha) {
-        const out = await integrateIntoAsync(repo, { base, tip });
+        const out = await integrateIntoAsync(repo, { base, tip }, { prefix: info.prefix });
         if (!out.ok && out.conflicts?.length) return { ok: false, conflicts: out.conflicts.slice(0, 100) };
         if (!out.ok) throw new Error(out.error);
-        joined = out.changed;
+        joined = out.changed; outside = out.outside ?? [];
         const before = `${REF_PREFIX}/c-${id}-antes-de-unir`; const after = `${REF_PREFIX}/c-${id}-despues`;
         await gitAsync(repo, {}, 'update-ref', before, out.before); await gitAsync(repo, {}, 'update-ref', after, out.after);
         const headNow = (await gitAsync(repo, {}, 'rev-parse', 'HEAD')).stdout.trim();
@@ -475,7 +475,7 @@ export class ChatCopy {
       const kept = await this.dropCopy(id, { keepBranch: Boolean(point) });
       this.sessions.addItem(id, 'system', 'status', tr('msg.copy.joined', { n: joined.length }));
       this.board.changed?.('sessions');
-      return { ok: true, joined: joined.length, files: take(joined.map((c) => c.path)), undo: Boolean(point), copyKept: kept.length ? take(kept) : [] };
+      return { ok: true, joined: joined.length, files: take(joined.map((c) => c.path)), ...(outside.length ? { outside: take(outside) } : {}), undo: Boolean(point), copyKept: kept.length ? take(kept) : [] };
     } finally { release(); this.working.delete(s.id); this.sessions.moving.delete(s.id); }
   }
 

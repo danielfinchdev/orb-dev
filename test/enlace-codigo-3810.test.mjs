@@ -144,7 +144,9 @@ test('quick wrong tries from one address do not burn the code', async () => {
     const c = await code();
     const base = new URL(c.url).origin;
     const wrong = c.typed[0] === 'A' ? `B${c.typed.slice(1)}` : `A${c.typed.slice(1)}`;
-    for (let i = 0; i < 4; i += 1) assert.ok(await said(newPhone().connect({ code: wrong, address: base })), `try ${i + 1}`);
+    // sent together: on a loaded PC the key derivation of each try can take more than the 2 s that separate two counted tries
+    const tries = await Promise.all([0, 1, 2, 3].map(() => said(newPhone().connect({ code: wrong, address: base }))));
+    tries.forEach((said_, i) => assert.ok(said_, `try ${i + 1}`));
     assert.notEqual((await fetch(`${base}/api/hello`)).status, 404, 'the code is still alive');
   });
 });

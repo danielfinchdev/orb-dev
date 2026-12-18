@@ -15,7 +15,8 @@ import { folderName } from '../../platform/paths.mjs';
 import { checkCategory } from '../../domain/projects/projects.mjs';
 import { ATTACH_DIR } from '../sessions.mjs';
 import { cleanCommitMessage } from '../../shared/commit-message.mjs';
-import { rememberRepo, cachedPr, cachedCounts } from './pr-cache.mjs';
+import { rememberRepo, cachedPr, cachedCounts, branchName } from './pr-cache.mjs';
+export { branchName };
 
 function ghExe() {
   const pf = process.env.ProgramFiles ?? 'C:\\Program Files';
@@ -50,10 +51,6 @@ const seam = { exe: ghExe, run };
 export function setGhForTests(fake) { seam.exe = fake?.exe ?? ghExe; seam.run = fake?.run ?? run; }
 const gh = (args, opts) => { const exe = seam.exe(); if (!exe) throw new Error(tr('msg.github.ghMissing')); return seam.run(exe, args, opts); };
 const must = (r, what) => { if (!r.ok) throw new Error(`${what}: ${oneLine(r.err || r.out, 400)}`); return r; };
-// What git itself refuses is refused, and so is anything a shell would read (; $ ` | & < > quotes, parentheses, !, %):
-// it travels as its own argument, but a tool reached through a .cmd shim on Windows passes by cmd.exe all the same.
-const BAD_BRANCH = /[\s\x00-\x1f\x7f~^:?*[\\+;$`|&<>'"()!%]|\.\.|@\{|\/\/|\/$|\.lock$|\.$|^@$/;
-export const branchName = (b) => { const v = String(b ?? ''); if (!v || v.length > 255 || v.startsWith('-') || v.startsWith('/') || BAD_BRANCH.test(v)) throw new Error(tr('msg.github.badBranch', { b })); return b; };
 
 export async function status() {
   const exe = ghExe();
@@ -391,7 +388,8 @@ export async function mergeBranch(project, branch) {
 export async function unpushedSecrets(dir, branch = 'HEAD', { max } = {}) {
   const g = async (...args) => { const r = await gitAsyncWith(dir, { timeout: 120_000, ...(max ? { max } : {}) }, ...args); // a failed log (bad revision, broken repository) must not read as «no secrets»
     if (r.cut || r.timedOut || r.status !== 0) throw new Error(tr('msg.github.gitIncomplete')); return r; };
-  const range = [branch, '--not', '--remotes'];
+  // '--' ends the revisions: a branch named like a folder of the repository is not ambiguous
+  const range = [branch, '--not', '--remotes', '--'];
   const names = (await g('-c', 'core.quotePath=false', 'log', '-n', '500', '--format=', '--name-only', '--diff-filter=AM', ...range)).stdout.split(/\r?\n/).filter(Boolean);
   const byName = [...new Set(names.filter(isSecretPath))];
   if (byName.length) return byName;

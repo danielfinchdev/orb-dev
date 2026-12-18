@@ -113,9 +113,10 @@ export class SafetyPart {
     if (current?.before?.commit === cp.before.commit) this.board.settingJson(key, { ...current, after: { kind: 'git', repo: cp.before.repo, commit: snap.commit, at, run } });
     const changed = await changedBetweenAsync(cp.before.repo, cp.before.commit, snap.commit);
     this.board.event(task.id, 'orb', 'files.changed', changed.length ? changed.slice(0, 60).map((c) => `${c.status} ${c.path}`).join(', ') + (changed.length > 60 ? ` … y ${changed.length - 60} más` : '') : 'ningún archivo');
-    // A failed git listing comes back empty: it must not read as «the remotes changed» (a fetch still does; that is accepted).
-    const nowRemotes = cp.remotes != null ? await remotesOfAsync(cp.before.repo) : '';
-    if (nowRemotes && nowRemotes !== cp.remotes) reasons.push(tr('msg.scheduler.safetyRemote'));
+    // A failed git listing (null) must not read as «the remotes changed»; an empty one does when there were remotes
+    // (the agent removed them all). A fetch also counts as a change; that is accepted.
+    const nowRemotes = cp.remotes != null ? await remotesOfAsync(cp.before.repo) : null;
+    if (nowRemotes != null && nowRemotes !== cp.remotes) reasons.push(tr('msg.scheduler.safetyRemote'));
     const gone = changed.filter((c) => c.status === 'D').map((c) => c.path);
     const autonomy = task.readonly ? 'preguntar' : autonomyOf(task);
     const before = autonomy === 'auto' && gone.length ? (await gitAsync(cp.before.repo, {}, 'ls-tree', '-r', '--name-only', cp.before.commit)).stdout.split('\n').filter((p) => p && !GENERATED.test(p)).length : 0;

@@ -181,7 +181,7 @@ export function updateSchedule(board, id, patch, { desktop = false } = {}) {
   return getSchedule(board, s.id);
 }
 
-export function removeSchedule(board, id) { board.run('DELETE FROM schedules WHERE id = ?', Number(id)); board.changed('schedules'); return true; }
+export function removeSchedule(board, id) { board.run('DELETE FROM schedules WHERE id = ?', Number(id)); board.settingJson(`schedule_failed:${Number(id)}`, null); board.changed('schedules'); return true; }
 
 // the chat of a «same chat» schedule: the one it has, else a new one named after it (the brain chosen for new
 // chats), kept for the next runs. A deleted chat is replaced on the next run.

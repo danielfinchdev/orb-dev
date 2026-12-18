@@ -4,7 +4,12 @@
 // so an old answer is never used and a later read of one field does not keep the other alive.
 import fs from 'node:fs';
 import path from 'node:path';
-import { branchName } from './github.mjs';
+import { tr } from '../../platform/context.mjs';
+
+// What git itself refuses is refused, and so is anything a shell would read (; $ ` | & < > quotes, parentheses, !, %):
+// it travels as its own argument, but a tool reached through a .cmd shim on Windows passes by cmd.exe all the same.
+const BAD_BRANCH = /[\s\x00-\x1f\x7f~^:?*[\\+;$`|&<>'"()!%]|\.\.|@\{|\/\/|\/$|\.lock$|\.$|^@$/;
+export const branchName = (b) => { const v = String(b ?? ''); if (!v || v.length > 255 || v.startsWith('-') || v.startsWith('/') || BAD_BRANCH.test(v)) throw new Error(tr('msg.github.badBranch', { b })); return b; };
 
 const TTL_MS = 30 * 60_000;
 const MAX = 200;

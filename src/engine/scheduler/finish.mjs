@@ -170,7 +170,7 @@ export class FinishPart {
     const g = (...args) => gitAsync(task.workdir, {}, ...args);
     const main = (...args) => gitAsync(project.path, {}, ...args); // HEAD of the copy is its own branch: the folder's is the reference
     const tip = (await main('rev-parse', '--verify', '--quiet', task.branch)).stdout.trim();
-    const base = board.settingJson(`isolated:${task.id}`)?.base || (await main('merge-base', task.branch, 'HEAD')).stdout.trim();
+    const base = board.settingJson(`isolated:${task.id}`)?.base || board.settingJson(`copybase:${task.id}`)?.base || (await main('merge-base', task.branch, 'HEAD')).stdout.trim();
     if (!tip || !base) return null;
     if ((await g('status', '--porcelain=v1', '-uall')).stdout.trim()) return false; // left uncommitted: it did write
     return tip === base;

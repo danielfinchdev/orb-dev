@@ -7,8 +7,11 @@ import { gitAsync, repoRootAsync, REF_PREFIX } from '../../platform/git.mjs';
 import { integrateIntoAsync } from '../../domain/tasks/checkpoints.mjs';
 import { lastLaunchId, mergedByHand, partialJoin } from './run-id.mjs';
 import { oneLine } from '../../shared/text.mjs';
-import { stopCopy, forgetCopy } from '../copy-ready.mjs';
+import { stopCopy, forgetCopy, sameAsCopied } from '../copy-ready.mjs';
+import { regenerable, porcelainZ } from '../chat-worktrees.mjs';
 import { ATTACH_DIR } from '../sessions.mjs';
+
+const ATTACH_RE = new RegExp(`(^|/)${ATTACH_DIR.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(/|$)`);
 
 export class FoldersPart {
   // ---- work done alongside others, joined into the project folder
@@ -76,8 +79,16 @@ export class FoldersPart {
     if (head.stdout.trim() !== task.branch) return tr('sys.scheduler.wrongBranch', { head: head.stdout.trim() || 'HEAD', branch: task.branch, dir: task.workdir });
     const status = await g('status', '--porcelain=v1', '-z', '-uall');
     if (status.status !== 0) return tr('sys.scheduler.gitStatusFailed', { error: oneLine(status.stderr, 200) });
-    const left = status.stdout.split('\0').filter(Boolean).filter((e) => !new RegExp(`(^|/)${ATTACH_DIR.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(/|$)`).test(e.slice(3)));
-    return left.length ? tr('sys.scheduler.copyUnsaved', { list: oneLine(left.slice(0, 5).map((e) => e.slice(3)).join(', '), 200), dir: task.workdir }) : '';
+    const left = status.stdout.split('\0').filter(Boolean).filter((e) => !ATTACH_RE.test(e.slice(3)));
+    // Ignored files too (.env, a local database the agent made): removing the copy would delete them. Only what a tool
+    // rebuilds, and what Orb itself copied in unchanged, is not work.
+    const ig = await g('status', '--porcelain=v1', '-z', '--ignored=matching');
+    if (ig.status !== 0) return tr('sys.scheduler.gitStatusFailed', { error: oneLine(ig.stderr, 200) });
+    const cwd = this.board?.setting(`copycwd:${task.id}`) || task.workdir;
+    const mine = (q) => Boolean(this.board) && sameAsCopied(this.board, cwd, path.relative(cwd, path.join(task.workdir, q)).split(path.sep).join('/'), path.join(task.workdir, q));
+    const hidden = porcelainZ(ig.stdout).filter((e) => e.xy === '!!').map((e) => e.path).filter((q) => !regenerable(q) && !mine(q) && !ATTACH_RE.test(q)).map((q) => `${q} (ignored)`);
+    const all = [...left.map((e) => e.slice(3)), ...hidden];
+    return all.length ? tr('sys.scheduler.copyUnsaved', { list: oneLine(all.slice(0, 5).join(', '), 200), dir: task.workdir }) : '';
   }
   // The copy stays and the task waits for review: nothing is removed and the join row is closed.
   keepCopy(task, why) {
