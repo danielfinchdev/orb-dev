@@ -19,6 +19,8 @@ export default {
   'msg.copy.link': 'pasa por un enlace',
   'msg.copy.moved': 'Este chat sigue ahora en una copia aparte, en la rama {branch}.',
   'msg.copy.joined': 'Unido.',
+  'msg.copy.outsideKept': 'No se han unido {n} archivos de fuera de este proyecto: {list}. Siguen en la copia aparte ({dir}); no se borra.',
+  'msg.copy.copyKept': 'La copia aparte se conserva porque aún tiene archivos sin unir: {list}. Sigue en {dir}.',
   'msg.copy.joinUndone': 'Unión deshecha.',
   'msg.copy.discarded': 'Copia aparte descartada. El chat sigue en tu carpeta.',
   'msg.copy.noBranch': 'La rama de la copia ya no existe.',

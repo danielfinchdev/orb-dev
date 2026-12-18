@@ -73,7 +73,7 @@ function writeBumped(file, text) {
 function mkProject(files = {}) {
   const name = `copia${++counter}`; const dir = path.join(t.home, 'web', name); fs.mkdirSync(dir, { recursive: true });
   git(dir, 'init', '-q', '-b', 'main');
-  const all = { 'a.txt': 'one\n', 'f.txt': 'fixed\n', 'u.txt': 'user\n', 'o.txt': 'other\n', '.gitignore': 'cache.log\n', ...files };
+  const all = { 'a.txt': 'one\n', 'f.txt': 'fixed\n', 'u.txt': 'user\n', 'o.txt': 'other\n', '.gitignore': 'cache.db\n', ...files };
   for (const [f, c] of Object.entries(all)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), c); }
   git(dir, 'add', '-A'); git(dir, ...ident, 'commit', '-q', '-m', 'first');
   board.addProject({ name, path: dir }, 'usuario', { fromUser: true });
@@ -178,15 +178,15 @@ test('the user’s changes are always asked first, and ignored or secret-looking
   const p = mkProject(); const s = await mkChat(p);
   await turn(p, s.id, 'write a.txt=two');
   await turn(p, s.id, 'write .env=KEY');
-  await turn(p, s.id, 'write cache.log=junk');
+  await turn(p, s.id, 'write cache.db=junk');
   fs.writeFileSync(path.join(p.dir, 'u.txt'), 'user edit\n');
   const plan = await planOf(s.id);
   assert.deepEqual(plan.files.map((f) => f.path), ['a.txt']);
   assert.deepEqual(plan.others, ['u.txt']);
-  assert.deepEqual(plan.stay.secret, ['.env']); assert.deepEqual(plan.stay.ignored, ['cache.log']);
+  assert.deepEqual(plan.stay.secret, ['.env']); assert.deepEqual(plan.stay.ignored, ['cache.db']);
   await assert.rejects(() => copy.toCopy(s.id, { fingerprint: plan.fingerprint }), /Confirma que tus cambios se quedan/);
   await copy.toCopy(s.id, { fingerprint: plan.fingerprint, ack: true });
-  assert.equal(read(p.dir, '.env'), 'KEY\n'); assert.equal(read(p.dir, 'cache.log'), 'junk\n'); // stayed
+  assert.equal(read(p.dir, '.env'), 'KEY\n'); assert.equal(read(p.dir, 'cache.db'), 'junk\n'); // stayed
   assert.ok(!fs.existsSync(path.join(chatTrees.info(s.id).path, '.env')));
 });
 

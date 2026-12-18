@@ -849,14 +849,25 @@ function respellPath(repo, now, want, done) {
 }
 
 // A task's own copy left on another HEAD goes back to the task's branch, but only when that loses nothing: no uncommitted
-// change, and no commit that only a detached HEAD holds. Anything else stays for the user to look at.
+// change, no operation half done, and no commit that this HEAD holds alone. Anything else stays for the user to look at.
+const GIT_OPERATIONS = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG'];
 function backToBranch(workdir, branch, head) {
   if (git(workdir, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).status !== 0) return false;
+  // a worktree keeps these files in its own git dir, so each one is resolved by git
+  for (const name of GIT_OPERATIONS) {
+    const where = git(workdir, 'rev-parse', '--git-path', name);
+    if (where.status !== 0 || fs.existsSync(path.resolve(workdir, where.stdout.trim()))) return false;
+  }
   const st = git(workdir, 'status', '--porcelain=v1', '-uall');
   if (st.status !== 0 || st.stdout.trim()) return false;
   if (head === 'HEAD') {
+    // another task's or chat's branch does not count: its own cleanup deletes it, and the commits with it
     const held = git(workdir, 'for-each-ref', '--contains', 'HEAD', '--format=%(refname)', 'refs/heads');
-    if (held.status !== 0 || !held.stdout.trim()) return false;
+    const safe = (r) => r === `refs/heads/${branch}` || !r.startsWith(`refs/heads/${BRANCH_PREFIX}/`);
+    if (held.status !== 0 || !held.stdout.split(/\r?\n/).some((r) => r.trim() && safe(r.trim()))) return false;
+  } else if (git(workdir, 'merge-base', '--is-ancestor', `refs/heads/${head}`, `refs/heads/${branch}`).status !== 0) {
+    // commits on another named branch are not on the branch that gets joined: they would never reach the folder
+    return false;
   }
   return git(workdir, 'checkout', '-q', branch).status === 0;
 }
@@ -906,7 +917,10 @@ export function prepareWorkdir(task, project, worktrees, deps = [], startAt = nu
   } else {
     // A folder with the right name but another branch is somebody else's work: never reuse it.
     const head = headOf(workdir);
-    if (head !== branch && !(own && backToBranch(workdir, branch, head))) throw new Error(tr('msg.workspace.wrongBranch', { workdir, head: head || '?', branch }));
+    if (head !== branch) {
+      if (!(own && backToBranch(workdir, branch, head))) throw new Error(tr('msg.workspace.wrongBranch', { workdir, head: head || '?', branch }));
+      notes.push(`La copia estaba en ${head === 'HEAD' ? 'un HEAD suelto' : `la rama ${head}`}; ha vuelto a ${branch} sin perder nada.`);
+    }
   }
   // A project that lives in a subfolder of a repo works in the same subfolder of its worktree.
   const prefix = git(project.path, 'rev-parse', '--show-prefix').stdout.trim().replace(/[\/]$/, '');
@@ -930,7 +944,10 @@ function* integrateFlow(repo, { base, tip }, { prefix = '' } = {}) {
   if (m.status === 1) return { ok: false, conflicts: [...new Set(lines.slice(1))] };
   if (m.status !== 0 || !/^[0-9a-f]{40,64}$/.test(lines[0] ?? '')) return { ok: false, error: oneLineOf(m.stderr) || 'git merge-tree' };
   const tree = lines[0];
-  const inProject = (p) => !prefix || p.startsWith(`${prefix.replace(/\/+$/, '')}/`);
+  // Windows folders are case-insensitive: when git ignores case for this repository, so does the prefix test (read once)
+  const fold = git(repo, 'config', '--get', 'core.ignorecase').stdout.trim() === 'true';
+  const root = `${prefix.replace(/\/+$/, '')}/`;
+  const inProject = (p) => !prefix || (fold ? p.toLowerCase().startsWith(root.toLowerCase()) : p.startsWith(root));
   const all = (yield* changedFlow(now.commit, tree)).filter((c) => !isSecretPath(c.path));
   const changed = all.filter((c) => inProject(c.path));
   const outside = all.filter((c) => !inProject(c.path)).map((c) => c.path);
@@ -958,11 +975,17 @@ function* integrateFlow(repo, { base, tip }, { prefix = '' } = {}) {
   const done = [];
   try {
     for (const item of plan) {
-      // A new file is only undone once its write completed: when the write itself failed, the path may hold a file the
-      // user created meanwhile, and removing it would destroy something Orb never wrote. An existing file is put back either way.
+      // An existing file is put back either way; a new file is only undone once it is Orb's own (see the write below).
       if (item.status !== 'A') done.push(item);
       if (item.data === undefined) fs.rmSync(item.file, { force: true });
-      else { fs.mkdirSync(path.dirname(item.file), { recursive: true }); fs.writeFileSync(item.file, item.data); }
+      else {
+        fs.mkdirSync(path.dirname(item.file), { recursive: true });
+        // 'wx' never opens a file that exists: if one appeared meanwhile it is the user's. If the write then fails half-way,
+        // the partial file is Orb's own, so it joins `done` and the rollback removes it.
+        if (item.status === 'A') {
+          try { fs.writeFileSync(item.file, item.data, { flag: 'wx' }); } catch (error) { if (error.code !== 'EEXIST') done.push(item); throw error; }
+        } else fs.writeFileSync(item.file, item.data);
+      }
       if (item.status === 'A') done.push(item);
     }
   } catch (error) {

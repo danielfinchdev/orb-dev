@@ -70,7 +70,7 @@ test('R6: a failed write does not delete a new file that was not written by the 
   git(repo, 'checkout', '-q', 'main');
   // the file to be written is a locked-down directory entry: the write fails after the earlier ones went through
   const real = fs.writeFileSync;
-  fs.writeFileSync = (f, ...rest) => { if (String(f).endsWith('zz-new.txt')) { real(f, 'made by the user meanwhile\n'); throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); } return real(f, ...rest); };
+  fs.writeFileSync = (f, ...rest) => { if (String(f).endsWith('zz-new.txt')) { real(f, 'made by the user meanwhile\n'); throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' }); } return real(f, ...rest); };
   let out; try { out = integrateInto(repo, { base, tip }); } finally { fs.writeFileSync = real; }
   assert.equal(out.ok, false);
   assert.equal(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8').replace(/\r/g, ''), 'one\n', 'what was written is put back');

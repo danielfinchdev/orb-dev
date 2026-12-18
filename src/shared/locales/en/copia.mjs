@@ -19,6 +19,8 @@ export default {
   'msg.copy.link': 'goes through a link',
   'msg.copy.moved': 'This chat now works in a separate copy, on branch {branch}.',
   'msg.copy.joined': 'Joined.',
+  'msg.copy.outsideKept': '{n} files outside this project were not joined: {list}. They stay in the separate copy ({dir}); it is not deleted.',
+  'msg.copy.copyKept': 'The separate copy is kept because it still has files that were not joined: {list}. It stays in {dir}.',
   'msg.copy.joinUndone': 'Join undone.',
   'msg.copy.discarded': 'Separate copy discarded. The chat stays in your folder.',
   'msg.copy.noBranch': 'The branch of the copy no longer exists.',

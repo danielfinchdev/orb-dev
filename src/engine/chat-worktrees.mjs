@@ -15,10 +15,17 @@ import { readyCopy, stopCopy, forgetCopy, sameAsCopied } from './copy-ready.mjs'
 const KEY = (id) => `chatwt:${id}`;
 const lower = (p) => path.resolve(p).toLowerCase();
 const REF_OK = /^[\w][\w./@-]{0,199}$/;
-// Ignored folders that a tool rebuilds on its own (dependencies, build output, caches). Exact folder names of well-known
-// tools only: any other ignored path (.env, *.db, a folder of local data) may be the user's only copy, so it stays work.
-const REGENERABLE_DIRS = new Set(['node_modules', '.venv', 'venv', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', 'dist', 'build', 'out', 'target', '.next', '.nuxt', '.turbo', '.gradle', '.cache', 'coverage']);
-export const regenerable = (p) => { const last = p.replace(/\/+$/, '').split('/').pop(); return REGENERABLE_DIRS.has(last) || /\.py[co]$/.test(last); };
+// Ignored paths that never count as the user's work: what a tool rebuilds (dependencies, build output, caches) and the
+// litter editors and systems leave. Exact names and name patterns of well-known tools only: any other ignored path (.env,
+// *.db, *.sqlite, keys, a folder of local data) may be the user's only copy, so it stays work.
+const REGENERABLE_NAMES = new Set([
+  'node_modules', '.venv', 'venv', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', 'dist', 'build', 'out', 'target', '.next', '.nuxt',
+  '.turbo', '.gradle', '.cache', 'coverage', '.parcel-cache', // folders a tool rebuilds
+  '.idea', '.vscode', // editor settings; only reached when the repository ignores them
+  '.DS_Store', 'Thumbs.db', 'desktop.ini', '.eslintcache', '.stylelintcache', // litter and tool caches
+]);
+const REGENERABLE_PATTERNS = [/\.py[co]$/, /\.(log|swp|swo|tmp|pid|tsbuildinfo)$/, /~$/, /\.egg-info$/];
+export const regenerable = (p) => { const last = p.replace(/\/+$/, '').split('/').pop(); return REGENERABLE_NAMES.has(last) || REGENERABLE_PATTERNS.some((re) => re.test(last)); };
 // The work-tree root of a folder inside a repository (the folder itself when git cannot say, e.g. a bare repository): git
 // paths are relative to it, not to a project that lives in a subfolder.
 const topOf = async (dir) => (dir && fs.existsSync(dir) ? (await repoRootAsync(dir)) || dir : dir);
@@ -186,7 +193,7 @@ export class ChatWorktrees {
       out.dirty = names.filter((n) => n !== '.git' && n !== ATTACH_DIR).map((n) => `${n} (orphan)`);
     } else if (!out.gone) {
       // Ignored files too (.env, local databases): removing the folder would delete them. Only what a tool rebuilds
-      // (REGENERABLE_DIRS) is told apart and does not count. Orb's own attachments folder is not work.
+      // (REGENERABLE_NAMES) is told apart and does not count. Orb's own attachments folder is not work.
       const [st, ig] = await Promise.all([gitAsync(info.path, {}, 'status', '--porcelain=v1', '-z', '-uall'), gitAsync(info.path, {}, 'status', '--porcelain=v1', '-z', '--ignored=matching')]);
       if (st.status !== 0 || ig.status !== 0) { out.unknown = true; out.dirty = ['?']; } else {
         const ignored = porcelainZ(ig.stdout).filter((e) => e.xy === '!!').map((e) => e.path);

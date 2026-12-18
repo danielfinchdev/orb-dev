@@ -458,7 +458,7 @@ export class ChatCopy {
         const before = `${REF_PREFIX}/c-${id}-antes-de-unir`; const after = `${REF_PREFIX}/c-${id}-despues`;
         await gitAsync(repo, {}, 'update-ref', before, out.before); await gitAsync(repo, {}, 'update-ref', after, out.after);
         const headNow = (await gitAsync(repo, {}, 'rev-parse', 'HEAD')).stdout.trim();
-        point = { before: { kind: 'git', repo, ref: before, commit: out.before }, after: { kind: 'git', repo, commit: out.after }, refs: [before, after], head: headNow, branch: info.branch, at: new Date().toISOString(), changed: out.changed.length };
+        point = { before: { kind: 'git', repo, ref: before, commit: out.before }, after: { kind: 'git', repo, commit: out.after }, refs: [before, after], head: headNow, branch: info.branch, at: new Date().toISOString(), changed: out.changed.length, ...(outside.length ? { outside: outside.slice(0, 200) } : {}) };
         // an earlier join of this chat keeps its refs and branch under its own key until it expires
         const prev = this.point(id);
         if (prev?.before) this.board.settingJson(`${POINT(id)}~${Date.now()}`, prev);
@@ -471,8 +471,12 @@ export class ChatCopy {
       await retirePhotos(repo, id).catch(() => {});
       forgetPhotos(id);
       await this.dropRefs(repo, id);
-      const kept = await this.dropCopy(id, { keepBranch: Boolean(point) });
+      // Files changed outside the project's subfolder are never joined: the copy and its branch are their only home, so both stay.
+      let kept;
+      if (outside.length) { this.board.settingJson(KEY(id), { ...this.record(id), detached: true }); kept = outside; } else kept = await this.dropCopy(id, { keepBranch: Boolean(point) });
       this.sessions.addItem(id, 'system', 'status', tr('msg.copy.joined', { n: joined.length }));
+      // The folder stays when something was left in it: say so, with the paths, or the work would sit unseen.
+      if (kept.length) this.sessions.addItem(id, 'system', 'status', tr(outside.length ? 'msg.copy.outsideKept' : 'msg.copy.copyKept', { n: kept.length, list: oneLine(kept.slice(0, 5).join(', '), 300), dir: info.path }));
       this.board.changed?.('sessions');
       return { ok: true, joined: joined.length, files: take(joined.map((c) => c.path)), ...(outside.length ? { outside: take(outside) } : {}), undo: Boolean(point), copyKept: kept.length ? take(kept) : [] };
     } finally { release(); this.working.delete(s.id); this.sessions.moving.delete(s.id); }
@@ -521,7 +525,8 @@ export class ChatCopy {
     if (!repo || !fs.existsSync(repo)) return;
     for (const ref of cp.refs ?? []) if (String(ref).startsWith(`${REF_PREFIX}/`)) await gitAsync(repo, {}, 'update-ref', '-d', ref);
     const inUse = this.chatTrees.all().some((r) => r.branch === cp.branch && !r.removed);
-    if (cp.branch && cp.branch.startsWith('orb/chat-') && !inUse) await gitAsync(repo, {}, 'branch', '-D', cp.branch);
+    // a join that left files outside the project behind keeps the branch: it is the only copy of them
+    if (cp.branch && cp.branch.startsWith('orb/chat-') && !inUse && !cp.outside?.length) await gitAsync(repo, {}, 'branch', '-D', cp.branch);
   }
   // Undo points that are over (default 30 days, like a task's) go, and with them the branch of the chat.
   async prune(days = 30) {

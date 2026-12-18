@@ -61,7 +61,7 @@ function writeBumped(file, text) {
 function mkProject(files = {}) {
   const name = `rev${++counter}`; const dir = path.join(t.home, 'web', name); fs.mkdirSync(dir, { recursive: true });
   git(dir, 'init', '-q', '-b', 'main');
-  const all = { 'a.txt': 'one\n', 'f.txt': 'fixed\n', '.gitignore': 'cache.log\n', ...files };
+  const all = { 'a.txt': 'one\n', 'f.txt': 'fixed\n', '.gitignore': 'cache.db\n', ...files };
   for (const [f, c] of Object.entries(all)) fs.writeFileSync(path.join(dir, f), c);
   git(dir, 'add', '-A'); git(dir, ...ident, 'commit', '-q', '-m', 'first');
   board.addProject({ name, path: dir }, 'usuario', { fromUser: true });
@@ -287,7 +287,7 @@ test('11: a copy of the chat that stayed after a join is moved aside under its o
   const p = mkProject(); const s = await mkChat(p);
   await turn(p, s.id, 'write a.txt=two');
   await move(s.id);
-  await turn(p, s.id, 'write cache.log=junk write c.txt=three'); // an ignored file that never travels
+  await turn(p, s.id, 'write cache.db=junk write c.txt=three'); // an ignored file that never travels
   await copy.merge(s.id);
   const stayed = chatTrees.info(s.id);
   assert.equal(stayed.detached, true); assert.ok(fs.existsSync(stayed.path));
@@ -311,7 +311,7 @@ test('B: the earlier copy moved aside is discarded from the list of copies (with
     const p = mkProject(); const s = await mkChat(p);
     await turn(p, s.id, 'write a.txt=two');
     await move(s.id);
-    await turn(p, s.id, 'write cache.log=junk write c.txt=three');
+    await turn(p, s.id, 'write cache.db=junk write c.txt=three');
     await copy.merge(s.id); // the ignored file keeps the copy: it stays detached
     const stayed = chatTrees.info(s.id).path;
     await turn(p, s.id, 'write d.txt=four');
@@ -328,7 +328,7 @@ test('B: the earlier copy moved aside is discarded from the list of copies (with
   assert.ok(!fs.existsSync(one.stayed));
   const two = await mk();
   // a copy that still holds work stays (with the chat gone it is listed and can be discarded); a clean one is released with the chat
-  fs.rmSync(path.join(two.stayed, 'cache.log'), { force: true });
+  fs.rmSync(path.join(two.stayed, 'cache.db'), { force: true });
   await copy.discard(two.s.id, { confirm: true }); // the chat is in Local again, so it can be removed
   await call('sessions.remove', { id: two.s.id });
   await until(() => !fs.existsSync(two.stayed), 'la copia apartada se libera');
