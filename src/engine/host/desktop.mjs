@@ -8,6 +8,7 @@ import { tr } from '../../platform/context.mjs';
 import { hostCall } from './host.mjs';
 
 const TIMEOUT_MS = 20_000;
+const TYPE_KEY_MS = 20;
 const BUTTONS = ['left', 'right', 'middle'];
 const DIRECTIONS = ['up', 'down', 'left', 'right'];
 const COORD = 100_000;
@@ -78,7 +79,9 @@ export function createDesktop({ log, call = hostCall, platform = process.platfor
       const params = { ...spec.params(a), chat: String(s.id ?? '') };
       log(`desktop: ${name} (${spec.note(a)}) · chat ${s.id}`);
       let r;
-      try { r = await call('host.desktop', params, TIMEOUT_MS); }
+      // typing goes one keystroke at a time (about 15 ms each, src-tauri/src/desktop_input.rs): a long text needs longer
+      const wait = name === 'type' ? TIMEOUT_MS + String(params.text ?? '').length * 2 * TYPE_KEY_MS : TIMEOUT_MS;
+      try { r = await call('host.desktop', params, wait); }
       catch (error) {
         if (error?.code === 'noApp') throw userError('msg.desktop.noApp');
         log(`desktop: ${name} falló: ${error?.message}`);

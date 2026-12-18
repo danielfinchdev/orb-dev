@@ -118,8 +118,18 @@ pub fn require_focus(has_focus: bool) -> Result<(), String> {
   }
 }
 
-/// Keystrokes `type` sends between two short pauses. The focus is checked before every single keystroke.
-pub const TYPE_CHUNK_KEYS: usize = 20;
+/// The pause after every keystroke of `type`. A Unicode keystroke (VK_PACKET) carries its character apart from the key
+/// message, and an application that has not read one yet when the next arrives (the Notepad of Windows 11 does this)
+/// gives several of them the character of the last: «hola desde Orb» came out as «hola bbb». One keystroke at a time,
+/// with room to be read, is what a person's typing looks like to the application.
+pub const TYPE_KEY_PAUSE_MS: u64 = 12;
+/// Between the press and the release of one keystroke.
+pub const TYPE_KEY_HOLD_MS: u64 = 3;
+
+/// How long typing a text takes at most, for whoever waits for the answer.
+pub fn type_duration_ms(keystrokes: usize) -> u64 {
+  keystrokes as u64 * (TYPE_KEY_PAUSE_MS + TYPE_KEY_HOLD_MS)
+}
 
 /// What the last picture showed: the region of the desktop it covers and its size once shrunk.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -536,20 +546,21 @@ mod win {
             }
           }
         }
-        // Every unit is a down and an up event, so each pair is one keystroke. The focus is looked at before EVERY
+        // Every unit is a down and an up event, so each pair is one keystroke, sent and waited for on its own (see
+        // TYPE_KEY_PAUSE_MS: a burst loses or repeats characters). The focus is looked at before EVERY
         // keystroke: a window of Orb's (or a popup of it) can take it while a long text is still being typed, and not one
         // character (an Enter least of all) may land there. Reading the foreground window is cheap; whose it is (a
         // process snapshot) is only worked out again when it is not the window already cleared.
         let mut cleared = refuse_own_focus()?;
-        for (i, stroke) in events.chunks(2).enumerate() {
+        for stroke in events.chunks(2) {
           if unsafe { GetForegroundWindow() } != cleared {
             cleared = refuse_own_focus()?;
           }
-          send(stroke)?;
-          // A breath every few keystrokes, so slow applications do not drop any.
-          if (i + 1) % TYPE_CHUNK_KEYS == 0 {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-          }
+          send(&stroke[..1])?;
+          std::thread::sleep(std::time::Duration::from_millis(TYPE_KEY_HOLD_MS));
+          // the release goes out even if the focus moved meanwhile: a key left down would repeat
+          send(&stroke[1..])?;
+          std::thread::sleep(std::time::Duration::from_millis(TYPE_KEY_PAUSE_MS));
         }
         Ok(json!({ "ok": true, "chars": text.chars().count() }))
       }
@@ -815,7 +826,9 @@ mod tests {
   fn typing_needs_a_focused_window() {
     assert!(require_focus(true).is_ok());
     assert!(require_focus(false).is_err());
-    assert!(TYPE_CHUNK_KEYS <= 20);
+    // the longest text must be typed well inside the engine's wait (src/engine/host/desktop.mjs)
+    assert!(TYPE_KEY_PAUSE_MS >= 10);
+    assert!(type_duration_ms(MAX_TEXT * 2) <= 60_000);
   }
 
   #[test]
