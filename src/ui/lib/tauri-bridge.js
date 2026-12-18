@@ -7,6 +7,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { quiet } from './quiet.js';
+import { pinchZoom } from './pinch-zoom.js';
 
 if (import.meta.env.MODE !== 'android' && window.__TAURI_INTERNALS__ && !window.orb) {
   const listeners = new Map();
@@ -133,7 +134,8 @@ if (import.meta.env.MODE !== 'android' && window.__TAURI_INTERNALS__ && !window.
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'j') { e.preventDefault(); fire('ui:terminal', {}); return; }
     if (e.key === 'F11' && !e.ctrlKey && !e.altKey) { e.preventDefault(); windowAct('fullscreen').catch(quiet); }
   }, true);
-  window.addEventListener('wheel', (e) => { if (e.ctrlKey && e.deltaY) { e.preventDefault(); zoomBy(e.deltaY < 0 ? 'in' : 'out'); } }, { passive: false, capture: true });
+  const wheelZoom = pinchZoom(zoomBy);
+  window.addEventListener('wheel', (e) => { if (e.ctrlKey && e.deltaY) { e.preventDefault(); wheelZoom(e.deltaY); } }, { passive: false, capture: true });
 
   // The top bars move the window, as `app-region: drag` did in Electron (app.css: .app-titlebar, .drag), except what is
   // pressed in them (the same list as app.css's no-drag). A double click maximises or restores.

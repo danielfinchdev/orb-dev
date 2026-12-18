@@ -33,7 +33,7 @@ const DEPS = { settings: 'uninstall.dep.settings', link: 'uninstall.dep.link' };
 
 function KeepBody({ mode, v, set, facts }) {
   const t = useT();
-  const { keep, forced } = normalizeKeep(v.keep, { mode, mcpKeys: facts?.mcpKeys === true, copyFirst: v.copyFirst });
+  const { keep, forced } = normalizeKeep(v.keep, { mode, mcpKeys: facts?.facts?.mcpKeys === true, copyFirst: v.copyFirst });
   const shown = BOXES.filter((b) => !(mode === 'reset' && b === 'projects'));
   // «Hacer una copia antes» is on by default, off in «Borrar todo»
   const pick = (names) => set({ keep: Object.fromEntries(BOXES.map((b) => [b, names.includes(b)])), copyFirst: names.length > 0 });

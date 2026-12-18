@@ -236,7 +236,7 @@ function TasksLegacy({ route }) {
   const live = useLiveTasks();
   // The first task of the list is shown when nothing (or something no longer listed) is selected (the PC: list and
   // detail side by side; the phone opens a task on a screen of its own).
-  useEffect(() => { if (!phone && rows.length && !rows.some((t) => t.id === selected)) setSelected(rows[0].id); }, [filter, rows.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!phone && rows.length && !(route.id != null && selected === route.id) && !rows.some((t) => t.id === selected)) setSelected(rows[0].id); }, [filter, rows.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const list = route.project ? { view: 'tasks', project: route.project } : { view: 'tasks' };
   // the phone: a task on its own screen, with the back arrow to the list (also Android's back).
   if (phone && route.id != null) return (
@@ -628,7 +628,10 @@ function TasksPc({ route }) {
   const agents = [...new Set(tasks.map(whoOf))].sort();
   // The first task of the list is the one open when nothing (or something no longer listed) is selected. It is worked out
   // here, not in an effect, so a row is never marked while the panel still has nothing to show for it.
-  const current = rows.some((x) => x.id === selected) ? selected : panelOpen && rows.length ? rows[0].id : selected;
+  // A task that was asked for by a link stays open even when this list does not hold it (a comparison's attempt, a
+  // task past the loaded 200, another project's): it is read by id.
+  const asked = route.id != null && selected === route.id;
+  const current = asked || rows.some((x) => x.id === selected) ? selected : panelOpen && rows.length ? rows[0].id : selected;
   const [sel, loadingSel] = useTaskDetailState(panelOpen ? current : null);
   const raw = useTaskDiffRaw(sel?.id, `${sel?.status}:${sel?.updated_at}`, Boolean(sel?.hasCheckpoint && sel.status !== 'running'));
   const diff = diffOf(raw);

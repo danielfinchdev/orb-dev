@@ -179,6 +179,7 @@ function MobileShell() {
 
 function Shell() {
   const t = useT();
+  const linkDown = useLinkDown(); // a computer's browser linked with an Orb loses the PC too
   const route = useStore((s) => s.route);
   const app = useStore((s) => s.app);
   const [drawer, setDrawer] = useState(false);
@@ -217,6 +218,7 @@ function Shell() {
           <Robot size={26} mood={mood} /><span className="min-w-0 flex-1 truncate text-card-title font-medium">{app.config.assistantName}</span>
           <WindowControlsSlot />
         </div>
+        {linkDown ? <div className="bg-warning text-warning-foreground flex shrink-0 items-center justify-center gap-2 px-4 py-1.5 text-caption font-medium" role="status" data-testid="link-down"><WifiOff className="size-3.5" />{t('app.offlineBar')}</div> : null}
         <ChatTabs route={route} render={(r) => { const V = VIEWS[r.view] ?? ChatView; return (
           <ErrorBoundary key={routeKey(r)} onHome={resetRoute}>
             <Suspense fallback={<Loading />}><V key={routeKey(r)} route={r} /></Suspense>

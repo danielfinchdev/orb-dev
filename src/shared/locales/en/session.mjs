@@ -161,6 +161,7 @@ export default {
   'session.handoffCut': 'Older messages were left out because of size.',
   'session.capture': 'Capture window',
   'session.captureFailed': 'The window could not be captured. Try again.',
+  'session.pasteFailed': 'The pasted picture could not be attached. Save it as a file and attach it with «+».',
   'session.wt.title': 'Remove this chat\'s worktree?',
   'session.wt.body': 'Its working copy has no unsaved changes. The folder ({path}) is deleted. If you take the chat out of the archive, Orb creates it again. Its branch is kept if it has commits that are not in another branch.',
   'session.wt.ok': 'Remove worktree',

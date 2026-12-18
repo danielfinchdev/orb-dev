@@ -5,7 +5,8 @@ import { removeMethod } from '@/lib/chat-remove.js';
 import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react';
 import { Info, PanelRight, FolderOpen, Archive, Trash2, Pencil, Terminal, ChevronRight, ChevronUp, FileText, Search, Globe, Wrench, FilePlus2, FileEdit, FileMinus2, ImageIcon, Film, Music, FileArchive, File as FileIcon, FileCode, X, ClipboardCheck, CircleAlert, ShieldAlert, Check, CheckCheck, GitFork, Play, Bot, ListOrdered, ArrowUp as ArrowUpIcon, ArrowDown, CornerDownRight, Gamepad2, Smartphone, Shuffle, SquareTerminal, FolderOutput } from 'lucide-react';
 import { unlockCore } from '@/lib/core-access.js';
-import { notifyError, notifyOk } from '@/lib/notify.js';
+import { notifyError, notifyOk, notifyWarn } from '@/lib/notify.js';
+import { attachPaths } from '@/lib/attach-paths.js';
 import { TypingMarkdown, TypedMarkdown } from '@/components/markdown.jsx';
 import { PageHeader } from '@/components/page.jsx';
 import { AgentIcon } from '@/components/agent-icon.jsx';
@@ -334,15 +335,15 @@ function LivePartial({ id, agent, running }) {
   const turn = useMemo(() => `${id}|${Date.now()}`, [id, running]); // eslint-disable-line react-hooks/exhaustive-deps
   const [partial, setPartial] = useState('');
   useEffect(() => {
-    let buffer = ''; let frame = null;
+    let buffer = ''; let frame = null; // { raf } or { timer }: the two id spaces must not be mixed up when cancelling
     const flush = () => { frame = null; if (!buffer) return; const add = buffer; buffer = ''; setPartial((p) => (p + add).slice(-6000)); };
     const offDelta = bridge.on('session:delta', (d) => {
       if (d.id !== id) return;
       buffer += String(d.text ?? '');
-      frame ??= document.hidden ? setTimeout(flush, 100) : requestAnimationFrame(flush);
+      frame ??= document.hidden ? { timer: setTimeout(flush, 100) } : { raf: requestAnimationFrame(flush) };
     });
     const offItem = bridge.on('session:item', (it) => { if (it.session_id === id && it.role === 'assistant' && it.kind === 'text') { buffer = ''; setPartial(''); } });
-    return () => { offDelta(); offItem(); if (frame != null) { cancelAnimationFrame(frame); clearTimeout(frame); } };
+    return () => { offDelta(); offItem(); if (frame?.raf != null) cancelAnimationFrame(frame.raf); else if (frame?.timer != null) clearTimeout(frame.timer); };
   }, [id]);
   useEffect(() => { if (!running) setPartial(''); }, [running]);
   if (partial) return <div className="flex gap-3" data-testid="partial"><AgentIcon agent={agent} className="mt-1 size-5" /><div className="min-w-0 flex-1 opacity-90"><TypingMarkdown text={partial} tail={`session:${id}`} /></div></div>;
@@ -362,6 +363,10 @@ export function SessionView({ route }) {
   useReadOnOpen(route.id);
   const [items, setItems] = useState([]);
   const [more, setMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  // the first read of the transcript failed: say so (and offer a retry) instead of drawing an empty chat
+  const [readFailed, setReadFailed] = useState(false);
+  const [reads, setReads] = useState(0);
   const [queue, setQueue] = useState([]);
   const [acctHold, setAcctHold] = useState(null);
   const draft = useDraft();
@@ -390,7 +395,7 @@ export function SessionView({ route }) {
   // Ctrl+D opens the panel on Cambios, or closes it when it is already there
   useShortcut('changes.toggle', (e) => { e.preventDefault(); if (panel === 'changes') setPanel(null); else { setChangesTurn(null); openTab('changes'); } }, { enabled: hasPanel });
   const [termDraft, setTermDraft] = useState('');
-  useEffect(() => (fullPc() ? onTerminalPaste((line) => { setTerminal(true); setTermDraft(line); }) : undefined), [route.id]);
+  useEffect(() => (fullPc() ? onTerminalPaste((line, from) => { const pane = from?.closest?.('[data-paste-chat]'); if (from && pane?.getAttribute('data-paste-chat') !== `s${route.id}`) return; setTerminal(true); setTermDraft(line); }) : undefined), [route.id]);
   useEffect(() => { setTerminal(false); setTermDraft(''); }, [route.id]);
   // what the user pointed at in the agents' browser for this chat: its picture and a line, not sent yet.
   useEffect(() => {
@@ -405,16 +410,23 @@ export function SessionView({ route }) {
   }, [route.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let alive = true;
-    setItems([]); setQueue([]);
+    setItems([]); setQueue([]); setReadFailed(false); setLoadingOlder(false);
     if (!sessions.some((x) => x.id === route.id)) call('sessions.list', { archived: true }).then((all) => alive && setArchived(all.find((x) => x.id === route.id) ?? null)).catch(quiet);
     // Merged with what arrived live meanwhile: on the phone the live events come by another connection and can get here
     // before this answer (a live copy of an item is the newer one).
-    call('sessions.items', { id: route.id, limit: PAGE }).then((r) => {
+    const readItems = () => call('sessions.items', { id: route.id, limit: PAGE }).then((r) => {
       if (!alive) return;
+      setReadFailed(false);
       setItems((prev) => { const byId = new Map(r.map((x) => [x.id, x])); for (const p of prev) byId.set(p.id, p); return [...byId.values()].sort((a, b) => a.id - b.id); });
       setMore(r.length >= PAGE);
-    }).catch(quiet);
-    call('sessions.queue', { id: route.id }).then((q) => alive && setQueue(q)).catch(quiet);
+    }).catch((e) => { if (alive) setReadFailed(true); quiet(e); });
+    const readQueue = () => call('sessions.queue', { id: route.id }).then((q) => alive && setQueue(q)).catch(quiet);
+    readItems(); readQueue();
+    // after a gap in the link's events the transcript read before may have a hole: read it again, replacing it
+    const offResync = bridge.on('orb:resync', () => {
+      call('sessions.items', { id: route.id, limit: PAGE }).then((r) => { if (alive) { setItems(r); setMore(r.length >= PAGE); setReadFailed(false); } }).catch(quiet);
+      readQueue();
+    });
     const offItem = bridge.on('session:item', (it) => {
       if (it.session_id !== route.id) return;
       setItems((prev) => { const i = prev.findIndex((p) => p.id === it.id); if (i >= 0) { const next = prev.slice(); next[i] = it; return next; } return [...prev, it]; });
@@ -423,8 +435,8 @@ export function SessionView({ route }) {
     const offQueue = bridge.on('session:queue', (q) => { if (q.id === route.id) setQueue(q.queue); });
     // a fixed account that cannot take the waiting message: the notice keeps its buttons until the chat moves on
     const offAccount = bridge.on('session:account', (e) => { if (String(e.id) === String(route.id)) setAcctHold(e.problem ? { problem: e.problem, waiting: Boolean(e.waiting) } : null); });
-    return () => { alive = false; offItem(); offReset(); offQueue(); offAccount(); setAcctHold(null); };
-  }, [route.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { alive = false; offItem(); offReset(); offQueue(); offAccount(); offResync(); setAcctHold(null); };
+  }, [route.id, reads]); // eslint-disable-line react-hooks/exhaustive-deps
   // coming back to a chat that is still held by its account: the stored problem brings the notice (and its buttons) back
   useEffect(() => { setAcctHold((prev) => (s?.accountProblem ? prev ?? { problem: s.accountProblem, waiting: false } : null)); }, [route.id, s?.accountProblem?.kind, s?.accountProblem?.account]); // eslint-disable-line react-hooks/exhaustive-deps
   const tb = useT(); // H4a B2: «Resultado» in the language on screen
@@ -466,9 +478,11 @@ export function SessionView({ route }) {
   const who = accountName(app?.config?.accounts, s) ?? AGENT[s.agent];
 
   const loadOlder = async () => {
-    const first = items[0]?.id; if (!first) return;
+    const first = items[0]?.id; if (!first || loadingOlder) return;
+    setLoadingOlder(true);
     const older = await act(call('sessions.items', { id: s.id, before: first, limit: PAGE }));
-    if (older) { setItems((prev) => [...older, ...prev]); setMore(older.length >= PAGE); }
+    if (older) { setItems((prev) => { const have = new Set(prev.map((x) => x.id)); return [...older.filter((x) => !have.has(x.id)), ...prev]; }); setMore(older.length >= PAGE); }
+    setLoadingOlder(false);
   };
   const addImages = (paths) => setImages((prev) => [...new Set([...prev, ...(paths ?? []).filter(Boolean)])].slice(0, 10));
   const capture = async () => {
@@ -479,7 +493,9 @@ export function SessionView({ route }) {
   };
   // The files' real paths (a promise); the list is read before the event ends. any file in Orb for Windows (a
   // linked device attaches pictures only: they are uploaded to the PC first).
-  const fromTransfer = (dt) => Promise.all([...(dt?.files ?? [])].filter((f) => !bridge.mobile || /^image\//.test(f.type)).map((f) => bridge.pathForFile(f))).then((p) => p.filter(Boolean));
+  // A picture pasted from the clipboard has no path: the engine saves it like a captured window.
+  const fromTransfer = (dt) => attachPaths(dt, { mobile: Boolean(bridge.mobile), pathForFile: (f) => bridge.pathForFile(f), mark: (dataUrl) => act(call('images.mark', { dataUrl })) })
+    .then(({ paths, failed }) => { if (failed) notifyWarn(t('session.pasteFailed')); return paths; });
   // While the agent works, Enter corrects it on the fly (it reads the message at its next step) and Ctrl+Enter queues
   // the message for after the turn. Agents that cannot be corrected on the fly always queue.
   const send = async ({ alt = false } = {}) => {
@@ -567,11 +583,11 @@ export function SessionView({ route }) {
             <DropdownMenuItem onSelect={() => showDetails(s, task)} data-testid="details"><Info /><MenuText label={t('session.detailsShort')} hint={t('session.hint.details')} /></DropdownMenuItem>
             <DropdownMenuItem disabled={running} onSelect={fork} data-testid="fork"><GitFork /><MenuText label={t('session.fork')} hint={t('session.hint.fork')} /></DropdownMenuItem>
             {others.length ? <DropdownMenuItem disabled={running} onSelect={continueAgent} data-testid="continue-agent"><Shuffle /><MenuText label={t('session.menu.continueAgent')} hint={t('session.hint.continueAgent')} /></DropdownMenuItem> : null}
-            {s.kind === 'chat' ? <DropdownMenuItem onSelect={async () => { const ok = await act(call('sessions.update', { id: s.id, archived: !s.archived })); if (!s.archived) { if (ok) await offerWorktreeRemoval(s, t); go('chat'); } }} data-testid="archive"><Archive /><MenuText label={s.archived ? t('session.restore') : t('session.archive')} hint={s.archived ? t('session.hint.restore') : t('session.hint.archive')} /></DropdownMenuItem> : null}
+            {s.kind === 'chat' ? <DropdownMenuItem onSelect={async () => { const ok = await act(call('sessions.update', { id: s.id, archived: !s.archived })); if (!s.archived && ok !== undefined) { if (ok) await offerWorktreeRemoval(s, t); go('chat'); } }} data-testid="archive"><Archive /><MenuText label={s.archived ? t('session.restore') : t('session.archive')} hint={s.archived ? t('session.hint.restore') : t('session.hint.archive')} /></DropdownMenuItem> : null}
             {fullPc() ? <DropdownMenuItem onSelect={openGames} data-testid="bar-games"><Gamepad2 /><MenuText label={t('bar.games')} hint={t('session.hint.games')} /></DropdownMenuItem> : null}
             {s.kind === 'chat' ? <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={async () => { if (await confirm(t('session.deleteTitle'), t('session.deleteBody') + (fullPc() && await hasWorktree(s) ? ` ${t('session.wt.deleteKept')}` : ''), { ok: t('session.delete'), danger: true })) { await act(call(removeMethod('sessions', !fullPc()), { id: s.id })); go('chat'); } }} data-testid="delete"><Trash2 /><MenuText label={t('session.menu.delete')} hint={t('session.hint.delete')} /></DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onSelect={async () => { if (await confirm(t('session.deleteTitle'), t('session.deleteBody') + (fullPc() && await hasWorktree(s) ? ` ${t('session.wt.deleteKept')}` : ''), { ok: t('session.delete'), danger: true })) { if ((await act(call(removeMethod('sessions', !fullPc()), { id: s.id }))) !== undefined) go('chat'); } }} data-testid="delete"><Trash2 /><MenuText label={t('session.menu.delete')} hint={t('session.hint.delete')} /></DropdownMenuItem>
             </> : null}
           </DropdownMenuContent>
         </DropdownMenu>
@@ -586,9 +602,14 @@ export function SessionView({ route }) {
       <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={trail.ref} onScroll={scroll.onScroll} className="chat-fade min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
         {/* as wide as the text box, whose edges the messages line up with (see the same column in chat.jsx) */}
-        <div className="lazy-lines mx-auto flex max-w-[calc(var(--chat-max-width)+2.5rem-var(--sb-w))] flex-col gap-3.5 py-6 pr-[calc(1.25rem-var(--sb-w))] pl-5">
-          {more ? <Button variant="ghost" size="sm" className="self-center" onClick={loadOlder}><ChevronUp />{t('session.older')}</Button> : null}
+        <div className="lazy-lines mx-auto flex max-w-[calc(var(--chat-max-width)+2.5rem-var(--sb-w))] flex-col gap-3.5 py-6 pr-[calc(1.25rem-var(--sb-w))] pl-5" data-paste-chat={`s${route.id}`}>
+          {more ? <Button variant="ghost" size="sm" className="self-center" onClick={loadOlder} disabled={loadingOlder}><ChevronUp />{t('session.older')}</Button> : null}
           {blocks.length || unsaved.length ? <TurnFlow blocks={blocks} session={s} running={running} onFork={s.kind === 'chat' ? fork : null} forkDisabled={running} renderBlock={(b) => <Block key={b.key} b={b} agent={s.agent} who={who} brain={s.agent} catalog={catalog} sessionId={s.id} project={s.project} />} />
+            : readFailed ? (
+              bridge.mobile && s.permission === 'total'
+                ? <Empty title={t('msg.remote.totalConvPcOnly')} />
+                : <div className="text-muted-foreground flex flex-col items-center gap-2 py-6 text-center text-sm" role="alert" data-testid="session-read-failed">{t('app.loadFailed')}<Button variant="outline" size="sm" onClick={() => setReads((n) => n + 1)}>{t('app.retry')}</Button></div>
+            )
             : <Empty title={t('session.emptyTitle', { agent: AGENT[s.agent] })}>{t('session.workIn')} <span className="font-mono text-xs">{s.cwd}</span> {t('session.withPerm', { perm: PERMISSION[s.permission] })}</Empty>}
           {unsaved.map((p) => <Block key={p.id} b={{ type: 'item', key: p.id, item: { id: p.id, session_id: s.id, role: 'user', kind: 'text', body: p.text, at: p.at } }} agent={s.agent} who={who} brain={s.agent} catalog={catalog} sessionId={s.id} project={s.project} />)}
           <LivePartial key={s.id} id={s.id} agent={s.agent} running={running} />

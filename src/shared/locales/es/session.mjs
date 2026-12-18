@@ -161,6 +161,7 @@ export default {
   'session.handoffCut': 'Se omitieron mensajes antiguos por tamaño.',
   'session.capture': 'Capturar ventana',
   'session.captureFailed': 'No se pudo capturar la ventana. Inténtalo de nuevo.',
+  'session.pasteFailed': 'No se pudo adjuntar la imagen pegada. Guárdala como archivo y adjúntala con «+».',
   'session.wt.title': '¿Quitar la copia aparte de este chat?',
   'session.wt.body': 'Su copia de trabajo no tiene cambios sin guardar. Se borra la carpeta ({path}). Si sacas el chat del archivo, Orb la vuelve a crear. Su rama se conserva si tiene cambios guardados que no están en otra rama.',
   'session.wt.ok': 'Quitar la copia',
