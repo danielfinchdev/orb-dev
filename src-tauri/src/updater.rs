@@ -436,8 +436,14 @@ pub fn skip_install_on_exit(skip: bool) {
 
 /// Orb is closing with a new version downloaded and not installed («Más tarde»): before the engine stops, the backup of
 /// that version is finished (the one under way since the download is waited for, at most EXIT_WAIT).
-pub fn before_exit(app: &AppHandle) {
-  if app.try_state::<Updates>().is_none() || !install_on_exit() || SKIP_INSTALL_ON_EXIT.load(std::sync::atomic::Ordering::SeqCst) {
+/// Read once per exit and handed to both steps below: the flag can still change while the engine stops, and an install
+/// must never follow a backup that was skipped.
+pub fn install_skipped() -> bool {
+  SKIP_INSTALL_ON_EXIT.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+pub fn before_exit(app: &AppHandle, skip: bool) {
+  if skip || app.try_state::<Updates>().is_none() || !install_on_exit() {
     return;
   }
   let st = get(app);
@@ -448,8 +454,8 @@ pub fn before_exit(app: &AppHandle) {
 
 /// After the engine stopped: it installs now, without opening Orb again (as Electron's autoInstallOnAppQuit), with its
 /// backup made or, after EXIT_WAIT, without it (logged).
-pub fn on_exit(app: &AppHandle) {
-  if app.try_state::<Updates>().is_none() || !install_on_exit() || SKIP_INSTALL_ON_EXIT.load(std::sync::atomic::Ordering::SeqCst) {
+pub fn on_exit(app: &AppHandle, skip: bool) {
+  if skip || app.try_state::<Updates>().is_none() || !install_on_exit() {
     return;
   }
   let st = get(app);

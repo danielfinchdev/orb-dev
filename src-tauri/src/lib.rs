@@ -475,11 +475,12 @@ pub fn run() {
   app.run(|app, event| {
     if let RunEvent::Exit = event {
       // A downloaded version installs on closing: its backup first, while the engine still runs.
-      updater::before_exit(app);
+      let skip = updater::install_skipped();
+      updater::before_exit(app, skip);
       // Longer than the engine's own shutdown (its scheduler drain takes up to 10 s), so a kill never cuts its writes.
       engine::get(app).shutdown(engine::Engine::STOP_WAIT);
       // A new version downloaded and left for later installs now (it ends the process).
-      updater::on_exit(app);
+      updater::on_exit(app, skip);
     }
   });
 }
