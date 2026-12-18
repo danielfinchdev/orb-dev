@@ -20,7 +20,7 @@ import { t, useT } from '@/lib/i18n.js';
 import { branchList } from '@/lib/branches.js';
 
 // Branches of the project (read again when `version` changes): { name, current, date, upstream }.
-export function useBranches(project, version) {
+function useBranches(project, version) {
   const [list, setList] = useState(null);
   useEffect(() => { let alive = true; call('expert.branches', { project }).then((r) => alive && setList(r.branches ?? [])).catch(() => alive && setList([])); return () => { alive = false; }; }, [project, version]);
   return list;
@@ -44,14 +44,14 @@ function useLastCommit(project, version) {
 }
 
 // Switching needs a tree with nothing unsaved: it is said here first, and the engine checks it again.
-export async function switchFlow(project, branch, from, dirty, reload) {
+async function switchFlow(project, branch, from, dirty, reload) {
   if (dirty) { notifyWarn(t('expert.git.switchDirty')); return; }
   if (!(await confirm(t('expert.git.switchTitle'), t('expert.git.switchBody', { branch, from }), { ok: t('expert.git.switchOk') }))) return;
   const r = await act(call('expert.switchBranch', { project, branch }));
   if (r) { notifyOk(t('expert.git.switchDone', { branch })); forgetInfo(project); reload(); }
 }
 
-export async function newBranchFlow(project, reload) {
+async function newBranchFlow(project, reload) {
   const r = await form(t('expert.git.newTitle'), { description: t('expert.git.newDesc'), initial: { name: '', switch: true },
     body: (v, set) => (<>
       <Field label={t('expert.git.newName')}><Input autoFocus value={v.name} onChange={(e) => set({ name: e.target.value })} maxLength={255} placeholder={t('expert.git.newPh')} data-testid="expert-git-newname" /></Field>

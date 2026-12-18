@@ -2,7 +2,6 @@
 // src/domain/extensions/extensions.mjs.
 export default {
   'ext.title': 'Skills y servidores MCP',
-  'ext.desc': 'Solo se usa lo activado. Lo importado empieza desactivado.',
   'ext.import': 'Importar',
   'ext.importTitle': 'Importar una skill o un servidor MCP',
   'ext.importDesc': 'Se copia a core sin ejecutar nada y queda desactivado hasta que lo actives.',

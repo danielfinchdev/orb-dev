@@ -53,9 +53,6 @@ class OutboxRepository(
     /** «Eliminar». A message that is being sent right now cannot be removed. */
     suspend fun delete(clientId: String): Boolean = (dao.delete(clientId) > 0).also { if (it) changed() }
 
-    /** The PC's echo of the message arrived: the queued copy can go. */
-    suspend fun acknowledge(clientId: String) { dao.deleteSent(clientId) }
-
     internal suspend fun queuedNow() = dao.queued()
     internal suspend fun resetSending() { if (dao.resetSending() > 0) changed() }
     internal suspend fun markSending(id: String) = dao.markSending(id) > 0

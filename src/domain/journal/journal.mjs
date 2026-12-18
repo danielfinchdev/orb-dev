@@ -19,7 +19,7 @@ import { groupOf } from '../projects/projects.mjs';
 export const stamp = (d = new Date()) => utcToZoned(d, ownerTz(ctx.config)).iso.slice(0, 16).replace('T', ' ');
 // Every kind of line break becomes «\n» before any text is split or counted: «^### » in a multiline regex also matches after
 // \r, U+2028 and U+2029, so a stray separator could open a heading of its own.
-export const lineBreaks = (v) => String(v ?? '').replace(/\r\n|[\r\u{2028}\u{2029}\u{85}]/gu, '\n');
+const lineBreaks = (v) => String(v ?? '').replace(/\r\n|[\r\u{2028}\u{2029}\u{85}]/gu, '\n');
 const clean = (v, n) => redactSecrets(lineBreaks(v).trim()).slice(0, n);
 const HECHO_MAX = 6000;
 
@@ -124,7 +124,7 @@ export function writeLog(board, project, { tema, pedido, hecho, revertir, estado
 // has the same header, signature, redaction and append-only write as Orb's own. On top: the title is one plain line, and no
 // line of the text can start at the left margin, so the text can never open a «### » heading of its own (the entries are
 // counted and read by those headings).
-export const MAX_HAND_ENTRY = 5000;
+const MAX_HAND_ENTRY = 5000;
 export function writeHandEntry(board, project, { title, body }) {
   if (findLog(board, project)[0] === 'general') throw new Error(tr('sys.logs.entryProjectOnly'));
   const head = typeof title === 'string' ? title.trim() : '';

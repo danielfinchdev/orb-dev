@@ -24,7 +24,7 @@ import { modelsOf } from '@/components/brain-picker.jsx';
 import { canRetryFromRow } from './tasks.jsx';
 import { useSlowVersion } from './view-helpers.js';
 import { ago, cn, errorText } from '@/lib/utils.js';
-import { nextLocalRun, isValidTz } from '../../shared/tz.mjs';
+import { nextLocalRun, isValidTz, systemTz } from '../../shared/tz.mjs';
 import { zoneLabel, whenLabel } from '@/lib/zone-label.js';
 import { t, useT, currentLocale } from '@/lib/i18n.js';
 
@@ -36,11 +36,10 @@ const when = (iso) => (iso ? new Date(iso).toLocaleString(currentLocale(), { wee
 const dayName = (d) => new Date(2024, 0, 7 + d).toLocaleDateString(currentLocale(), { weekday: 'long' });
 
 // The zone the engine reads the wall time in when a schedule names none: the owner's (Ajustes' tz) or, without one, this PC's.
-const PC_ZONE = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
 function zoneName() {
   const z = getState().app?.config?.tz;
   if (z && isValidTz(z)) return z;
-  return PC_ZONE();
+  return systemTz();
 }
 // The zone of a schedule: its own, else Orb's.
 const zoneOf = (s) => (s?.tz && isValidTz(s.tz) ? s.tz : zoneName());

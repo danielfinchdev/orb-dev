@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 export const MARK_FILE = '.orb-creada';
 const TOKEN = /^[0-9a-f]{32}$/;
 export const newToken = () => crypto.randomBytes(16).toString('hex');
-export const validToken = (t) => typeof t === 'string' && TOKEN.test(t);
+const validToken = (t) => typeof t === 'string' && TOKEN.test(t);
 
 // Writes the mark inside the folder and keeps it out of git (info/exclude: .gitignore stays the user's own file).
 export function writeMark(folder, token) {

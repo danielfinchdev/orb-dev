@@ -247,7 +247,7 @@ export class SafetyPart {
 
 // The fingerprint of what an undo would do: the two photos it goes between and each file with its final state. The preview
 // shows this plan and the undo that carries its hash recomputes it, so the two cannot disagree.
-export function undoPlanHash(cp, plan, fullCommit = null) {
+function undoPlanHash(cp, plan, fullCommit = null) {
   // The state each changing file has right now is part of it: a file edited after the preview is a different plan. Nothing
   // is read: git hands the blob ids of the full snapshot in one call (a copy checkpoint, size and time of the file).
   const changing = plan.filter((p) => ['restore', 'remove', 'recreate'].includes(p.action));
@@ -265,7 +265,7 @@ export function undoPlanHash(cp, plan, fullCommit = null) {
   const rows = [...plan].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)).map((p) => [p.action, p.path, changing.includes(p) ? (now.get(p.path) ?? 'absent') : ''].join('\t'));
   return crypto.createHash('sha256').update(JSON.stringify([cp.before?.commit ?? cp.before?.copy ?? '', cp.after?.commit ?? '', rows])).digest('hex').slice(0, 32);
 }
-export function countPlan(plan) {
+function countPlan(plan) {
   const n = {};
   for (const p of plan) n[p.action] = (n[p.action] ?? 0) + 1;
   return n;

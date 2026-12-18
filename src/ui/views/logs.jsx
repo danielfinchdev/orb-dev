@@ -14,12 +14,12 @@ import { call } from '@/lib/store.js';
 import { useT, useLocale } from '@/lib/i18n.js';
 import { quiet } from '@/lib/quiet.js';
 import { highlightIn, foldText } from '@/lib/mark-matches.js';
+import { dayKey } from '@/lib/greeting.js';
 import { groupLogs, parseEntries, authorAgent, foldedEntries, countFolded } from '@/lib/logbook.js';
 import { BitacorasPage } from './bitacoras-page.jsx';
 import { copyText, useSlowVersion } from './view-helpers.js';
 
 const kb = (size) => `${Math.max(1, Math.ceil(size / 1024))} KB`;
-const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 
 // «hoy, 11 nov · 10:12»: today and yesterday in words, any other day by its short name.
 function stamp(e, t, locale) {

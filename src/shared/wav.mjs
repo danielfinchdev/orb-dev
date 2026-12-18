@@ -34,7 +34,7 @@ export function checkWav(buf) {
 
 // A clip a local speech program made (src/engine/host/voice.mjs): PCM, mono, 16 bit, with its data whole and a length a
 // spoken phrase has. The chunks are walked, since a writer may put others before the data. → { rate, seconds } or null.
-export const MAX_SPEECH_SECONDS = 30;
+const MAX_SPEECH_SECONDS = 30;
 export const MAX_SPEECH_BYTES = 3_000_000;
 export function speechWav(buf) {
   if (!buf || buf.length < 44 || buf.length > MAX_SPEECH_BYTES) return null;

@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { paths, LEGACY, CATEGORIES, CORE_DIR, LOGS_DIR, MCP_DIR } from '../../platform/paths.mjs';
+import { isDirSync as isDir, isFileSync as isFile, lexists as exists, paths, LEGACY, CATEGORIES, CORE_DIR, LOGS_DIR, MCP_DIR } from '../../platform/paths.mjs';
 import { moveLogs } from '../../platform/journal-files.mjs';
 import { inside } from '../../platform/fsx.mjs';
 import { translate } from '../../shared/i18n.mjs';
@@ -34,9 +34,6 @@ export const MOVE_STATE = 'migracion-carpetas.json'; // in core while the moves 
 export const CONFLICTS_DIR = 'conflictos-migracion'; // in core: an old file that differed from the one already in core
 export const LAYOUT_FILE = 'carpetas.json'; // in core: what the user decided about the folders of 3.7 ({ decided: { id: choice } })
 
-const exists = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
-const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
-const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
 const sha = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);

@@ -57,7 +57,7 @@ export const approvalTitle = ({ tool, command, paths, lang }) => (typeof command
 export const COORDINATOR_DENIED = ['Bash', 'Monitor', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Skill', 'PushNotification'];
 // Lighter processes: only the project's own settings, and only the MCP servers Orb passes (strict-mcp-config).
 const LEAN_SOURCES = ['project', 'local'];
-export const FULL_SOURCES = ['user', 'project', 'local'];
+const FULL_SOURCES = ['user', 'project', 'local'];
 
 // what in a project's .claude/settings*.json would let one agent change the next ones (a task can write that
 // folder; the next agent may be another conversation's): programs Claude runs by itself (apiKeyHelper ran from a trusted

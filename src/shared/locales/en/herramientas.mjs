@@ -23,7 +23,6 @@ export default {
   'prcard.titleComment': 'An agent asks to comment on this PR',
   'prcard.stats': '+{add} −{del} · {files} files',
   'prcard.checks': 'Checks:',
-  'prcard.acceptMerge': 'Merge',
   'prcard.acceptComment': 'Post comment',
   'prcard.decline': 'Decline',
   'secrets.title': '{agent} asks for the secret {name}',

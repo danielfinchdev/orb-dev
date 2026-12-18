@@ -14,7 +14,7 @@ import { orbIdOf } from '../domain/data/backup.mjs';
 export const ASIDE = /^anterior-\d{4}-\d{2}-\d{2}(-\d+)?$/;
 const markFile = (userData) => path.join(userData, MARK_FILE);
 const readMark = (userData) => { try { const m = JSON.parse(fs.readFileSync(markFile(userData), 'utf8')); return m && typeof m === 'object' ? m : {}; } catch { return null; } };
-export const clearMark = (userData) => { try { fs.rmSync(markFile(userData), { force: true }); } catch { /* the next start asks again */ } };
+const clearMark = (userData) => { try { fs.rmSync(markFile(userData), { force: true }); } catch { /* the next start asks again */ } };
 
 // The folder of a workspace that was there before this install, or null (a normal start). source: 'mark' (the uninstaller
 // wrote desinstalado.json) or 'folder' (no saved location, but an Orb folder is on the PC). A core that says «restablecido»

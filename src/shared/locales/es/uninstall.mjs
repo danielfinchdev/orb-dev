@@ -8,8 +8,6 @@ export default {
   'uninstall.needWord': 'Escribe BORRAR para confirmar.',
   'uninstall.noUninstaller': 'No se encuentra el desinstalador de Orb. No se ha borrado nada.',
   'uninstall.cut': 'Un borrado de Orb se cortó. Se terminaron {done} cosas y quedan {left} sin borrar.',
-  'uninstall.stopped': 'Un borrado de Orb se detuvo. Se borraron {done} cosas y quedan {left} sin borrar. Orb no lo seguirá sin que lo confirmes.',
-  'uninstall.untrusted': 'Orb encontró un borrado a medias que no puede comprobar y no lo ha seguido.',
   'uninstall.stoppedTitle': 'Un borrado quedó a medias',
   'uninstall.stoppedBody': 'Se borraron {done} cosas y quedan {left}. ¿Sigo borrando?',
   'uninstall.stoppedKeep': 'Seguir borrando',
@@ -107,7 +105,6 @@ export default {
   'uninstall.survey.open': 'Abrir en GitHub',
   'uninstall.survey.no': 'No enviar',
   // working and the end
-  'uninstall.running': 'Borrando…',
   'uninstall.resetDone': 'Orb se ha restablecido.',
   'uninstall.removing': 'Quitando Orb…',
   'uninstall.failedTitle': 'No se pudo terminar',

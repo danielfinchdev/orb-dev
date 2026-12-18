@@ -76,7 +76,7 @@ export function previewLines(text, shown = 6) {
 // level, which the engine reads as «warnings and errors».
 export const TABS = ['todo', 'tu', 'agentes', 'problemas'];
 export const RANGES = ['0', '7', '30', 'all', 'custom'];
-export const DEFAULT_RANGE = '7';
+const DEFAULT_RANGE = '7';
 export const EMPTY_VIEW = Object.freeze({ tab: 'todo', project: '', range: DEFAULT_RANGE, from: '', to: '', q: '' });
 
 const TAB_FILTERS = { todo: { sources: [], level: 'info' }, tu: { sources: ['usuario'], level: 'info' }, agentes: { sources: ['subagentes'], level: 'info' }, problemas: { sources: [], level: 'warn' } };

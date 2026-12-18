@@ -4,7 +4,7 @@ import { needsApproval } from './task-approval.js';
 
 const DAY = 86_400_000;
 // a failed task counts against a project only while it is recent: an old failure is history, not a warning.
-export const FAIL_WINDOW = 7 * DAY;
+const FAIL_WINDOW = 7 * DAY;
 
 const newest = (a, b) => (String(a ?? '') >= String(b ?? '') ? a : b);
 

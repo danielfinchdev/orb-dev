@@ -68,7 +68,6 @@ fun connectionText(s: ConnectionState): String = when (s) {
 /** Texts of the appearance sheet. */
 object AppearanceTexts {
     const val TITLE = "Apariencia"
-    const val BUTTON = "Apariencia"
     const val MODE_GROUP = "Modo"
     const val PALETTE_GROUP = "Paleta"
     const val SYSTEM = "Según el sistema"

@@ -13,10 +13,10 @@ const HOUR = 3_600_000;
 export const CHECK_EVERY = 12 * HOUR; // how often the registry is asked
 export const ASK_AGAIN = HOUR; // how soon it is asked again when no agent got an answer (no internet)
 export const RETRY = 24 * HOUR; // a version that could not be installed, and Cursor's own updater, are not tried again before this
-export const LOOK_EVERY = 10 * 60_000; // how often a pending update looks for its moment
+const LOOK_EVERY = 10 * 60_000; // how often a pending update looks for its moment
 const KEY = 'agent_auto_update'; // { asked, unanswered, tried: { agent: { version, at } } }
 
-export const autoUpdateOn = () => ctx.config?.updates?.agents !== false;
+const autoUpdateOn = () => ctx.config?.updates?.agents !== false;
 
 // A program that is running cannot be opened for writing on Windows, and npm would fail halfway through replacing it: the
 // update waits until nothing uses it, in Orb or outside. Claude's and Cursor's updaters put each version next to the others.

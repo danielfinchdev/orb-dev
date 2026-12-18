@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils.js';
 const ORDER = { conflict: 0, remove: 1, recreate: 2, restore: 3, skipped: 4, kept: 5, unchanged: 6 };
 const TONE = { conflict: 'text-warning', skipped: 'text-warning', remove: 'text-destructive', recreate: 'text-success', restore: 'text-foreground', kept: 'text-muted-foreground', unchanged: 'text-muted-foreground' };
 
-export function sortPlan(files) {
+function sortPlan(files) {
   return [...files].sort((a, b) => (ORDER[a.action] ?? 9) - (ORDER[b.action] ?? 9) || (a.path < b.path ? -1 : 1));
 }
 

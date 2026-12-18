@@ -113,14 +113,6 @@ fun ProjectDot(name: String?, modifier: Modifier = Modifier, size: Dp = ProjectD
 
 /** The agents with a mark of their own; any other agent gets a neutral dot. */
 object AgentGlyphs {
-    fun glyph(agent: String?): String? = when (agent?.lowercase()) {
-        "claude" -> "✳"
-        "codex" -> "◎"
-        "cursor" -> "▲"
-        "orbe" -> "●"
-        else -> null
-    }
-
     fun name(agent: String?): String = when (agent?.lowercase()) {
         "claude" -> "Claude"
         "codex" -> "Codex"

@@ -11,6 +11,8 @@ export const ctx = { home: null, paths: null, config: null, secret: null, keys: 
 
 // Message in the language of the settings (Spanish until a configuration is loaded).
 export const tr = (key, vars) => translate(ctx.config?.language ?? 'es', key, vars);
+// An error whose text the user may read as it is (see userFacing in the engine's reply), already translated.
+export const userError = (key, vars) => Object.assign(new Error(tr(key, vars)), { userFacing: true });
 
 
 export function useHome(home) {

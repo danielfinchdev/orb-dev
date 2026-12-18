@@ -38,9 +38,7 @@ export const FILES = { master: 'maestra.json', code: 'maestra-codigo.json', mach
 export const KEPT = [FILES.master, FILES.code, FILES.machine, FILES.vault];
 export { MIN_LENGTH, MAX_LENGTH };
 export const UNLOCK_MS = 5 * 60_000;
-const FRESH_MS = 2 * 60_000; // a token for one action that asks for the password every time (issue(purpose))
 export const FREE_TRIES = 5;
-export const CHANNELS = ['pc', 'pair', 'recovery'];
 // The vault's own entries (never a connector's key).
 export const PAIR_ID = 'master/pair';
 const CODES = new Set(['short', 'long', 'exists', 'lost', 'locked', 'damaged', 'phrase', 'needsPassword', 'trivial']);
@@ -216,7 +214,7 @@ export class Master {
   isPassword(value) { return this.serial(() => this.job('same', { password: typed(value) })); }
 
   // ---- the window's unlock: a token for 5 minutes (kept in Rust), dropped when the window locks or closes.
-  // purpose: a token for ONE action that always asks again (FRESH_UNLOCK in src/domain/security/permissions.mjs): FRESH_MS.
+  // purpose: a token for ONE action that always asks again (FRESH_UNLOCK in src/domain/security/permissions.mjs), valid for FRESH_MS in the Rust vault.
   issue(purpose = null) { return this.call('issue', { purpose: purpose ?? null }); }
   // hello: a Windows Hello token passes too (only where Hello is enough: needsPassword() in permissions.mjs); by default only the password's.
   // mobile: only a phone's one-use approval passes, and only for the purpose it was signed for (approvePurpose in approve.mjs).

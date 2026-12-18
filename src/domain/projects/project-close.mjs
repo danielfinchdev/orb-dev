@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { tr } from '../../platform/context.mjs';
+import { tr, userError } from '../../platform/context.mjs';
 import { CATEGORIES, folderKey, isReservedInCategory } from '../../platform/paths.mjs';
 import { FINISHED_PROJECTS, DELETING_PROJECTS } from '../../platform/state.mjs';
 import { listSchedules, enableSchedule } from '../schedules/schedules.mjs';
@@ -36,7 +36,6 @@ const ROW_TABLES = ['tasks', 'conversations', 'sessions', 'schedules'];
 export const TICKET_MS = 30 * 60_000; // the user may think about «Reintentar» or «Borrar para siempre» for a while
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-const userError = (key, vars) => Object.assign(new Error(tr(key, vars)), { userFacing: true });
 const realLower = (p) => fs.realpathSync.native(p).replace(/^\\\\\?\\/, '').toLowerCase();
 
 // The real path of a project folder that may be deleted, or a user-facing error. home: the workspace.

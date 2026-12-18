@@ -8,7 +8,6 @@ export default {
   'brain.useTypedNote': 'Nombre escrito por ti; el agente lo comprueba al empezar',
   'brain.noMatch': 'Ningún modelo coincide',
   'brain.more': 'Ver más modelos',
-  'brain.chosen': 'elegido',
   'brain.typed': 'Nombre escrito por ti. El agente lo comprueba al empezar.',
   'brain.use.low': 'consumo bajo',
   'brain.use.mid': 'consumo medio',

@@ -5,7 +5,7 @@
 //   asleep   suspended (suspendable() says so): nothing runs until the next use.
 // Resting waits for a grace period (an agent chains calls); waking is immediate, and ready() resolves once the page can
 // be used (a hidden page never answers a capture).
-export const REST_GRACE_MS = 2000;
+const REST_GRACE_MS = 2000;
 
 // The conversations whose turn is over. Their MCP connection outlives the turn (it lasts as long as the agent's
 // process), so the engine says when a turn starts and ends. over(): nobody needs to see the page any more, which is

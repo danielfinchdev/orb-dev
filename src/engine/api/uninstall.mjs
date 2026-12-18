@@ -14,7 +14,7 @@ import { planUninstall, runPlan, uninstallEnv, closeJournal, confirmResume, pend
 import { asideList, deleteAside } from '../previous.mjs';
 
 // What must be typed to confirm «Borrar todo»; either language's word is taken.
-export const CONFIRM_WORDS = ['BORRAR', 'DELETE'];
+const CONFIRM_WORDS = ['BORRAR', 'DELETE'];
 const LIST_MAX = 400;
 
 // The mark the installer's hooks read (src-tauri/nsis/hooks.nsh): a compact JSON, so they can look for `"encrypted":true`.

@@ -83,7 +83,7 @@ html.window-idle .skp-deco { animation-play-state: paused; }
 .skp[data-skin-preview="vaporwave"] .skp-bar { color: #fff; }
 .skp[data-skin-preview="vaporwave"] .skp-bot { background: oklch(0.995 0.004 300); border-color: var(--p-dk); box-shadow: inset 1px 1px 0 var(--p-hi), inset -1px -1px 0 var(--p-sh); color: var(--p-fg); }
 .skp[data-skin-preview="vaporwave"] .skp-box::before { display: block; }
-.dark .skp[data-skin-preview="vaporwave"] { --p-ink: #ff4fc8; --p-bg: #0b0222; --p-fg: oklch(0.96 0.02 320); --p-side: oklch(0.16 0.05 290); --p-card: oklch(0.19 0.06 292); --p-border: oklch(0.38 0.1 300); --p-primary: oklch(0.75 0.19 350);
+.dark .skp[data-skin-preview="vaporwave"] { --p-bg: #0b0222; --p-fg: oklch(0.96 0.02 320); --p-side: oklch(0.16 0.05 290); --p-card: oklch(0.19 0.06 292); --p-border: oklch(0.38 0.1 300); --p-primary: oklch(0.75 0.19 350);
   --p-strip: linear-gradient(90deg, oklch(0.25 0.12 330), oklch(0.2 0.09 295) 55%, oklch(0.24 0.1 240));
   --p-accent: oklch(0.32 0.13 330); --p-accent-fg: oklch(0.98 0.01 330); --p-bubble: linear-gradient(135deg, oklch(0.42 0.14 340), oklch(0.34 0.12 300)); --p-bubble-fg: oklch(0.97 0.012 330); --p-bubble-line: oklch(0.72 0.24 345);
   --p-scene: linear-gradient(to bottom, #0b0222 0%, #1f0747 30%, #4a1270 50%, #a0287c 62%, #ff6a4d 70%, #ffb03d 72%, #12052a 72%, #0b0222 100%);

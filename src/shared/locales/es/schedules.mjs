@@ -15,7 +15,6 @@ export default {
   'schedules.noProject': 'Crea un proyecto antes de programar tareas.',
   'schedules.new.title': 'Nueva tarea programada',
   'schedules.project': 'Proyecto',
-  'schedules.agent': 'Agente',
   'schedules.anyQuota': 'Cualquiera con uso disponible',
   'schedules.titleField': 'Título',
   'schedules.titlePh': 'Revisar dependencias',

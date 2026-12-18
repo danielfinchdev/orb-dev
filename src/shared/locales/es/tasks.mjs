@@ -342,9 +342,7 @@ export default {
   'tasks.compare.judgeHint': 'Solo lee los resultados y te dice cuál le parece mejor. La decisión es tuya.',
   'tasks.compare.cost': 'Cada agente gasta de tu plan: este encargo cuesta unas {n} veces lo normal.',
   'tasks.compare.costJudge': ' Quien compara gasta un poco más.',
-  'tasks.compare.ok': 'Empezar la comparación',
   'tasks.compare.started': 'Comparación en marcha',
-  'tasks.compare.needTwo': 'Para comparar hacen falta al menos dos agentes instalados y activos.',
   'tasks.compare.title': 'Comparación: {title}',
   'tasks.compare.back': 'Volver a las tareas',
   'tasks.compare.loading': 'Cargando la comparación…',
@@ -360,7 +358,6 @@ export default {
   'tasks.compare.pcOnlyChoose': 'Elegir, descartar y aprobar solo se puede en el PC.',
   'tasks.compare.listOpen': 'Abrir la comparación',
   'tasks.compare.listLabel': 'Comparación: {title}',
-  'tasks.compare.listSection': 'Comparaciones',
   'tasks.compare.region': 'Resultado de {agent}',
   'tasks.compare.state.working': '● Trabajando',
   'tasks.compare.state.waiting': '○ Esperando',
@@ -374,7 +371,6 @@ export default {
   'tasks.compare.minutes': '{n} min',
   'tasks.compare.spent': 'Gasto: {cost}',
   'tasks.compare.viewChanges': 'Ver cambios',
-  'tasks.compare.hideChanges': 'Ocultar cambios',
   'tasks.compare.noResult': 'Todavía no hay resultado.',
   'tasks.compare.chosenBadge': 'Elegido',
   'tasks.compare.recommended': 'Recomendado',
@@ -402,6 +398,4 @@ export default {
   'tasks.compare.discarded': 'Comparación descartada.',
   'tasks.compare.chosenNote': 'Elegiste el resultado de la tarea #{id}.',
   'tasks.compare.discardedNote': 'Esta comparación se descartó: no se unió nada.',
-  'tasks.compare.live': '{agent}: {state}',
-  'tasks.compare.copyWait': 'Preparando la copia…'
 };

@@ -76,7 +76,6 @@ export default {
   "session.subagents.expand": "Desplegar la lista",
   "session.subagents.hide": "Cerrar el panel hasta que empiece otro agente de apoyo",
   "session.subagents.open": "Abrir",
-  "session.subagents.close": "Cerrar",
   "session.subagents.background": "Fondo",
   "session.subagents.backgroundTip": "Déjalo seguir sin esperarlo",
   "session.subagents.stop": "Parar",

@@ -37,7 +37,6 @@ export default {
   'rewind.line': 'Files put back: {restored} restored, {removed} removed, {skipped} left alone',
   'rewind.lineUndone': 'Rewind undone: {restored} restored, {removed} removed, {skipped} left alone',
   'rewind.undo': 'Undo the rewind',
-  'rewind.undone': 'Rewind undone',
   'rewind.skipped': 'Left alone because they changed afterwards:',
   'rewind.moreHint': 'Only the first files are shown.',
   'session.moreOptions': 'More options',

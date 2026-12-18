@@ -5,7 +5,7 @@
 // The merge runs with the commit the user saw (--match-head-commit), so a branch that moved afterwards is refused by GitHub.
 // The card and its answer are this PC's only (permissions.mjs: prConfirm.* 'pc'; pr:request / pr:done never reach a phone).
 import { randomInt } from 'node:crypto';
-import { tr } from '../../platform/context.mjs';
+import { tr, userError } from '../../platform/context.mjs';
 import { oneLine } from '../../shared/text.mjs';
 import { HEAD_OID_RE, MAX_COMMENT } from './github.mjs';
 
@@ -31,7 +31,6 @@ export function conflictsMessage(pr) {
   return tr('msg.prfix.conflicts', { n: pr.number, title: oneLine(pr.title, 120), head: pr.headRefName, base: pr.baseRefName });
 }
 
-const userError = (key, vars) => Object.assign(new Error(tr(key, vars)), { userFacing: true });
 
 // gh: the github.mjs module, or a function that returns it (lazy import). holding(project, work): keeps tasks out of the
 // project while the merge runs. A comment also waits for the user's card, except in a chat with «total» (as `gh pr comment`

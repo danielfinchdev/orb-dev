@@ -7,7 +7,6 @@
 // Run: node android/web/build.mjs [games|whiteboard|island]   (not part of Gradle: the built bundles are committed).
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -16,7 +15,6 @@ const candidates = [process.env.ORB_NODE_MODULES, path.join(repo, '..', 'orb-dev
 const NM = candidates.map((c) => path.resolve(c)).find((c) => fs.existsSync(path.join(c, 'vite', 'package.json')));
 if (!NM) throw new Error(`vite not found; set ORB_NODE_MODULES (tried ${candidates.join(', ')})`);
 
-const req = createRequire(path.join(NM, 'noop.js'));
 const load = async (name) => {
   const pkg = JSON.parse(fs.readFileSync(path.join(NM, name, 'package.json'), 'utf8'));
   const exp = pkg.exports?.['.'];

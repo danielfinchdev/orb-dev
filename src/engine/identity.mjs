@@ -23,7 +23,7 @@ export function duplicatesOf(id) {
 }
 
 // Saves who an account is (and the masked hint to recognise it) in the settings. Returns whether anything changed.
-export function saveIdentity(id, { who, hint }, emit = () => {}) {
+function saveIdentity(id, { who, hint }, emit = () => {}) {
   const acc = account(id); if (!acc || !who) return false;
   if (acc.who === who && (acc.hint ?? null) === (hint ?? null)) return false;
   const c = saveConfig({ accounts: ctx.config.accounts.map((a) => (a.id === id ? { ...a, who, hint: hint ?? null } : a)) });
@@ -42,7 +42,7 @@ export function rememberIdentity(id, emit = () => {}) {
 }
 
 // What to tell about a mismatch, in the user's words (the label only).
-export const identityText = (kind, id) => tr(kind === 'noMail' ? 'msg.acct.identityNoMail' : 'msg.acct.identityMismatch', { account: label(id) });
+const identityText = (kind, id) => tr(kind === 'noMail' ? 'msg.acct.identityNoMail' : 'msg.acct.identityMismatch', { account: label(id) });
 
 // live.whoami() of a fresh process → { block, kind, text, notes }.
 //   block: the message must not go (the folder holds another login, or no e-mail login where there was one).

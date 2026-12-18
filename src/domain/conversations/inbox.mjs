@@ -1,7 +1,7 @@
 // Messaging lists: the marks on the chats of the list (the conversations with Orbe and the direct ones with an
 // agent) and what the list shows of each chat: its last message, how many are unread (tables inbox_items and
 // inbox_sections). No engine imports: plain data.
-import { oneLine } from '../../shared/text.mjs';
+import { oneLine, fold } from '../../shared/text.mjs';
 
 // session = a direct conversation with an agent: it can be pinned and muted like the others. The list of the
 // bots is gone; the rows of a 3.7 database with kind «bot» or «group» (zone «bots») are left out until the 3.8
@@ -177,7 +177,7 @@ export function lastLines(board, conversations) {
 }
 
 // ---- search: lower case and without accents («cafe» finds «Café»)
-export const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export { fold };
 export function snippet(text, q, max = 120) {
   const s = plain(text, 4000); const i = fold(s).indexOf(fold(q));
   if (i < 0 || s.length <= max) return s.slice(0, max);

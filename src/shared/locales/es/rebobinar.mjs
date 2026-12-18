@@ -37,7 +37,6 @@ export default {
   'rewind.line': 'Archivos vueltos atrás: {restored} restaurados, {removed} eliminados, {skipped} sin tocar',
   'rewind.lineUndone': 'Rebobinado deshecho: {restored} restaurados, {removed} eliminados, {skipped} sin tocar',
   'rewind.undo': 'Deshacer el rebobinado',
-  'rewind.undone': 'Rebobinado deshecho',
   'rewind.skipped': 'Sin tocar porque cambiaron después:',
   'rewind.moreHint': 'Se muestran los primeros archivos.',
   'session.moreOptions': 'Más opciones',

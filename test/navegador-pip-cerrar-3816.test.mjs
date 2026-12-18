@@ -7,7 +7,6 @@ import { createHostBrowser } from '../src/engine/browser/host-browser.mjs';
 import { browserKey } from '../src/engine/browser/browser-key.mjs';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (fn, what, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return; await wait(10); } throw new Error(`timeout: ${what}`); };
 
 async function connect(pipe, token, who) {
   const socket = net.connect(pipe); socket.setEncoding('utf8');

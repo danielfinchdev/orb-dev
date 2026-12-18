@@ -342,9 +342,7 @@ export default {
   'tasks.compare.judgeHint': 'It only reads the results and tells you which one it prefers. The decision is yours.',
   'tasks.compare.cost': 'Each agent uses your plan: this request costs about {n} times the usual.',
   'tasks.compare.costJudge': ' The model that compares uses a little more.',
-  'tasks.compare.ok': 'Start the comparison',
   'tasks.compare.started': 'Comparison started',
-  'tasks.compare.needTwo': 'To compare you need at least two installed and enabled agents.',
   'tasks.compare.title': 'Comparison: {title}',
   'tasks.compare.back': 'Back to tasks',
   'tasks.compare.loading': 'Loading the comparison…',
@@ -360,7 +358,6 @@ export default {
   'tasks.compare.pcOnlyChoose': 'Choosing, discarding and approving can only be done on the PC.',
   'tasks.compare.listOpen': 'Open the comparison',
   'tasks.compare.listLabel': 'Comparison: {title}',
-  'tasks.compare.listSection': 'Comparisons',
   'tasks.compare.region': 'Result from {agent}',
   'tasks.compare.state.working': '● Working',
   'tasks.compare.state.waiting': '○ Waiting',
@@ -374,7 +371,6 @@ export default {
   'tasks.compare.minutes': '{n} min',
   'tasks.compare.spent': 'Cost: {cost}',
   'tasks.compare.viewChanges': 'View changes',
-  'tasks.compare.hideChanges': 'Hide changes',
   'tasks.compare.noResult': 'No result yet.',
   'tasks.compare.chosenBadge': 'Chosen',
   'tasks.compare.recommended': 'Recommended',
@@ -402,6 +398,4 @@ export default {
   'tasks.compare.discarded': 'Comparison discarded.',
   'tasks.compare.chosenNote': 'You chose the result of task #{id}.',
   'tasks.compare.discardedNote': 'This comparison was discarded: nothing was joined.',
-  'tasks.compare.live': '{agent}: {state}',
-  'tasks.compare.copyWait': 'Preparing the copy…'
 };

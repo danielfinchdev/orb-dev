@@ -23,7 +23,7 @@ const STATE = { running: 'working', queued: 'waiting', awaiting_approval: 'appro
 const stateKey = (status) => `tasks.compare.state.${STATE[status] ?? 'waiting'}`;
 
 // The group as the engine describes it, read again (after a short pause) whenever the board changes.
-export function useCompare(id) {
+function useCompare(id) {
   const [info, setInfo] = useState(null);
   const [missing, setMissing] = useState(false);
   // A failed re-read keeps a comparison already loaded on screen: «missing» is only for one that never loaded.

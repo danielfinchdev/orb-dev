@@ -1,5 +1,5 @@
 // the logic of Ctrl+K (components/command-palette.jsx), apart so the tests can run it.
-const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+import { fold } from '../../shared/text.mjs';
 
 // Ctrl+K (⌘K) alone.
 // The same palette from a button (no shortcut involved): the palette listens for this event.

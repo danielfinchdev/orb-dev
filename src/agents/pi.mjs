@@ -18,7 +18,6 @@ export const kind = 'cli-stream';
 export const unverified = true;
 export const caps = { images: false, steer: false, fork: false, approvals: false, models: false, context: false };
 export const install = null;
-export const strengths = 'agente minimalista y extensible, con muchos proveedores de modelos';
 const rpcArgs = ['--mode', 'rpc'];
 
 export function detect(cfg = {}) {

@@ -34,7 +34,6 @@ export default {
   'acct.remembered': 'Cuenta recordada.',
   'acct.noFound': 'Orb no ha podido ver qué sesión hay en la carpeta.',
   'usage.byAccount': 'Por cuenta',
-  'usage.account': 'Cuenta',
   'msg.api.accountTag': 'Las siglas son de 2 a 4 letras o números y el color uno de los seis de la lista.',
   'msg.ctx.accountMark': 'las siglas o el color de la cuenta {id} no son válidos'
 };

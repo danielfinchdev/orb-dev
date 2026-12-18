@@ -55,7 +55,7 @@ export function refused(r, { code = false } = {}) {
 }
 // What a refused Windows Hello says (hello.rs's reasons). Nothing of the proof itself is in a message or in the error's fields.
 const HELLO_WORDS = { changed: 'msg.master.helloChanged', alg: 'msg.master.helloChanged', cancelled: 'msg.master.helloCancelled', unavailable: 'msg.master.helloUnavailable', failed: 'msg.master.helloFailed', busy: 'msg.master.helloBusy', none: 'msg.master.helloNone', nonce: 'msg.master.helloExpired', expired: 'msg.master.helloExpired', purpose: 'msg.master.helloNeedsPassword' };
-export function helloRefused(r) {
+function helloRefused(r) {
   if (r.reason === 'wait') return userError('msg.master.helloWait', { s: Math.max(1, Math.ceil((Date.parse(r.until) - Date.now()) / 1000)) }, { reason: 'wait', until: r.until });
   return userError(HELLO_WORDS[r.reason] ?? 'msg.master.helloFailed', {}, { reason: HELLO_WORDS[r.reason] ? r.reason : 'failed' });
 }

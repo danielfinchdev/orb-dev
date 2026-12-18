@@ -9,8 +9,6 @@ object ChatTexts {
     const val TAB_TASKS = "Tareas"
     const val TAB_PROJECTS = "Proyectos"
     const val MENU = "Menú"
-    const val MENU_APPEARANCE = "Apariencia"
-    const val MENU_LINK_TEST = "Prueba de conexión"
     const val CANCEL = "Cancelar"
     const val SOON_TASKS = "Las tareas llegan al móvil pronto"
     const val SOON_PROJECTS = "Los proyectos llegan al móvil pronto"
@@ -18,7 +16,6 @@ object ChatTexts {
 
     // List
     const val SEARCH = "Buscar chats y proyectos"
-    const val FILTER_GROUP = "Filtrar chats"
     const val FILTER_ALL = "Todos"
     const val FILTER_UNREAD = "No leídos"
     const val FILTER_WORKING = "Trabajando"
@@ -36,7 +33,6 @@ object ChatTexts {
     const val DAY_SUMMARY = "Resumen del día"
     const val NO_DIGEST = "No hay nada registrado de ayer."
     const val ARCHIVED_SNACK = "Chat archivado"
-    const val UNARCHIVE_FAILED = "No se pudo deshacer en el PC"
     const val MARK_READ_SWIPE = "Leído"
     const val FOLDED = "Plegado"
     const val UNFOLDED = "Desplegado"
@@ -57,7 +53,6 @@ object ChatTexts {
     const val ORBE = "Orbe"
 
     // Actions
-    const val ACTIONS_FOR = "Acciones del chat"
     const val PIN = "Fijar arriba"
     const val UNPIN = "Quitar de fijados"
     const val MARK_READ = "Marcar como leído"
@@ -87,7 +82,6 @@ object ChatTexts {
     const val SAVE = "Guardar"
     const val CREATE = "Crear"
     const val ARCHIVE = "Archivar"
-    const val ARCHIVE_HINT = "Lo guarda el PC y sigue saliendo al buscar"
     const val DELETE = "Borrar el chat en el PC"
     const val DELETE_HINT = "Se puede deshacer"
     const val NEEDS_PC = "Sin conexión con el PC"
@@ -115,7 +109,6 @@ object ChatTexts {
     fun projectLine(chats: Int, tasks: Int?) = chatsOf(chats) + (if (tasks != null && tasks > 0) " · " + tasksOf(tasks) else "")
     fun tasksOf(n: Int) = if (n == 1) "1 tarea" else "$n tareas"
     fun completed(n: Int) = "Completados · $n"
-    fun taskLine(project: String?, status: String?) = listOfNotNull(project?.takeIf { it.isNotBlank() }, status?.let(::taskStatus)?.takeIf { it.isNotBlank() }).joinToString(" · ")
 
     /** The line under the wordmark: which PC and how the link is. */
     fun linkLine(s: dev.orb.app.link.net.ConnectionState): String = when (s) {
@@ -126,7 +119,6 @@ object ChatTexts {
     }
     const val BACK = "Volver"
     const val CLEAR = "Borrar texto"
-    const val PROJECT_ON_PC = "Proyecto en el PC"
 
     // Placeholders of routes other pieces fill in
 
@@ -177,7 +169,6 @@ object ChatTexts {
     fun deleteBody(title: String) = "«$title» se eliminará del PC y de lo guardado en este móvil. Se puede deshacer justo después, desde el aviso «Deshacer»."
     const val DELETED_SNACK = "Chat borrado en el PC"
     const val UNDO = "Deshacer"
-    const val RESTORED_SNACK = "Chat restaurado en el PC"
     const val DELETE_FAILED = "No se pudo borrar el chat en el PC"
     const val RESTORE_FAILED = "No se pudo deshacer en el PC"
     const val RESTORE_ASK = "Pedir al PC que lo restaure"
@@ -187,23 +178,16 @@ object ChatTexts {
     const val MESSAGE_FIELD = "Escribe a Orbe…"
     const val SEND = "Enviar mensaje"
     const val STOP = "Parar"
-    const val STOP_HINT = "Para el turno de Orbe en el PC"
     const val MORE = "Más opciones"
     const val COMPACT = "Compactar la conversación"
     const val COMPACT_ASKED = "Pedido al PC: compactar la conversación."
     const val THINKING = "Pensando…"
-    const val WRITING = "Escribiendo…"
     const val WAITING_TURN = "Espera su turno. Hay otras conversaciones respondiendo."
     const val NEW_BELOW = "Nuevos"
     const val NEW_BELOW_DESC = "Ir a los mensajes nuevos"
-    const val LOADING_OLDER = "Cargando mensajes anteriores…"
-    const val ORBE_OFFLINE_TITLE = "Sin conexión con el PC"
-    const val ORBE_OFFLINE_BODY = "Leyendo lo guardado en el móvil. Lo que escribas se enviará al reconectar."
     const val NEEDS_PC_TO_ANSWER = "Necesitas conexión con el PC para responder."
-    const val ORBE_LOAD_ERROR = "No se pudo leer la conversación desde el PC."
     const val EMPTY_CHAT = "Escribe lo que necesitas. El PC lo hace y aquí lo ves."
     const val CODE_ON_PC = "Se ve en el PC"
-    const val COPY_CODE_HINT = "El móvil muestra el diagrama o la fórmula como texto."
     const val QUESTION_GONE = "Esa pregunta ya estaba respondida."
     const val REQUEST_GONE = "Esa petición ya no está activa. El agente terminó o se detuvo."
 
@@ -223,9 +207,6 @@ object ChatTexts {
     // Permission mode
     const val MODE_AUTO = "Automático"
     const val MODE_ASK = "Aceptar ediciones"
-    const val MODE_AUTO_HINT = "El PC decide solo lo que es seguro"
-    const val MODE_ASK_HINT = "El PC te pregunta antes de lo delicado"
-    const val MODE_MENU = "Permisos en el PC"
     const val MODE_UNKNOWN = "Permisos"
 
     // Writing box
@@ -256,7 +237,6 @@ object ChatTexts {
         listOfNotNull(agent?.takeIf { it.isNotBlank() }, doing?.takeIf { it.isNotBlank() }, percent?.let { "$it %" }).joinToString(" · ")
 
     // Cards
-    const val ANSWER_OTHER = "Otra respuesta"
     const val ANSWER_OTHER_CHIP = "Otra respuesta…"
     /** In the card's «⋯»: skipping is a real action of the PC, kept off the card itself. */
     const val ANSWER_SKIP = "Saltar esta pregunta"
@@ -266,9 +246,7 @@ object ChatTexts {
     const val ANSWER_MANY_HINT = "Elige hasta 4 opciones y envía, o escribe otra respuesta."
     const val ANSWERED = "Respondida"
     const val SKIPPED = "Saltada"
-    const val ASKED_BY_ORBE = "Orbe te pregunta"
     const val ACCEPT_REPORT = "Aceptar informe"
-    const val REPORT_ACCEPTED = "Aceptado"
     const val REJECT = "Rechazar"
     const val DENY = "Denegar"
     const val SEE_DETAILS = "Ver detalles"
@@ -278,20 +256,15 @@ object ChatTexts {
     const val ALWAYS_ALLOWED = "Permitido siempre"
     const val DENIED = "Denegado"
     const val EXPIRED = "Ya no está activa"
-    const val TASK_WAITING_OK = "Espera tu aprobación"
 
     // Direct chat with an agent
     const val TOOL_RESULT = "Resultado"
     const val IMAGE_ATTACHED = "Imagen adjunta"
     const val STEER = "Corregir"
     const val QUEUE_IT = "Encolar"
-    const val STEERED = "Corrección"
-    const val STEER_HINT = "Corregir llega al agente en su siguiente paso. Encolar se envía al terminar el turno."
     const val QUEUE_UP = "Subir"
     const val QUEUE_DOWN = "Bajar"
     const val QUEUE_EDIT = "Editar"
-    const val QUEUE_EDIT_TITLE = "Editar mensaje en cola"
-    const val QUEUE_NOTE = "Se enviarán en orden al terminar el turno, desde el PC."
     const val THINKING_SHOW = "Pensando…"
     const val PERMIT = "Permitir"
     const val PERMIT_ALWAYS = "Permitir siempre aquí"
@@ -305,11 +278,8 @@ object ChatTexts {
     const val ASKED_RUN = "pidió ejecutar un comando"
     const val ASKED_EDIT = "pidió editar archivos"
     const val ASKED_GENERIC = "pidió permiso"
-    const val FORK = "Duplicar chat"
     const val COMPACT_CONTEXT = "Compactar contexto"
-    const val INTERRUPT = "Interrumpir"
     const val RESUME = "Reanudar"
-    const val CONTINUE = "Continuar"
     const val SETTLE = "Marcar como resuelto"
     const val STALLED_LIMIT = "Se detuvo al alcanzar el límite de uso de la cuenta."
     const val STALLED_HALF = "Se interrumpió porque Orb se cerró en el PC durante la ejecución."
@@ -325,15 +295,11 @@ object ChatTexts {
     const val PERMISSION_EDIT = "Aceptar ediciones"
     const val PERMISSION_AUTO = "Automático"
     const val PERMISSION_TOTAL = "Omitir permisos"
-    const val IN_THE_PC = "en el PC"
     const val PLAN = "Plan"
     const val AGENT_FALLBACK = "El agente"
 
     fun directField(agent: String?) = "Escribe a ${agent ?: "el agente"}…"
     fun emptyDirect(agent: String?) = "Conversación con ${agent ?: "el agente"}. Lo que escribas lo hace el agente en el PC."
-    fun queueTitle(n: Int) = "En cola ($n)"
-    fun agentWorking(agent: String?) = "${agent ?: "El agente"} está trabajando…"
-    fun compactContext(percent: Int?) = if (percent == null) COMPACT_CONTEXT else "$COMPACT_CONTEXT $percent %"
     fun rewind(undone: Boolean) = if (undone) "Rebobinado deshecho en el PC" else "Archivos rebobinados en el PC"
     fun handoff(from: String?, to: String?) = "Traspasado de ${from.orEmpty().replaceFirstChar { it.uppercase() }} a ${to.orEmpty().replaceFirstChar { it.uppercase() }}"
     fun usage(input: Long?, output: Long?) =
@@ -448,7 +414,6 @@ object ChatTexts {
     const val USER_ASKED_LABEL = "Lo que pidió tu mensaje:"
     const val ACCEPT_CHANGED = "La tarea ha cambiado. Revísala antes de aceptar."
     const val ACCEPT_UNAVAILABLE = "Esa tarea ha cambiado en el PC y ya no se puede aceptar desde aquí. No se ha tocado nada."
-    const val UNDO_CHANGED = "Esa tarea se ha vuelto a ejecutar: ábrela de nuevo para revisarla. No se ha deshecho nada."
     const val QUEUE_CHANGED_REMOVE = "Ese mensaje ha cambiado en el PC: no se ha quitado. Revísalo y quítalo de nuevo si quieres."
     const val TASK_HELD_BADGE = "Retenida"
     const val TASK_SEE_CHANGES = "Ver cambios"
@@ -488,7 +453,6 @@ object ChatTexts {
     const val QUEUE_EMPTY = "El mensaje no puede quedar vacío."
     const val QUEUE_CLOSE = "Cerrar"
     const val QUEUE_LIST_TITLE = "Mensajes en cola"
-    const val QUEUE_SAVING = "Guardando…"
 
     fun taskStatus(s: String?): String = when (s) {
         "running" -> "Trabajando"

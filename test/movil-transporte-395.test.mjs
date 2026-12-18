@@ -77,7 +77,6 @@ async function link(p) {
   const data = await fin.json();
   p.key = C.sessionKey(p.kp.priv, q.pc); p.id = data.id;
 }
-const projects = async () => (await call('projects.list')).length;
 
 test('a notice sent while the stream is down comes back on the replay', async () => {
   const p = phone(); await link(p);

@@ -4,7 +4,7 @@
 // the arguments before they leave the engine.
 // Coordinates are pixels of the last picture the chat got (the app remembers its geometry), so the agent never has to
 // know the screen's real size or scale.
-import { tr } from '../../platform/context.mjs';
+import { tr, userError } from '../../platform/context.mjs';
 import { hostCall } from './host.mjs';
 
 const TIMEOUT_MS = 20_000;
@@ -16,7 +16,6 @@ const COORD = 100_000;
 // «Acceso total» of a chat, checked on EVERY call: a grant can be taken back at any moment (any Orb lock revokes it).
 export const desktopAllowed = (s) => Boolean(s && s.kind === 'chat' && s.permission === 'total');
 
-const userError = (key, vars) => Object.assign(new Error(tr(key, vars)), { userFacing: true });
 const coord = (v) => { const n = Number(v); return Number.isInteger(n) && Math.abs(n) <= COORD ? n : null; };
 const point = (a) => { const x = coord(a.x); const y = coord(a.y); if (x === null || y === null || x < 0 || y < 0) throw userError('msg.desktop.badArgs'); return { x, y }; };
 

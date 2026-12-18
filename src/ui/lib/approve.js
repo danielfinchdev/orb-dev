@@ -4,7 +4,7 @@
 import { helloUsable } from './hello.js';
 
 // A little longer than the two minutes a challenge lives, so the engine's own «expired» is what ends it.
-export const WAIT_MS = 125_000;
+const WAIT_MS = 125_000;
 
 // Polls until the phone answered, the time ran out, or the caller gave up. → the last poll's answer ({ state }).
 export async function waitApproval(call, id, { method = 'approve.poll', every = 1000, limit = WAIT_MS, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), cancelled = () => false } = {}) {

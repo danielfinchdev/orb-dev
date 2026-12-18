@@ -39,7 +39,6 @@ export default {
   'sys.copy.nowIn': 'Ahora trabajas en {path}.',
   'sys.copy.continue': 'Sigue en la copia aparte.',
   'msg.copy.askExists': 'Este chat ya trabaja en una copia aparte.',
-  'msg.copy.askNotGit': 'Esta carpeta no usa Git: no hay copia aparte.',
   'msg.copy.askReadOnly': 'Este chat solo lee: no necesita una copia aparte.',
   'msg.copy.askTooMany': 'Ya hay una pregunta esperando respuesta en este chat.',
   'msg.copy.askAccepted': 'Aceptado. Termina tu turno ahora sin tocar nada más: Orb pasa el chat a una copia aparte y te avisará.',

@@ -38,7 +38,11 @@ export const BOTS_DIR = 'bots';
 export const LEGACY = Object.freeze({ internal: '.orb', config: CONFIG_FILE, logs: 'bitacora', mcp: 'mcp-servers', adb: ['android', 'adb-tools'] });
 const OLD_ADB_DIR = LEGACY.adb[1];
 const lower = (name) => String(name ?? '').toLowerCase();
-const isDirSync = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+// Existence checks that never throw: a missing, unreadable or dangling path is simply «no».
+export const isDirSync = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+export const isFileSync = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
+// True also for a dangling symlink (lstat does not follow it).
+export const lexists = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
 // Top-level folders that belong to Orb itself (or did in older versions), never to the user's projects.
 export const isConfigName = (name) => /^\./.test(String(name)) || [CORE_DIR, NO_PROJECT_DIR, LEGACY.logs, LEGACY.mcp, OLD_LOGS_DIR, BOTS_DIR, 'node_modules', '$recycle.bin', 'system volume information'].includes(lower(name));
 export const isCategory = (name) => CATEGORIES.includes(lower(name));

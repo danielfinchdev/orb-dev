@@ -22,7 +22,7 @@ export class PluginError extends Error {
   constructor(message, code, extra = {}) { super(message); this.code = code; Object.assign(this, extra); }
 }
 
-export const validId = (id) => {
+const validId = (id) => {
   if (typeof id !== 'string' || !ID_RE.test(id)) throw new PluginError('Invalid plugin id', 'invalid');
   return id;
 };
@@ -81,7 +81,7 @@ function shaIn(v) {
 
 // The user is shown the whole declaration the marketplace made (never a part of it), so what they accept is what is
 // shown. Returns null when nothing is declared, { unreadable } when there is no hash to accept it with.
-export function shownCommandOf(json) {
+function shownCommandOf(json) {
   const shown = json?.shownCommand;
   if (shown == null || shown === '') return null;
   const command = typeof shown === 'string' ? shown : JSON.stringify(shown, null, 2);
@@ -102,7 +102,7 @@ function frontmatter(text) {
   return out;
 }
 
-export function userSkills(home) {
+function userSkills(home) {
   const root = path.join(home, '.claude', 'skills');
   const out = [];
   let rootReal; let names;

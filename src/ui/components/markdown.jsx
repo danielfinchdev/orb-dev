@@ -88,15 +88,8 @@ export const Markdown = memo(function Markdown({ children, className }) {
   return <div className={cn('prose-chat', className)}><Parsed text={String(children ?? '')} /></div>;
 });
 
-// an answer still streaming: block by block (lib/md-blocks.js), so the finished blocks keep what they drew and only
-// the last one is parsed again with each piece. The same elements, in the same box, as Markdown draws for the whole text.
-export function StreamingMarkdown({ children, className }) {
-  const blocks = splitBlocks(children);
-  return <div className={cn('prose-chat', className)}>{blocks.map((text, i) => <Parsed key={i} text={text} />)}</div>;
-}
-
 // an answer being typed (lib/typing.js): the text on screen follows the streamed one at a steady pace, a character
-// at a time, block by block like StreamingMarkdown (only the last block is parsed again, never the list of messages).
+// at a time, block by block (only the last block is parsed again, never the list of messages).
 //   text     everything received so far        done      the turn has ended (what is left shows quickly)
 //   tail     the conversation's key: what is on screen is noted, so the saved message goes on from there (TypedMarkdown)
 //   start    how much is already on screen (a new answer starts at 0; one already long when it mounts —a chat opened

@@ -66,7 +66,6 @@ export function PathText({ path, className, tail = 20 }) {
     </BubbleTip>
   );
 }
-export function Separator({ className, vertical = false }) { return <div role="separator" data-slot="separator" className={cn('bg-border shrink-0', vertical ? 'h-full w-px' : 'h-px w-full', className)} />; }
 export function Kbd({ className, ...props }) { return <kbd className={cn('bg-secondary text-muted-foreground pointer-events-none inline-flex h-5 items-center rounded-ctl border border-border px-1.5 font-mono text-micro', className)} {...props} />; }
 export function Spinner({ className }) { return <span className={cn('inline-block size-4 animate-spin rounded-full border-2 border-border border-t-muted-foreground', className)} />; }
 // Label of a button that can be busy: the label keeps its width (and stays the button's name) while the spinner sits on top,

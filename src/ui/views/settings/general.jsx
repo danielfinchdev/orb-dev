@@ -442,7 +442,7 @@ const SPEND_PRESETS = [
 ];
 
 // the test request, always here (in the chat it shows only on the first opening of the day).
-export function TestCard() {
+function TestCard() {
   const t = useT();
   return (
     <Block title={t('test.title')} note={t('test.desc')}>

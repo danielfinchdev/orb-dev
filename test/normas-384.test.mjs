@@ -10,13 +10,10 @@ import { Board } from '../src/domain/tasks/board.mjs';
 import { createProject } from '../src/domain/projects/projects.mjs';
 import { Scheduler } from '../src/engine/scheduler/index.mjs';
 import { persona } from '../src/engine/orchestrator.mjs';
-import { briefing } from '../src/domain/journal/journal.mjs';
 import { decide, PERMISSIONS } from '../src/domain/security/guard.mjs';
 import { render } from '../src/domain/rules/render.mjs';
 import { DEFAULT_RULES, hashText } from '../src/domain/rules/defaults.mjs';
-import {
-  ensureDefaultRules, listRules, readRule, saveRule, createRule, setRuleState, deleteRule, restoreDefaults, setRulesLogger, RuleError
-} from '../src/domain/rules/rules.mjs';
+import { ensureDefaultRules, listRules, readRule, saveRule, createRule, setRuleState, deleteRule, restoreDefaults, setRulesLogger, RuleError } from '../src/domain/rules/rules.mjs';
 
 let h; let board; let sched; let notes; let fixed;
 const file = (id) => path.join(ctx.paths.rules, `${id}.md`);

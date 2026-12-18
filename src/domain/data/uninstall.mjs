@@ -22,7 +22,7 @@ import { ARCHIVE_DIR } from './legacy/migrate-38.mjs';
 import * as K from './backup.mjs';
 import { lstatOrNull, plainChain, sizeOf, removeTree, removeIfEmpty, isUnder, isSameOrUnder, keyOf } from './safe-delete.mjs';
 
-export const JOURNAL_FILE = 'desinstalando.json';
+const JOURNAL_FILE = 'desinstalando.json';
 export const MARK_FILE = 'desinstalado.json';
 export const RESET_MARK = 'restablecido';
 export const KEPT_PROJECTS = 'proyectos-conservados.json';
@@ -51,7 +51,7 @@ export function importKeptProjects(home, board) {
   return n;
 }
 // A folder bigger than this may not fit in the Recycle Bin: it is listed apart, and only goes if the user says so.
-export const TRASH_LIMIT = 4 * 1024 ** 3;
+const TRASH_LIMIT = 4 * 1024 ** 3;
 
 // ---- what each thing inside core belongs to
 const SETTINGS_CORE = new Set(['orb.json', 'normas', 'skills', 'mcp', 'preparacion', 'cuentas', 'keybindings.json', 'carpetas.json', 'herramientas', 'iconos']);
@@ -63,7 +63,7 @@ const DB_NAME = /^orb\.db(-wal|-shm|-journal)?$/i;
 // Which box a direct child of core\datos belongs to (the key and the database are handled apart).
 const dataBox = (name) => (name === 'orb-id.json' ? 'backups' : name === 'enlaces.json' ? 'link' : SETTINGS_DATA.has(name) ? 'settings' : 'chats');
 // Which box a direct child of core belongs to; null: core\datos, handled by dataBox.
-export function coreBox(name) {
+function coreBox(name) {
   const n = String(name).toLowerCase();
   if (n === 'datos') return null;
   if (SETTINGS_CORE.has(n)) return 'settings';
@@ -305,7 +305,7 @@ export function readJournal(userData) {
 // The journal is signed with this PC's key (HMAC): what a program of the user's PC writes in the app's data folder is never
 // run. Without the key, or with another signature, it is not resumed and the start says so.
 const signature = (key, j) => { const { sig, ...rest } = j; return crypto.createHmac('sha256', key).update(JSON.stringify(rest)).digest('hex'); };
-export function journalTrusted(journal, signKey) {
+function journalTrusted(journal, signKey) {
   if (!signKey || typeof journal?.sig !== 'string' || !/^[0-9a-f]{64}$/.test(journal.sig)) return false;
   return crypto.timingSafeEqual(Buffer.from(signature(signKey, journal)), Buffer.from(journal.sig));
 }
@@ -438,7 +438,7 @@ function pruneEmptyDirs(dir, keepRoot = true) {
 
 // What is left of the workspace when the run ends: a healthy core when something stays (or always on a reset), nothing
 // at all when everything went (the empty folders only, never anything with content).
-export async function settleWorkspace(env, plan) {
+async function settleWorkspace(env, plan) {
   const { keep, mode } = plan;
   if (!lstatOrNull(env.p.core)) {
     if (mode === 'reset') { fs.mkdirSync(env.p.core, { recursive: true }); await writeHealthyCore(env, { keepSettings: keep.settings, resetMark: true }); }
@@ -585,7 +585,7 @@ export function confirmResume(userData, signKey) {
 }
 
 // The same at the start, and what could not be finished is left in a note for the window (takeReport says it once).
-export const REPORT_FILE = 'desinstalacion-informe.json';
+const REPORT_FILE = 'desinstalacion-informe.json';
 export async function resumeAndReport(userData, signKey = null) {
   const r = await resumeJournal({ userData, signKey });
   if (r && (!r.ok || r.skipped.length)) writeJson(path.join(userData, REPORT_FILE), { at: new Date().toISOString(), ok: r.ok, stopped: r.stopped === true, untrusted: r.untrusted ?? null, done: r.done.length, failed: r.failed.length + r.pending.length, skipped: r.skipped.length });

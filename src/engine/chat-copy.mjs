@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { tr } from '../platform/context.mjs';
+import { tr, userError } from '../platform/context.mjs';
 import { gitAsync, gitBufferAsync, repoRootAsync, isGitRepoAsync, ORB_GIT, REF_PREFIX } from '../platform/git.mjs';
 import { fullSnapshot, undoCheckpointAsync, changedBetweenAsync, integrateIntoAsync, RAW_GIT } from '../domain/tasks/checkpoints.mjs';
 import { turnPairs, forgetPhotos, retirePhotos, restorePhotos, photoMarks, dirtyFiles, startDirtyOf } from '../domain/conversations/turns.mjs';
@@ -29,7 +29,6 @@ const READY_MS = 5 * 60_000;
 const SHOWN = 30; // files named in a list; the counts are whole
 const HASH = /^[0-9a-f]{40,64}$/;
 const lower = (p) => path.resolve(p).toLowerCase();
-const userError = (key, vars) => Object.assign(new Error(tr(key, vars)), { userFacing: true });
 // Git paths hang from the repository's work-tree root, which is not the project's folder when the project lives in a
 // subfolder of its repository: anything that joins or restores files needs the root.
 const rootFolder = async (dir) => (dir && fs.existsSync(dir) ? (await repoRootAsync(dir)) || dir : dir);

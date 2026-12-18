@@ -10,7 +10,7 @@ import { tr, ctx } from '../src/platform/context.mjs';
 import { Board } from '../src/domain/tasks/board.mjs';
 import { Scheduler } from '../src/engine/scheduler/index.mjs';
 import { git, gitAsync, gitBufferAsync, gitAsyncWith } from '../src/platform/git.mjs';
-import { prepareWorkdir, snapshotCommit, snapshotCommitAsync, changedBetween, changedBetweenAsync, takeCheckpoint } from '../src/domain/tasks/checkpoints.mjs';
+import { prepareWorkdir, snapshotCommit, snapshotCommitAsync, changedBetween, changedBetweenAsync } from '../src/domain/tasks/checkpoints.mjs';
 import { commitAll } from '../src/engine/host/github.mjs';
 import { gitStatus } from '../src/engine/host/expert.mjs';
 

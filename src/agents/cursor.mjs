@@ -153,7 +153,7 @@ const RISKY_ANYWHERE = ['git push', 'git -C * push', 'git remote add', 'git remo
   'rm -rf', 'rm -fr', 'taskkill', 'Stop-Process', 'stop-process', 'Invoke-Expression', 'invoke-expression', 'Set-ExecutionPolicy',
   'schtasks', 'Restart-Computer', 'Stop-Computer', 'reg add', 'reg delete', 'diskpart', 'bcdedit', '-EncodedCommand', '-encodedcommand'];
 // The trailing path of a folder that is specific to Orb, in both slash forms and the lower case.
-export function shellTails(dir) {
+function shellTails(dir) {
   const parts = String(dir).split(/[\\/]+/).filter(Boolean);
   if (!parts.length) return [];
   const last = parts[parts.length - 1];

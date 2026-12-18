@@ -4,7 +4,7 @@
 // Nothing here does I/O: callers ask on every decision, so it only reads the loaded config.
 import { ctx } from '../../platform/context.mjs';
 import { translate } from '../../shared/i18n.mjs';
-import { RAILS, railById, switchableIds } from '../../shared/rails-registry.mjs';
+import { RAILS, railById, switchableIds, pickPath as pick } from '../../shared/rails-registry.mjs';
 
 export { RAILS, railById, switchableIds };
 
@@ -16,7 +16,6 @@ export function isRailOn(id) {
   return ctx.config?.rails?.[id]?.enabled !== false;
 }
 
-const pick = (obj, dotted) => dotted.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
 
 export function railList(lang = ctx.config?.language ?? 'es') {
   return RAILS.map((r) => ({

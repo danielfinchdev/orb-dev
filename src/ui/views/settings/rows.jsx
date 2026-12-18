@@ -98,5 +98,4 @@ export function WithKeys({ text, keys, plain = false }) {
 export const sizes = () => [{ value: '0.9', label: t('settings.size.small') }, { value: '1', label: t('settings.size.normal') }, { value: '1.1', label: t('settings.size.large') }, { value: '1.25', label: t('settings.size.xlarge') }];
 // What a notification shows on a locked phone. «all» (the bots' messages too) shows the same as «chat»:
 // it is offered no more and reads as «chat».
-export const PREVIEWS = ['chat', 'none'];
 export const previewOf = (v) => (v === 'none' ? 'none' : 'chat');

@@ -29,7 +29,6 @@ const ident = ['-c', 'user.name=t', '-c', 'user.email=t@t'];
 // git reports the long form of a path (runneradmin) while the test built it with the 8.3 one (RUNNER~1): compare the real folder
 const real = (p) => { try { return fs.realpathSync.native(path.resolve(p)); } catch { return path.resolve(p); } };
 const lower = (p) => real(p).toLowerCase();
-const pause = (ms) => new Promise((res) => setTimeout(res, ms));
 
 before(() => {
   t = tempHome(); board = new Board();

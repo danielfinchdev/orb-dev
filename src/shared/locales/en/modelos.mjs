@@ -8,7 +8,6 @@ export default {
   'brain.useTypedNote': 'A name you typed; the agent checks it when it starts',
   'brain.noMatch': 'No model matches',
   'brain.more': 'See more models',
-  'brain.chosen': 'selected',
   'brain.typed': 'A name you typed. The agent checks it when it starts.',
   'brain.use.low': 'low usage',
   'brain.use.mid': 'medium usage',

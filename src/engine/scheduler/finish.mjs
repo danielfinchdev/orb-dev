@@ -25,7 +25,7 @@ const capSentence = (x) => { const v = oneLine(x, 160); return v ? `${v.charAt(0
 // Whether a folder holds a repository of its own inside (two levels down at most, vendored folders left out): git of the
 // outer one does not see what changes in it.
 const SKIP_DIRS = new Set(['node_modules', '.git', 'target', 'dist', 'build']);
-export function nestedRepos(root, depth = 2) {
+function nestedRepos(root, depth = 2) {
   let entries;
   try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { return []; }
   const found = [];

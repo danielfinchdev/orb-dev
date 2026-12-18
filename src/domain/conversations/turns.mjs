@@ -130,7 +130,7 @@ async function unchanged(repo, rawIndex, ref) {
 // `n` of lastPhoto is the last numbered turn this process knows; without it the fast path is skipped.
 // The photos «Volver a antes de este mensaje» goes back to (refs/orb/turnos/<sid>/antes/<message id>): only the newest
 // MAX_BEFORE of a chat are kept; older messages offer no rewind («no hay foto»). Called after each new one, never throws.
-export const MAX_BEFORE = 50;
+const MAX_BEFORE = 50;
 export async function pruneBefore(repo, sid, keep = MAX_BEFORE) {
   try {
     const r = await gitAsync(repo, {}, 'for-each-ref', '--format=%(refname)', `${refDir(sid)}/antes/`);

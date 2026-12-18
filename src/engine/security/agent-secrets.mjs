@@ -8,7 +8,7 @@
 // A request still waiting, and a command still running, go when Orb locks or its password changes, when the chat's agent
 // is closed or stopped, and when the engine stops.
 // The card and its answer are this PC's only (permissions.mjs: secrets.* 'pc'; the event is not one a phone gets).
-import { ctx, tr } from '../../platform/context.mjs';
+import { ctx, tr, userError } from '../../platform/context.mjs';
 import { ENV_NAME } from '../../domain/security/connector-secrets.mjs';
 import { decide } from '../../domain/security/guard.mjs';
 import { oneLine } from '../../shared/text.mjs';
@@ -28,7 +28,6 @@ async function isMaster(m, value) {
   if (!m?.isPassword) return false;
   try { return (await m.isPassword(value)) === true; } catch { return false; }
 }
-const userError = (key, vars) => Object.assign(new Error(tr(key, vars)), { userFacing: true });
 
 // The guard's word on a command of this chat, as if its agent ran it.
 export function guardOf(s, { line, cwd }) {

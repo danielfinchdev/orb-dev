@@ -15,7 +15,6 @@ import { BOXES } from '../src/shared/uninstall-boxes.mjs';
 
 const keepNothing = Object.fromEntries(BOXES.map((b) => [b, false]));
 const hex = () => crypto.randomBytes(32).toString('hex');
-const host = async (method) => { if (method === 'host.uninstallCheck') return { ready: true }; throw new Error(`host: ${method}`); };
 
 // What the engine's run does, with a break between the plan and the run (the plan id would change inside the engine): signed
 // as the engine will sign it (the PC's approval key) and stopped the way api/uninstall.mjs does, with the minimal core written.

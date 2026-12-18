@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { ctx } from './context.mjs';
-import { categoryOf } from './paths.mjs';
+import { categoryOf, isDirSync as isDir, isFileSync as isFile } from './paths.mjs';
 import { cleanEnv } from './proc.mjs';
 
 // where the Android SDK may be (its variables, then Android Studio's default folder); android.mjs uses it too.
@@ -36,8 +36,6 @@ export const INSTALL_URL = Object.freeze({
 });
 const LABEL = { flutter: 'Flutter', androidSdk: 'Android SDK', java: 'Java (JDK)' };
 
-const isFile = (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } };
-const isDir = (d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };
 const inside = (dir, root, win) => { if (!root) return false; const rel = path.relative(win ? root.toLowerCase() : root, win ? dir.toLowerCase() : dir); return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)); };
 
 // → [{ id, label, path (found and usable, or null), inCore (found only inside Orb's core), missing ([paths the PATH or a

@@ -17,6 +17,7 @@ import { WizardPage, WizardCard, WizardFoot, WizardText, WizardTitle, StartMark 
 import { bridge, call, getState, setState, useStore, applyTheme, applyAppearance } from '@/lib/store.js';
 import { useT } from '@/lib/i18n.js';
 import { pathPieces } from '../../shared/text.mjs';
+import { systemTz } from '../../shared/tz.mjs';
 import { notifyError } from '@/lib/notify.js';
 import { cn } from '@/lib/utils.js';
 import { PRODUCT } from '../../shared/product.mjs';
@@ -25,7 +26,6 @@ import { MasterCreate } from './master.jsx';
 import { LayoutReview } from './layout.jsx';
 import { quiet } from '@/lib/quiet.js';
 
-const hereTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
 const hereLanguage = () => (/^en/i.test(navigator.language ?? '') ? 'en' : 'es');
 
 // The icon of each theme's card and the sample of each palette, as in Ajustes › Apariencia.
@@ -56,11 +56,11 @@ export function Setup({ onDone, resume = null }) {
     setBusy(true); setMood('thinking');
     try {
       const language = hereLanguage();
-      if (fresh) await call('config.save', { patch: { assistantName: shown, userName: user.trim(), language, tz: hereTz(), setupPending: true } }).catch((e) => notifyError(e));
+      if (fresh) await call('config.save', { patch: { assistantName: shown, userName: user.trim(), language, tz: systemTz(), setupPending: true } }).catch((e) => notifyError(e));
       else {
         await bridge.setup({ base, assistantName: shown, userName: user.trim(), language });
         // The engine runs in the new folder now: it gets this PC's language and time zone.
-        await call('config.save', { patch: { language, tz: hereTz(), setupPending: true } }).catch((e) => notifyError(e));
+        await call('config.save', { patch: { language, tz: systemTz(), setupPending: true } }).catch((e) => notifyError(e));
       }
       setMood('happy');
       const lp = await call('app.layoutPlan').catch(() => null);

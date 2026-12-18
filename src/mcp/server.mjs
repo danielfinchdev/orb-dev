@@ -196,7 +196,7 @@ function giveFiles({ task_id, files, from_task }) {
 // chat right after its answer of this turn, so the card comes below what it said.
 // The owner decides on what this card says, so nothing is cut: a text over its limit is refused and the agent shortens
 // it (or says it in the chat before asking). Only the header, a title, may be cut.
-export const ASK_LIMITS = { question: 1200, description: 500, label: 80, header: 14, options: 4, pending: 3 };
+const ASK_LIMITS = { question: 1200, description: 500, label: 80, header: 14, options: 4, pending: 3 };
 // Several lines stay several lines (a question may list things); blanks at the ends of lines and runs of empty lines go.
 const multiLine = (s) => String(s ?? '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 function askUser(a) {

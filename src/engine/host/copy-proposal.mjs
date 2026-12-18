@@ -4,12 +4,11 @@
 // (`copy:ready`), as it does for the user's own request. A «no», no answer in 5 minutes or a locked Orb leaves the chat where
 // it is. The card is bound to the chat, like the pull-request ones (pr-tools.mjs); only the PC's window answers it.
 import { randomInt } from 'node:crypto';
-import { tr } from '../../platform/context.mjs';
+import { tr, userError } from '../../platform/context.mjs';
 import { oneLine } from '../../shared/text.mjs';
 
 export const ASK_MS = 5 * 60_000;
 const WRITERS = new Set(['editar', 'preguntar', 'auto', 'total']);
-const userError = (key, vars) => Object.assign(new Error(tr(key, vars)), { userFacing: true });
 
 export function createCopyProposals({ board, sessions, copy, emit = () => {}, log = () => {}, askMs = ASK_MS }) {
   let seq = randomInt(1, 1_000_000); // random start: ids must not repeat after a restart, or a stale card could answer another

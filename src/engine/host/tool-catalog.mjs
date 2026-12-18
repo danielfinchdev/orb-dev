@@ -5,6 +5,7 @@
 // npm) is a fixed command with a pinned version, so it does not follow «latest».
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDirSync as isDir } from '../../platform/paths.mjs';
 
 // tool id → winget package id. Checked against `winget show --id <id> -e --source winget`.
 export const WINGET_IDS = Object.freeze({
@@ -70,10 +71,9 @@ export const PROBES = {
   bun: { exe: 'bun', args: ['--version'], dirs: () => [path.join(home(), '.bun', 'bin'), links()] },
   docker: { exe: 'docker', args: ['--version'], dirs: () => [path.join(pf(), 'Docker', 'Docker', 'resources', 'bin')] }
 };
-const isDir = (d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };
 export const playwrightInstalled = () => { const d = path.join(env('LOCALAPPDATA'), 'ms-playwright'); try { return isDir(d) && fs.readdirSync(d).some((n) => /^chromium/i.test(n)); } catch { return false; } };
 export const vswhere = () => path.join(env('ProgramFiles(x86)') || 'C:\\Program Files (x86)', 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
-export const androidStudioDir = () => path.join(pf(), 'Android', 'Android Studio');
+const androidStudioDir = () => path.join(pf(), 'Android', 'Android Studio');
 export const hasAndroidStudio = () => isDir(androidStudioDir());
 
 // Which tool a project file asks for. A project is only looked at on its top folder; the names are fixed.

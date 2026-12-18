@@ -236,10 +236,6 @@ class AppContainer(private val app: Application) {
         }
     }
 
-    fun dropShare() {
-        pendingShare.getAndUpdate { null }?.deleteFiles()
-    }
-
     /** The share screen takes over the request (and the duty to delete its copies). */
     fun takeShare(): dev.orb.app.share.ShareRequest? = pendingShare.getAndUpdate { null }
 

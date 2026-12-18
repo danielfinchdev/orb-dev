@@ -34,7 +34,7 @@ const oneLine = (s, max) => {
 
 // A text the engine or an agent wrote: Orb's tool names and the quoted states inside it are told in words.
 // max: cut to that many characters with «…» on one line (the Actividad list keeps one line per event).
-export function activityText(t, raw, max = 0, agents = {}) {
+function activityText(t, raw, max = 0, agents = {}) {
   // a line of a list starts without Markdown marks («## Contexto», «- nota»)
   const lead = max ? /^(?:(?:#{1,6}|>|[-*+])\s+)+/ : /^$^/;
   const text = String(raw ?? '').trim().replace(lead, '')

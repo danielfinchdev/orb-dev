@@ -17,7 +17,6 @@ import { ChatCopy } from '../src/engine/chat-copy.mjs';
 
 let t; let board; let api; let sessions; let scheduler; let chatTrees; let copy; let sent; let counter = 0; let abortMerge = false;
 const call = (method, params = {}) => api.call(method, params, DESKTOP);
-const g = (dir, ...a) => git(dir, ...a).stdout.trim();
 const ident = ['-c', 'user.name=t', '-c', 'user.email=t@t'];
 const read = (...p) => fs.readFileSync(path.join(...p), 'utf8').split(String.fromCharCode(13)).join('');
 function writeBumped(file, text) {

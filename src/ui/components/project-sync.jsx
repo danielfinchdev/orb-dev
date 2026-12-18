@@ -11,7 +11,7 @@ import { plural } from '@/lib/project-status.js';
 import { forgetInfo } from '@/lib/use-project-info.js';
 
 // «Traer N commits de origin/rama y subir M»: only what there is to do. Never offered when it would diverge or overwrite.
-export const syncSummary = (t, plan) => {
+const syncSummary = (t, plan) => {
   const parts = [];
   if (plan.behind) parts.push(plural(t, 'projects.sync.pull', plan.behind, { upstream: plan.upstream }));
   if (plan.ahead) parts.push(plural(t, 'projects.sync.push', plan.ahead));

@@ -13,7 +13,7 @@ import { useT } from '@/lib/i18n.js';
 import { quiet } from '@/lib/quiet.js';
 import { cn } from '@/lib/utils.js';
 
-export const COPY_MOVE_EVENT = 'orb:copy-move';
+const COPY_MOVE_EVENT = 'orb:copy-move';
 // Opens the list of what moves for chat `id` (any component or the palette may ask).
 export const askMoveToCopy = (id, opts = {}) => window.dispatchEvent(new CustomEvent(COPY_MOVE_EVENT, { detail: { id: String(id), ...opts } }));
 

@@ -9,6 +9,7 @@ import { redactSecrets } from '../../shared/secrets-scan.mjs';
 import { listRules, readRule, saveRule, createRule, setRuleState, deleteRule, restoreDefaults, RuleError, MAX_TITLE, MAX_TEXT } from '../../domain/rules/rules.mjs';
 import { RAILS, railById, railList, switchableIds } from '../../domain/rules/rails.mjs';
 import { fail, str } from './common.mjs';
+import { pickPath as pick } from '../../shared/rails-registry.mjs';
 
 // A RuleError carries a code; the message shown comes from the locale files so it follows the app's language.
 const userRule = (fn) => (...args) => {
@@ -25,7 +26,6 @@ const cleanPair = ({ before, after }) => ({
 });
 const ruleId = (v) => str(v, 'id', 100);
 
-const pick = (obj, dotted) => dotted.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
 function nest(entries) {
   const out = {};
   for (const [dotted, value] of entries) {

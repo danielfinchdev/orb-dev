@@ -13,7 +13,7 @@ const sources = (dir) => { const out = []; const walk = (d) => { for (const e of
 const keysOf = (o, pre = '') => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length ? keysOf(v, `${pre}${k}.`) : [`${pre}${k}`]));
 
 // Event names the engine sends (its emit calls, whatever file they are in).
-export function eventNames() {
+function eventNames() {
   const names = new Set();
   const dirs = ['src/engine', 'src/core', 'src/agents', 'src/mcp', 'src/shared', 'src/platform', 'src/domain'].filter((d) => fs.existsSync(path.join(ROOT, d)));
   for (const f of dirs.flatMap(sources)) {

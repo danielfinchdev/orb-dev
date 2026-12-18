@@ -13,9 +13,9 @@ export const MAX_MESSAGE = 12000;
 export const MAX_OUTPUT = 4096; // characters of agent text in one answer
 export const MAX_WAITING = 20; // tasks of one client still waiting for the owner
 export const MAX_CHATS = 10; // chats of one client still open
-export const MAX_WAITS = 4; // orb_wait calls of one client at once
-export const WAIT_SECONDS = 25;
-export const SENDS_PER_10_MIN = 30;
+const MAX_WAITS = 4; // orb_wait calls of one client at once
+const WAIT_SECONDS = 25;
+const SENDS_PER_10_MIN = 30;
 export const CREATES_PER_10_MIN = 10;
 export const userError = (message) => Object.assign(new Error(message), { userFacing: true });
 const ENDED = new Set(['done', 'failed', 'blocked', 'cancelled']);

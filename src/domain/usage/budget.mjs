@@ -327,7 +327,7 @@ export function pickAccount(board, { agent, preferred = null } = {}) {
 
 // Why a chat turn cannot use this account right now, or null: a pause (usage limit, a model's limit) or the real-usage
 // brake. The launch counts are for tasks and do not apply to a chat's answers.
-export function chatBlock(board, id, model = null) {
+function chatBlock(board, id, model = null) {
   const until = cooldownUntil(board, id) || modelLimitUntil(board, id, model);
   if (until) return { paused: until, reason: tr('msg.budget.noQuota', { name: nameOf(id), time: untilText(until) }) };
   const brake = usageBrake(board, id);

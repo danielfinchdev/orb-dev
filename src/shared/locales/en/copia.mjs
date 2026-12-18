@@ -39,7 +39,6 @@ export default {
   'sys.copy.nowIn': 'You now work in {path}.',
   'sys.copy.continue': 'Continue in the separate copy.',
   'msg.copy.askExists': 'This chat already works in a separate copy.',
-  'msg.copy.askNotGit': 'This folder does not use Git: there is no separate copy.',
   'msg.copy.askReadOnly': 'This chat only reads: it does not need a separate copy.',
   'msg.copy.askTooMany': 'A question is already waiting for an answer in this chat.',
   'msg.copy.askAccepted': 'Accepted. End your turn now without touching anything else: Orb moves the chat to a separate copy and will tell you.',
