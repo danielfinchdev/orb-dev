@@ -157,9 +157,11 @@ export function ChatTabs({ route, render }) {
   // chats that were deleted leave the tabs
   useEffect(() => {
     if (!enabled || !getState().app || !Array.isArray(conversations) || !Array.isArray(sessions) || (!conversations.length && !sessions.length)) return;
-    const have = new Set([...conversations.map((c) => `chat:${c.id}`), ...sessions.filter((x) => x.kind === 'chat').map((x) => `session:${x.id}`)]);
-    pruneTabs((k) => have.has(k));
-  }, [enabled, conversations, sessions]);
+    // A task's agent conversation and an archived chat are on screen without being a 'chat' session of the list: the chat on
+    // screen is never pruned, and every known session counts, or opening one would close the tabs and the split view.
+    const have = new Set([...conversations.map((c) => `chat:${c.id}`), ...sessions.map((x) => `session:${x.id}`)]);
+    pruneTabs((k) => k === key || have.has(k));
+  }, [enabled, conversations, sessions]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const el = box.current; if (!el || typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));

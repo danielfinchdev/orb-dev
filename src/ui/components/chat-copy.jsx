@@ -194,7 +194,8 @@ export function CopyAskCards({ sessionId }) {
     return () => { alive = false; offAsk(); offDone(); };
   }, [sessionId]);
   if (!list.length) return null;
-  const answer = (r, method) => act(call(method, { id: r.id, session: r.session })).then(() => setList((prev) => prev.filter((x) => x.id !== r.id)));
+  // act() never rejects: a failed answer leaves the card so the person can press again
+  const answer = async (r, method) => { if ((await act(call(method, { id: r.id, session: r.session }))) !== undefined) setList((prev) => prev.filter((x) => x.id !== r.id)); };
   return (
     <div className="mx-auto grid w-full max-w-3xl shrink-0 gap-2 px-5 pb-2">
       {list.map((r) => (

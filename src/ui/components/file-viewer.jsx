@@ -30,13 +30,14 @@ export default function FileViewer({ sessionId, path, onClose }) {
         const media = playableType(path);
         if (media) {
           const { base64, mime } = await call('attachments.read', { session: sessionId, path });
+          if (!alive) return; // closed while reading: the cleanup already ran, so nothing may be created now
           url = URL.createObjectURL(new Blob([bytesOf(base64)], { type: mime }));
           if (alive) setState({ status: 'ready', pages: 0, media: { kind: mime.split('/')[0], url } });
           return;
         }
         const [{ base64 }, pdfjs] = await Promise.all([call('attachments.read', { session: sessionId, path }), loadPdf()]);
         doc = await pdfjs.getDocument({ data: bytesOf(base64), useWasm: false, isEvalSupported: false, disableFontFace: true, enableXfa: false }).promise;
-        if (!alive) return;
+        if (!alive) { doc.destroy?.(); return; } // the cleanup ran before `doc` existed
         setState({ status: 'ready', pages: doc.numPages });
         const width = Math.min(900, (box.current?.clientWidth || 800) - 16);
         for (let n = 1; n <= Math.min(doc.numPages, MAX_PAGES) && alive; n++) {

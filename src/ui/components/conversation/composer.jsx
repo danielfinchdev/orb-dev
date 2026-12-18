@@ -207,7 +207,7 @@ export function Composer({ draft, onSend, onStop, busy, placeholder, suggestion,
       return;
     }
     setHearing(true);
-    try { const said = await act(webDictate(getState().app?.config?.language ?? 'es')); if (said) onChange(value.trim() ? `${value.trimEnd()} ${said}` : said); }
+    try { const said = await act(webDictate(getState().app?.config?.language ?? 'es')); if (said) { const cur = ta.current?.value ?? value; onChange(cur.trim() ? `${cur.trimEnd()} ${said}` : said); } } // the box as it is now: typing while it listened stays
     finally { setHearing(false); }
   };
   return (

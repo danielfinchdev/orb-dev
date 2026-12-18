@@ -9,7 +9,6 @@ import { call } from '@/lib/store.js';
 import { notifyError, notifyOk } from '@/lib/notify.js';
 import { errorText } from '@/lib/utils.js';
 import { useT } from '@/lib/i18n.js';
-import { quiet } from '@/lib/quiet.js';
 
 function CommitBody({ project, session, onClose }) {
   const t = useT();
@@ -22,7 +21,7 @@ function CommitBody({ project, session, onClose }) {
   const ticket = useRef(0);
   const suggest = () => {
     const mine = ++ticket.current; setWriting(true);
-    call('projects.commitSuggest', { name: project, session }).then((r) => { if (mine !== ticket.current) return; setMessage(r.message ?? ''); setGuess(r.source === 'guess'); }).catch(quiet).finally(() => { if (mine === ticket.current) setWriting(false); });
+    call('projects.commitSuggest', { name: project, session }).then((r) => { if (mine !== ticket.current) return; setMessage(r.message ?? ''); setGuess(r.source === 'guess'); }).catch((e) => { if (mine === ticket.current) notifyError(errorText(e)); }).finally(() => { if (mine === ticket.current) setWriting(false); });
   };
   useEffect(() => {
     let alive = true;

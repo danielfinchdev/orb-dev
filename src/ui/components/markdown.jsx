@@ -51,8 +51,16 @@ const languageOf = (code) => String([].concat(code?.properties?.className ?? [])
 // A picture in the text is shown as its description; the word for it follows the language (the Markdown is memoised).
 function ImageAlt({ alt }) { const t = useT(); return <span className="text-muted-foreground">[{alt || t('comp.markdown.image')}]</span>; }
 
+// The only schemes a link of an answer may open; the host decides which ones it really opens and says so when it refuses.
+const LINK_SCHEMES = /^(https?:\/\/|mailto:)/i;
+
 const components = {
-  a: ({ href, children }) => <a onClick={(e) => { e.preventDefault(); const local = localImagePath(href); if (local) openImage(local); else if (/^https:\/\//.test(href ?? '')) bridge.openExternal(href).catch(quiet); }}>{children}</a>,
+  a: ({ href, children }) => {
+    const local = localImagePath(href);
+    const web = LINK_SCHEMES.test(href ?? '');
+    // Only an allowed scheme becomes a real href (focusable, announced as a link); anything else stays inert text.
+    return <a href={web ? href : local ? '#' : undefined} onClick={(e) => { e.preventDefault(); if (local) openImage(local); else if (web) bridge.openExternal(href).catch((err) => notifyError(String(err?.message ?? err))); }}>{children}</a>;
+  },
   img: ({ alt }) => <ImageAlt alt={alt} />,
   // A wide table scrolls on its own instead of widening the chat (narrow window, mobile).
   table: ({ children }) => <div className="prose-table"><table>{children}</table></div>,

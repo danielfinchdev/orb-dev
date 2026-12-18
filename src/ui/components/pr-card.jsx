@@ -131,16 +131,18 @@ export function PrPanel({ session, pr }) {
   const t = useT();
   const locale = useLocale();
   const [detail, setDetail] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [watch, setWatch] = useState(null);
   const [busy, setBusy] = useState(false);
   const [bodyOpen, setBodyOpen] = useState(true);
   const project = session?.project;
   useEffect(() => {
     if (!fullPc() || !project || !pr) return undefined;
-    let alive = true; setDetail(null);
-    call('projects.pr', { name: project, number: pr.number }).then((d) => { if (alive) setDetail(d); }).catch(quiet);
+    let alive = true; setDetail(null); setFailed(false);
+    call('projects.pr', { name: project, number: pr.number }).then((d) => { if (alive) setDetail(d); }).catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
-  }, [project, pr?.number]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [project, pr?.number, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!fullPc() || !project) return undefined;
     let alive = true;
@@ -161,7 +163,8 @@ export function PrPanel({ session, pr }) {
   const d = detail ?? pr;
   const state = d.state === 'MERGED' ? 'merged' : d.state === 'CLOSED' ? 'closed' : d.isDraft ? 'draft' : 'open';
   const checks = checksOf(Array.isArray(detail?.checks) ? detail.checks : []);
-  const checksText = !detail ? '…' : !checks.n ? t('panel.pr.checksNone') : checks.bad ? t('panel.pr.checksFail', { ...checks, bad: checks.bad }) : checks.running ? t('panel.pr.checksRun', checks) : t('panel.pr.checksOk', checks);
+  const wait = failed ? '' : '…'; // a failed read says so below instead of showing «…» for ever
+  const checksText = !detail ? wait : !checks.n ? t('panel.pr.checksNone') : checks.bad ? t('panel.pr.checksFail', { ...checks, bad: checks.bad }) : checks.running ? t('panel.pr.checksRun', checks) : t('panel.pr.checksOk', checks);
   const checksTone = checks.bad ? 'text-destructive' : checks.running || !checks.n ? 'text-muted-foreground' : 'text-success';
   const reviewers = Array.isArray(detail?.reviewers) ? detail.reviewers : [];
   const commentCount = Number(detail?.comments) || 0;
@@ -184,9 +187,9 @@ export function PrPanel({ session, pr }) {
         <dd className="m-0 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1"><code className="whitespace-nowrap"><bdi>{d.headRefName}</bdi></code>{d.baseRefName ? <> → <code className="whitespace-nowrap"><bdi>{d.baseRefName}</bdi></code></> : null}
           {detail ? <><span className="text-success">+{detail.additions}</span> <span className="text-destructive">−{detail.deletions}</span></> : null}</dd>
         <dt className={dt}><Users />{t('panel.pr.reviewers')}</dt>
-        <dd className="m-0 min-w-0" data-testid="pr-reviewers">{!detail ? '…' : reviewers.length ? <bdi>{reviewers.join(', ')}</bdi> : t('panel.pr.reviewersNone')}{detail?.reviewDecision ? <span className="text-muted-foreground"> · {t(`panel.pr.${detail.reviewDecision}`)}</span> : null}</dd>
+        <dd className="m-0 min-w-0" data-testid="pr-reviewers">{!detail ? wait : reviewers.length ? <bdi>{reviewers.join(', ')}</bdi> : t('panel.pr.reviewersNone')}{detail?.reviewDecision ? <span className="text-muted-foreground"> · {t(`panel.pr.${detail.reviewDecision}`)}</span> : null}</dd>
         <dt className={dt}><MessageSquare />{t('panel.pr.comments')}</dt>
-        <dd className="m-0" data-testid="pr-comments">{!detail ? '…' : commentCount ? t(commentCount === 1 ? 'panel.pr.commentsOne' : 'panel.pr.commentsMany', { n: commentCount }) : t('panel.pr.commentsNone')}</dd>
+        <dd className="m-0" data-testid="pr-comments">{!detail ? wait : commentCount ? t(commentCount === 1 ? 'panel.pr.commentsOne' : 'panel.pr.commentsMany', { n: commentCount }) : t('panel.pr.commentsNone')}</dd>
         <dt className={dt}><CircleCheck />{t('panel.pr.checks')}</dt>
         <dd className={cn('m-0 flex items-center gap-1.5', checksTone)} data-testid="pr-checks">{checks.n && !checks.bad && !checks.running ? <CircleCheck className="size-3.5" /> : null}{checksText}</dd>
         {over ? null : <>
@@ -202,7 +205,8 @@ export function PrPanel({ session, pr }) {
       <button type="button" className="focus-visible:outline-ring mt-[18px] mb-1.5 flex w-full cursor-pointer items-center gap-1.5 text-left font-(family-name:--title) text-[15px] font-semibold focus-visible:outline-2" aria-expanded={bodyOpen} onClick={() => setBodyOpen(!bodyOpen)}>
         {t('panel.pr.description')}<ChevronDown className={cn('text-muted-foreground size-3.5 transition-transform duration-200', !bodyOpen && '-rotate-90')} />
       </button>
-      {bodyOpen ? <p className="m-0 text-control leading-[1.6] whitespace-pre-wrap" data-testid="pr-body"><bdi>{detail ? (detail.body?.trim() || t('panel.pr.noDescription')) : '…'}</bdi></p> : null}
+      {bodyOpen ? <p className="m-0 text-control leading-[1.6] whitespace-pre-wrap" data-testid="pr-body"><bdi>{detail ? (detail.body?.trim() || t('panel.pr.noDescription')) : wait}</bdi></p> : null}
+      {failed && !detail ? <div className="mt-2 flex flex-wrap items-center gap-2" role="alert" data-testid="pr-load-failed"><span className="text-destructive text-control">{t('comp.loadFailed')}</span><Button type="button" size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)} data-testid="pr-retry">{t('comp.retry')}</Button></div> : null}
       <p className="text-faint-foreground mt-1.5 text-xs">{t('panel.pr.note')}</p>
     </section>
   );
