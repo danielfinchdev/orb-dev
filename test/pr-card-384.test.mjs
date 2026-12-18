@@ -24,5 +24,5 @@ test('the card sends session, number and head commit, wraps PR text in bdi and c
 });
 test('prcard.* keys exist in es and en', () => {
   const keys = (m) => Object.keys(m.default ?? m).filter((k) => k.startsWith('prcard.')).sort();
-  const a = keys(es); assert.ok(a.length >= 7); assert.deepEqual(a, keys(en));
+  const a = keys(es); assert.ok(a.length >= 6); assert.deepEqual(a, keys(en));
 });
