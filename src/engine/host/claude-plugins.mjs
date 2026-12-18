@@ -153,7 +153,8 @@ export function createClaudePlugins({ exe = () => executable('claude'), home = o
   }
 
   async function load() {
-    const r = await run(['plugin', 'list', '--available', '--json'], shortMs);
+    // Claude Code refreshes its marketplaces on a first read after a while: over a minute on a slow day
+    const r = await run(['plugin', 'list', '--available', '--json'], longMs);
     if (r.missing) throw new PluginError(r.stderr, 'unavailable');
     if (r.timedOut) throw new PluginError('Claude Code took too long to answer', 'timeout');
     let json = null; try { json = JSON.parse(r.stdout); } catch { /* handled below */ }

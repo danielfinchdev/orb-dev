@@ -50,10 +50,10 @@ test('state parses the list; counts, synced flag, marketplaces, fetchedAt', asyn
 
 test('no Claude Code: available false, empty lists, nothing spawned', async () => {
   const api = claudePluginMethods({ plugins: createClaudePlugins({ exe: () => { throw new Error('nope'); }, home: os.tmpdir() }) });
-  const s = await api['claudePlugins.state']();
+  const s = await api['plugins.state']();
   assert.equal(s.available, false); assert.deepEqual(s.installed, []); assert.equal(s.counts.available, 0);
-  assert.deepEqual(await api['claudePlugins.search']({ query: 'x' }), { items: [], total: 0 });
-  assert.equal((await api['claudePlugins.install']({ id: 'a@b' })).ok, false);
+  assert.deepEqual(await api['plugins.search']({ query: 'x' }), { items: [], total: 0 });
+  assert.equal((await api['plugins.install']({ id: 'a@b' })).ok, false);
 });
 
 test('search: ranking, marketplace filter, paging, limit clamp, installed flag, sourceUrl', async () => {
@@ -133,10 +133,10 @@ test('a timeout resolves even when the process never reports its end', async () 
   const t = setup();
   try {
     const api = claudePluginMethods({ plugins: t.make({ longMs: 200, killGraceMs: 300 }) });
-    await api['claudePlugins.state']();
+    await api['plugins.state']();
     t.write('delay', '30000');
     const started = Date.now();
-    assert.equal((await api['claudePlugins.install']({ id: 'alpha@dir' })).code, 'timeout');
+    assert.equal((await api['plugins.install']({ id: 'alpha@dir' })).code, 'timeout');
     assert.ok(Date.now() - started < 200 + 300 + 1500);
   } finally { t.done(); }
 });
@@ -146,7 +146,7 @@ test('a shown command without a hash inside it is not offered for confirmation',
   try {
     const api = claudePluginMethods({ plugins: t.make() });
     t.write('mode', 'noshahash');
-    const r = await api['claudePlugins.install']({ id: 'alpha@dir' });
+    const r = await api['plugins.install']({ id: 'alpha@dir' });
     assert.equal(r.ok, false); assert.equal(r.code, 'confirmUnreadable'); assert.equal(r.needsConfirm, undefined);
   } finally { t.done(); }
 });
@@ -156,11 +156,11 @@ test('a failed read keeps the shape and carries the error', async () => {
   try {
     t.write('list.json', 'not json');
     const api = claudePluginMethods({ plugins: t.make() });
-    const s = await api['claudePlugins.state']();
+    const s = await api['plugins.state']();
     assert.equal(s.available, true); assert.ok(s.error); assert.deepEqual(s.installed, []);
-    const q = await api['claudePlugins.search']({});
+    const q = await api['plugins.search']({});
     assert.deepEqual([q.items, q.total, Boolean(q.error)], [[], 0, true]);
-    assert.ok((await api['claudePlugins.refresh']()).error);
+    assert.ok((await api['plugins.refresh']()).error);
   } finally { t.done(); }
 });
 
@@ -196,12 +196,12 @@ test('ids and hashes are validated before anything is spawned', async () => {
     const api = claudePluginMethods({ plugins: t.make() });
     for (const id of ['--foo', 'a b', 'x;rm', '-s', '', 'a@b@c', 'a\n', null, 5, 'a'.repeat(200)]) {
       for (const m of ['install', 'uninstall', 'update', 'details']) {
-        const r = await api[`claudePlugins.${m}`]({ id });
+        const r = await api[`plugins.${m}`]({ id });
         assert.equal(r.ok, false, `${m} ${id}`); assert.equal(r.code, 'invalid');
       }
-      assert.equal((await api['claudePlugins.setEnabled']({ id, enabled: true })).code, 'invalid');
+      assert.equal((await api['plugins.setEnabled']({ id, enabled: true })).code, 'invalid');
     }
-    for (const sha of ['xyz', 'A'.repeat(64), 'a'.repeat(63), '--yes']) assert.equal((await api['claudePlugins.install']({ id: 'a@b', acceptCommand: sha })).code, 'invalid');
+    for (const sha of ['xyz', 'A'.repeat(64), 'a'.repeat(63), '--yes']) assert.equal((await api['plugins.install']({ id: 'a@b', acceptCommand: sha })).code, 'invalid');
     assert.equal(t.calls().length, 0);
   } finally { t.done(); }
 });
@@ -210,17 +210,17 @@ test('install: -s user, no -y; failure JSON; needsConfirm then acceptCommand for
   const t = setup();
   try {
     const api = claudePluginMethods({ plugins: t.make() });
-    assert.deepEqual(await api['claudePlugins.install']({ id: 'alpha@dir' }), { ok: true });
+    assert.deepEqual(await api['plugins.install']({ id: 'alpha@dir' }), { ok: true });
     const args = t.calls().find((c) => c.args[1] === 'install').args;
     assert.deepEqual(args, ['plugin', 'install', 'alpha@dir', '--json', '-s', 'user']);
     t.write('mode', 'fail');
-    const bad = await api['claudePlugins.install']({ id: 'nope@dir' });
+    const bad = await api['plugins.install']({ id: 'nope@dir' });
     assert.deepEqual(bad, { ok: false, error: 'Plugin not found', code: 'not_found' });
     t.write('mode', 'shown');
-    const ask = await api['claudePlugins.install']({ id: 'alpha@dir' });
+    const ask = await api['plugins.install']({ id: 'alpha@dir' });
     assert.equal(ask.ok, false); assert.deepEqual(ask.needsConfirm, { command: JSON.stringify({ command: 'npx evil --run', sha256: 'a'.repeat(64) }, null, 2), sha256: 'a'.repeat(64) });
     const sha = 'a'.repeat(64);
-    assert.deepEqual(await api['claudePlugins.install']({ id: 'alpha@dir', acceptCommand: sha }), { ok: true });
+    assert.deepEqual(await api['plugins.install']({ id: 'alpha@dir', acceptCommand: sha }), { ok: true });
     const last = t.calls().at(-1).args;
     assert.deepEqual(last.slice(-2), ['--accept-command', sha]);
     assert.ok(t.calls().every((c) => !c.args.includes('-y') && !c.args.includes('--yes')));
@@ -231,16 +231,16 @@ test('uninstall: synced refused without spawning the write; unknown id; normal o
   const t = setup();
   try {
     const api = claudePluginMethods({ plugins: t.make() });
-    const s = await api['claudePlugins.uninstall']({ id: 'cloud-thing@claude.ai' });
+    const s = await api['plugins.uninstall']({ id: 'cloud-thing@claude.ai' });
     assert.equal(s.ok, false); assert.equal(s.code, 'synced');
-    assert.equal((await api['claudePlugins.uninstall']({ id: 'ghost@dir' })).code, 'notInstalled');
+    assert.equal((await api['plugins.uninstall']({ id: 'ghost@dir' })).code, 'notInstalled');
     assert.equal(t.calls().filter((c) => c.args[1] === 'uninstall').length, 0);
-    assert.deepEqual(await api['claudePlugins.uninstall']({ id: 'frontend-design@claude-plugins-official' }), { ok: true });
+    assert.deepEqual(await api['plugins.uninstall']({ id: 'frontend-design@claude-plugins-official' }), { ok: true });
     assert.ok(t.calls().some((c) => c.args[1] === 'uninstall'));
     // a synced plugin can still be switched
-    assert.deepEqual(await api['claudePlugins.setEnabled']({ id: 'cloud-thing@claude.ai', enabled: false }), { ok: true });
+    assert.deepEqual(await api['plugins.setEnabled']({ id: 'cloud-thing@claude.ai', enabled: false }), { ok: true });
     assert.equal(t.calls().find((c) => c.args[1] === 'disable').args[2], 'cloud-thing@claude.ai');
-    assert.deepEqual(await api['claudePlugins.update']({ id: 'frontend-design@claude-plugins-official' }), { ok: true });
+    assert.deepEqual(await api['plugins.update']({ id: 'frontend-design@claude-plugins-official' }), { ok: true });
   } finally { t.done(); }
 });
 
@@ -248,10 +248,10 @@ test('a write that outlives its timeout is killed and reports timeout', async ()
   const t = setup();
   try {
     const api = claudePluginMethods({ plugins: t.make({ longMs: 300 }) });
-    await api['claudePlugins.state']();
+    await api['plugins.state']();
     t.write('delay', '5000');
     const started = Date.now();
-    const r = await api['claudePlugins.install']({ id: 'alpha@dir' });
+    const r = await api['plugins.install']({ id: 'alpha@dir' });
     assert.equal(r.code, 'timeout');
     assert.ok(Date.now() - started < 4000);
   } finally { t.done(); }
@@ -270,9 +270,9 @@ test('details parsing, including ~2.7k tokens', async () => {
   try {
     t.write('details.txt', text);
     const api = claudePluginMethods({ plugins: t.make() });
-    const r = await api['claudePlugins.details']({ id: 'frontend-design@claude-plugins-official' });
+    const r = await api['plugins.details']({ id: 'frontend-design@claude-plugins-official' });
     assert.equal(r.ok, true); assert.equal(r.skills.count, 2); assert.equal(r.alwaysOnTokens, 2700);
-    assert.equal((await api['claudePlugins.details']({ id: 'ghost@dir' })).code, 'notInstalled');
+    assert.equal((await api['plugins.details']({ id: 'ghost@dir' })).code, 'notInstalled');
   } finally { t.done(); }
 });
 
@@ -298,13 +298,13 @@ test('user skills: folders with SKILL.md, frontmatter, bad files skipped', async
   } finally { t.done(); }
 });
 
-test('every claudePlugins method is for this PC only', () => {
+test('every plugins method is for this PC only', () => {
   const names = ['state', 'search', 'details', 'install', 'uninstall', 'setEnabled', 'update', 'refresh'];
   const api = claudePluginMethods({ plugins: createClaudePlugins({ exe: () => null, home: os.tmpdir() }) });
   for (const n of names) {
-    assert.ok(api[`claudePlugins.${n}`], n);
-    assert.equal(METHODS[`claudePlugins.${n}`], 'pc');
-    assert.equal(allowed(principalOf(), `claudePlugins.${n}`), true);
-    assert.equal(allowed(principalOf({ device: { id: 'm1', kind: 'phone' } }), `claudePlugins.${n}`), false);
+    assert.ok(api[`plugins.${n}`], n);
+    assert.equal(METHODS[`plugins.${n}`], 'pc');
+    assert.equal(allowed(principalOf(), `plugins.${n}`), true);
+    assert.equal(allowed(principalOf({ device: { id: 'm1', kind: 'phone' } }), `plugins.${n}`), false);
   }
 });

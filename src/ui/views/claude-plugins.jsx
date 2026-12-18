@@ -1,4 +1,4 @@
-// Ajustes › Plugins de Claude: the plugins of Claude Code installed with one click (RPC claudePlugins.*, engine side).
+// Ajustes › Plugins de Claude: the plugins of Claude Code installed with one click (RPC plugins.*, engine side).
 // «Instalados» lists what is on this PC and lets it be turned off, updated or removed; «Explorar» searches the
 // marketplaces. Changes reach only the chats opened afterwards. PC only.
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -34,15 +34,22 @@ export function ClaudePluginsPanel() {
   const q = useDebounced(query.trim(), 200);
 
   const apply = (s) => { if (s && Array.isArray(s.installed)) { setState(s); setFailed(false); } };
-  useEffect(() => { call('claudePlugins.state').then(apply).catch(() => setFailed(true)); }, []);
+  useEffect(() => { call('plugins.state').then(apply).catch(() => setFailed(true)); }, []);
   // a failed reload keeps the list on screen: only an empty panel turns into the error
-  const reload = useCallback(() => call('claudePlugins.state').then(apply).catch(() => setFailed(true)), []);
+  const reload = useCallback(() => call('plugins.state').then(apply).catch(() => setFailed(true)), []);
   const refresh = async () => {
     setRefreshing(true);
-    try { apply(await call('claudePlugins.refresh')); } catch { setFailed(true); } finally { setRefreshing(false); }
+    try { apply(await call('plugins.refresh')); } catch { setFailed(true); } finally { setRefreshing(false); }
   };
 
-  if (failed && !state) return <div data-testid="claude-plugins"><Panel><Stack><Hint>{t('plugins.loadFailed')}</Hint></Stack></Panel></div>;
+  if (failed && !state) {
+    return (
+      <div data-testid="claude-plugins-failed"><Panel><Stack className="items-start gap-3">
+        <Hint role="alert">{t('plugins.loadFailed')}</Hint>
+        <Button size="sm" variant="outline" onClick={refresh} disabled={refreshing} data-testid="plugins-retry">{refreshing ? <Spinner /> : null}{t('plugins.retry')}</Button>
+      </Stack></Panel></div>
+    );
+  }
   if (!state) return <div data-testid="claude-plugins" className="flex items-center gap-2 py-6" role="status"><Spinner /><span className="text-muted-foreground text-control">{t('plugins.loading')}</span></div>;
   if (!state.available) {
     return (
@@ -116,7 +123,7 @@ function Explore({ q, market, setMarket, markets, installedIds, reload, locale }
     const mine = ++seq.current;
     setLoading(true);
     try {
-      const r = await call('claudePlugins.search', { query: q, marketplace: market, offset, limit: PAGE });
+      const r = await call('plugins.search', { query: q, marketplace: market, offset, limit: PAGE });
       if (mine !== seq.current) return;
       setItems((prev) => (offset ? [...prev, ...(r.items ?? [])] : r.items ?? []));
       setTotal(r.total ?? 0); setError(r.error || null);
@@ -156,7 +163,7 @@ function ExploreRow({ p, installed, compact, onDone }) {
   const install = async () => {
     setBusy(true); setErr(null);
     try {
-      const r = await withConfirm('claudePlugins.install', p.id);
+      const r = await withConfirm('plugins.install', p.id);
       if (r?.ok) { setDone(true); onDone(); } else if (!r?.cancelled) setErr(errorText(r));
     } catch (e) { setErr(e?.message || t('plugins.err.generic')); } finally { setBusy(false); }
   };
@@ -202,18 +209,18 @@ function InstalledRow({ p, reload }) {
   const toggleOpen = () => {
     const next = !open;
     setOpen(next);
-    if (next && !details) call('claudePlugins.details', { id: p.id }).then(setDetails).catch(() => setDetails({ ok: false }));
+    if (next && !details) call('plugins.details', { id: p.id }).then(setDetails).catch(() => setDetails({ ok: false }));
   };
   const run = async (kind, fn) => {
     setBusy(kind); setErr(null);
     try { const r = await fn(); if (r?.ok) { setDetails(null); await reload(); } else if (!r?.cancelled) { setErr(errorText(r)); return false; } } catch (e) { setErr(e?.message || t('plugins.err.generic')); return false; } finally { setBusy(null); }
     return true;
   };
-  const toggle = async (v) => { setOn(v); if (!await run('toggle', () => call('claudePlugins.setEnabled', { id: p.id, enabled: v }))) setOn(!v); };
-  const update = () => run('update', () => withConfirm('claudePlugins.update', p.id));
+  const toggle = async (v) => { setOn(v); if (!await run('toggle', () => call('plugins.setEnabled', { id: p.id, enabled: v }))) setOn(!v); };
+  const update = () => run('update', () => withConfirm('plugins.update', p.id));
   const uninstall = async () => {
     if (!await confirm(t('plugins.uninstall.title', { name: p.name }), t('plugins.uninstall.body'), { ok: t('plugins.uninstall'), danger: true })) return;
-    run('uninstall', () => call('claudePlugins.uninstall', { id: p.id }));
+    run('uninstall', () => call('plugins.uninstall', { id: p.id }));
   };
   const panelId = `plugin-details-${p.id}`;
   return (

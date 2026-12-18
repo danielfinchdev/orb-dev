@@ -4,6 +4,7 @@ export default {
   'settings.sectionDesc.plugins': 'Install Claude Code plugins in one click: skills, agents and MCP servers.',
   'plugins.loading': 'Loading the plugin catalog…',
   'plugins.loadFailed': 'The plugin catalog could not be loaded.',
+  'plugins.retry': 'Try again',
   'plugins.noClaude': 'Claude Code is not installed on this PC',
   'plugins.noClaudeHint': 'Plugins are used by Claude Code. Install it from Agents and accounts.',
   'plugins.goAgents': 'Go to Agents and accounts',
