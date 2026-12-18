@@ -108,6 +108,8 @@ export default {
   'master.ask.ruleSeed': 'Para cambiar una norma que viene de serie.',
   'master.ask.linkCode': 'Para enlazar un móvil sin contraseña.',
   'master.ask.removeExtension': 'Para quitar una skill, un servidor MCP o un conector de Orb.',
+  'master.ask.uninstall': 'Para desinstalar o restablecer Orb.',
+  'master.ask.previous': 'Para borrar los datos de una instalación anterior.',
   'master.askNote': 'Queda desbloqueado {n} minutos o hasta que bloquees el PC.',
   'master.askEveryTime': 'Para esto Orb la pide siempre.',
   'master.cardTitle': 'Contraseña maestra',

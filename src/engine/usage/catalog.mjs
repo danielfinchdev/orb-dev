@@ -11,7 +11,7 @@ import { AGENT_IDS, AGENT_LABELS } from '../../platform/config-file.mjs';
 import { installed, discoverModels } from '../../agents/index.mjs';
 import { usableAccounts, accountsOf, signedOut } from '../../domain/usage/accounts.mjs';
 import { markOf } from '../../shared/account-marks.mjs';
-import { usageReport, canLaunch, modelLimits, cooldownUntil } from '../../domain/usage/budget.mjs';
+import { usageReport, canLaunch, modelLimits, cooldownUntil, modelUse } from '../../domain/usage/budget.mjs';
 import { cursorShownName } from '../../agents/cursor.mjs';
 import { classifyModels, versionOf, MODEL_ID } from '../../shared/model-facts.mjs';
 import { REASONING_LEVELS, USUAL_LEVELS, knownLevels, nearestLevel } from '../../shared/reasoning-levels.mjs';
@@ -118,9 +118,21 @@ function cursorSeenNames(board) {
 // Each model of a list with the moment its usage comes back, when the account ran out of it (limitedUntil).
 const withLimits = (board, account, list) => { const lim = modelLimits(board, account); return Object.keys(lim).length ? list.map((m) => (m.id && lim[m.id] ? { ...m, limitedUntil: lim[m.id] } : m)) : list; };
 
+// The models most run per agent over the last 30 days. The catalog is read again on every change of the board and this
+// scans the usage rows, so it is kept for a minute; a failure (a database before the usage tables) means no history.
+let useMemo = { board: null, at: 0, value: {} };
+function recentUse(board) {
+  if (useMemo.board === board && Date.now() - useMemo.at < 60_000) return useMemo.value;
+  let value = {};
+  try { value = modelUse(board, { days: 30 }); } catch { /* no usage history yet */ }
+  useMemo = { board, at: Date.now(), value };
+  return value;
+}
+
 // discover: the agents with no models known yet are asked in the background (the window hears when they answer).
 export function modelCatalog(board, { discover = false, log } = {}) {
   const c = ctx.config;
+  const used = recentUse(board);
   const usage = Object.fromEntries(usageReport(board).map((u) => [u.account, u.real?.utilization ?? null]));
   const out = [];
   for (const agent of [...new Set([...(c.agentOrder ?? []), ...AGENT_IDS])]) {
@@ -140,7 +152,7 @@ export function modelCatalog(board, { discover = false, log } = {}) {
       else if (discover) refreshModels(board, agent, { log, account: acc.id });
     }
     out.push({
-      id: agent, label: AGENT_LABELS[agent] ?? agent, defaultModel: cfg.defaultModel || '', strengths: cfg.strengths ?? '',
+      id: agent, label: AGENT_LABELS[agent] ?? agent, defaultModel: cfg.defaultModel || '', strengths: cfg.strengths ?? '', used: used[agent] ?? [],
       models: withLimits(board, agent, buildModels(agent, cfg, known)), accountModels, accounts: accounts.map((a) => accountEntry(board, a, usage, all)), unusable: unusableAccounts(agent, accounts, usage, all, board)
     });
   }
@@ -182,7 +194,7 @@ function buildModels(agent, cfg, known) {
   }
   // the kind (light, balanced, heavy) and main/older of each model, from what its agent declares about it.
   for (const r of classifyModels(agent, rows, { heavyModels: cfg.heavyModels ?? [] })) {
-    // «Recomendados» at the top of the selector: the assistant's own Claude models and the model Codex uses by default.
+    // The models the selector puts on top of an agent while it has no usage history: the assistant's own Claude models and the model Codex uses by default.
     const recommended = agent === 'claude' ? labelled.some((l) => l.id === r.id) : agent === 'codex' && Boolean(usual) && r.id === usual.id;
     models.push({ id: r.id, label: r.label, heavy: r.tier === 'heavy', tier: r.tier, main: r.main, ...(r.older ? { older: true } : {}), ...(r.description ? { description: r.description } : {}), ...(recommended ? { recommended: true } : {}), ...(r.efforts ? { efforts: r.efforts } : {}) });
   }

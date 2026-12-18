@@ -26,6 +26,8 @@ export default {
   'msg.copy.needConfirm': 'Confirm that you want to discard the copy.',
   'msg.copy.resolveAsk': 'Some files changed at the same time in the user folder and in this copy: {list}. Orb brought what is in the folder into this copy ({copy}); the conflicts are in the files, between <<<<<<< and >>>>>>> markers. Resolve them here, remove the markers and keep the work from both sides. Do not write anything in {folder} and do not commit.',
   'msg.copy.markersLeft': 'Conflict markers remain in {list}. Ask the agent to resolve them.',
+  'msg.copy.addFailed': 'Orb could not save the work of the copy ({error}). Nothing was joined.',
+  'msg.copy.mergeFailed': 'Git could not bring the folder into the copy ({error}). Nothing was changed.',
   'msg.copy.folderChanged': 'Your folder changed while this was being resolved. The process starts again.',
   'msg.copy.summaryKept': 'The agent continues in the copy with a summary of what came before.',
   'msg.copy.summaryKeptLocal': 'The agent continues in your folder with a summary of what came before.',

@@ -452,6 +452,29 @@ export function usageHistory(board, { days = 30, now = new Date() } = {}) {
 
 // The ledger as flat records for the filters of the usage page: one per day, account and chat, task or agent session.
 // Agent, model and project come from what the turn was in; rows from before an account, project or title was recorded
+// The models each agent ran most in the last `days` days on this PC, most used first (by turns, then tokens):
+// { agent: [model id, …] }. The model selector puts them on top of each agent. Same sources as usageHistory.
+export function modelUse(board, { days = 30, now = new Date() } = {}) {
+  const tz = ownerTz(ctx.config);
+  const [y, m, d] = localDay(now, tz).split('-').map(Number);
+  const iso = (back) => new Date(Date.UTC(y, m - 1, d - back)).toISOString().slice(0, 10);
+  const agentOf = new Map(accounts().map((a) => [a.id, a.agent]));
+  const rows = board.all(`SELECT u.account_id AS account, SUM(u.turns) AS turns, SUM(COALESCE(u.tokens_in, 0) + COALESCE(u.tokens_out, 0)) AS tokens,
+      COALESCE(s.agent, t.assigned_to, t.agent, c.agent) AS agent, COALESCE(s.model, t.model, c.model) AS model
+    FROM usage_spend u LEFT JOIN sessions s ON s.id = u.session_id LEFT JOIN tasks t ON t.id = u.task_id LEFT JOIN conversations c ON c.id = u.conversation_id
+    WHERE u.day >= ? AND u.day <= ? GROUP BY 1, 4, 5`, iso(days - 1), iso(0));
+  const sums = new Map();
+  for (const r of rows) {
+    const agent = agentOf.get(r.account) ?? r.agent ?? 'claude';
+    const key = `${agent}\0${r.model ?? ''}`;
+    const sum = sums.get(key) ?? sums.set(key, { agent, model: r.model ?? '', turns: 0, tokens: 0 }).get(key);
+    sum.turns += r.turns ?? 0; sum.tokens += r.tokens ?? 0;
+  }
+  const out = {};
+  for (const x of [...sums.values()].filter((x) => x.turns > 0 || x.tokens > 0).sort((a, b) => b.turns - a.turns || b.tokens - a.tokens)) (out[x.agent] ??= []).push(x.model);
+  return out;
+}
+
 // keep '' there and the page names them («Cuenta principal», «Sin proyecto»). `days` counts back from today.
 export function usageRecords(board, { days = 30, now = new Date() } = {}) {
   const tz = ownerTz(ctx.config);

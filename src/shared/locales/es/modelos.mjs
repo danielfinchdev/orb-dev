@@ -7,7 +7,7 @@ export default {
   'brain.useTyped': 'Usar «{text}» en {agent}',
   'brain.useTypedNote': 'Nombre escrito por ti; el agente lo comprueba al empezar',
   'brain.noMatch': 'Ningún modelo coincide',
-  'brain.more': 'Más modelos ({n})',
+  'brain.more': 'Ver más modelos',
   'brain.chosen': 'elegido',
   'brain.typed': 'Nombre escrito por ti. El agente lo comprueba al empezar.',
   'brain.use.low': 'consumo bajo',

@@ -118,4 +118,7 @@ export default {
   "app.loadOfflineNote": "The screen you were on is kept. After two failed tries, “Try again” reloads the page.",
   'app.linkOfflineWifi': 'Couldn’t connect to your Orb over the local network. On the PC, allow Orb through Windows Firewall for private networks.',
   "app.copyFailed": "Could not copy.",
+  "app.loadFailed": "Could not load. Try again.",
+  "app.retry": "Try again",
+  "app.alreadyAnswered": "Already answered",
 };

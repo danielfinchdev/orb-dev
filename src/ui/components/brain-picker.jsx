@@ -1,7 +1,8 @@
 // what the chat runs on, chosen under the message box: the brain (agent + model, one list grouped by agent), the
 // reasoning and, for a direct chat, the permissions. A bubble warns when the account's usage runs high.
-import { useEffect, useRef, useState } from 'react';
-import { BookOpen, Check, ChevronDown, ChevronRight, Flame, Lightbulb, Star, X } from 'lucide-react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import * as DropdownPrimitive from '@radix-ui/react-dropdown-menu';
+import { BookOpen, Check, ChevronDown, ChevronRight, Ellipsis, Flame, Lightbulb, Star, X } from 'lucide-react';
 import { AgentIcon } from './agent-icon.jsx';
 import { Button } from './ui/button.jsx';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuLabel, BubbleTip } from './ui/overlay.jsx';
@@ -15,9 +16,10 @@ import { cn } from '@/lib/utils.js';
 import { useT, useLocale } from '@/lib/i18n.js';
 import { keepIfSame } from '@/lib/memo.js';
 import { useFavoriteBrains, toggleFavoriteBrain } from '@/lib/favorite-brains.js';
-import { isFavorite } from '../../shared/favorite-brains.mjs';
+import { modelFavorites } from '../../shared/favorite-brains.mjs';
+import { levelsOfModel, reasoningFor, splitModels } from '../../shared/model-order.mjs';
 import { markOf } from '../../shared/account-marks.mjs';
-import { REASONING_LEVELS, USUAL_LEVELS, knownLevels, nearestLevel } from '../../shared/reasoning-levels.mjs';
+import { REASONING_LEVELS, nearestLevel } from '../../shared/reasoning-levels.mjs';
 import { filterModels, typedModel } from '../../shared/model-facts.mjs';
 
 // The installed agents with their models (engine: models.catalog), read again when the settings change. The
@@ -108,8 +110,9 @@ export function BrainPicker({ catalog, value, onChange, className }) {
   // with several accounts of one agent (Codex Go and Codex Pro), the button names the account in use.
   const mark = brainMark(catalog, value);
   const who = mark ? (mark.auto ? t('acct.auto') : mark.acc?.label ?? agent.label) : agent?.label;
+  const menu = useMenuState();
   return (
-    <DropdownMenu>
+    <DropdownMenu {...menu.root}>
       <BubbleTip title={t('brain.title')} text={t('brain.titleText')}>
         <DropdownMenuTrigger asChild>
           <Button variant="outline" size="sm" className={cn('max-w-64 gap-1.5', className)} data-testid="brain-picker">
@@ -126,31 +129,47 @@ export function BrainPicker({ catalog, value, onChange, className }) {
       </BubbleTip>
       {/* closing the menu does not put the focus back on its button: that opened the bubble, which then covered
           the project picker next to it. */}
-      <BrainMenuContent catalog={catalog} value={value} onChange={onChange} align="start" />
+      <BrainMenuContent catalog={catalog} value={value} onChange={onChange} close={menu.close} align="start" />
     </DropdownMenu>
   );
 }
 
-// The favourites on top (a click picks model, reasoning and account together) and the star that marks the brain in use.
+// Closes the whole menu from a row that is not a plain menu item (a model row is the trigger of its own small menu, so
+// Radix does not close the menu on its own when the model is chosen).
+const noop = () => {};
+const CloseMenu = createContext(noop);
+// The open state of a model menu, kept by the chip so the rows can close it.
+export function useMenuState(onClosed) {
+  const [open, setOpen] = useState(false);
+  return { root: { open, onOpenChange: (o) => { setOpen(o); if (!o) onClosed?.(); } }, close: () => setOpen(false) };
+}
+
+// a favourite as a chip says it: the model and its saved reasoning («GPT-6 · Alto»); the agent is its icon.
+function favoriteShort(catalog, f, t) {
+  const model = f.model ? modelLabel(catalog, f.agent, f.model) : modelOf(catalog, f)?.defaultOf ?? catalog?.find((a) => a.id === f.agent)?.label ?? f.agent;
+  return `${model} · ${t(`reasoning.${f.reasoning}`)}`;
+}
+
+// The favourites on top, one short row of chips, only when there is one; a click picks model, reasoning and account together.
 function BrainFavorites({ catalog, value, onChange }) {
   const t = useT();
   const list = useFavoriteBrains();
-  const on = isFavorite(list, value);
+  if (!list.length) return null;
   return (<>
-    {list.length ? <>
-      <DropdownMenuLabel>{t('brain.favorites')}</DropdownMenuLabel>
-      {list.map((f) => (
-        <DropdownMenuItem key={`${f.agent}|${f.account}|${f.model}|${f.reasoning}`} onSelect={() => onChange(f)} data-testid="brain-favorite">
-          <Star className="text-warning! size-3.5 fill-current" aria-hidden />
-          <span className="min-w-0 flex-1 truncate">{favoriteLabel(catalog, f, t)}</span>
-          {value.agent === f.agent && (value.model ?? '') === f.model && value.reasoning === f.reasoning && (value.account || value.agent) === f.account ? <Check className="text-primary-text!" /> : null}
-        </DropdownMenuItem>
-      ))}
-    </> : null}
-    <DropdownMenuItem onSelect={(e) => { e.preventDefault(); toggleFavoriteBrain(value); }} aria-pressed={on} data-testid="brain-favorite-toggle">
-      <Star className={cn('size-3.5', on && 'text-warning! fill-current')} aria-hidden />
-      <span className="min-w-0 flex-1 truncate">{on ? t('brain.unfavorite') : t('brain.favorite')}</span>
-    </DropdownMenuItem>
+    <div role="group" aria-label={t('brain.favorites')} className="flex flex-wrap gap-1 px-1 pt-0.5 pb-1" data-testid="brain-favorites">
+      {list.map((f) => {
+        const label = favoriteLabel(catalog, f, t);
+        const on = value.agent === f.agent && (value.model ?? '') === f.model && value.reasoning === f.reasoning && (value.account || value.agent) === f.account;
+        return (
+          <DropdownMenuItem key={`${f.agent}|${f.account}|${f.model}|${f.reasoning}`} onSelect={() => onChange(f)} onPointerMove={keepFocus} onPointerLeave={keepFocus} title={label} aria-label={label} data-selected={on || undefined}
+            className="border-border data-[selected]:border-primary-text h-7 max-w-full gap-1 rounded-full border px-2 py-0 text-xs" data-testid="brain-favorite">
+            <AgentIcon agent={f.agent} className="size-3.5" />
+            <span className="min-w-0 truncate">{favoriteShort(catalog, f, t)}</span>
+            {on ? <Check className="text-primary-text! size-3" /> : null}
+          </DropdownMenuItem>
+        );
+      })}
+    </div>
     <DropdownMenuSeparator />
   </>);
 }
@@ -163,47 +182,133 @@ const isOn = (a, value, id, acc) => value.agent === a.id && (value.model ?? '') 
 // the search box keeps the focus while the pointer crosses the rows (the menu would move it to the row under it)
 const keepFocus = (e) => { if (document.activeElement?.matches?.('[data-testid=brain-search]')) e.preventDefault(); };
 
+// The look of a row and of the small menus, the same as the shared menu items and content (the model rows are submenu
+// triggers, so they cannot use DropdownMenuItem).
+const ROW = "it focus:bg-accent focus:text-foreground data-[state=open]:bg-accent group/row relative flex cursor-pointer items-center gap-2 rounded-ctl px-2 py-1.5 text-control leading-[1.45] outline-hidden select-none [-webkit-touch-callout:none] [&_svg:not([class*='size-'])]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground";
+const SUB = 'pop bg-popover text-popover-foreground border-border data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 motion-reduce:animate-none origin-(--radix-dropdown-menu-content-transform-origin) z-50 w-48 max-h-(--radix-dropdown-menu-content-available-height) overflow-x-hidden overflow-y-auto rounded-card border p-1 text-control shadow-(--shadow)';
+const HOLD_MS = 480;
+
 // One model of the list: its name, what it is for (two lines, never cut), how much of the plan it uses, the flame of the heavy
-// ones and the tick of the one in use. kind: 'rec' (under «Recomendados») and 'find' (a search result) also name the agent.
+// ones, the star of a favourite and the tick of the one in use. A click opens its reasoning levels (the model takes
+// several) or picks it. The same row has the favourites menu: right click, the context-menu key or Shift+F10, a long press
+// on a touch screen and the «⋯» that shows on hover. kind: 'find' (a search result) also names the agent.
 function ModelItem({ a, m, value, onChange, acc = null, kind = null }) {
   const t = useT();
   const locale = useLocale();
+  const close = useContext(CloseMenu);
+  const favorites = useFavoriteBrains();
+  const [menu, setMenu] = useState(null); // 'levels' | 'fav' | null
+  const row = useRef(null);
+  const hold = useRef({ timer: 0, x: 0, y: 0, fired: false });
   const withAgent = Boolean(kind);
   const on = isOn(a, value, m.id, acc);
   const desc = modelDescription(a, m, t);
+  const name = labelOf(a, m, t);
+  const levels = levelsOfModel(a.id, m);
+  const { ask, level } = reasoningFor(levels, value.reasoning);
+  const target = { agent: a.id, model: m.id, account: accountFor(a, value, acc), ...(level ? { reasoning: level } : {}) };
+  const favored = modelFavorites(favorites, target).length > 0;
+  const choose = () => { onChange(target); close(); };
+  const stop = () => { clearTimeout(hold.current.timer); hold.current.timer = 0; };
+  const swallowed = (e) => {
+    if (hold.current.fired) { hold.current.fired = false; e.preventDefault(); return true; }
+    return false;
+  };
+  const press = {
+    onPointerDown: (e) => {
+      hold.current.fired = false;
+      if (e.pointerType === 'mouse') return;
+      hold.current.x = e.clientX; hold.current.y = e.clientY;
+      stop();
+      hold.current.timer = setTimeout(() => { hold.current.fired = true; setMenu('fav'); }, HOLD_MS);
+    },
+    onPointerUp: stop,
+    onPointerCancel: stop
+  };
+  // a finger that slides away is scrolling, not holding
+  const drift = (e) => { if (hold.current.timer && Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 8) stop(); };
+  useEffect(() => stop, []);
   return (
-    <DropdownMenuItem onSelect={() => onChange({ agent: a.id, model: m.id, account: accountFor(a, value, acc) })} onPointerMove={keepFocus} onPointerLeave={keepFocus} data-brain-row className={cn('items-start', m.limitedUntil && 'opacity-55')}
-      data-testid={`brain-${acc === AUTO ? `${a.id}-auto` : acc?.id ?? a.id}-${m.id || 'default'}${kind ? `-${kind}` : ''}`}>
-      {withAgent ? <AgentIcon agent={a.id} className="mt-1 ml-5 size-3.5" /> : null}
-      {/* each model says what it is for and how much it uses, so no one has to know the names. */}
-      <span className={cn('grid min-w-0 flex-1 gap-0.5', !withAgent && 'pl-5')}>
-        <span className="truncate">{withAgent ? `${a.label} · ` : ''}{labelOf(a, m, t)}</span>
-        {desc ? <span className="text-muted-foreground text-micro leading-snug whitespace-normal">{desc}</span> : null}
-        {m.limitedUntil ? <span className="text-warning-ink text-micro leading-tight whitespace-normal">{t('brain.noUsage', { when: untilShort(m.limitedUntil, locale) })}</span> : null}
-      </span>
-      {m.tier ? <Consumption tier={m.tier} /> : null}
-      {m.heavy ? <Flame className="text-warning! mt-0.5 size-3.5" aria-label={t('brain.heavy')} /> : null}
-      {on ? <Check className="text-primary-text! mt-0.5" /> : null}
-    </DropdownMenuItem>
+    <DropdownPrimitive.Sub open={menu !== null} onOpenChange={(o) => setMenu((cur) => (o ? cur ?? (ask ? 'levels' : null) : null))}>
+      <DropdownPrimitive.SubTrigger ref={row} data-brain-row data-testid={`brain-${acc === AUTO ? `${a.id}-auto` : acc?.id ?? a.id}-${m.id || 'default'}${kind ? `-${kind}` : ''}`}
+        aria-haspopup={ask ? 'menu' : undefined} aria-expanded={ask ? menu !== null : undefined}
+        className={cn(ROW, 'items-start', m.limitedUntil && 'opacity-55')}
+        {...press}
+        onPointerMove={(e) => { drift(e); keepFocus(e); }}
+        onPointerLeave={(e) => { stop(); keepFocus(e); }}
+        onContextMenu={(e) => { e.preventDefault(); setMenu('fav'); }}
+        onKeyDown={(e) => {
+          if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); setMenu('fav'); }
+          else if (!ask && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); choose(); }
+        }}
+        // a click that the search box's Enter makes (detail 0) picks the model as it is; a real one asks for the level
+        onClick={(e) => {
+          if (swallowed(e)) return;
+          if (!ask || (kind === 'find' && e.detail === 0)) { e.preventDefault(); choose(); } else if (menu === 'fav') setMenu('levels');
+        }}>
+        {withAgent ? <AgentIcon agent={a.id} className="mt-1 ml-5 size-3.5" /> : null}
+        {/* each model says what it is for and how much it uses, so no one has to know the names. */}
+        <span className={cn('grid min-w-0 flex-1 gap-0.5', !withAgent && 'pl-5')}>
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="truncate">{withAgent ? `${a.label} · ` : ''}{name}</span>
+            {favored ? <Star className="text-warning! size-3 fill-current" role="img" aria-label={t('brain.favoriteMark')} data-testid="brain-model-star" /> : null}
+          </span>
+          {desc ? <span className="text-muted-foreground text-micro leading-snug whitespace-normal">{desc}</span> : null}
+          {m.limitedUntil ? <span className="text-warning-ink text-micro leading-tight whitespace-normal">{t('brain.noUsage', { when: untilShort(m.limitedUntil, locale) })}</span> : null}
+        </span>
+        {m.tier ? <Consumption tier={m.tier} /> : null}
+        {m.heavy ? <Flame className="text-warning! mt-0.5 size-3.5" aria-label={t('brain.heavy')} /> : null}
+        {on ? <Check className="text-primary-text! mt-0.5" /> : null}
+        {/* the same menu for the pointer: it shows on hover or focus (a touch screen has the long press) */}
+        <button type="button" tabIndex={-1} aria-label={t('brain.modelActions', { model: name })} data-testid="brain-model-actions"
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); setMenu('fav'); }}
+          className="text-muted-foreground hover:bg-foreground/10 -my-0.5 grid size-6 shrink-0 cursor-pointer place-items-center rounded-ctl opacity-0 transition-opacity group-focus/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none [@media(pointer:coarse)]:hidden">
+          <Ellipsis className="size-3.5" aria-hidden />
+        </button>
+        {ask ? <ChevronRight className="mt-0.5 size-3.5 opacity-60" aria-hidden /> : null}
+      </DropdownPrimitive.SubTrigger>
+      <DropdownPrimitive.Portal>
+        <DropdownPrimitive.SubContent sideOffset={4} alignOffset={-5} collisionPadding={8} className={SUB} data-testid="brain-model-menu"
+          onCloseAutoFocus={(e) => { e.preventDefault(); row.current?.focus(); }}>
+          {menu === 'fav' ? (
+            <DropdownMenuItem onSelect={(e) => { e.preventDefault(); toggleFavoriteBrain(target); setMenu(null); row.current?.focus(); }} aria-pressed={favored} data-testid="brain-model-favorite">
+              <Star className={cn('size-3.5', favored && 'text-warning! fill-current')} aria-hidden />
+              <span className="min-w-0 flex-1 truncate">{favored ? t('brain.unfavorite') : t('brain.favorite')}</span>
+            </DropdownMenuItem>
+          ) : <>
+            <DropdownMenuLabel>{t('brain.reasoning')}</DropdownMenuLabel>
+            {levels.map((l) => (
+              // The bubble right next to the option: what it suits and, once, how much it uses.
+              <BubbleTip key={l} title={t(`reasoning.${l}`)} text={`${t(`reasoning.tasks.${l}`)} ${t(`reasoning.use.${l}`)}.`} side="right" align="center" offset={10}>
+                <DropdownMenuItem onSelect={() => onChange({ ...target, reasoning: l })} data-testid={`reasoning-${l}`} data-selected={(on && level === l) || undefined}>
+                  <span className="min-w-0 flex-1">{t(`reasoning.${l}`)}</span>
+                  <UsageMeter level={l} />
+                  <Check className={cn('text-primary-text!', on && level === l ? null : 'invisible')} />
+                </DropdownMenuItem>
+              </BubbleTip>
+            ))}
+          </>}
+        </DropdownPrimitive.SubContent>
+      </DropdownPrimitive.Portal>
+    </DropdownPrimitive.Sub>
   );
 }
 
-// The models of one group: the main ones, the one in use even if it is an older one (or a name the user typed), and a
-// «Más modelos (n)» row that opens the rest in place; it stays open while the menu is.
+// The models of one group: the most used on top (or, with no history, the recommended ones), the one in use even if it is
+// an older one (or a name the user typed), and a «Ver más modelos» row that opens the rest in place; it stays open while
+// the menu is.
 function ModelList({ a, models, value, onChange, acc = null, more, onMore, moreId }) {
   const t = useT();
-  const picked = (m) => isOn(a, value, m.id, acc);
-  const main = models.filter((m) => !m.id || m.main !== false || picked(m));
-  const rest = models.filter((m) => m.id && m.main === false && !picked(m));
   const here = value.agent === a.id && (!acc || (acc === AUTO ? !value.account || value.account === AUTO : value.account === acc.id));
+  const { top, rest } = splitModels(models, a.used, { current: here ? value.model ?? '' : null });
   // a model typed in the search box is not in any list: it still shows, so the one in use is always in sight
   const typed = here && value.model && !models.some((m) => m.id === value.model) ? { id: value.model, label: modelLabel([a], a.id, value.model), typed: true } : null;
   return (<>
-    {main.map((m) => <ModelItem key={m.id || 'default'} a={a} m={m} value={value} onChange={onChange} acc={acc} />)}
+    {top.map((m) => <ModelItem key={m.id || 'default'} a={a} m={m} value={value} onChange={onChange} acc={acc} />)}
     {typed ? <ModelItem a={a} m={typed} value={value} onChange={onChange} acc={acc} /> : null}
     {rest.length ? <>
       <DropdownMenuItem onSelect={(e) => { e.preventDefault(); onMore(moreId); }} aria-expanded={Boolean(more[moreId])} className="text-muted-foreground text-xs" data-testid={`brain-more-${moreId}`}>
-        <ChevronRight className={cn('ml-5 size-3.5 transition-transform motion-reduce:transition-none', more[moreId] && 'rotate-90')} />{t('brain.more', { n: rest.length })}
+        <ChevronRight className={cn('ml-5 size-3.5 transition-transform motion-reduce:transition-none', more[moreId] && 'rotate-90')} />{t('brain.more')}
       </DropdownMenuItem>
       {more[moreId] ? <div className="animate-in fade-in slide-in-from-top-1 motion-reduce:animate-none">{rest.map((m) => <ModelItem key={m.id} a={a} m={m} value={value} onChange={onChange} acc={acc} />)}</div> : null}
     </> : null}
@@ -216,29 +321,29 @@ const modelsFor = (a, value, t, account = value.agent === a.id && value.account 
   return own.length ? own : [{ id: '', label: t('brain.defaultOf', { agent: a.label }) }];
 };
 
-// the list folded, so it stays short: «Recomendados» first (the assistant's Claude models and Codex's usual one),
-// then one group per agent; one group open at a time. The group of the brain in use says which model it is.
+// The group that holds the brain in use, so the menu opens on it.
+function groupOf(catalog, value) {
+  const a = catalog.find((x) => x.id === value.agent);
+  if (!a) return null;
+  if (accountsOfAgent(a).length < 2) return a.id;
+  return value.account && value.account !== AUTO ? value.account : `${a.id}:auto`;
+}
+
+// Only models, one group per agent that folds; one group open at a time. The group of the brain in use says which model it is.
 function BrainGroups({ catalog, value, onChange }) {
   const t = useT();
   const locale = useLocale();
-  const [open, setOpen] = useState(null);
+  const [open, setOpen] = useState(() => groupOf(catalog, value));
   const [more, setMore] = useState({});
   const onMore = (id) => setMore((s) => ({ ...s, [id]: !s[id] }));
-  const hide = useHideHelp();
-  const recommended = hide ? [] : catalog.flatMap((a) => modelsFor(a, value, t).filter((m) => m.recommended).map((m) => ({ a, m })));
   const header = (id, icon, label, note, sub = null) => (
     <DropdownMenuItem onSelect={(e) => { e.preventDefault(); setOpen((o) => (o === id ? null : id)); }} aria-expanded={open === id} className="text-control font-medium" data-testid={`brain-group-${id}`}>
-      <ChevronRight className={cn('size-3.5 transition-transform', open === id && 'rotate-90')} />{icon}
+      <ChevronRight className={cn('size-3.5 transition-transform motion-reduce:transition-none', open === id && 'rotate-90')} />{icon}
       <span className="grid min-w-0 flex-1"><span className="truncate">{label}</span>{sub ? <span className="text-muted-foreground truncate text-micro leading-tight font-normal">{sub}</span> : null}</span>
       {note ? <span className="text-muted-foreground max-w-28 truncate text-xs font-normal">{note}</span> : null}
     </DropdownMenuItem>
   );
   return (<>
-    {recommended.length ? <>
-      {header('rec', <Star className="text-warning! size-3.5" />, t('brain.recommended'))}
-      {open === 'rec' ? recommended.map(({ a, m }) => <ModelItem key={`rec-${a.id}-${m.id}`} a={a} m={m} value={value} onChange={onChange} kind="rec" />) : null}
-      <DropdownMenuSeparator />
-    </> : null}
     {catalog.map((a) => {
       // several accounts (Claude PGC and STAMINA, Codex Go and Pro): «Automática» first, then one group per account with its
       // mark and usage; an account that cannot take work is listed dimmed with the reason and cannot be picked.
@@ -282,19 +387,15 @@ function BrainGroups({ catalog, value, onChange }) {
   </>);
 }
 
-// What the search box finds: every model of every agent whose name, id, description or agent matches, and, when none does,
-// a row per agent to use the typed text as the model's name (the agent says at the start if it does not have it).
+// What the search box finds, as one flat list: every model of every agent whose name, id, description or agent matches (each
+// row names its agent), and, when none does, a row per agent to use the typed text as the model's name (the agent says at the
+// start if it does not have it).
 function BrainResults({ catalog, value, onChange, query }) {
   const t = useT();
   const typed = typedModel(query);
-  const found = catalog.map((a) => ({ a, list: filterModels(modelsFor(a, value, t).map((m) => ({ ...m, keywords: `${a.label} ${modelDescription(a, m, t) ?? ''}` })), query) })).filter((g) => g.list.length);
+  const found = catalog.flatMap((a) => filterModels(modelsFor(a, value, t).map((m) => ({ ...m, keywords: `${a.label} ${modelDescription(a, m, t) ?? ''}` })), query).map((m) => ({ a, m })));
   return (<>
-    {found.map(({ a, list }) => (
-      <div key={a.id}>
-        <DropdownMenuLabel>{a.label}</DropdownMenuLabel>
-        {list.map((m) => <ModelItem key={m.id || 'default'} a={a} m={m} value={value} onChange={onChange} kind="find" />)}
-      </div>
-    ))}
+    {found.map(({ a, m }) => <ModelItem key={`${a.id}|${m.id || 'default'}`} a={a} m={m} value={value} onChange={onChange} kind="find" />)}
     {found.length ? null : <>
       <div className="text-muted-foreground px-2 py-1.5 text-xs" role="status">{t('brain.noMatch')}</div>
       {typed ? catalog.map((a) => (
@@ -307,9 +408,10 @@ function BrainResults({ catalog, value, onChange, query }) {
   </>);
 }
 
-// The menu of a brain: the search box on top, then the favourites and the groups (or, while typing, what was found),
-// then whatever the caller adds (the reasoning levels). The box has the focus when it opens, except on a phone.
-export function BrainMenuContent({ catalog, value, onChange, children, className, ...props }) {
+// The menu of a brain: the search box on top, then the favourites and the models by agent (or, while typing, the models
+// found), then whatever the caller adds (the model guide). The box has the focus when it opens, except on a phone.
+// close: closes the menu the content belongs to (a model row asks for it once it is picked).
+export function BrainMenuContent({ catalog, value, onChange, close, children, className, ...props }) {
   const t = useT();
   const [query, setQuery] = useState('');
   const input = useRef(null);
@@ -324,25 +426,23 @@ export function BrainMenuContent({ catalog, value, onChange, children, className
   return (
     <DropdownMenuContent {...props} className={cn('max-h-[min(60dvh,var(--radix-dropdown-menu-content-available-height))] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto', className)} onCloseAutoFocus={(e) => e.preventDefault()} onEscapeKeyDown={escape} onKeyDown={keys}
       onOpenAutoFocus={(e) => { if (!narrow) { e.preventDefault(); input.current?.focus(); } }}>
-      {!catalog?.length ? <div className="text-muted-foreground px-2 py-1.5 text-xs">{t('brain.none')}</div> : <>
-        <BrainSearch inputRef={input} query={query} onQuery={setQuery} />
-        {query.trim() ? <BrainResults catalog={catalog} value={value} onChange={onChange} query={query} /> : <><BrainFavorites catalog={catalog} value={value} onChange={onChange} /><BrainGroups catalog={catalog} value={value} onChange={onChange} /></>}
-      </>}
-      {children}
+      <CloseMenu.Provider value={close ?? noop}>
+        {!catalog?.length ? <div className="text-muted-foreground px-2 py-1.5 text-xs">{t('brain.none')}</div> : <>
+          <BrainSearch inputRef={input} query={query} onQuery={setQuery} />
+          {query.trim() ? <BrainResults catalog={catalog} value={value} onChange={onChange} query={query} /> : <><BrainFavorites catalog={catalog} value={value} onChange={onChange} /><BrainGroups catalog={catalog} value={value} onChange={onChange} /></>}
+        </>}
+        {children}
+      </CloseMenu.Provider>
     </DropdownMenuContent>
   );
 }
 
 export { REASONING_LEVELS };
-// The levels the model takes, as its agent reported them (the engine's levelsOf says the same). Without a list the usual
-// three, except Cursor, which sets the effort through the model variant and so offers none.
-function levelsFor(catalog, value) {
-  const m = modelOf(catalog, value);
-  return m?.efforts?.length ? knownLevels(m.efforts) : value.agent === 'cursor' ? [] : USUAL_LEVELS;
-}
+// The levels the model takes, as its agent reported them (the engine's levelsOf says the same).
+const levelsFor = (catalog, value) => levelsOfModel(value.agent, modelOf(catalog, value));
 // The level shown: the saved one, or the closest the model takes.
 const levelNow = (list, level) => nearestLevel(level ?? 'medium', list);
-// «Recomendados» and the model guide can be hidden (Ajustes › Agentes).
+// The model guide can be hidden (Ajustes › Agentes).
 const useHideHelp = () => useStore((s) => s.app?.config?.ui?.hideModelHelp === true);
 
 // the reasoning (DESIGN-SYSTEM §2.2) as a brain button that opens Bajo · Medio · Alto · Extra (the levels the model
@@ -395,8 +495,9 @@ export function AgentChip({ catalog, agent, account, live, models, model, modelN
   const name = t(`reasoning.${current}`);
   // the agent as the catalog knows it (without it, e.g. models named only in Ajustes, the plain list below)
   const a = catalog?.find((x) => x.id === agent) ?? null;
-  const value = { agent, model, account };
-  const pick = (v) => onModel(v.model);
+  const value = { agent, model, account, reasoning };
+  // a model picked from its reasoning menu brings the level too; the model itself is left alone when it is the one in use
+  const pick = (v) => { if ((v.model ?? '') !== (model ?? '')) onModel(v.model); if (v.reasoning && v.reasoning !== current) onReasoning(v.reasoning); };
   const [query, setQuery] = useState('');
   const [more, setMore] = useState({});
   const onMore = (id) => setMore((s) => ({ ...s, [id]: !s[id] }));
@@ -404,8 +505,9 @@ export function AgentChip({ catalog, agent, account, live, models, model, modelN
   const narrow = isNarrow();
   // Esc clears the box first and closes the menu the next time, as in BrainMenuContent.
   const escape = (e) => { if (query) { e.preventDefault(); setQuery(''); input.current?.focus(); } };
+  const menu = useMenuState(() => setQuery(''));
   return (
-    <DropdownMenu onOpenChange={(o) => { if (!o) setQuery(''); }}>
+    <DropdownMenu {...menu.root}>
       <BubbleTip title={t('brain.title')} text={t('brain.titleText')} side="top">
         <DropdownMenuTrigger asChild>
           <button type="button" disabled={disabled} data-testid="session-model"
@@ -423,6 +525,7 @@ export function AgentChip({ catalog, agent, account, live, models, model, modelN
       </BubbleTip>
       <DropdownMenuContent align="end" side="top" className={cn('max-h-[min(70dvh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto', a ? 'w-[min(22rem,calc(100vw-1.5rem))]' : 'w-[240px]')} onCloseAutoFocus={(e) => e.preventDefault()} onEscapeKeyDown={escape}
         onOpenAutoFocus={(e) => { if (a && !narrow) { e.preventDefault(); input.current?.focus(); } }} data-testid="reasoning-menu">
+        <CloseMenu.Provider value={menu.close}>
         {mark && onAccount ? <>
           <DropdownMenuLabel>{t('acct.account')}</DropdownMenuLabel>
           <DropdownMenuItem onSelect={() => onAccount(AUTO)} data-testid="session-account-auto" data-selected={mark.auto || undefined}>
@@ -439,13 +542,12 @@ export function AgentChip({ catalog, agent, account, live, models, model, modelN
           <DropdownMenuSeparator />
         </> : null}
         {a ? <>
-          {/* the agent's own models as in every selector: a search box, the main ones with «Más modelos», what each is for,
-              and a name typed by hand; the chat keeps its agent, so only its models are listed. */}
+          {/* the agent's own models as in every selector: a search box, the most used with «Ver más modelos», what each is for,
+              the reasoning in each model's own menu and a name typed by hand; the chat keeps its agent, so only its models are listed. */}
           <DropdownMenuLabel>{t('session.model')}</DropdownMenuLabel>
           <BrainSearch inputRef={input} query={query} onQuery={setQuery} />
           {query.trim() ? <BrainResults catalog={[a]} value={value} onChange={pick} query={query} />
             : <ModelList a={a} models={modelsFor(a, value, t)} value={value} onChange={pick} more={more} onMore={onMore} moreId={a.id} />}
-          <DropdownMenuSeparator />
         </> : models.length ? <>
           <DropdownMenuLabel>{t('session.model')}</DropdownMenuLabel>
           {models.map((m) => (
@@ -456,17 +558,18 @@ export function AgentChip({ catalog, agent, account, live, models, model, modelN
           ))}
           <DropdownMenuSeparator />
         </> : null}
-        <ReasoningTail list={list} current={current} onReasoning={onReasoning} />
+        {/* with the agent's models listed, each one carries its own levels; the plain list has no menus, so the levels stay here */}
+        {a ? null : <ReasoningLevels list={list} current={current} onReasoning={onReasoning} />}
+        <GuideRow separate={Boolean(a) || list.length > 0} />
+        </CloseMenu.Provider>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-// The reasoning levels and «Guía de modelos», the end of the menu of AgentChip and BrainChip.
-function ReasoningTail({ list, current, onReasoning }) {
+// The reasoning levels of the plain model list of AgentChip (a chat whose agent the catalog does not know).
+function ReasoningLevels({ list, current, onReasoning }) {
   const t = useT();
-  const hide = useHideHelp();
-  const guide = () => form(t('guide.open'), { wide: true, body: () => <ModelGuide auto={getState().app?.config?.budget?.autoModel !== false} />, ok: t('comp.dialogs.ok') });
   return (<>
     {list.length ? <DropdownMenuLabel>{t('brain.reasoning')}</DropdownMenuLabel> : null}
     {list.map((level) => (
@@ -478,17 +581,26 @@ function ReasoningTail({ list, current, onReasoning }) {
         </DropdownMenuItem>
       </BubbleTip>
     ))}
-    {hide ? null : <>
-      {list.length ? <DropdownMenuSeparator /> : null}
-      <DropdownMenuItem onSelect={guide} data-testid="model-guide-open"><BookOpen />{t('guide.open')}</DropdownMenuItem>
-    </>}
+  </>);
+}
+
+// «Guía de modelos», the end of the menu of AgentChip and BrainChip (unless the user hid it).
+function GuideRow({ separate = true }) {
+  const t = useT();
+  const hide = useHideHelp();
+  const guide = () => form(t('guide.open'), { wide: true, body: () => <ModelGuide auto={getState().app?.config?.budget?.autoModel !== false} />, ok: t('comp.dialogs.ok') });
+  if (hide) return null;
+  return (<>
+    {separate ? <DropdownMenuSeparator /> : null}
+    <DropdownMenuItem onSelect={guide} data-testid="model-guide-open"><BookOpen />{t('guide.open')}</DropdownMenuItem>
   </>);
 }
 
 // The chip of the chat with the assistant, where the agent can also be changed: the same chip as AgentChip (agent icon, model and
-// reasoning with its bars) and, in its menu, the favourites and the models of every agent (BrainPicker's) before the levels.
-// value: { agent, model, account, reasoning }; onChange({ agent, model, account }); onReasoning(level).
-export function BrainChip({ catalog, value, onChange, onReasoning, className }) {
+// reasoning with its bars) and, in its menu, the favourites and the models of every agent (BrainPicker's); the reasoning is
+// chosen in each model's own menu.
+// value: { agent, model, account, reasoning }; onChange({ agent, model, account, reasoning }).
+export function BrainChip({ catalog, value, onChange, className }) {
   const t = useT();
   const agent = catalog?.find((a) => a.id === value.agent);
   const model = modelOf(catalog, value);
@@ -496,8 +608,9 @@ export function BrainChip({ catalog, value, onChange, onReasoning, className }) 
   const list = levelsFor(catalog, value);
   const current = levelNow(list, value.reasoning);
   const mark = brainMark(catalog, value);
+  const menu = useMenuState();
   return (
-    <DropdownMenu>
+    <DropdownMenu {...menu.root}>
       <BubbleTip title={t('brain.title')} text={t('brain.titleText')} side="top">
         <DropdownMenuTrigger asChild>
           <button type="button" data-testid="brain-picker"
@@ -513,9 +626,8 @@ export function BrainChip({ catalog, value, onChange, onReasoning, className }) 
           </button>
         </DropdownMenuTrigger>
       </BubbleTip>
-      <BrainMenuContent catalog={catalog} value={value} onChange={onChange} align="end" side="top" className="max-h-[min(70dvh,var(--radix-dropdown-menu-content-available-height))]" data-testid="reasoning-menu">
-        <DropdownMenuSeparator />
-        <ReasoningTail list={list} current={current} onReasoning={onReasoning} />
+      <BrainMenuContent catalog={catalog} value={value} onChange={onChange} close={menu.close} align="end" side="top" className="max-h-[min(70dvh,var(--radix-dropdown-menu-content-available-height))]" data-testid="reasoning-menu">
+        <GuideRow />
       </BrainMenuContent>
     </DropdownMenu>
   );

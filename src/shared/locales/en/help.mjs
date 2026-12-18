@@ -31,7 +31,7 @@ export default {
   'help.tut.chat.go': 'Go to the chat',
 
   'help.tut.brain.title': 'Agent and model',
-  'help.tut.brain.l1': 'Below the message box you pick the agent, such as Claude, Codex or Gemini, and its model. “Recommended” gathers the most common ones.',
+  'help.tut.brain.l1': 'Below the message box you pick the agent, such as Claude, Codex or Gemini, and its model. Each agent unfolds with its most used models first; click a model to pick its reasoning and right-click it to add it to the favourites.',
   'help.tut.brain.l2': 'With “Choose the model automatically”, Orb gives each task the model that fits it: fast for the simple, powerful only when needed. You turn it on in Settings › Agents and accounts.',
   'help.tut.brain.l3': 'The “Careful” notice shows when your account is past 75% of its usage, or 50% if you pick a model or reasoning that uses more.',
   'help.tut.brain.l4': 'The Model guide explains which model suits each kind of work.',

@@ -118,4 +118,7 @@ export default {
   "app.loadOfflineNote": "Se guarda la pantalla en la que estabas. Tras dos intentos que fallan, «Reintentar» recarga la página.",
   'app.linkOfflineWifi': 'No se pudo conectar con tu Orb por la red local. En el PC, permite Orb en el firewall de Windows para redes privadas.',
   "app.copyFailed": "No se pudo copiar.",
+  "app.loadFailed": "No se ha podido cargar. Inténtalo de nuevo.",
+  "app.retry": "Reintentar",
+  "app.alreadyAnswered": "Ya respondida",
 };

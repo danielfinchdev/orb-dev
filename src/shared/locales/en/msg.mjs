@@ -589,6 +589,7 @@ export default {
   "msg.schedules.changedSince": "this scheduled task changed since you opened it; open it again to review it",
   "msg.schedules.approveAlone": "a scheduled task is approved on its own, without changing anything else at the same time",
   "msg.schedules.noSchedule": "that scheduled task no longer exists",
+  "msg.schedules.failed": "The scheduled task «{title}» could not start: {reason}. It will be retried in an hour; check its agent or model.",
   "msg.schedules.once": "once, on {date} at {time}",
   "msg.schedules.runTitle": "{title} (scheduled)",
   "msg.schedules.weekly": "every {days} at {time}",

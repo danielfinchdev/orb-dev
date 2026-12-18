@@ -98,4 +98,6 @@ export default {
   'comp.projects.template': 'Template and git',
   'comp.projects.templateHint': 'New folder with a template and a git repository. Off: just the empty folder.',
   'comp.projects.emptyFolderHint': 'Just the empty folder, no git, goes to {path}',
+  'comp.retry': 'Retry',
+  'comp.loadFailed': 'Could not load this.',
 };

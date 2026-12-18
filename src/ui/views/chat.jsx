@@ -819,7 +819,7 @@ export function ChatView({ route, onConversation, project: inProject }) {
           {context ? <span className="text-muted-foreground shrink-0 text-xs"><ContextMeter context={context} /></span> : null}
           <div role="group" aria-label={t('session.model')} className="flex min-w-0 shrink items-center gap-1.5" data-testid="composer-group-brain">
             {/* the PC: one chip for the agent, its model and its reasoning, as under an agent's chat; the phone keeps the two buttons. */}
-            {fullPc() ? <BrainChip catalog={catalog} value={brain} onChange={pickBrain} onReasoning={(reasoning) => settings({ reasoning })} /> : <>
+            {fullPc() ? <BrainChip catalog={catalog} value={brain} onChange={pickBrain} /> : <>
               <BrainPicker catalog={catalog} value={brain} onChange={pickBrain} className="min-w-0 shrink" />
               <ReasoningMenu catalog={catalog} value={brain} onChange={(reasoning) => settings({ reasoning })} />
             </>}

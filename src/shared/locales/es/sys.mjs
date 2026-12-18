@@ -221,6 +221,8 @@ export default {
   'sys.agents.notFound': 'no se encuentra {name} en este PC. Instálalo o indica su ruta en Agentes.',
   'sys.agents.noAccount': 'esa cuenta no existe',
   'sys.agents.consoleWindowsOnly': 'abrir una consola solo está disponible en Windows',
+  'sys.agents.cursorFolderBusy': 'Otro turno de Cursor ya está usando esta carpeta. Espera a que termine y vuelve a enviar el mensaje.',
+  'sys.agents.cursorPrepareFailed': 'Cursor no se ha iniciado porque no se pudieron preparar sus reglas de seguridad en .cursor: {error}',
   'sys.agents.startFailed': 'No se pudo iniciar {name}: {error}',
   'sys.agents.exitedCode': '{name} se cerró (código {code}). {detail}',
   'sys.agents.exitedWith': '{name} se cerró: {error}',
@@ -286,6 +288,8 @@ export default {
   'sys.scheduler.secretFiles': 'no se hizo el commit automático: hay archivos que parecen secretos ({list})',
   'sys.scheduler.secretFilesIn': 'no se hizo el commit automático: hay archivos que parecen secretos ({list}). Revisa {dir}',
   'sys.scheduler.commitFailed': 'el commit automático falló ({error}); los cambios siguen sin guardar en {dir}',
+  'sys.scheduler.wrongBranch': 'la copia está en {head} y no en su rama {branch}; el trabajo no se unirá. Revisa {dir}',
+  'sys.scheduler.copyUnsaved': 'la copia tiene cambios sin guardar ({list}); se conserva en {dir}',
   // Opciones de las tareas y base de datos
   'sys.db.badReasoning': 'reasoning debe ser low, medium, high o xhigh',
   'sys.db.badFast': 'fast debe ser true o false',

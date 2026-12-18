@@ -1,7 +1,7 @@
 // Step 10: favourite brains (model + reasoning + account) and the shortcuts that walk through them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanBrain, parseFavorites, toggleFavorite, stepFavorite, isFavorite, MAX_FAVORITES } from '../src/shared/favorite-brains.mjs';
+import { cleanBrain, parseFavorites, toggleModelFavorite, modelFavorites, stepFavorite, MAX_FAVORITES } from '../src/shared/favorite-brains.mjs';
 import { COMMANDS, resolve, matchCommand, normalizeCombo } from '../src/shared/keybindings.mjs';
 
 const a = { agent: 'claude', model: 'opus', account: 'claude', reasoning: 'high' };
@@ -24,14 +24,19 @@ test('what storage holds is parsed without repeats, junk or more than the limit'
   assert.equal(parseFavorites(many).length, MAX_FAVORITES);
 });
 
-test('the star marks and unmarks; the same model with another reasoning is another favourite', () => {
-  let list = toggleFavorite([], a);
-  list = toggleFavorite(list, { ...a, reasoning: 'low' });
-  assert.equal(list.length, 2);
-  assert.ok(isFavorite(list, a));
-  list = toggleFavorite(list, a);
-  assert.equal(list.length, 1);
-  assert.equal(toggleFavorite(list, { agent: '??' }), list);
+test('«Añadir a favoritos» adds a model with its reasoning and «Quitar» drops it whatever the reasoning', () => {
+  let list = toggleModelFavorite([], a);
+  assert.deepEqual(list, [a]);
+  assert.equal(modelFavorites(list, { ...a, reasoning: 'low' }).length, 1, 'the star of the model does not depend on the level');
+  assert.equal(modelFavorites(list, { ...a, model: 'sonnet' }).length, 0);
+  list = toggleModelFavorite([...list, { ...a, reasoning: 'low' }], a);
+  assert.deepEqual(list, [], 'every favourite of the model goes');
+  assert.equal(toggleModelFavorite(list, { agent: '??' }), list);
+  // the automatic account, the agent's own id and no account are the same choice
+  assert.equal(modelFavorites([{ ...a, account: 'auto' }], { agent: 'claude', model: 'opus' }).length, 1);
+  assert.equal(modelFavorites([{ ...a, account: 'claude-2' }], { agent: 'claude', model: 'opus', account: 'auto' }).length, 0);
+  const full = Array.from({ length: MAX_FAVORITES }, (_, i) => ({ agent: 'claude', model: `m${i}` }));
+  assert.equal(toggleModelFavorite(parseFavorites(full), a).length, MAX_FAVORITES, 'the list never passes its limit');
 });
 
 test('Alt+] and Alt+[ go round the favourites', () => {

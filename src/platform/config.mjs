@@ -53,6 +53,8 @@ export function saveConfig(patch) {
   // (an out-of-range round limit, a malformed rails entry) are repaired first so they cannot block saving something else.
   const next = merge(tidyStored(ctx.config), patch);
   validateConfig(next);
+  // the last good file, for loadConfig to fall back on if the next write is ever damaged
+  try { fs.copyFileSync(ctx.paths.config, `${ctx.paths.config}.bak`); } catch { /* first save: nothing yet */ }
   writeJson(ctx.paths.config, storedConfig(next));
   if (next.language !== ctx.config.language) relabelEmptyLogs(ctx.home, ctx.config, next);
   ctx.config = next;
@@ -165,7 +167,7 @@ export function validateConfig(c) {
   bool(c.ui?.gameMusic, 'ui.gameMusic');
   bool(c.setupPending, 'setupPending'); // the welcome is not over yet (src/ui/views/setup.jsx)
   bool(c.budget?.autoModel, 'budget.autoModel'); // Orb chooses each task's model (true / missing) or the agents' defaults
-  bool(c.ui?.hideModelHelp, 'ui.hideModelHelp'); // «Recomendados» and «Guía de modelos» hidden from the selector
+  bool(c.ui?.hideModelHelp, 'ui.hideModelHelp'); // «Guía de modelos» hidden from the selector
   bool(c.ui?.tourDone, 'ui.tourDone');
   bool(c.ui?.autoNoticed, 'ui.autoNoticed'); // the one notice about «Auto» was shown
   bool(c.ui?.recoveryNoticed, 'ui.recoveryNoticed'); // the one notice about the recovery code was shown // the guided tour was seen (or skipped) in this assistant folder

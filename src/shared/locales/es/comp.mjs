@@ -98,4 +98,6 @@ export default {
   'comp.projects.template': 'Plantilla y git',
   'comp.projects.templateHint': 'Carpeta nueva con plantilla y repositorio git. Apagado: solo la carpeta vacía.',
   'comp.projects.emptyFolderHint': 'Solo la carpeta vacía, sin git, va a {path}',
+  'comp.retry': 'Reintentar',
+  'comp.loadFailed': 'No se ha podido cargar.',
 };

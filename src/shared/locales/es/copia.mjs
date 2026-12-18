@@ -26,6 +26,8 @@ export default {
   'msg.copy.needConfirm': 'Confirma que quieres descartar la copia.',
   'msg.copy.resolveAsk': 'Hay archivos que cambiaron a la vez en la carpeta del usuario y en esta copia: {list}. Orb ha traído a esta copia ({copy}) lo que hay en la carpeta; los conflictos están en los archivos, entre marcas <<<<<<< y >>>>>>>. Resuélvelos aquí, quita las marcas y conserva el trabajo de los dos lados. No escribas nada en {folder} ni hagas commit.',
   'msg.copy.markersLeft': 'Quedan marcas de conflicto en {list}. Pide al agente que las resuelva.',
+  'msg.copy.addFailed': 'No se ha podido guardar el trabajo de la copia ({error}). No se ha unido nada.',
+  'msg.copy.mergeFailed': 'Git no ha podido traer la carpeta a la copia ({error}). No se ha cambiado nada.',
   'msg.copy.folderChanged': 'Tu carpeta ha cambiado mientras se resolvía. Se repite el proceso.',
   'msg.copy.summaryKept': 'El agente sigue en la copia con un resumen de lo anterior.',
   'msg.copy.summaryKeptLocal': 'El agente sigue en tu carpeta con un resumen de lo anterior.',

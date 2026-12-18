@@ -96,7 +96,7 @@ const TESTIDS = {
   'components/conversation/trail.jsx': ['chat-trail'],
   'components/conversation/context-meter.jsx': ['context-meter', 'usage-page', 'usage-panel', 'usage-reload'],
   'components/conversation/chat-notes.jsx': ['chat-notes', 'chat-notes-input', 'chat-pinned', 'pinned-go', 'pinned-unpin'],
-  'components/brain-picker.jsx': ['brain-favorite', 'brain-favorite-toggle', 'brain-picker', 'model-guide-open', 'reasoning-level', 'reasoning-menu', 'reasoning-meter', 'reasoning-picker', 'session-model', 'usage-bubble'],
+  'components/brain-picker.jsx': ['brain-favorite', 'brain-model-favorite', 'brain-picker', 'model-guide-open', 'reasoning-level', 'reasoning-menu', 'reasoning-meter', 'reasoning-picker', 'session-model', 'usage-bubble'],
   'views/orb/info.jsx': ['session-folder'],
   'components/chat-modes.jsx': ['chat-modes', 'debug-badge', 'goal-capsule'],
   'components/workspace-pills.jsx': ['workspace-base', 'workspace-local', 'workspace-pills', 'workspace-worktree'],

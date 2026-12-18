@@ -100,6 +100,8 @@ export default {
   'master.ask.secrets': "To see or change a connector's keys.",
   'master.ask.connector': 'To remove a connector that has keys.',
   'master.ask.protected': 'To take something off «Things nobody touches».',
+  'master.ask.uninstall': 'To uninstall or reset Orb.',
+  'master.ask.previous': 'To delete the data of an earlier install.',
   'master.ask.unlink': 'To sign a device out.',
   'master.ask.deleteProject': 'To delete a project and its folder.',
   'master.ask.previousKey': 'To go back to the old key.',

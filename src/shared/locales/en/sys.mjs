@@ -218,6 +218,8 @@ export default {
   'sys.agents.notFound': '{name} was not found on this PC. Install it or set its path in Agents.',
   'sys.agents.noAccount': 'that account does not exist',
   'sys.agents.consoleWindowsOnly': 'opening a console is only available on Windows',
+  'sys.agents.cursorFolderBusy': 'Another Cursor turn is already using this folder. Wait for it to finish and send the message again.',
+  'sys.agents.cursorPrepareFailed': 'Cursor was not started because its safety rules could not be prepared in .cursor: {error}',
   'sys.agents.startFailed': '{name} could not start: {error}',
   'sys.agents.exitedCode': '{name} closed (code {code}). {detail}',
   'sys.agents.exitedWith': '{name} closed: {error}',
@@ -282,6 +284,8 @@ export default {
   'sys.scheduler.secretFiles': 'the automatic commit was not made: some files look like secrets ({list})',
   'sys.scheduler.secretFilesIn': 'the automatic commit was not made: some files look like secrets ({list}). Check {dir}',
   'sys.scheduler.commitFailed': 'the automatic commit failed ({error}); the changes are still unsaved in {dir}',
+  'sys.scheduler.wrongBranch': 'the copy is on {head} instead of its branch {branch}; its work would not be joined. Check {dir}',
+  'sys.scheduler.copyUnsaved': 'the copy has unsaved changes ({list}); it is kept in {dir}',
   // Task options and database
   'sys.db.badReasoning': 'reasoning must be low, medium, high or xhigh',
   'sys.db.badFast': 'fast must be true or false',

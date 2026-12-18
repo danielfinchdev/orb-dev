@@ -1,10 +1,12 @@
 // Paso 10 (comodidad): favoritos de agente, atajos, búsqueda, notas, fijados, herramientas agrupadas y el resto.
 export default {
   'brain.favorites': 'Favoritos',
-  'brain.favorite': 'Marcar este agente como favorito',
+  'brain.favorite': 'Añadir a favoritos',
+  'brain.favoriteMark': 'Favorito',
+  'brain.modelActions': 'Más acciones de {model}',
   'brain.unfavorite': 'Quitar de favoritos',
   'brain.favSwitched': 'Agente: {label}',
-  'brain.favNone': 'Aún no tienes favoritos. Márcalos con la estrella del selector de agente y cambia con Alt+] y Alt+[.',
+  'brain.favNone': 'Aún no tienes favoritos. Añádelos con clic derecho en un modelo del selector y cambia con Alt+] y Alt+[.',
   'keys.cmd.brainNext': 'Siguiente agente favorito',
   'keys.cmd.brainPrev': 'Agente favorito anterior',
   'keys.cmd.findFile': 'Buscar un archivo del proyecto',

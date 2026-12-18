@@ -74,10 +74,9 @@ test('the level names exist in both languages, Spanish ones as the interface say
   for (const k of ['settings.hideModelHelp', 'settings.hideModelHelpHint']) { assert.ok(es[k]); assert.ok(en[k]); }
 });
 
-test('the selector hides «Recomendados» and the guide only when the user asks', () => {
+test('the selector hides the guide only when the user asks', () => {
   const src = fs.readFileSync(new URL('../src/ui/components/brain-picker.jsx', import.meta.url), 'utf8');
   assert.match(src, /ui\?\.hideModelHelp === true/);
-  assert.match(src, /hide \? \[\] : catalog\.flatMap/);
-  assert.match(src, /hide \? null : <>/);
+  assert.match(src, /if \(hide\) return null/);
   assert.match(fs.readFileSync(new URL('../src/ui/views/settings/general.jsx', import.meta.url), 'utf8'), /hide-model-help/);
 });

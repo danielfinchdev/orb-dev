@@ -1,4 +1,4 @@
-// Favourite brains: a model + reasoning level + account the user marked with the star in the brain picker. Alt+] and
+// Favourite brains: a model + reasoning level + account the user added to the favourites from the brain picker. Alt+] and
 // Alt+[ walk through them. Pure (no DOM, no storage): the window keeps the list (src/ui/lib/favorite-brains.js).
 
 import { REASONING_LEVELS } from './reasoning-levels.mjs';
@@ -36,13 +36,20 @@ export function parseFavorites(raw) {
   return out;
 }
 
-export const isFavorite = (list, brain) => list.some((x) => sameBrain(x, cleanBrain(brain)));
+// The same model of the same agent and account, whatever its reasoning: an automatic account, the agent's own id and no
+// account all mean the agent's automatic choice.
+const accountKey = (b) => (!b.account || b.account === 'auto' || b.account === b.agent ? 'auto' : b.account);
+const sameModel = (a, b) => Boolean(a && b) && a.agent === b.agent && (a.model ?? '') === (b.model ?? '') && accountKey(a) === accountKey(b);
 
-// Marks or unmarks `brain`. A new favourite goes to the end; the list never passes MAX_FAVORITES.
-export function toggleFavorite(list, brain) {
+// The favourites that are this model (any reasoning), as the star next to a model asks.
+export const modelFavorites = (list, brain) => list.filter((x) => sameModel(x, cleanBrain(brain)));
+
+// The «Añadir a favoritos / Quitar de favoritos» of a model: a model that is a favourite (with any reasoning) loses all
+// its favourites; otherwise it becomes one with the reasoning of `brain`.
+export function toggleModelFavorite(list, brain) {
   const b = cleanBrain(brain);
   if (!b) return list;
-  if (list.some((x) => sameBrain(x, b))) return list.filter((x) => !sameBrain(x, b));
+  if (list.some((x) => sameModel(x, b))) return list.filter((x) => !sameModel(x, b));
   return list.length >= MAX_FAVORITES ? list : [...list, b];
 }
 

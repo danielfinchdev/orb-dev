@@ -121,7 +121,6 @@ export default {
   'brain.tier.light': 'Rápido y económico · preguntas y cambios pequeños',
   'brain.tier.balanced': 'Equilibrado · trabajo diario',
   'brain.tier.heavy': 'El más potente · tareas complejas (consumo elevado)',
-  'brain.recommended': 'Recomendados',
   'brain.reasoning': 'Razonamiento',
   'brain.close': 'Cerrar',
   'brain.warnTitle': 'Cuidado',

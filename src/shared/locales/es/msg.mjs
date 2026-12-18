@@ -589,6 +589,7 @@ export default {
   "msg.schedules.changedSince": "esta programada ha cambiado desde que la abriste; revísala otra vez",
   "msg.schedules.approveAlone": "esta programada se aprueba sola, sin cambiar nada más a la vez",
   "msg.schedules.noSchedule": "esa tarea programada ya no existe",
+  "msg.schedules.failed": "La tarea programada «{title}» no se ha podido lanzar: {reason}. Se reintentará en una hora; revisa su agente o su modelo.",
   "msg.schedules.once": "una vez, el {date} a las {time}",
   "msg.schedules.runTitle": "{title} (programada)",
   "msg.schedules.weekly": "cada {days} a las {time}",
