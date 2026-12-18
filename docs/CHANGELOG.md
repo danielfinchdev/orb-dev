@@ -21,6 +21,8 @@ the link with your PC is kept). How to install and link it: [`docs/ANDROID.md`](
 ### Fixed
 
 - Settings > Claude plugins never loaded in the desktop app: the window could not call its methods. Reading the plugin list also waits longer, since Claude Code can take over a minute to refresh its marketplaces.
+- For the same reason the desktop window could not save agent keys, manage external MCP access, answer the PR and copy confirmations, watch the CI of a PR or switch the internet access of an HTML page. The window now accepts those method names; what each one may do, and which need the unlock, is still decided by the engine.
+- Joining a chat copy says which files outside the project were left out and keeps the copy and its branch, instead of dropping them after 30 days. A task copy found on another branch only returns to its own branch when no work is left behind.
 - Desktop tools: typed text lost or repeated characters in some applications ("hola desde Orb" came out as "hola bbb" in Notepad). Each keystroke is now sent on its own.
 - The permission modes menu was cut off at the top in a short window.
 - Security: Claude's Monitor tool was treated as read-only, so it could run any command in the read-only and review modes; it is now judged like a shell command. Cursor can no longer run a turn without its guard rules when preparing them fails. A review asks before tools that act outside the conversation.
