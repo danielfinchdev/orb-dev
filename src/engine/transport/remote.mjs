@@ -25,6 +25,7 @@ import { SHOT_NAME, SHOT_DIR, SHOT_TTL_MS, sweepShots } from '../host/screenshot
 import { principalOf, REMOTE_METHODS } from '../../domain/security/permissions.mjs';
 import { isLegacy } from '../../domain/data/legacy/migrate-38.mjs';
 import { ownPorts } from '../host/host.mjs';
+import { registerOwnImage } from '../host/attachments.mjs';
 import { RENDERER, SESSION_DAYS, PAIR_MINUTES, UPLOAD_MAX, UPLOADS_TOTAL, UPLOADS_DAYS, STREAM_BACKLOG, STREAMS_PER_DEVICE, NETWORK_CHECK_MS, PING_MS, callMs, now, PAIR_KINDS, PAIR_FAILS_MAX, PAIR_PASSWORD_TRIES } from './remote-common.mjs';
 import { guardCall, hiddenFromPhones, withDeadline, pushPreview, IMAGE_NAME, UPLOAD_TYPES, sniffUpload, sanitizeUploadName, withoutPaths, shapeResult } from './remote-calls.mjs';
 import { viaTailscale, privateSource, orbNameOf, ipOf, kindOf, kindForPairing, localName, plainHttpBrowser, parseMeta, metaVOf, APP_CORS, appOrigin, tailscaleExe, tailscaleAddress, tailscaleAdapterUp, lanAddresses } from './remote-net.mjs';
@@ -347,6 +348,10 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
     if (Array.isArray(params.images)) params.images = params.images.map((f) => (typeof f === 'string' && IMAGE_NAME.test(f) ? path.join(uploads(), f) : f));
     const why = guardCall(board, method, params, { uploadsDir: uploads() });
     if (why) return deny(why);
+    // The guard has just checked that every picture is one this PC stored for a phone: only those become attachable,
+    // although their folder is inside Orb's own data (a missing one is refused by the call itself). No more than a
+    // message carries, so one call cannot fill the registry.
+    if (Array.isArray(params.images)) for (const f of params.images.slice(0, 10)) { try { registerOwnImage(f); } catch { /* gone */ } }
     try {
       // What this device may call (src/domain/security/permissions.mjs), and the settings without paths or secrets (phoneConfig).
       // A call that never ends is answered with a clear error (the work itself cannot be stopped from here). A retry of
