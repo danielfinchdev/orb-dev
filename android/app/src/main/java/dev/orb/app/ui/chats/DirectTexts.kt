@@ -49,22 +49,18 @@ object DirectTexts {
     const val STEER_SENT = "Corrección enviada"
     const val STEER_REACHES = " · llega al agente en marcha"
 
-    const val QUEUE_GROUP = "En cola"
     const val QUEUE_EDIT_BAR = "Editando un mensaje de la cola"
     const val QUEUE_EDITING_ROW = "Editando este mensaje de la cola"
     const val QUEUE_REMOVE = "Quitar de la cola"
-    const val QUEUE_MORE = "Más opciones del mensaje en cola"
     const val QUEUE_ITEM_SHEET = "Mensaje en cola"
     fun queueCount(n: Int) = "En cola · $n"
 
-    const val FORK_ACTION = "Duplicar chat desde aquí"
     const val FORK_ACTION_DESC = "Duplicar el chat desde este mensaje"
 
     fun infoLine(agent: String, project: String?, state: String?): String =
         listOfNotNull(agent, project ?: ChatTexts.NO_PROJECT, state?.takeIf { it.isNotEmpty() }).joinToString(" · ")
     const val STATE_WORKING = "trabajando"
 
-    const val RENAME_FIELD = "Título"
     const val PERMISSION_LABEL = "Permisos del agente"
     const val NEEDS_PC_SHEET = "Sin conexión con el PC. Las acciones se harán cuando vuelva."
 }

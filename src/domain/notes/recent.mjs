@@ -9,7 +9,7 @@ export const RECENT_DAYS = 7;
 const DAY_MS = 86_400_000;
 
 // A hidden notice that is not a chat line must not claim a message (a chat's own hidden text is the preview setting's).
-export const NOTICE_TYPES = ['done', 'held', 'update', 'limit'];
+const NOTICE_TYPES = ['done', 'held', 'update', 'limit'];
 export const hiddenNoticeText = () => tr('msg.notice.hidden');
 
 const json = (v) => (v == null ? null : JSON.stringify(v));
@@ -25,7 +25,7 @@ export function recordNote(board, note, { conversation = null, now = Date.now() 
   return Number(r.lastInsertRowid);
 }
 
-export function pruneRecent(board, now = Date.now()) {
+function pruneRecent(board, now = Date.now()) {
   board.run('DELETE FROM mobile_notes WHERE at < ?', now - RECENT_DAYS * DAY_MS);
   board.run('DELETE FROM mobile_notes WHERE id NOT IN (SELECT id FROM mobile_notes ORDER BY id DESC LIMIT ?)', RECENT_MAX);
   // a chat deleted for good (the trash purge) takes its notices with it

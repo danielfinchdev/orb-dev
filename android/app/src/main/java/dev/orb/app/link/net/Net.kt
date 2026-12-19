@@ -25,9 +25,14 @@ data class Timeouts(
     val upload: Long = 60_000,
     val events: Long = 10_000,
     val eventsIdle: Long = 40_000,
+    // The engine waits up to 10 minutes for the methods in [LONG_CALLS]; every other call keeps [call].
+    val longCall: Long = 11 * 60_000,
     // A connection that never opens fails fast whatever the request's own limit is.
     val connect: Long = 4_000,
 )
+
+/** The calls the PC may take minutes to answer (compacting a conversation). */
+val LONG_CALLS: Set<String> = setOf("sessions.compact", "chat.compact")
 
 private val RETRY_STEPS_MS = longArrayOf(1_000, 2_000, 5_000, 10_000, 30_000)
 

@@ -3,29 +3,15 @@
 // readable archive first, then the bots, replicas, links, other users and their settings go; the owner's data stay and
 // become plain single-owner rows. Run twice, it does nothing more; a new 3.8 database is left alone. The phone access
 // never serves another user's device (also before the migration) and never opens on a database it could not migrate.
-import { test, after } from 'node:test';
-import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { pathToFileURL } from 'node:url';
-import { tempHome, ROOT, startEngine, until, wait } from './helpers.mjs';
-import { useHome, ctx } from '../src/platform/context.mjs';
+import { tempHome, ROOT } from './helpers.mjs';
+import { useHome } from '../src/platform/context.mjs';
 import { writeJson } from '../src/platform/paths.mjs';
-import { openDb } from '../src/domain/data/db.mjs';
-import { Board } from '../src/domain/tasks/board.mjs';
-import { marks } from '../src/domain/conversations/inbox.mjs';
-import { ARCHIVE_DIR, PRE_COPY, MARK, DROPPED_TABLES, ORIGINAL_CONFIG, LOCK_FILE, WORK_DIR, SCRUB_AFTER_MS, takeNotice, migrationFailure, isLegacy, unfinished, insideData, bridgeDir, scrub, scrubPreCopies, legacyData, deleteLegacyData } from '../src/domain/data/legacy/migrate-38.mjs';
-import { syncProjects } from '../src/domain/projects/projects.mjs';
-import { IGNORED_PROJECTS } from '../src/platform/state.mjs';
-import { migrationView, folderOf } from '../src/ui/lib/migration.js';
-import { startupPhase } from '../src/ui/lib/startup.js';
+import { ARCHIVE_DIR } from '../src/domain/data/legacy/migrate-38.mjs';
 import * as C from '../src/shared/mobile-crypto.mjs';
 import { newVapidKeys } from '../src/engine/transport/webpush.mjs';
-import { createBackup, restoreInto } from '../src/domain/data/backup.mjs';
-import { createRemote } from '../src/engine/transport/remote.mjs';
 
 
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite');

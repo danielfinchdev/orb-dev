@@ -10,21 +10,14 @@ import { pathToFileURL } from 'node:url';
 import { tempHome, ROOT, startEngine, until, wait } from './helpers.mjs';
 import { useHome, ctx } from '../src/platform/context.mjs';
 import { writeJson } from '../src/platform/paths.mjs';
-import { openDb } from '../src/domain/data/db.mjs';
 import { Board } from '../src/domain/tasks/board.mjs';
-import { marks } from '../src/domain/conversations/inbox.mjs';
-import { ARCHIVE_DIR, PRE_COPY, MARK, DROPPED_TABLES, ORIGINAL_CONFIG, LOCK_FILE, WORK_DIR, SCRUB_AFTER_MS, takeNotice, migrationFailure, isLegacy, unfinished, insideData, bridgeDir, scrub, scrubPreCopies, legacyData, deleteLegacyData } from '../src/domain/data/legacy/migrate-38.mjs';
+import { ARCHIVE_DIR, PRE_COPY, MARK, ORIGINAL_CONFIG, LOCK_FILE, WORK_DIR, takeNotice, migrationFailure, isLegacy, unfinished, insideData, bridgeDir } from '../src/domain/data/legacy/migrate-38.mjs';
 import { pendingDir } from '../src/domain/data/backup.mjs';
-import { syncProjects } from '../src/domain/projects/projects.mjs';
-import { IGNORED_PROJECTS } from '../src/platform/state.mjs';
-import { migrationView, folderOf } from '../src/ui/lib/migration.js';
 import { startupPhase } from '../src/ui/lib/startup.js';
 import * as C from '../src/shared/mobile-crypto.mjs';
-import { newVapidKeys } from '../src/engine/transport/webpush.mjs';
 import { createBackup, restoreInto } from '../src/domain/data/backup.mjs';
-import { createRemote } from '../src/engine/transport/remote.mjs';
 
-import { homes, schema, NOW, OWNER, ANA, build37, files37, names, archived, readJson, asOrb37, dbFile, datosOf, raw37, setup37, own, breakTransaction, fixTransaction, files37Of } from './migracion-38-lib.mjs';
+import { homes, NOW, OWNER, ANA, build37, archived, readJson, dbFile, datosOf, raw37, setup37, own, breakTransaction, fixTransaction, files37Of } from './migracion-38-lib.mjs';
 
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
 after(() => { for (const h of homes) h.cleanup(); });

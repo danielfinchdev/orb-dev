@@ -70,7 +70,7 @@ export const repoRootAsync = async (dir) => (await gitAsync(dir, {}, 'rev-parse'
 // worktree or a submodule; GIT_DIR set; a file that cannot be read for another reason than not being there).
 // The walk up starts from the folder's real path, as git's (a junction to a subfolder of a repository is in that
 // repository). cache: a Map shared by the calls of one pass (folders of the same workspace share their parents).
-const missing = (error) => error?.code === 'ENOENT' || error?.code === 'ENOTDIR';
+export const missing = (error) => error?.code === 'ENOENT' || error?.code === 'ENOTDIR';
 export function mayHaveWorktrees(dir, cache = new Map()) {
   if (process.env.GIT_DIR || process.env.GIT_COMMON_DIR) return true;
   const seen = [];

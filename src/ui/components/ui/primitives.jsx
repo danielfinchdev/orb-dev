@@ -6,7 +6,7 @@ import { Ellipsis, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils.js';
 import { useT } from '@/lib/i18n.js';
 import { Button } from './button.jsx';
-import { Input, FieldError } from './basic.jsx';
+import { FieldError } from './basic.jsx';
 
 export { FieldError };
 

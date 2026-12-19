@@ -6,6 +6,8 @@ export const MAX_DEP_RESULT = 4000; // a dependency's whole summary (1500 cut th
 
 // One line, bounded: for anything an agent or a creator controls that ends up in BITACORA.md or a notice.
 export const oneLine = (value, max = 120) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+// Lower case without accents, for searching: «Árbol» matches «arbol».
+export const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 // times written for people (names of backups, PIZARRA.md) in the PC's local time, not UTC.
 const pad = (n) => String(n).padStart(2, '0');

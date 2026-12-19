@@ -1,10 +1,12 @@
 // Step 10 (comfort): favourite agents, shortcuts, search, notes, pins, grouped tools and the rest.
 export default {
   'brain.favorites': 'Favourites',
-  'brain.favorite': 'Mark this agent as a favourite',
+  'brain.favorite': 'Add to favourites',
+  'brain.favoriteMark': 'Favourite',
+  'brain.modelActions': 'More actions for {model}',
   'brain.unfavorite': 'Remove from favourites',
   'brain.favSwitched': 'Agent: {label}',
-  'brain.favNone': 'You have no favourites yet. Mark them with the star in the agent picker and switch with Alt+] and Alt+[.',
+  'brain.favNone': 'You have no favourites yet. Add them with a right click on a model in the picker and switch with Alt+] and Alt+[.',
   'keys.cmd.brainNext': 'Next favourite agent',
   'keys.cmd.brainPrev': 'Previous favourite agent',
   'keys.cmd.findFile': 'Find a file in the project',

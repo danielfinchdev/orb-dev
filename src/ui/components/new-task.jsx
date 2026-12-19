@@ -6,7 +6,7 @@ import { Select, Switch, Checkbox } from '@/components/ui/overlay.jsx';
 import { Note } from '@/components/ui/primitives.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { AccountTag, modelsOf } from '@/components/brain-picker.jsx';
-import { call, getState, go } from '@/lib/store.js';
+import { call, getState, go, fullPc } from '@/lib/store.js';
 
 const AUTO_MODEL = '__auto';
 const MAX_ATTEMPTS = 3;
@@ -55,7 +55,7 @@ export async function askNewTask(tr, projects, current, origin = null, prefill =
       <Field label={tr('tasks.new.project')}><Select className="w-full" value={v.project} onValueChange={(project) => set({ project })} options={projects.map((name) => ({ value: name, label: name, icon: <ProjectIcon name={name} small /> }))} /></Field>
       <Field label={tr('tasks.titleField')}><Input value={v.title} onChange={(e) => set({ title: e.target.value })} /></Field>
       <Field label={tr('tasks.new.description')}><Textarea rows={5} value={v.description} onChange={(e) => set({ description: e.target.value })} /></Field>
-      {agents.length >= 2 ? <div className="grid gap-1">
+      {agents.length >= 2 && fullPc() ? <div className="grid gap-1">
         <label className="flex items-center gap-2 text-control font-medium"><Switch checked={v.compare} onCheckedChange={(on) => set({ compare: on === true })} data-testid="compare-switch" />{tr('tasks.compare.switch')}</label>
         <p className="text-muted-foreground text-xs">{tr('tasks.compare.switchHint')}</p>
       </div> : null}

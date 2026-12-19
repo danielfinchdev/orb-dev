@@ -1,6 +1,6 @@
 // Ajustes: the assistant, appearance (theme, letter, size, chats, sound, music), terminal, git, chat, tasks, permissions, expert mode, the folder and the daily test.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { notifyOk, notifyWarn } from '@/lib/notify.js';
+import { notifyOk, notifyWarn, notifyError } from '@/lib/notify.js';
 import { LayoutDashboard, Gem, Bot, Waves, Candy, Terminal, FlaskConical, FolderOpen, Plus, SquareTerminal, ZoomIn, ZoomOut, X, RotateCcw } from 'lucide-react';
 import { SKINS, CONTRASTS, FONTS, CODE_FONTS, CODE_THEMES, PALETTES, APPEARANCE_DEFAULTS, plainSkin } from '../../../shared/appearance.mjs';
 import { PANELS, savePanels, panelOn } from '../expert.jsx';
@@ -152,8 +152,8 @@ export function SizeCard() {
       <Panel>
         <Setting label={t('settings.sizeLabel')} hint={<WithKeys plain text={t('settings.sizeHint')} keys={{ zoomIn: ['Ctrl', '+'], zoomOut: ['Ctrl', '-'], reset: ['Ctrl', '0'] }} />} data-testid="zoom-fine">
           <Select caret="solid" value={preset} placeholder={zoom ? t('settings.custom', { pct: Math.round(zoom * 100) }) : '…'} onValueChange={change} title={t('settings.sizeLabel')} options={SIZES} />
-          <BubbleTip title={t('settings.zoomOut')}><Button size="icon-sm" variant="outline" aria-label={t('settings.zoomOut')} data-testid="zoom-out" onClick={() => change(zoom - 0.1)}><ZoomOut /></Button></BubbleTip>
-          <BubbleTip title={t('settings.zoomIn')}><Button size="icon-sm" variant="outline" aria-label={t('settings.zoomIn')} data-testid="zoom-in" onClick={() => change(zoom + 0.1)}><ZoomIn /></Button></BubbleTip>
+          <BubbleTip title={t('settings.zoomOut')}><Button size="icon-sm" variant="outline" aria-label={t('settings.zoomOut')} data-testid="zoom-out" disabled={zoom == null} onClick={() => change(zoom - 0.1)}><ZoomOut /></Button></BubbleTip>
+          <BubbleTip title={t('settings.zoomIn')}><Button size="icon-sm" variant="outline" aria-label={t('settings.zoomIn')} data-testid="zoom-in" disabled={zoom == null} onClick={() => change(zoom + 0.1)}><ZoomIn /></Button></BubbleTip>
           <span className="text-muted-foreground min-w-9 text-caption tabular-nums">{zoom ? `${Math.round(zoom * 100)} %` : ''}</span>
         </Setting>
       </Panel>
@@ -207,7 +207,7 @@ export function SoundCard({ c }) {
       <Panel>
         <Row label={t('settings.companion')} hint={t('settings.companionHint')}><Switch checked={ui.companion !== false} onCheckedChange={(companion) => set({ companion }, companion ? t('settings.companionOn') : t('settings.companionOff'))} /></Row>
         <Row label={t('settings.motion')} hint={t('settings.motionHint')}><Switch checked={ui.motion !== 'minima'} onCheckedChange={(on) => set({ motion: on ? 'completa' : 'minima' }, on ? t('settings.motionOn') : t('settings.motionOff'))} /></Row>
-        <Row label={t('settings.sounds')} hint={t('settings.soundsHint')}><Switch checked={ui.sounds !== false} onCheckedChange={(sounds) => set({ sounds }, sounds ? t('settings.soundsOn') : t('settings.soundsOff')).then(() => sounds && play('wake'))} /></Row>
+        <Row label={t('settings.sounds')} hint={t('settings.soundsHint')}><Switch checked={ui.sounds !== false} onCheckedChange={(sounds) => set({ sounds }, sounds ? t('settings.soundsOn') : t('settings.soundsOff')).then((r) => { if (r && sounds) play('wake'); })} /></Row>
         <Setting label={t('settings.volume')} hint={t('settings.volumeHint')}>
           <Range min={0.1} max={1} step={0.1} value={volume} aria-label={t('settings.volume')} disabled={ui.sounds === false} className="w-[120px]! cursor-pointer"
             onChange={(e) => setVolume(Number(e.target.value))} onPointerUp={() => set({ volume }).then(() => play('boop'))} onKeyUp={() => set({ volume })} />
@@ -362,6 +362,13 @@ export function TasksCard({ c }) {
       setV((cur) => ({ ...cur, maxParallel: b.maxParallel, perAgent: b.perAgent, timeoutMinutes: b.timeoutMinutes, windowHours: b.windowHours, maxPerTask: b.maxPerTask, parallelChats: b.parallelChats, caps: b.caps }));
     });
   };
+  // A switch moves at once; when the save fails or the password is cancelled it goes back (and the profile with it).
+  const toggle = (key, value, patch, { custom = false } = {}) => {
+    const was = profile;
+    setV((cur) => ({ ...cur, [key]: value }));
+    if (custom) setProfile(null);
+    save(patch).then((r) => { if (r) return; setV((cur) => ({ ...cur, [key]: !value })); if (custom) setProfile(was); });
+  };
   const keepCaps = () => { const now = v.caps; if (JSON.stringify(now) !== JSON.stringify(base.current.caps)) saveAdvanced(); };
   const numField = (key, label, hint, extra = {}) => (
     <Setting label={label} hint={hint}><Input type="number" className="w-[72px]" value={v[key]} onChange={(e) => setV({ ...v, [key]: num(e.target.value) })} onBlur={() => { if (v[key] !== base.current[key]) saveAdvanced(); }} aria-label={label} {...extra} /></Setting>
@@ -377,12 +384,12 @@ export function TasksCard({ c }) {
           {/* Orb chooses each task's model and reasoning (on by default), and the guide says what it uses for what. */}
           <Row label={t('settings.autoModel')} hint={t('settings.autoModelHint')}><Switch checked={c.budget?.autoModel !== false} onCheckedChange={(autoModel) => save({ budget: { autoModel } })} data-testid="auto-model" /></Row>
           <Row label={t('settings.hideModelHelp')} hint={t('settings.hideModelHelpHint')}><Switch checked={c.ui?.hideModelHelp === true} onCheckedChange={(hideModelHelp) => save({ ui: { hideModelHelp } })} data-testid="hide-model-help" /></Row>
-          <Row label={t('settings.autoRun')} hint={t('settings.autoRunHint')}><Switch checked={v.autoRun} onCheckedChange={(autoRun) => { setV({ ...v, autoRun }); save({ autoRun }); }} /></Row>
+          <Row label={t('settings.autoRun')} hint={t('settings.autoRunHint')}><Switch checked={v.autoRun} onCheckedChange={(autoRun) => toggle('autoRun', autoRun, { autoRun })} /></Row>
           {/* tasks work at the same time by default; this makes them wait for each other. */}
           <Row label={t('settings.oneAtATime')} hint={t('settings.oneAtATimeHint')}><Switch checked={v.oneAtATime} onCheckedChange={(oneAtATime) => { setV({ ...v, oneAtATime }); save({ oneAtATime }).then((r) => { if (!r) setV((cur) => ({ ...cur, oneAtATime: !oneAtATime })); }); }} data-testid="one-at-a-time" /></Row>
-          <Row label={t('settings.resumeRestart')} hint={t('settings.resumeRestartHint')}><Switch checked={v.resumeAfterRestart} onCheckedChange={(resumeAfterRestart) => { setV({ ...v, resumeAfterRestart }); save({ continuity: { resumeAfterRestart } }); }} /></Row>
-          <Row label={t('settings.resumeReset')} hint={t('settings.resumeResetHint')}><Switch checked={v.resumeAtReset} onCheckedChange={(resumeAtReset) => { setV({ ...v, resumeAtReset }); save({ continuity: { resumeAtReset } }); }} /></Row>
-          <Row label={t('settings.delegation')} hint={t('settings.delegationHint')}><Switch checked={v.delegation} onCheckedChange={(delegation) => { setV({ ...v, delegation }); save({ delegation: { enabled: delegation } }); }} /></Row>
+          <Row label={t('settings.resumeRestart')} hint={t('settings.resumeRestartHint')}><Switch checked={v.resumeAfterRestart} onCheckedChange={(resumeAfterRestart) => toggle('resumeAfterRestart', resumeAfterRestart, { continuity: { resumeAfterRestart } })} /></Row>
+          <Row label={t('settings.resumeReset')} hint={t('settings.resumeResetHint')}><Switch checked={v.resumeAtReset} onCheckedChange={(resumeAtReset) => toggle('resumeAtReset', resumeAtReset, { continuity: { resumeAtReset } })} /></Row>
+          <Row label={t('settings.delegation')} hint={t('settings.delegationHint')}><Switch checked={v.delegation} onCheckedChange={(delegation) => toggle('delegation', delegation, { delegation: { enabled: delegation } })} /></Row>
         </Panel>
       </Block>
       {bridge.mobile ? null : <TestCard />}
@@ -394,9 +401,9 @@ export function TasksCard({ c }) {
                 <span className="text-primary-text text-control font-medium">{level == null ? t('settings.spendCustom') : t(`settings.spend${level}`)}</span>
                 <Range min={0} max={4} step={1} value={level ?? 2} onChange={(e) => applyProfile(Number(e.target.value))} className="w-[120px]! cursor-pointer" aria-label={t('settings.spendFine')} aria-valuetext={level == null ? t('settings.spendCustom') : t(`settings.spend${level}`)} data-testid="spend-slider" />
               </Setting>
-              <Row label={<>{t('settings.review')} <Badge variant="info">{t('settings.reviewBadge')}</Badge></>} hint={t('settings.reviewHint')}><Switch checked={v.review} onCheckedChange={(review) => { setV({ ...v, review }); setProfile(null); save({ review: { auto: review }, budget: { profile: null } }); }} /></Row>
-              <Row label={t('settings.trusted')} hint={t('settings.trustedHint', { n: v.maxPerTask })}><Switch checked={v.trusted} disabled={!v.delegation} onCheckedChange={(trusted) => { setV({ ...v, trusted }); setProfile(null); save({ delegation: { trusted }, budget: { profile: null } }); }} /></Row>
-              <Row label={t('settings.highApproval')} hint={t('settings.highApprovalHint')}><Switch checked={v.high} onCheckedChange={(high) => { setV({ ...v, high }); setProfile(null); save({ policy: { highNeedsApproval: high }, budget: { profile: null } }); }} /></Row>
+              <Row label={<>{t('settings.review')} <Badge variant="info">{t('settings.reviewBadge')}</Badge></>} hint={t('settings.reviewHint')}><Switch checked={v.review} onCheckedChange={(review) => toggle('review', review, { review: { auto: review }, budget: { profile: null } }, { custom: true })} /></Row>
+              <Row label={t('settings.trusted')} hint={t('settings.trustedHint', { n: v.maxPerTask })}><Switch checked={v.trusted} disabled={!v.delegation} onCheckedChange={(trusted) => toggle('trusted', trusted, { delegation: { trusted }, budget: { profile: null } }, { custom: true })} /></Row>
+              <Row label={t('settings.highApproval')} hint={t('settings.highApprovalHint')}><Switch checked={v.high} onCheckedChange={(high) => toggle('high', high, { policy: { highNeedsApproval: high }, budget: { profile: null } }, { custom: true })} /></Row>
               {numField('maxParallel', t('settings.parallel'), t('settings.parallelHint'), { min: 1, max: 10 })}
               {numField('perAgent', t('settings.perAgent'), t('settings.perAgentHint'), { min: 1, max: 5 })}
               {numField('timeoutMinutes', t('settings.maxMinutes'), t('settings.maxMinutesHint'), { min: 5, max: 600 })}
@@ -435,7 +442,7 @@ const SPEND_PRESETS = [
 ];
 
 // the test request, always here (in the chat it shows only on the first opening of the day).
-export function TestCard() {
+function TestCard() {
   const t = useT();
   return (
     <Block title={t('test.title')} note={t('test.desc')}>
@@ -694,7 +701,7 @@ export function OrbAccountCard() {
     return bridge.on('*', (event, payload) => { if (event === 'account' && payload) setS(payload); });
   }, []);
   if (!s?.configured) return null;
-  const run = async (method) => { setBusy(true); try { const r = await call(method); if (r?.state) setS(r); else if (r?.error) setS((p) => ({ ...p, error: r.error })); } catch (error) { quiet(error); } finally { setBusy(false); } };
+  const run = async (method) => { setBusy(true); try { const r = await call(method); if (r?.state) setS(r); else if (r?.error) setS((p) => ({ ...p, error: r.error })); } catch (error) { quiet(error); notifyError(error); } finally { setBusy(false); } };
   // t() returns the key itself when a text is missing, so an unlisted code falls back to the generic message.
   const errorKey = s.error ? `settings.account.err.${s.error}` : null;
   const error = errorKey ? (t(errorKey) === errorKey ? t('settings.account.err.unknown') : t(errorKey)) : null;

@@ -113,7 +113,7 @@ export const proofParams = (v, codeKey = 'code') => (v.mode === 'code' ? { [code
 
 // Turn Hello on: the password (or the code) is asked here, whatever token the window holds. proof: when the caller has the
 // password already (the welcome), nothing is asked.
-export async function enableHello({ allowCode = false, proof = null } = {}) {
+async function enableHello({ allowCode = false, proof = null } = {}) {
   const run = (params) => call('master.helloEnable', params);
   let r;
   if (proof) r = await act(run({ password: proof }));

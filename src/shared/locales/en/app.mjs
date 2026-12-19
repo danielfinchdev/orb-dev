@@ -71,6 +71,7 @@ export default {
   "app.linkOldOrb": "That Orb is from an older version: update it or scan its QR code.",
   "app.pcOffline": "Your PC can't be reached.",
   "app.pcSlow": "Your PC didn't answer in time. Try again.",
+  "app.uploadFailed": "Could not upload {n} picture(s) to the PC: {error}",
   "app.offlineTitle": "Your PC is off or can't be reached",
   "app.offlineTitleNamed": "{name} is off or can't be reached",
   "app.offlineBody": "Check that the PC is on with Orb open, and that the phone is on the same Wi-Fi or has Tailscale on.",
@@ -118,4 +119,7 @@ export default {
   "app.loadOfflineNote": "The screen you were on is kept. After two failed tries, “Try again” reloads the page.",
   'app.linkOfflineWifi': 'Couldn’t connect to your Orb over the local network. On the PC, allow Orb through Windows Firewall for private networks.',
   "app.copyFailed": "Could not copy.",
+  "app.loadFailed": "Could not load. Try again.",
+  "app.retry": "Try again",
+  "app.alreadyAnswered": "Already answered",
 };

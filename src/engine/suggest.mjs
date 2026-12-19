@@ -63,7 +63,7 @@ export class Suggester {
       p.live = this.make(s.agent, {
         exe: executable(s.agent), cwd: helperDir(ctx.home), model: light.model || (s.agent === 'claude' ? 'haiku' : null), reasoning: 'low', permission: 'leer',
         mcpServers: {}, env: { ...accountEnv(acc), ...agentKeyEnv(ctx.master, s.agent, acc) }, internalDir: ctx.paths.internal, lang: ctx.config.language,
-        ...(s.agent === 'claude' ? { tools: { allowed: [], disallowed: ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'Skill', 'Read', 'Glob', 'Grep'] } } : {}),
+        ...(s.agent === 'claude' ? { tools: { allowed: [], disallowed: ['Bash', 'Monitor', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'Skill', 'Read', 'Glob', 'Grep'] } } : {}),
         log: () => {}, onEvent: () => {}
       });
       let timer = null;

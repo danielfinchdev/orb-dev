@@ -65,7 +65,7 @@ const SHORTEST_FORM = 4; // an encoded form shorter than this would hide ordinar
 
 // Every way the value is usually written: as it is (UTF-8 and UTF-16LE), base64 and base64url at the three positions it
 // can start at inside longer data, hex, URL-encoded and as a JSON string.
-export function secretForms(secret) {
+function secretForms(secret) {
   const forms = new Map();
   const add = (bytes, min = SHORTEST_FORM) => { if (bytes.length >= min) forms.set(bytes.toString('latin1'), bytes); };
   const text = (s) => add(Buffer.from(s, 'utf8'));

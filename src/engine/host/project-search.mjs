@@ -8,6 +8,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { insideProject } from './expert.mjs';
 import { isSecretPath, redactSecrets } from '../../shared/secrets-scan.mjs';
+import { fold } from '../../shared/text.mjs';
 import { protectedHitRail, isAgentConfig } from '../../domain/security/guard/protected-files.mjs';
 import { isRailOn } from '../../domain/rules/rails.mjs';
 
@@ -17,7 +18,6 @@ const MAX_WALK = 40_000; // files looked at before it gives up
 const MAX_BYTES = 1024 * 1024; // a bigger file is not searched
 const BUDGET_MS = 6000;
 const SKIP_DIRS = new Set(['.git', '.orb', '.orb-adjuntos', 'node_modules', 'dist', 'build', 'target', '.next', '.cache', '__pycache__', '.venv', 'venv', 'coverage', '.gradle']);
-const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const userError = (message) => { const e = new Error(message); e.userFacing = true; return e; };
 
 // Whether a path (relative to the project, with /) may be listed or read.

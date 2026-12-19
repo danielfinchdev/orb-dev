@@ -52,7 +52,7 @@ object ApproveTexts {
         "mcpExt.setProjects" -> tr("Ampliar los proyectos de un acceso externo", "Widen the projects of an outside access")
         "sessions.grantTotal" -> tr("Dar acceso total al PC a un chat", "Give a chat full access to the PC")
         "backup.restore" -> tr("Restaurar una copia de seguridad", "Restore a backup")
-        "secrets.answer" -> tr("Guardar o usar una clave que pidió un agente", "Save or use a key an agent asked for")
+        "permissions.setStartTotal" -> tr("Empezar los chats con acceso total", "Start chats with full access")
         "config.save" -> tr("Cambiar un conector que tiene claves", "Change a connector that has keys")
         else -> action
     }

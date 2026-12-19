@@ -2,10 +2,9 @@
 // 4th pending question are refused, and a cut notification has no buttons that answer.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import path from 'node:path';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
-import { tempHome, ROOT } from './helpers.mjs';
+import { tempHome } from './helpers.mjs';
 import { Board } from '../src/domain/tasks/board.mjs';
 import { createProject } from '../src/domain/projects/projects.mjs';
 import { mcpServersFor } from '../src/engine/sessions.mjs';

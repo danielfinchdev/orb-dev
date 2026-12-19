@@ -204,8 +204,6 @@ html[data-capturing] :is([data-slot="dialog-overlay"], [data-testid="settings-di
 @media (prefers-reduced-motion: reduce) { .orb *, .orb { animation: none !important; } }
 
 /* The brand backdrop (setup screen, app icon): the soft periwinkle of the robot's world. */
-:root { --brand-sky-top: #a3adf5; }
-.dark { --brand-sky-top: #1a1f4f; } /* the sky's colour at the top right, behind the window's buttons */
 .brand-sky { background: radial-gradient(120% 90% at 30% 10%, #c3cbff 0%, #a7b1f6 45%, #8f9ef0 100%); }
 .dark .brand-sky { background: radial-gradient(120% 90% at 30% 10%, #2b3270 0%, #1d2257 50%, #141838 100%); }
 
@@ -296,7 +294,7 @@ html.glass .orb-avatar-badge { background: var(--glass-solid); box-shadow: 0 0 0
 /* the search of the sidebar and the card of a conversation on hover. */
 .side-search-box { background: color-mix(in oklch, var(--card) 70%, transparent); transition: border-color 0.15s, box-shadow 0.15s; }
 .side-search-box:focus-within { border-color: color-mix(in oklch, var(--ring) 70%, var(--border)); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 18%, transparent); }
-html[data-skin="retro"] .side-search-box, html[data-skin="retro"] .side-search button { border-radius: 0; border-width: 2px; border-style: dashed; }
+html[data-skin="retro"] .side-search-box { border-radius: 0; border-width: 2px; border-style: dashed; }
 /* the foot of the sidebar: only icons (the mock-up's .fi), each with its bubble; the version sits at the right end. */
 .side-foot-icon { position: relative; display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: var(--r-ctl); color: var(--muted-foreground); cursor: pointer; transition: background-color 0.15s, color 0.15s, transform 100ms var(--ease-out); }
 .side-foot-icon:focus-visible, .side-foot-icon[aria-current="page"] { color: var(--foreground); background: var(--accent); }

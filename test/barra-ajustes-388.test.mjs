@@ -49,7 +49,7 @@ test('paso 6C2: el menú de la fila de un chat con agente tiene Información, Ma
   const list = inbox.slice(inbox.indexOf('function actionList'), inbox.indexOf('// «Renombrar» from the list'));
   assert.match(list, /if \(item\.kind === 'session'\) return \[info, rename, pin, snooze, mute, \.\.\.read, done\('sidebar\.complete'/);
   assert.match(list, /item\.kind === 'session' \? deleteSessionChat\(item, t\) : deleteChat\(item, t\)/);
-  assert.match(inbox, /call\('sessions\.remove', \{ id: item\.id \}\)/);
+  assert.match(inbox, /call\(removeMethod\('sessions', !fullPc\(\)\), \{ id: item\.id \}\)/);
   for (const l of ['es', 'en']) for (const k of ['rowInfo', 'rowPin', 'rowSnooze', 'rowComplete', 'rowDelete']) assert.match(read(`src/shared/locales/${l}/orbchats.mjs`), new RegExp(`'orbchats\.${k}'`));
 });
 

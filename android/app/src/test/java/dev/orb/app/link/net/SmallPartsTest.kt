@@ -175,4 +175,10 @@ class PcVersionTextTest {
         org.junit.Assert.assertNull(pcVersionOrNull("1".repeat(33)))
         org.junit.Assert.assertNull(pcVersionOrNull(null))
     }
+    @Test
+    fun `only the compact calls get the long timeout`() {
+        val t = Timeouts()
+        assertEquals(setOf("sessions.compact", "chat.compact"), LONG_CALLS)
+        assertTrue(t.longCall > 10 * 60_000L && t.longCall > t.call)
+    }
 }

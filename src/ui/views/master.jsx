@@ -117,19 +117,21 @@ export function MasterCreate({ onDone, upgrade = false, wizard = false, onBack =
   // The password just typed, kept only until the offer of Windows Hello is answered (it proves turning Hello on).
   const typed = useRef('');
   const [offer, setOffer] = useState(false);
+  useEffect(() => () => { typed.current = ''; }, []); // never outlives the dialog
   const revealNew = useReveal();
   const revealAgain = useReveal();
   useEffect(() => { call('backup.status').then((s) => setHasCode(Boolean(s?.recovery))).catch(quiet); }, []);
   const set = (patch) => setV((x) => ({ ...x, ...patch }));
   const trivial = passwordStrength(v.next, MIN) > 0 && trivialPassword(v.next);
   const score = trivial ? 1 : passwordStrength(v.next, MIN);
+  // The password lives in `typed` once the form was cleared, so a retry still proves it.
   // The recovery code: → { code } | { have: true } (Orb already has one) | { error: 'failed' | 'expired' }.
   const issue = async () => {
     const unlock = heldUnlock();
     if (!unlock) return { error: 'expired' };
     try {
       if ((await call('master.state'))?.canForget) return { have: true };
-      const made = (await call('backup.recovery', { unlock, password: v.next }))?.code;
+      const made = (await call('backup.recovery', { unlock, password: typed.current || v.next }))?.code;
       return made ? { code: made } : { error: 'failed' };
     } catch { return { error: 'failed' }; }
   };

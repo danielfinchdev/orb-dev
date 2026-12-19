@@ -22,7 +22,6 @@ import { Tip } from './ui/overlay.jsx';
 // The whole window's fonts and code colours (Ajustes → Apariencia): loaded here, after app.css, which main.jsx imports first.
 import '../fonts.css';
 import '../code.css';
-import { quiet } from '@/lib/quiet.js';
 
 // "C:\…\x.png", "C:/…/x.png", "/C:/…/x.png" or "file:///C:/…/x.png" → "C:\…\x.png"; anything else → null.
 function localImagePath(href) {
@@ -51,8 +50,16 @@ const languageOf = (code) => String([].concat(code?.properties?.className ?? [])
 // A picture in the text is shown as its description; the word for it follows the language (the Markdown is memoised).
 function ImageAlt({ alt }) { const t = useT(); return <span className="text-muted-foreground">[{alt || t('comp.markdown.image')}]</span>; }
 
+// The only schemes a link of an answer may open; the host decides which ones it really opens and says so when it refuses.
+const LINK_SCHEMES = /^(https?:\/\/|mailto:)/i;
+
 const components = {
-  a: ({ href, children }) => <a onClick={(e) => { e.preventDefault(); const local = localImagePath(href); if (local) openImage(local); else if (/^https:\/\//.test(href ?? '')) bridge.openExternal(href).catch(quiet); }}>{children}</a>,
+  a: ({ href, children }) => {
+    const local = localImagePath(href);
+    const web = LINK_SCHEMES.test(href ?? '');
+    // Only an allowed scheme becomes a real href (focusable, announced as a link); anything else stays inert text.
+    return <a href={web ? href : local ? '#' : undefined} onClick={(e) => { e.preventDefault(); if (local) openImage(local); else if (web) bridge.openExternal(href).catch((err) => notifyError(String(err?.message ?? err))); }}>{children}</a>;
+  },
   img: ({ alt }) => <ImageAlt alt={alt} />,
   // A wide table scrolls on its own instead of widening the chat (narrow window, mobile).
   table: ({ children }) => <div className="prose-table"><table>{children}</table></div>,
@@ -81,15 +88,8 @@ export const Markdown = memo(function Markdown({ children, className }) {
   return <div className={cn('prose-chat', className)}><Parsed text={String(children ?? '')} /></div>;
 });
 
-// an answer still streaming: block by block (lib/md-blocks.js), so the finished blocks keep what they drew and only
-// the last one is parsed again with each piece. The same elements, in the same box, as Markdown draws for the whole text.
-export function StreamingMarkdown({ children, className }) {
-  const blocks = splitBlocks(children);
-  return <div className={cn('prose-chat', className)}>{blocks.map((text, i) => <Parsed key={i} text={text} />)}</div>;
-}
-
 // an answer being typed (lib/typing.js): the text on screen follows the streamed one at a steady pace, a character
-// at a time, block by block like StreamingMarkdown (only the last block is parsed again, never the list of messages).
+// at a time, block by block (only the last block is parsed again, never the list of messages).
 //   text     everything received so far        done      the turn has ended (what is left shows quickly)
 //   tail     the conversation's key: what is on screen is noted, so the saved message goes on from there (TypedMarkdown)
 //   start    how much is already on screen (a new answer starts at 0; one already long when it mounts —a chat opened

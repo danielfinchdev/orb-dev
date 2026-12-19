@@ -31,7 +31,7 @@ import { androidAllowed } from './host/android.mjs';
 import { PERMISSIONS, plainAction, pidKills, unwrapShell, globalAutonomy, globalPermission, permissionAfterTotal } from '../domain/security/guard.mjs';
 import { askedByUser } from '../domain/security/approval.mjs';
 import { wantsPushBarrier } from '../domain/security/native-modes.mjs';
-import { processList, taskProcesses, powershell } from '../platform/proc-list.mjs';
+import { processList, taskProcesses, powershell, namesFolder } from '../platform/proc-list.mjs';
 import { pathWith } from '../platform/proc.mjs';
 import { explainFailure } from '../shared/agent-errors.mjs';
 import { rememberModels, modelCatalog, levelsOf, nearestLevel } from './usage/catalog.mjs';
@@ -40,7 +40,7 @@ import { dropRescues } from '../domain/conversations/rewind.mjs';
 import { changedFiles, logDirect } from '../domain/journal/journal.mjs';
 import { NO_PROJECT_DIR } from '../shared/layout.mjs';
 import { ATTACH_DIR, kindOf, placeAttachments as copyAttachments, prepareAttachments } from './host/attachments.mjs';
-import { goalAfterTurn, goalFailed, goalSteered, debugOn } from './modes.mjs';
+import { goalAfterTurn, goalFailed, goalSteered, debugOn, goalOf, stopGoal } from './modes.mjs';
 import { SideChats } from './side.mjs';
 import { Suggester } from './suggest.mjs';
 import { liveStep, activityLine } from '../domain/conversations/live-line.mjs';
@@ -59,6 +59,18 @@ const now = () => new Date().toISOString();
 const parseJson = (v, fallback = null) => { try { return v ? JSON.parse(v) : fallback; } catch { return fallback; } };
 const parseRow = (row) => row && { ...row, archived: Boolean(row.archived), settled: Boolean(row.settled), titled: Boolean(row.titled), android: Boolean(row.android), context: parseJson(row.context) };
 const parseItem = (row) => { let body = row.body; if (/^[[{]/.test(body)) { try { body = JSON.parse(body); } catch { /* plain text */ } } return { ...row, body }; };
+// What is kept of a chat line: long text is clipped before it is serialised so the stored JSON stays valid
+// (a cut inside the string would be read back as raw text, without its pictures).
+const BODY_LIMIT = 20000, TEXT_LIMIT = 200000;
+const clipText = (v, max) => (typeof v === 'string' && v.length > max ? `${v.slice(0, max)}\n… (cortado)` : v);
+export function storedBody(body, kind) {
+  const max = kind === 'text' ? TEXT_LIMIT : BODY_LIMIT;
+  if (typeof body === 'string') return clipText(body, max);
+  if (!body || typeof body !== 'object') return JSON.stringify(body);
+  const out = { ...body };
+  for (const k of ['text', 'summary', 'output']) if (typeof out[k] === 'string') out[k] = clipText(out[k], max);
+  return JSON.stringify(out);
+}
 const bodyText = (body) => (typeof body === 'string' ? body : body?.text ?? '');
 
 export const browserOn = () => Boolean(ctx.browser) && ctx.config.browser?.enabled !== false;
@@ -373,16 +385,15 @@ export class Sessions {
   }
 
   addItem(sessionId, role, kind, body) {
-    const text = typeof body === 'string' ? body : JSON.stringify(body);
     const at = now();
-    const { lastInsertRowid } = this.board.run('INSERT INTO session_items (session_id, role, kind, body, at) VALUES (?, ?, ?, ?, ?)', sessionId, role, kind, text.slice(0, 20000), at);
+    const { lastInsertRowid } = this.board.run('INSERT INTO session_items (session_id, role, kind, body, at) VALUES (?, ?, ?, ?, ?)', sessionId, role, kind, storedBody(body, kind), at);
     const item = { id: Number(lastInsertRowid), session_id: sessionId, role, kind, body, at };
     this.emit('session:item', item);
     return item;
   }
   updateItem(itemId, body) {
     const row = this.board.one('SELECT * FROM session_items WHERE id = ?', itemId); if (!row) return null;
-    this.board.run('UPDATE session_items SET body = ? WHERE id = ?', JSON.stringify(body).slice(0, 20000), itemId);
+    this.board.run('UPDATE session_items SET body = ? WHERE id = ?', storedBody(body, row.kind), itemId);
     const item = { ...parseItem(row), body };
     this.emit('session:item', item);
     return item;
@@ -748,7 +759,7 @@ export class Sessions {
     const out = await powershell(`Get-CimInstance Win32_Process -Filter "${pids.map((p) => `ProcessId=${Number(p)}`).join(' OR ')}" | ForEach-Object { [pscustomobject]@{ id = $_.ProcessId; cmd = $_.CommandLine; at = $_.CreationDate.ToUniversalTime().ToString('o') } } | ConvertTo-Json -Compress`, { timeout: 15_000 });
     let found = []; try { const j = JSON.parse(out || '[]'); found = Array.isArray(j) ? j : [j]; } catch { return false; }
     const dir = path.resolve(cwd).toLowerCase();
-    const byCmd = (pid) => found.some((p) => p.id === pid && String(p.cmd ?? '').toLowerCase().includes(dir) && Date.parse(p.at) >= since - 1000);
+    const byCmd = (pid) => found.some((p) => p.id === pid && namesFolder(p.cmd, dir.replace(/\\/g, '/')) && Date.parse(p.at) >= since - 1000);
     // a server started with a relative path does not name the folder in its command line (`node server.js`); it is
     // recognised instead as part of the task's process tree (descendant of the agent).
     const tree = new Set();
@@ -1084,6 +1095,8 @@ ${body}`; this.board.settingJson(`folder_note:${id}`, null); }
       catch (error) { this.log(`onFinish ${id}: ${error.stack}`); }
       // «/goal»: the next turn of the goal, or why it stops (modes.mjs). It goes before the queue: a queued message pauses it. A stopped turn or a limit reaches it too, to pause it.
       if (!onFinish && s.kind === 'chat' && !waitingMove) { try { goalAfterTurn(this, id, { result, run }); } catch (error) { this.log(`objetivo ${id}: ${error.message}`); } }
+      // The goal cannot go on while the move runs, and nothing would restart it afterwards: pause it so «continuar» works.
+      else if (!onFinish && waitingMove && goalOf(this.board, id)?.status === 'active') { try { stopGoal(this, id, 'paused', tr('msg.modes.goalMoving')); } catch (error) { this.log(`objetivo ${id}: ${error.message}`); } }
       if (!onFinish && s.kind === 'chat') { try { this.suggest.after(id, { request: text, result, stopped: run.stopped }); } catch (error) { this.log(`sugerencia ${id}: ${error.message}`); } }
       // Messages written while it worked go now, in order (not after a stop or a limit: then the user decides).
       if (!run.stopped && !limited && !result.held && !onFinish) {

@@ -88,9 +88,6 @@ impl Vault {
   pub fn code_file(&self) -> Option<Value> {
     read_json(&self.file(CODE)).filter(|m| wrapped(&Some(m.clone())).is_some())
   }
-  pub fn has_code(&self) -> bool {
-    self.code_file().is_some()
-  }
   /// The cost and salt of a new maestra-codigo.json.
   pub fn new_code_kdf(&self) -> Value {
     let (n, r, p) = self.costs.kdf();

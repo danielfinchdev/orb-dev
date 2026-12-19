@@ -6,8 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { isFileSync as isFile } from './paths.mjs';
 
-const isFile = (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } };
 
 // A program by its name in the PATH (with PATHEXT), or an absolute path to it. Never the current folder (the agent's
 // project): CreateProcess looks there first for a bare name, so a missing program is an error, not a bare name.

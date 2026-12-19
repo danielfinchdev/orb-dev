@@ -24,6 +24,6 @@ const summaryOf = (r) => ({ files: (r?.files ?? []).map((f) => ({ path: f.path, 
 const diffs = createDiffQueue((p) => call('sessions.turnDiff', { id: p.id, scope: 'turn', n: p.n, stat: true }).then(summaryOf));
 
 // at: the turn's photo time, so a turn that was rewound and written again does not reuse the numbers of the old one.
-export const diffKey = (sessionId, turn) => `${sessionId}:${turn.n}:${turn.at}`;
+const diffKey = (sessionId, turn) => `${sessionId}:${turn.n}:${turn.at}`;
 export const readDiff = (sessionId, turn) => diffs.peek(diffKey(sessionId, turn));
 export const requestDiff = (sessionId, turn, wanted) => diffs.request(diffKey(sessionId, turn), { id: sessionId, n: turn.n }, wanted);

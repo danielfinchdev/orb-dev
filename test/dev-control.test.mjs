@@ -45,4 +45,8 @@ test('con ella: estado, aprobar una tarea y la clave obligatoria', async () => {
   assert.match(cli('aprobar', String(task.id)), /aprobada/);
   assert.equal((await engine.call('tasks.get', { id: task.id })).status, 'queued');
   assert.match(cli('llamar', 'app.state'), /"home"/);
+  for (const method of ['terminal.open', 'terminal.write', 'app.openFileIn', 'installer.start', 'agents.install', 'extensions.apply']) {
+    const r = await fetch(`${info.url}/call`, { method: 'POST', headers: { authorization: `Bearer ${info.token}` }, body: JSON.stringify({ method, params: {} }) });
+    assert.equal(r.status, 403, `${method} starts a program outside the approvals`);
+  }
 });

@@ -2,7 +2,7 @@
 // written into the chat or the project. They live in the engine's memory and expire; «Cerrar» ends one at once.
 import { useEffect, useState } from 'react';
 import { MessagesSquare, X, ArrowUp } from 'lucide-react';
-import { call, act, bridge } from '@/lib/store.js';
+import { call, act, bridge, fullPc } from '@/lib/store.js';
 import { quiet } from '@/lib/quiet.js';
 import { useT } from '@/lib/i18n.js';
 import { Button } from '@/components/ui/button.jsx';
@@ -48,11 +48,12 @@ function Side({ id, side }) {
         ))}
         {side.error ? <div className="text-destructive text-xs">{side.error}</div> : null}
       </div>
-      <div className="flex items-center gap-1.5 border-t px-3 py-1.5">
+      {/* sessions.sideAsk is PC-only: a linked phone or browser only reads and closes a side chat */}
+      {fullPc() ? <div className="flex items-center gap-1.5 border-t px-3 py-1.5">
         <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); ask(); } }}
           placeholder={t('session.side.placeholder')} disabled={running} className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-control outline-none" data-testid="side-input" />
         <Tip label={t('session.side.ask')}><Button variant="ghost" size="icon-sm" aria-label={t('session.side.ask')} disabled={running || !text.trim()} onClick={ask}><ArrowUp /></Button></Tip>
-      </div>
+      </div> : null}
     </div>
   );
 }

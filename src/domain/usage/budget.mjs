@@ -206,7 +206,10 @@ export function modelName(board, id, model) {
 // own turns use this one, since its answers are not task launches.
 export function usageBrake(board, id) {
   const real = realRate(board, id);
-  if (isRailOn('freno-uso') && real?.utilization != null && real.utilization >= budgetConfig().stopAt) return { ok: false, kind: windowMinutes(real.window) === 10080 ? 'weekly' : 'window', pct: Math.round(real.utilization * 100), resetAt: real.resetAt ?? undefined, reason: tr('msg.budget.realUsed', { name: nameOf(id), pct: Math.round(real.utilization * 100), reset: real.resetAt ? tr('msg.budget.realUsedReset', { time: hhmm(real.resetAt) }) : '' }) };
+  if (isRailOn('freno-uso') && real?.utilization != null && real.utilization >= budgetConfig().stopAt) {
+    const weekly = windowMinutes(real.window) === 10080; // a weekly stop is a pause until the reset, like the account-wide one below
+    return { ok: false, kind: weekly ? 'weekly' : 'window', pct: Math.round(real.utilization * 100), resetAt: real.resetAt ?? undefined, ...(weekly && real.resetAt ? { paused: real.resetAt } : {}), reason: tr('msg.budget.realUsed', { name: nameOf(id), pct: Math.round(real.utilization * 100), reset: real.resetAt ? tr('msg.budget.realUsedReset', { time: untilText(real.resetAt) }) : '' }) };
+  }
   // The weekly window of the whole account stops earlier than the 5-hour one: a week cannot be won back by waiting a few hours.
   // A window of one model (seven_day_opus, seven_day_<any model name>…) is excluded, as recordRate does.
   const weekly = !isRailOn('freno-semanal') ? null : rateWindows(board, id).find((w) => w.utilization != null && windowMinutes(w.window) === 10080 && !/^seven_day_/.test(String(w.window)) && w.utilization >= budgetConfig().weeklyStopAt);
@@ -324,7 +327,7 @@ export function pickAccount(board, { agent, preferred = null } = {}) {
 
 // Why a chat turn cannot use this account right now, or null: a pause (usage limit, a model's limit) or the real-usage
 // brake. The launch counts are for tasks and do not apply to a chat's answers.
-export function chatBlock(board, id, model = null) {
+function chatBlock(board, id, model = null) {
   const until = cooldownUntil(board, id) || modelLimitUntil(board, id, model);
   if (until) return { paused: until, reason: tr('msg.budget.noQuota', { name: nameOf(id), time: untilText(until) }) };
   const brake = usageBrake(board, id);
@@ -452,6 +455,29 @@ export function usageHistory(board, { days = 30, now = new Date() } = {}) {
 
 // The ledger as flat records for the filters of the usage page: one per day, account and chat, task or agent session.
 // Agent, model and project come from what the turn was in; rows from before an account, project or title was recorded
+// The models each agent ran most in the last `days` days on this PC, most used first (by turns, then tokens):
+// { agent: [model id, …] }. The model selector puts them on top of each agent. Same sources as usageHistory.
+export function modelUse(board, { days = 30, now = new Date() } = {}) {
+  const tz = ownerTz(ctx.config);
+  const [y, m, d] = localDay(now, tz).split('-').map(Number);
+  const iso = (back) => new Date(Date.UTC(y, m - 1, d - back)).toISOString().slice(0, 10);
+  const agentOf = new Map(accounts().map((a) => [a.id, a.agent]));
+  const rows = board.all(`SELECT u.account_id AS account, SUM(u.turns) AS turns, SUM(COALESCE(u.tokens_in, 0) + COALESCE(u.tokens_out, 0)) AS tokens,
+      COALESCE(s.agent, t.assigned_to, t.agent, c.agent) AS agent, COALESCE(s.model, t.model, c.model) AS model
+    FROM usage_spend u LEFT JOIN sessions s ON s.id = u.session_id LEFT JOIN tasks t ON t.id = u.task_id LEFT JOIN conversations c ON c.id = u.conversation_id
+    WHERE u.day >= ? AND u.day <= ? GROUP BY 1, 4, 5`, iso(days - 1), iso(0));
+  const sums = new Map();
+  for (const r of rows) {
+    const agent = agentOf.get(r.account) ?? r.agent ?? 'claude';
+    const key = `${agent}\0${r.model ?? ''}`;
+    const sum = sums.get(key) ?? sums.set(key, { agent, model: r.model ?? '', turns: 0, tokens: 0 }).get(key);
+    sum.turns += r.turns ?? 0; sum.tokens += r.tokens ?? 0;
+  }
+  const out = {};
+  for (const x of [...sums.values()].filter((x) => x.turns > 0 || x.tokens > 0).sort((a, b) => b.turns - a.turns || b.tokens - a.tokens)) (out[x.agent] ??= []).push(x.model);
+  return out;
+}
+
 // keep '' there and the page names them («Cuenta principal», «Sin proyecto»). `days` counts back from today.
 export function usageRecords(board, { days = 30, now = new Date() } = {}) {
   const tz = ownerTz(ctx.config);

@@ -36,7 +36,7 @@ export function compareVersions(a, b) {
 
 const KEY = 'agent_updates';
 // What the last check found: { at, latest: { agent: '2.4.3' } }, or null.
-export const savedUpdates = (board) => board?.settingJson?.(KEY) ?? null;
+const savedUpdates = (board) => board?.settingJson?.(KEY) ?? null;
 
 // The update info of one agent for the window: { latest, available, command, exact, checkedAt } or null when nothing is known.
 // available is null when the installed version is not known (not «up to date»); exact says whether the installer installs

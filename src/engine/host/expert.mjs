@@ -79,7 +79,7 @@ export function readFile(root, file) {
 const WIN_RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$|clock\$)\s*(\..*)?$/i;
 const PROTECTED_DIRS = new Set(['pizarra']); // plus HIDDEN: compared in lower case
 const isProtected = (part) => isHidden(part) || PROTECTED_DIRS.has(part.toLowerCase());
-export function checkNewName(name) {
+function checkNewName(name) {
   const n = String(name ?? '').trim();
   if (!n || n.length > 200 || n === '.' || n === '..' || /[\\/:*?"<>|\0-\x1f]/.test(n) || /[. ]$/.test(n) || WIN_RESERVED.test(n)) throw userError(tr('msg.expert.badName'));
   if (isProtected(n)) throw userError(tr('msg.expert.protectedPath'));

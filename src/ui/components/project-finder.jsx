@@ -15,7 +15,10 @@ const split = (file) => { const i = file.lastIndexOf('/'); return i < 0 ? ['', f
 // The project the search is about: the one of the chat on screen, else the active one.
 function useFinderProject() {
   return useStore((s) => {
-    const chat = s.route?.view === 'chat' && s.route.id != null ? s.conversations.find((c) => c.id === s.route.id)?.project : null;
+    const r = s.route;
+    const chat = r?.view === 'chat' && r.id != null ? s.conversations.find((c) => c.id === r.id)?.project
+      : r?.view === 'session' && r.id != null ? s.sessions?.find((x) => x.id === r.id)?.project
+        : r?.view === 'expert' ? s.expertProject : null;
     return chat || s.app?.activeProject?.name || null;
   });
 }

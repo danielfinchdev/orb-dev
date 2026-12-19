@@ -18,7 +18,7 @@ const TIME = (h, day) => [
 const BACK = ['greet.backAtIt', 'greet.gladToSee', 'greet.again', 'greet.otherTime', 'greet.missed', 'greet.welcome', 'greet.onTime', 'greet.lookWho', 'greet.hello'];
 const FUN = ['greet.reporting', 'greet.online','greet.rested', 'greet.bits', 'greet.build', 'greet.prod', 'greet.permission', 'greet.circuits'];
 
-const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+export const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 const count = (key, n) => ({ key: `${key}.${n === 1 ? 'one' : 'many'}`, n });
 
 // { tasks, project, first, serious, now, last (the previous key), random } → { key, params }; the caller adds user and name.

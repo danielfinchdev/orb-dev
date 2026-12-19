@@ -7,7 +7,7 @@ use crate::engine::Engine;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The file a created folder carries (src/domain/projects/created-marks.mjs › MARK_FILE).
 const MARK: &str = ".orb-creada";
@@ -112,9 +112,10 @@ pub async fn launch(engine: Arc<Engine>, app: tauri::AppHandle, code: String) ->
   }
   let exe = installer_path().ok_or_else(bad)?;
   // Orb leaves first: the engine and its agents, so nothing of Orb is running when the uninstaller looks.
+  crate::updater::skip_install_on_exit(true);
   engine.begin_quit();
   let e = engine.clone();
-  let _ = tokio::task::spawn_blocking(move || e.shutdown(Duration::from_secs(4))).await;
+  let _ = tokio::task::spawn_blocking(move || e.shutdown(Engine::STOP_WAIT)).await;
   let mut cmd = std::process::Command::new(&exe);
   cmd.arg("/P").arg(format!("/ORBPURGE={code}"));
   #[cfg(windows)]
@@ -122,7 +123,10 @@ pub async fn launch(engine: Arc<Engine>, app: tauri::AppHandle, code: String) ->
     use std::os::windows::process::CommandExt;
     cmd.creation_flags(0x0000_0008 | 0x0000_0200); // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
   }
-  cmd.spawn().map_err(|e| e.to_string())?;
+  if let Err(e) = cmd.spawn() {
+    crate::updater::skip_install_on_exit(false);
+    return Err(e.to_string());
+  }
   app.exit(0);
   Ok(())
 }

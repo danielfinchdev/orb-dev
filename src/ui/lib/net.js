@@ -5,7 +5,10 @@
 // How long each kind of request may take before the next address is tried (ms).
 // A call may do real work on the PC (git, GitHub), so it gets more room than the quick checks.
 // eventsIdle: the live events' stream with nothing at all (not even the PC's ping every 15 s) is taken for dead.
-export const TIMEOUTS = { call: 45_000, me: 8_000, hello: 6_000, pair: 20_000, upload: 60_000, events: 10_000, eventsIdle: 40_000 };
+export const TIMEOUTS = { call: 45_000, me: 8_000, hello: 6_000, pair: 20_000, upload: 60_000, events: 10_000, eventsIdle: 40_000, longCall: 11 * 60_000 };
+// The engine waits up to 10 minutes for these two; every other call keeps TIMEOUTS.call.
+export const LONG_CALLS = new Set(['sessions.compact', 'chat.compact']);
+export const callTimeout = (method) => (LONG_CALLS.has(method) ? TIMEOUTS.longCall : TIMEOUTS.call);
 
 // fetch with a time limit, also honouring the caller's own signal. A request that could not connect or ran out of time
 // fails as offline (timeout: true for the second: the PC may have got it, so a request that changes something is not

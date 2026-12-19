@@ -25,7 +25,7 @@ const capSentence = (x) => { const v = oneLine(x, 160); return v ? `${v.charAt(0
 // Whether a folder holds a repository of its own inside (two levels down at most, vendored folders left out): git of the
 // outer one does not see what changes in it.
 const SKIP_DIRS = new Set(['node_modules', '.git', 'target', 'dist', 'build']);
-export function nestedRepos(root, depth = 2) {
+function nestedRepos(root, depth = 2) {
   let entries;
   try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { return []; }
   const found = [];
@@ -170,7 +170,7 @@ export class FinishPart {
     const g = (...args) => gitAsync(task.workdir, {}, ...args);
     const main = (...args) => gitAsync(project.path, {}, ...args); // HEAD of the copy is its own branch: the folder's is the reference
     const tip = (await main('rev-parse', '--verify', '--quiet', task.branch)).stdout.trim();
-    const base = board.settingJson(`isolated:${task.id}`)?.base || (await main('merge-base', task.branch, 'HEAD')).stdout.trim();
+    const base = board.settingJson(`isolated:${task.id}`)?.base || board.settingJson(`copybase:${task.id}`)?.base || (await main('merge-base', task.branch, 'HEAD')).stdout.trim();
     if (!tip || !base) return null;
     if ((await g('status', '--porcelain=v1', '-uall')).stdout.trim()) return false; // left uncommitted: it did write
     return tip === base;
@@ -179,12 +179,17 @@ export class FinishPart {
   async commitIsolated(task) {
     if (!task.branch || !task.workdir || !fs.existsSync(task.workdir)) return '';
     const g = (...args) => gitAsync(task.workdir, {}, ...args);
+    // Work committed on another branch (or a detached HEAD) is not on the branch that gets joined: the copy must stay.
+    const head = await g('symbolic-ref', '-q', '--short', 'HEAD');
+    if (head.stdout.trim() !== task.branch) return tr('sys.scheduler.wrongBranch', { head: head.stdout.trim() || 'HEAD', branch: task.branch, dir: task.workdir });
     const status = await g('status', '--porcelain=v1', '-z', '-uall');
     if (status.status !== 0) return tr('sys.scheduler.gitStatusFailed', { error: oneLine(status.stderr, 200) });
     if (!status.stdout.trim()) return '';
     const risky = secretFiles(status.stdout);
     if (risky.length) return tr('sys.scheduler.secretFilesIn', { list: risky.slice(0, 5).join(', '), dir: task.workdir });
-    await g('add', '-A', '--', '.', `:(exclude)${ATTACH_DIR}`);
+    // A failed add stages nothing, which would look like «nothing to commit» and let the copy be removed with the work in it.
+    const add = await g('-c', 'core.longpaths=true', 'add', '-A', '--', '.', `:(exclude)${ATTACH_DIR}`);
+    if (add.status !== 0) return tr('sys.scheduler.commitFailed', { error: oneLine(add.stderr, 200), dir: task.workdir });
     const staged = (await g('diff', '--cached', '--name-only', '-z')).stdout.split('\0').filter(Boolean).filter(isSecretPath);
     if (staged.length) { await g('reset', '-q'); return tr('sys.scheduler.secretFiles', { list: staged.slice(0, 5).join(', ') }); }
     let inText = [];
@@ -192,7 +197,9 @@ export class FinishPart {
     if (inText.length) { await g('reset', '-q'); return tr('sys.scheduler.secretFiles', { list: inText.slice(0, 5).join(', ') }); }
     // Nothing really changed: git status can list a file the agent rewrote with the same content but other line endings
     // (core.autocrlf=true, the Git for Windows default), and then "git commit" fails with "nothing to commit".
-    if ((await g('diff', '--cached', '--quiet')).status === 0) return '';
+    const quiet = await g('diff', '--cached', '--quiet');
+    if (quiet.status === 0) return '';
+    if (quiet.status !== 1) return tr('sys.scheduler.commitFailed', { error: oneLine(quiet.stderr, 200), dir: task.workdir });
     const commit = await g(...ORB_GIT, 'commit', '-q', '-m', `orb: tarea #${task.id} ${oneLine(task.title)}`);
     this.board.event(task.id, 'orb', 'git.commit', commit.status === 0 ? eventKey('sys.events.committed') : commit.stderr.trim());
     return commit.status === 0 ? '' : tr('sys.scheduler.commitFailed', { error: oneLine(commit.stderr, 200), dir: task.workdir });

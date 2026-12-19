@@ -10,7 +10,7 @@ import { tr, ctx } from '../src/platform/context.mjs';
 import { Board } from '../src/domain/tasks/board.mjs';
 import { Scheduler } from '../src/engine/scheduler/index.mjs';
 import { git, gitAsync, gitBufferAsync, gitAsyncWith } from '../src/platform/git.mjs';
-import { prepareWorkdir, snapshotCommit, snapshotCommitAsync, changedBetween, changedBetweenAsync, takeCheckpoint } from '../src/domain/tasks/checkpoints.mjs';
+import { prepareWorkdir, snapshotCommit, snapshotCommitAsync, changedBetween, changedBetweenAsync } from '../src/domain/tasks/checkpoints.mjs';
 import { commitAll } from '../src/engine/host/github.mjs';
 import { gitStatus } from '../src/engine/host/expert.mjs';
 
@@ -89,7 +89,7 @@ test('the event loop keeps turning while a task is closed, committed, joined, an
   const a = await spins(() => sched.afterFolderTask(task));
   assert.equal(a.value, ''); assert.ok(a.ticks > 0, `afterFolderTask blocked the loop (${a.ticks})`);
   // commitIsolated
-  const iso = project(150); fs.writeFileSync(path.join(iso.dir, 'nuevo.txt'), 'n\n');
+  const iso = project(150); fs.writeFileSync(path.join(iso.dir, 'nuevo.txt'), 'n\n'); raw(iso.dir, 'checkout', '-q', '-b', 'orb/x'); // a real task's copy is on its own branch
   const c = await spins(() => Scheduler.prototype.commitIsolated.call({ board }, { id: 1, title: 't', branch: 'orb/x', workdir: iso.dir }));
   assert.equal(c.value, ''); assert.ok(c.ticks > 0, `commitIsolated blocked the loop (${c.ticks})`);
   assert.equal(raw(iso.dir, 'log', '-1', '--format=%s').trim().startsWith('orb: tarea #1'), true);

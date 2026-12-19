@@ -3,7 +3,7 @@
 // imported before anything else. Not imported statically: i18n.js needs the store, which reads window.orb when it loads
 // (and this file defines it); the encryption code is loaded only on the phone.
 import * as L from '../../shared/link-payload.mjs'; // tiny and pure: what a QR or a typed code says (also the Android app's)
-import { timedFetch, fetchWithin, isOffline, TIMEOUTS } from './net.js';
+import { timedFetch, fetchWithin, isOffline, TIMEOUTS, callTimeout } from './net.js';
 import { quiet } from './quiet.js';
 import { RESYNC_EVENTS, parseBlock, resumeRequest, reconnectWait, sendOnce } from './link-resume.js';
 const tl = async (key, vars) => (await import('./i18n.js')).t(key, vars);
@@ -151,7 +151,13 @@ if (!window.orb) {
     if (stream === ctrl) setTimeout(() => { if (stream === ctrl) connect(failures + 1); }, reconnectWait(failures));
   };
   // Back from the background (phones pause pages): reconnect at once.
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && session) connect(); });
+  // A hidden page that has Web Push on lets go of the stream: while it stays open the PC counts the device as «open» and
+  // sends a note nobody reads instead of the push (the browser cannot show a note, only the Android app can).
+  document.addEventListener('visibilitychange', () => {
+    if (!session) return;
+    if (document.visibilityState === 'visible') connect();
+    else if (stream && push.enabled()) { const ctrl = stream; stream = null; live = false; connecting = false; ctrl.abort(); }
+  });
 
   // Pictures chosen on the phone are encrypted and uploaded first; the PC only accepts these uploaded files as attachments.
   const uploadOne = async (file, retry = true) => {
@@ -168,8 +174,10 @@ if (!window.orb) {
   const pickImages = () => new Promise((resolve) => {
     const input = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', multiple: true });
     input.onchange = async () => {
-      const out = [];
-      for (const file of [...input.files].slice(0, 10)) { try { out.push(await uploadOne(file)); } catch (e) { console.error(e); } }
+      const out = []; const failed = [];
+      for (const file of [...input.files].slice(0, 10)) { try { out.push(await uploadOne(file)); } catch (e) { console.error(e); failed.push(e); } }
+      // a failed upload must not look like a cancelled pick: the user would send the message believing the photo went along
+      if (failed.length) fire('notice', { body: await tl('app.uploadFailed', { n: failed.length, error: failed[0]?.message ?? '' }), tone: 'error' });
       resolve(out);
     };
     input.oncancel = () => resolve([]);
@@ -275,7 +283,7 @@ if (!window.orb) {
     me: () => me,
     push,
     async call(method, params) {
-      const r = await post('/api/call', 'call', { method, params: params ?? {} });
+      const r = await post('/api/call', 'call', { method, params: params ?? {} }, true, callTimeout(method));
       if (!r.ok) throw Object.assign(new Error(r.error), r.reason ? { reason: r.reason } : {});
       return r.result;
     },
@@ -324,7 +332,8 @@ if (!window.orb) {
     pickAttachments: pickImages,
     openPath: async () => { throw new Error(await tl('app.foldersPc')); },
     openExternal: async (url) => { if (/^https:\/\//.test(url)) window.open(url, '_blank', 'noopener'); },
-    pathForFile: () => null
+    // pasted or dropped pictures take the same upload as the picker; other files have no path on the PC
+    pathForFile: (file) => (file && /^image\//.test(file.type) ? uploadOne(file).catch((e) => { console.error(e); return null; }) : null)
   };
   // The app's extras (scan the QR, dictate, share, notifications): they need the bridge's own pieces.
   host?.extend?.(window.orb, { tl, fire, pairWith, resolveLink, uploadOne, unpaired, record });

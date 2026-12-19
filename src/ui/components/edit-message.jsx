@@ -50,7 +50,7 @@ export const rewindFrom = (sessionId, item) => edit(sessionId, item, { rewind: t
 // «Volver a antes de este mensaje»: only the files go back (the conversation stays and a line says so). The dialog shows every
 // file with its diff first, and the rewind carries that preview's fingerprint: it writes nothing if the plan changed.
 const rewinding = new Set();
-export async function rewindOnlyFrom(sessionId, item) {
+async function rewindOnlyFrom(sessionId, item) {
   if (!fullPc() || rewinding.has(item.id)) return;
   rewinding.add(item.id);
   try {

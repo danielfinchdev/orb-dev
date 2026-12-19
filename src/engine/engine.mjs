@@ -608,7 +608,7 @@ function shutdown() {
 // (src/engine/desktop-home.mjs) and the texts of its own dialogs and errors
 // (sys.main.*, sys.dialog.* and sys.terminal.*: the terminals and editors it opens) in the language of the settings.
 // Not API methods: the window cannot send them.
-const SHELL_TEXTS = /^sys\.(main|dialog|terminal)\./;
+const SHELL_TEXTS = /^sys\.(main|dialog|terminal|editor)\./;
 const locateOptions = (m) => ({ userData: String(m.userData ?? ''), packaged: m.packaged === true, separateData: m.separateData === true, documents: m.documents ?? null, profile: m.profile ?? null });
 const APP_MESSAGES = {
   // A workspace left by an earlier install is never adopted in silence: previous says so and the window asks (src/engine/previous.mjs).

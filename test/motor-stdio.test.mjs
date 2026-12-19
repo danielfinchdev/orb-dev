@@ -181,8 +181,9 @@ test('the engine answers the Tauri app: locate, setup, switchHome, texts; a seal
   const texts = await ask('texts', { home });
   assert.equal(texts['sys.dialog.closeAnyway'], 'Close anyway');
   assert.ok(texts['sys.main.engineOff']);
-  assert.ok(Object.keys(texts).every((k) => /^sys\.(main|dialog|terminal)\./.test(k)));
+  assert.ok(Object.keys(texts).every((k) => /^sys\.(main|dialog|terminal|editor)\./.test(k)));
   assert.ok(texts['sys.terminal.notInstalled']);
+  for (const key of ['sys.editor.unsigned', 'sys.editor.wrongSigner', 'sys.editor.unreadable', 'sys.main.engineBadReply']) assert.ok(texts[key], key);
   // Another folder only if it is a workspace.
   assert.deepEqual(await ask('switchHome', { userData, target: base }), { ok: false });
   assert.deepEqual(await ask('switchHome', { userData, target: home }), { ok: true });

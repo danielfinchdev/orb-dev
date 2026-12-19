@@ -96,6 +96,10 @@ pub fn create_main(app: &AppHandle, user_data: &std::path::Path, webview_data: P
   let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
     .title("Orb")
     .inner_size(1360.0, 880.0)
+    // On a small or scaled screen the 1360x880 window would start under the taskbar and off the right edge, where its own
+    // buttons are: clamp it to the work area of the monitor it opens on and centre it there.
+    .prevent_overflow()
+    .center()
     .min_inner_size(400.0, 560.0)
     .decorations(false)
     .shadow(true)

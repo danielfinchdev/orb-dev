@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, FileEdit, FileMinus2, FilePlus2, X } from 'lucide-react';
 import { DiffLines } from '@/components/diff-view.jsx';
+import { Button } from '@/components/ui/button.jsx';
 import { Kbd } from '@/components/ui/basic.jsx';
 import { IconButton, ListCard } from '@/components/ui/primitives.jsx';
 import { Select, Tip } from '@/components/ui/overlay.jsx';
@@ -50,17 +51,18 @@ function FileBlock({ f, sessionId, comments }) {
 export function TurnChanges({ session, turn, turnAt }) {
   const t = useT(); const id = session.id;
   const turns = useTurns(session); const [scope, setScope] = useState(turn != null ? `turn:${turn}` : 'last'); const [data, setData] = useState(null);
+  const [failed, setFailed] = useState(false); const [attempt, setAttempt] = useState(0);
   const [pick, setPick] = useState(null);
   const [seek, setSeek] = useState(null); // { dir }: a jump that ran out of changes in a file and goes on in the next one
   const [reveal, setReveal] = useState(null); // key of the tray comment to show once its file is on screen
   useEffect(() => { if (turn != null) setScope(`turn:${turn}`); }, [turn, turnAt]);
   const comments = useComments(id); const box = useRef(null);
   useEffect(() => {
-    if (!turns?.available) { setData(null); return undefined; }
-    let alive = true; const [kind, n] = scope.split(':');
-    call('sessions.turnDiff', { id, scope: kind, n: n ? Number(n) : undefined }).then((r) => alive && setData(r)).catch(() => alive && setData(null));
+    if (!turns?.available) { setData(null); setFailed(false); return undefined; }
+    let alive = true; const [kind, n] = scope.split(':'); setFailed(false);
+    call('sessions.turnDiff', { id, scope: kind, n: n ? Number(n) : undefined }).then((r) => alive && setData(r)).catch(() => { if (alive) { setData(null); setFailed(true); } });
     return () => { alive = false; };
-  }, [id, scope, turns]);
+  }, [id, scope, turns, attempt]);
   const files = data?.files ?? [];
   const current = files.find((f) => f.path === pick) ?? files[0] ?? null;
   const latest = useRef({}); latest.current = { files, path: current?.path };
@@ -129,6 +131,7 @@ export function TurnChanges({ session, turn, turnAt }) {
           </span>
         </div>) : null}
       {turns && !turns.available ? <p className="text-muted-foreground text-sm">{t('turns.empty')}</p>
+        : failed ? <div className="flex flex-wrap items-center gap-2 text-sm" role="alert" data-testid="turn-failed"><span className="text-destructive">{t('comp.loadFailed')}</span><Button type="button" size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>{t('comp.retry')}</Button></div>
         : data && !files.length ? <p className="text-muted-foreground text-sm">{t('turns.noChanges')}</p>
           : files.length ? (
             <>

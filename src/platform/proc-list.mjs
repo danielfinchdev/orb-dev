@@ -34,6 +34,16 @@ export function startedBy(cmd, commands) {
   return commands.some((c) => { const t = norm(c).replace(/["']/g, ' '); return args.every((a) => t.includes(a)); });
 }
 
+// Whether a command line names the folder `d` (normalised) itself and not a sibling whose name starts the same
+// (web-12 against web-123): after it comes a separator, a quote, a space or the end.
+export function namesFolder(cmd, d) {
+  const text = norm(cmd); if (!d) return false;
+  for (let at = text.indexOf(d); at !== -1; at = text.indexOf(d, at + 1)) {
+    if (/^($|[\/"'\s])/.test(text.slice(at + d.length))) return true;
+  }
+  return false;
+}
+
 // list: [{ id, ppid, at (ms), name, cmd }] (name and cmd only for processes created after `since`).
 // roots: the agent's process numbers; known: Map pid → start time (ms) of processes seen earlier in the task's tree;
 // keys: texts that name the agent's process in its command line (its conversation id); engine: the process that starts
@@ -56,7 +66,7 @@ export function taskProcesses(list, { since, roots = [], known = new Map(), keys
       if (parent && (rootSet.has(parent.id) || out.has(parent.id))) why = 'tree';
       else if (!parent && (rootSet.has(p.ppid) || (known.has(p.ppid) && p.at >= known.get(p.ppid) - SLACK_MS))) why = 'tree';
       else if (parent && known.has(parent.id) && Math.abs(known.get(parent.id) - parent.at) <= SLACK_MS) why = 'tree';
-      else if (folderRule && d && RUNTIME.test(p.name ?? '') && norm(p.cmd).includes(d)) why = 'folder';
+      else if (folderRule && d && RUNTIME.test(p.name ?? '') && namesFolder(p.cmd, d)) why = 'folder';
       else if (!parent && startedBy(p.cmd, commands)) why = 'orphan';
       if (why) { out.set(p.id, { ...p, why }); grew = true; }
     }

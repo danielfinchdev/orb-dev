@@ -15,7 +15,6 @@ export default {
   'schedules.noProject': 'Create a project before scheduling tasks.',
   'schedules.new.title': 'New scheduled task',
   'schedules.project': 'Project',
-  'schedules.agent': 'Agent',
   'schedules.anyQuota': 'Any with quota available',
   'schedules.titleField': 'Title',
   'schedules.titlePh': 'Review dependencies',

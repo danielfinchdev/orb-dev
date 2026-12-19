@@ -13,10 +13,10 @@ const HOUR = 3_600_000;
 export const CHECK_EVERY = 12 * HOUR; // how often the registry is asked
 export const ASK_AGAIN = HOUR; // how soon it is asked again when no agent got an answer (no internet)
 export const RETRY = 24 * HOUR; // a version that could not be installed, and Cursor's own updater, are not tried again before this
-export const LOOK_EVERY = 10 * 60_000; // how often a pending update looks for its moment
+const LOOK_EVERY = 10 * 60_000; // how often a pending update looks for its moment
 const KEY = 'agent_auto_update'; // { asked, unanswered, tried: { agent: { version, at } } }
 
-export const autoUpdateOn = () => ctx.config?.updates?.agents !== false;
+const autoUpdateOn = () => ctx.config?.updates?.agents !== false;
 
 // A program that is running cannot be opened for writing on Windows, and npm would fail halfway through replacing it: the
 // update waits until nothing uses it, in Orb or outside. Claude's and Cursor's updaters put each version next to the others.
@@ -61,7 +61,8 @@ export async function lookForUpdates(board, { list, fresh, exe, install, log = (
     if (last?.version === update.latest && now - last.at < RETRY) continue;
     const program = exe(a.id); const how = updateWith(a.id, program, update.latest, { win });
     if (!how || how.error) continue;
-    if (!own && a.id !== 'claude' && using(program.cmd)) continue; // the next look
+    // an agent run through node (npm package) has no locked executable of its own: the interpreter is not what npm replaces
+    if (!own && a.id !== 'claude' && !program.pre?.length && using(program.cmd)) continue; // the next look
     if (!own && !updateInfo(board, a.id, await fresh(a.id))?.available) continue;
     board.settingJson(KEY, { ...saved(), tried: { ...saved().tried, [a.id]: { version: update.latest, at: now } } });
     if (!own) log(`agentes: ${a.id} ${a.version} → ${update.latest}`);

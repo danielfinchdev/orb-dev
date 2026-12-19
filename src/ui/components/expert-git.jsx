@@ -13,15 +13,14 @@ import { pushFlow } from '@/components/project-flows.jsx';
 import { syncFlow } from '@/components/project-sync.jsx';
 import { AgentIcon } from '@/components/agent-icon.jsx';
 import { call, act } from '@/lib/store.js';
-import { notifyOk, notifyWarn } from '@/lib/notify.js';
+import { notifyOk, notifyWarn, notifyError } from '@/lib/notify.js';
 import { forgetInfo } from '@/lib/use-project-info.js';
 import { cn } from '@/lib/utils.js';
-import { quiet } from '@/lib/quiet.js';
 import { t, useT } from '@/lib/i18n.js';
 import { branchList } from '@/lib/branches.js';
 
 // Branches of the project (read again when `version` changes): { name, current, date, upstream }.
-export function useBranches(project, version) {
+function useBranches(project, version) {
   const [list, setList] = useState(null);
   useEffect(() => { let alive = true; call('expert.branches', { project }).then((r) => alive && setList(r.branches ?? [])).catch(() => alive && setList([])); return () => { alive = false; }; }, [project, version]);
   return list;
@@ -31,8 +30,10 @@ export function useBranches(project, version) {
 // folder comes with its files), so what is ticked is exactly what is saved.
 function useCommitFiles(project, version) {
   const [list, setList] = useState(null);
-  useEffect(() => { let alive = true; call('projects.commitFiles', { name: project }).then((r) => alive && setList(r)).catch(() => alive && setList([])); return () => { alive = false; }; }, [project, version]);
-  return list;
+  const [failed, setFailed] = useState(false);
+  // A failed read is not «no changes»: the last good list stays, and with none the panel says it could not read.
+  useEffect(() => { let alive = true; call('projects.commitFiles', { name: project }).then((r) => { if (alive) { setList(r); setFailed(false); } }).catch(() => alive && setFailed(true)); return () => { alive = false; }; }, [project, version]);
+  return { list, failed };
 }
 
 // The last save and whether it can still be undone ({ canUndo, reason, hash, short, subject }).
@@ -43,14 +44,14 @@ function useLastCommit(project, version) {
 }
 
 // Switching needs a tree with nothing unsaved: it is said here first, and the engine checks it again.
-export async function switchFlow(project, branch, from, dirty, reload) {
+async function switchFlow(project, branch, from, dirty, reload) {
   if (dirty) { notifyWarn(t('expert.git.switchDirty')); return; }
   if (!(await confirm(t('expert.git.switchTitle'), t('expert.git.switchBody', { branch, from }), { ok: t('expert.git.switchOk') }))) return;
   const r = await act(call('expert.switchBranch', { project, branch }));
   if (r) { notifyOk(t('expert.git.switchDone', { branch })); forgetInfo(project); reload(); }
 }
 
-export async function newBranchFlow(project, reload) {
+async function newBranchFlow(project, reload) {
   const r = await form(t('expert.git.newTitle'), { description: t('expert.git.newDesc'), initial: { name: '', switch: true },
     body: (v, set) => (<>
       <Field label={t('expert.git.newName')}><Input autoFocus value={v.name} onChange={(e) => set({ name: e.target.value })} maxLength={255} placeholder={t('expert.git.newPh')} data-testid="expert-git-newname" /></Field>
@@ -88,7 +89,7 @@ function Branches({ project, st, dirty, branches, version, reload, ago }) {
       <div className="text-faint-foreground flex items-center gap-1.5 text-micro tracking-wide uppercase"><span className="min-w-0 flex-1 truncate">{t2('expert.git.branches')}</span>
         <Button variant="ghost" size="xs" className="normal-case" onClick={() => newBranchFlow(project, reload)} data-testid="expert-git-newbranch"><Plus />{t2('expert.git.newBranch')}</Button>
       </div>
-      {!branches ? <div className="p-1"><Spinner className="size-3" /></div> : !branches.length ? <p className="text-muted-foreground py-1 text-caption">{t2('expert.git.noBranches')}</p> : branches.slice(0, 30).map((b) => (
+      {!branches ? <div className="p-1"><Spinner className="size-3" /></div> : !branches.length ? <p className="text-muted-foreground py-1 text-caption">{t2('expert.git.noBranches')}</p> : branches.map((b) => (
         <button key={b.name} type="button" disabled={b.current || b.orb} onClick={() => switchFlow(project, b.name, st.branch, dirty, reload)} title={b.orb ? t2('expert.git.orbBranch') : b.name} data-testid={`expert-git-branch-${b.name}`} data-version={version}
           className="hover:bg-accent/60 flex min-h-7 w-full cursor-pointer items-center gap-2 rounded-ctl px-1 text-left text-control disabled:cursor-default disabled:hover:bg-transparent">
           <GitBranch className="text-muted-foreground size-3.5 shrink-0" />
@@ -123,7 +124,7 @@ export function GitPanel({ project, st, version, reload, onDiff, onHistory, ago 
   const t2 = useT();
   const branches = useBranches(project, version);
   const last = useLastCommit(project, version);
-  const list = useCommitFiles(project, version);
+  const { list, failed: listFailed } = useCommitFiles(project, version);
   const [off, setOff] = useState(() => new Set()); // unticked paths: everything is ticked until the user says otherwise
   const [message, setMessage] = useState('');
   const [guess, setGuess] = useState(false);
@@ -134,6 +135,7 @@ export function GitPanel({ project, st, version, reload, onDiff, onHistory, ago 
   if (!st) return <div className="p-3" data-testid="panel-git"><Spinner className="size-3" /></div>;
   if (!st.repo) return <div data-testid="panel-git"><div className="text-muted-foreground flex flex-col items-center gap-1.5 px-3 py-6 text-center"><GitBranch className="text-faint-foreground size-6" /><b className="text-foreground font-(family-name:--title) text-card-title font-semibold">{t2('expert.noGit')}</b></div></div>;
 
+  if (!list && listFailed) return <div className="flex flex-col items-start gap-2 p-3" data-testid="panel-git-failed" role="alert"><span className="text-destructive text-control">{t2('comp.loadFailed')}</span><Button variant="outline" size="xs" onClick={reload}>{t2('comp.retry')}</Button></div>;
   if (!list) return <div className="p-3" data-testid="panel-git"><Spinner className="size-3" /></div>;
   const files = list;
   const ticked = files.filter((f) => !f.risky && !off.has(f.path));
@@ -147,7 +149,7 @@ export function GitPanel({ project, st, version, reload, onDiff, onHistory, ago 
   // The same suggestion the commit dialog asks for: nothing more is sent to the assistant.
   const suggest = () => {
     const mine = ++ticket.current; setWriting(true);
-    call('projects.commitSuggest', { name: project }).then((r) => { if (mine !== ticket.current) return; setMessage(r.message ?? ''); setGuess(r.source === 'guess'); }).catch(quiet).finally(() => { if (mine === ticket.current) setWriting(false); });
+    call('projects.commitSuggest', { name: project }).then((r) => { if (mine !== ticket.current) return; setMessage(r.message ?? ''); setGuess(r.source === 'guess'); }).catch((e) => { if (mine === ticket.current) notifyError(e); }).finally(() => { if (mine === ticket.current) setWriting(false); });
   };
   // Saves only the ticked files. «Guardar y subir» then goes through the push flow of the project page: its danger
   // confirmation and its secrets check. Cancelling that leaves the save done and nothing published.

@@ -19,7 +19,7 @@ export const HANDY_RELEASE = Object.freeze({
 // Fixed command lines: nothing the window sends ever reaches argv.
 export const HANDY_ARGS = Object.freeze({ toggle: ['--toggle-transcription'], cancel: ['--cancel'], start: ['--start-hidden'] });
 export const INSTALL_ARGS = Object.freeze(['/S']);
-export const INSTALL_TIMEOUT_MS = 5 * 60_000;
+const INSTALL_TIMEOUT_MS = 5 * 60_000;
 const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
 const SIGNATURE_TIMEOUT_MS = 60_000;
 
@@ -83,7 +83,7 @@ export async function startHandyHidden(deps = {}) {
 }
 
 // Authenticode check through PowerShell. The path travels in an environment variable, so it can never be parsed as code.
-export function checkSignature(file, { run = execFile } = {}) {
+function checkSignature(file, { run = execFile } = {}) {
   const script = '$s = Get-AuthenticodeSignature -LiteralPath $env:ORB_VERIFY_FILE; [Console]::Out.Write((@{ status = [string]$s.Status; subject = [string]$s.SignerCertificate.Subject } | ConvertTo-Json -Compress))';
   return new Promise((resolve) => {
     run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],

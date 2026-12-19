@@ -58,9 +58,6 @@ object ChatTime {
         return utc.timeInMillis / 86_400_000L
     }
 
-    /** Whether a postponement is still in force at [nowMs]. */
-    fun snoozed(until: String?, nowMs: Long): Boolean = (parse(until) ?: 0L) > nowMs
-
     /** The hour «Esta tarde» wakes a chat at, and the last moment it is still offered (later it would hardly differ from an hour). */
     private const val AFTERNOON_AT = 16
     private const val AFTERNOON_OFFERED_UNTIL_MIN = 15 * 60

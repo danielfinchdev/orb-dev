@@ -5,7 +5,7 @@
 // since then stay in the history; their files are what goes back.
 import crypto from 'node:crypto';
 import { git, gitAsync, REF_PREFIX } from '../../platform/git.mjs';
-import { fullSnapshot, undoCheckpoint, undoCheckpointAsync, undoPreviewFiles } from '../tasks/checkpoints.mjs';
+import { fullSnapshot, undoCheckpointAsync, undoPreviewFiles } from '../tasks/checkpoints.mjs';
 import { photoBefore, photoMoved, lastTurnEnd, PHOTO_AT } from './turns.mjs';
 import { tr } from '../../platform/context.mjs';
 
@@ -31,7 +31,7 @@ async function prune(repo, sid) {
 // message was sent is kept even if the photo does not hold it.
 // The fingerprint of what a rewind would do: the photo it goes back to and each changing file with the blob it has now (read
 // from the full snapshot `now`, never from disk). The preview and the rewind that carries its hash must compute the same one.
-export async function rewindPlanHash(repo, target, plan, now, end = '') {
+async function rewindPlanHash(repo, target, plan, now, end = '') {
   const changing = plan.filter((p) => ['restore', 'remove', 'recreate'].includes(p.action));
   const blobs = new Map();
   if (changing.length && now) {

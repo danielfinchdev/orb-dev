@@ -5,9 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { handyCandidates } from '../../shared/handy-dirs.mjs';
+import { isFileSync as exists, isDirSync as isDir } from '../../platform/paths.mjs';
 
-const exists = (file) => { try { return fs.statSync(file).isFile(); } catch { return false; } };
-const isDir = (dir) => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } };
 
 // Command names of the Whisper family: whisper.cpp (whisper-cli; the older «main» is too generic to look for) and the
 // faster-whisper front ends. OpenAI's own «whisper» is left out: it downloads its model on first use.
@@ -54,7 +53,7 @@ export async function detectEngines({ platform = process.platform, env = process
 }
 
 // How long a transcription may take before it is given up (a long clip on a slow PC; the CLI is killed after that).
-export const TRANSCRIBE_TIMEOUT_MS = 120_000;
+const TRANSCRIBE_TIMEOUT_MS = 120_000;
 
 // Starts a program directly (never through a shell) and gives its output; kills it after timeoutMs.
 export function runCli(file, args, { timeoutMs = TRANSCRIBE_TIMEOUT_MS } = {}) {
@@ -70,7 +69,7 @@ const failure = (code) => Object.assign(new Error(code), { code });
 
 // The command line for each kind of Whisper program. whisper.cpp reads the model file given; the faster-whisper
 // front ends are told to use only models already on disk, so they never download anything.
-export function whisperCommand(file, { wav, model, outDir }) {
+function whisperCommand(file, { wav, model, outDir }) {
   const name = path.basename(file).toLowerCase().replace(/\.exe$/, '');
   if (name === 'whisper-ctranslate2' || name === 'faster-whisper-xxl') {
     return { args: [wav, '--output_dir', outDir, '--output_format', 'txt', '--local_files_only', 'True'], read: path.join(outDir, `${path.basename(wav, '.wav')}.txt`) };

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { ctx, tr } from '../../platform/context.mjs';
-import { firstFile, inPath, cleanEnv, IS_WIN } from '../../platform/proc.mjs';
+import { firstFile, inPath, cleanEnv, killTree, IS_WIN } from '../../platform/proc.mjs';
 import { openConsole } from '../../agents/index.mjs';
 import { gitAsyncWith, isGitRepoAsync, ORB_GIT } from '../../platform/git.mjs';
 import { isRailOn } from '../../domain/rules/rails.mjs';
@@ -15,24 +15,34 @@ import { folderName } from '../../platform/paths.mjs';
 import { checkCategory } from '../../domain/projects/projects.mjs';
 import { ATTACH_DIR } from '../sessions.mjs';
 import { cleanCommitMessage } from '../../shared/commit-message.mjs';
-import { rememberRepo, cachedPr, cachedCounts } from './pr-cache.mjs';
+import { rememberRepo, cachedPr, cachedCounts, branchName } from './pr-cache.mjs';
+export { branchName };
 
 function ghExe() {
   const pf = process.env.ProgramFiles ?? 'C:\\Program Files';
   return firstFile([...inPath('gh'), ...(IS_WIN ? [path.join(pf, 'GitHub CLI', 'gh.exe'), path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'GitHub CLI', 'gh.exe')] : [])]);
 }
 
+const RUN_OUTPUT_MAX = 8 * 1024 * 1024;
 export function run(cmd, args, { cwd, timeoutMs = 120_000, input } = {}) {
   return new Promise((resolve) => {
-    let out = ''; let err = '';
-    let child;
+    let out = ''; let err = ''; let over = false; let timedOut = false; let settled = false;
+    const finish = (r) => { if (settled) return; settled = true; clearTimeout(timer); resolve(r); };
+    let child; let timer = null;
     try { child = spawn(cmd, args, { cwd, windowsHide: true, env: cleanEnv({ GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1' }), stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] }); }
     catch (error) { return resolve({ ok: false, out: '', err: error.message }); }
-    child.stdout.on('data', (c) => { out += c; }); child.stderr.on('data', (c) => { err += c; });
+    // output is capped (a failed CI log can be huge); the tail is the part that tells why
+    const keep = (text, c) => { const all = text + c; if (all.length > RUN_OUTPUT_MAX) { over = true; return all.slice(-RUN_OUTPUT_MAX); } return all; };
+    child.stdout.on('data', (c) => { out = keep(out, c); }); child.stderr.on('data', (c) => { err = keep(err, c); });
     if (input != null) { child.stdin.on('error', () => {}); child.stdin.end(input); }
-    const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } }, timeoutMs);
-    child.on('error', (error) => { clearTimeout(timer); resolve({ ok: false, out, err: error.message }); });
-    child.on('close', (code) => { clearTimeout(timer); resolve({ ok: code === 0, out: out.trim(), err: err.trim() }); });
+    // The whole tree is stopped: a grandchild (git under gh) would keep the pipes open and 'close' would only come when it
+    // ends. The call is settled shortly after anyway, with the reason.
+    timer = setTimeout(() => {
+      timedOut = true; killTree(child);
+      const later = setTimeout(() => finish({ ok: false, out: out.trim(), err: `timed out after ${Math.round(timeoutMs / 1000)} s` }), 3000); later.unref?.();
+    }, timeoutMs);
+    child.on('error', (error) => finish({ ok: false, out, err: error.message }));
+    child.on('close', (code) => finish({ ok: code === 0 && !timedOut, out: out.trim(), err: timedOut ? `timed out after ${Math.round(timeoutMs / 1000)} s${err.trim() ? `: ${err.trim()}` : ''}` : err.trim() + (over ? '\n(output cut)' : '') }));
   });
 }
 
@@ -41,7 +51,6 @@ const seam = { exe: ghExe, run };
 export function setGhForTests(fake) { seam.exe = fake?.exe ?? ghExe; seam.run = fake?.run ?? run; }
 const gh = (args, opts) => { const exe = seam.exe(); if (!exe) throw new Error(tr('msg.github.ghMissing')); return seam.run(exe, args, opts); };
 const must = (r, what) => { if (!r.ok) throw new Error(`${what}: ${oneLine(r.err || r.out, 400)}`); return r; };
-const branchName = (b) => { if (!/^[\w./-]{1,120}$/.test(String(b ?? '')) || String(b).startsWith('-') || String(b).includes('..')) throw new Error(tr('msg.github.badBranch', { b })); return b; };
 
 export async function status() {
   const exe = ghExe();
@@ -377,8 +386,10 @@ export async function mergeBranch(project, branch) {
 // nothing that looks like a key leaves the PC. Checks the commits of the branch that no remote has yet (all of them
 // for a repository without remotes): files named like secrets and added lines that look like keys.
 export async function unpushedSecrets(dir, branch = 'HEAD', { max } = {}) {
-  const g = async (...args) => { const r = await gitAsyncWith(dir, { timeout: 120_000, ...(max ? { max } : {}) }, ...args); if (r.cut || r.timedOut) throw new Error(tr('msg.github.gitIncomplete')); return r; };
-  const range = [branch, '--not', '--remotes'];
+  const g = async (...args) => { const r = await gitAsyncWith(dir, { timeout: 120_000, ...(max ? { max } : {}) }, ...args); // a failed log (bad revision, broken repository) must not read as «no secrets»
+    if (r.cut || r.timedOut || r.status !== 0) throw new Error(tr('msg.github.gitIncomplete')); return r; };
+  // '--' ends the revisions: a branch named like a folder of the repository is not ambiguous
+  const range = [branch, '--not', '--remotes', '--'];
   const names = (await g('-c', 'core.quotePath=false', 'log', '-n', '500', '--format=', '--name-only', '--diff-filter=AM', ...range)).stdout.split(/\r?\n/).filter(Boolean);
   const byName = [...new Set(names.filter(isSecretPath))];
   if (byName.length) return byName;
@@ -401,7 +412,7 @@ export const safeNetArgs = (sub, ...rest) => [...NO_EXT, sub, PACK[sub], EXTRA[s
 export async function push(project, branch) {
   branchName(branch);
   await checkUnpushed(project.path, branch);
-  must(await run('git', ['-C', project.path, ...safeNetArgs('push', '-u', 'origin', branch)], { timeoutMs: 180_000 }), tr('msg.github.pushFailed'));
+  must(await run('git', ['-C', project.path, ...safeNetArgs('push', '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`)], { timeoutMs: 180_000 }), tr('msg.github.pushFailed'));
   return { ok: true };
 }
 
@@ -490,9 +501,10 @@ export async function clone(repo, name, category) {
   const exe = ghExe();
   const r = exe ? await run(exe, ['repo', 'clone', String(repo).trim(), folder], { timeoutMs: 600_000 })
     : await run('git', [...safeNetArgs('clone', '--', /^https:/.test(repo) ? repo : `https://github.com/${repo}.git`, folder)], { timeoutMs: 600_000 });
+  // the folder did not exist when the clone began (checked above), so what is there now is only the clone's leftovers
+  if (!r.ok) fs.rmSync(folder, { recursive: true, force: true });
   // the usual case (a wrong name or a private repository of someone else) in the user's words, not gh's.
   if (!r.ok && /could not resolve to a repository|repository not found|not found|HTTP 404|does not exist/i.test(`${r.err} ${r.out}`)) {
-    fs.rmSync(folder, { recursive: true, force: true });
     throw new Error(tr('msg.github.cloneNotFound', { repo: oneLine(repo, 200) }));
   }
   must(r, tr('msg.github.cloneFailed'));

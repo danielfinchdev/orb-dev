@@ -28,7 +28,6 @@ object SchedulesTexts {
     const val NEW = "Programar"
     const val NEW_TITLE = "Programar"
     const val NEW_NOTE = "Cada ejecución crea una tarea. Si la anterior sigue abierta, espera a que termine."
-    const val NEW_OK = "Programar"
     const val CREATED = "Tarea programada"
     const val NO_PROJECT = "Crea un proyecto antes de programar tareas."
     const val FIELD_PROJECT = "Proyecto"
@@ -51,9 +50,7 @@ object SchedulesTexts {
     const val PICK_DATE = "Elige la fecha"
     const val PICK_OK = "Elegir"
     const val PICK_PLACEHOLDER = "Elegir"
-    const val FIELD_DAYS = "Días de la semana"
     const val DAYS_NEED_ONE = "Elige al menos un día."
-    const val DAYS_HELP = "Con los siete días se ejecuta cada día."
 
     const val MORE_OPTIONS = "Más opciones"
     const val FIELD_READONLY = "Solo lectura"
@@ -77,7 +74,6 @@ object SchedulesTexts {
     const val EDIT_OK = "Guardar"
     const val SAVING = "Guardando…"
     const val SAVED = "Cambios guardados"
-    const val NOTHING_TO_SAVE = "No hay cambios"
 
     const val EVERY_DAILY = "Cada día"
     const val EVERY_WEEKLY = "Cada semana"

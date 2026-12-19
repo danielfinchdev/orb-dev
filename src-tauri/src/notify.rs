@@ -70,6 +70,12 @@ impl Limiter {
     self.last.insert(tag.to_string(), now);
     self.recent.push_back(now);
   }
+  /// The notice recorded at `now` was not shown after all (Orb in front): it must not use up the minute's budget.
+  pub fn release_minute(&mut self, now: Instant) {
+    if let Some(i) = self.recent.iter().rposition(|t| *t == now) {
+      self.recent.remove(i);
+    }
+  }
   #[cfg(test)]
   pub fn allow(&mut self, tag: &str, now: Instant) -> bool {
     if self.wait(tag, now).is_some() {
@@ -149,7 +155,9 @@ fn run(handle: AppHandle, wake: mpsc::Receiver<()>) {
       out
     };
     for (_, job) in due {
-      deliver(&handle, job);
+      if !deliver(&handle, job) {
+        limit.release_minute(now);
+      }
     }
     let r = match next {
       Some(t) => wake.recv_timeout(t.saturating_duration_since(Instant::now())),
@@ -161,18 +169,20 @@ fn run(handle: AppHandle, wake: mpsc::Receiver<()>) {
   }
 }
 
-fn deliver(handle: &AppHandle, job: Job) {
-  let Some(p) = prepare(handle, &job.payload) else { return };
+/// Whether a notice was prepared (false: Orb is in front, nothing to show).
+fn deliver(handle: &AppHandle, job: Job) -> bool {
+  let Some(p) = prepare(handle, &job.payload) else { return false };
   if let Some(file) = job.test_log {
     use std::io::Write;
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
       let _ = writeln!(f, "{}", json!({ "title": p.title, "body": p.body, "target": p.target, "tag": p.tag }));
     }
-    return;
+    return true;
   }
   if let Err(e) = show(handle, p) {
     crate::engine::get(handle).log_line(&format!("aviso: {e}"));
   }
+  true
 }
 
 /// The notice for a chat:new, or nothing (the window in front).
@@ -256,6 +266,17 @@ mod tests {
     // A tag is always short and plain, whatever the conversation's id looks like.
     let (_, _, _, odd) = notice(&json!({ "conversation": "a<b>\"c\"&".repeat(20) }), false, "N", "A").unwrap();
     assert!(odd.len() <= 41 && odd.chars().all(|c| c.is_ascii_alphanumeric()));
+  }
+
+  #[test]
+  fn a_notice_not_shown_gives_its_place_in_the_minute_back() {
+    let (mut l, t0) = (Limiter::new(), Instant::now());
+    for i in 0..12 {
+      l.record(&format!("c{i}"), t0);
+    }
+    assert!(l.wait("otro", t0).is_some());
+    l.release_minute(t0);
+    assert!(l.wait("otro", t0).is_none());
   }
 
   #[test]

@@ -1,7 +1,7 @@
 // «Compare agents»: one request sent to 2-3 agents or models, each in its own isolated copy. Pure helpers of the feature.
 
-export const COMPARE_MIN = 2;
-export const COMPARE_MAX = 3;
+const COMPARE_MIN = 2;
+const COMPARE_MAX = 3;
 
 // Settings keys: the group (compare:<id>), the group an attempt belongs to, and the group a judge task belongs to.
 export const groupKey = (id) => `compare:${id}`;

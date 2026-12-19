@@ -22,6 +22,7 @@ import { fail, str, int, oneOf, images, DECISION } from './common.mjs';
 import { createDedupe, conversationKey } from './dedupe.mjs';
 import { abandonSettled, joinAbandoned, partialJoin, joinedByHand, lastLaunchId, runIdentifier, runOfAfter } from '../scheduler/run-id.mjs';
 import { cachedBranch, cachedPr, liveBranch } from '../host/pr-cache.mjs';
+import { isTotalSession } from '../transport/remote-calls.mjs';
 
 // Folders compared as the engine writes them: either separator, any case, no trailing separator.
 const folderKey = (p) => path.resolve(String(p)).replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase();
@@ -394,7 +395,8 @@ ${block}` : ''}` });
     'sessions.rewindOnly': ({ id, item, hash }) => { const s = sessions.must(str(id, 'conversación', 64)); trash.assertSessionNotTrashed(s); return rewindOnly(sessions, s.id, int(item, 'mensaje'), hash === undefined ? {} : { hash: str(hash, 'huella', 64) }); },
     'sessions.rewindInfo': ({ id, item }) => rewindInfo(sessions, sessions.must(str(id, 'conversación', 64)).id, int(item, 'mensaje')),
     'sessions.settle': ({ id, settled }) => sessions.update(sessions.must(str(id, 'conversación', 64)).id, { settled: settled !== false }),
-    'approvals.list': () => sessions.allPendingApprovals(),
+    // full-access chats are the PC's alone: their commands are not listed to a phone or a browser (only an explicit desktop principal sees them)
+    'approvals.list': (_params, principal) => sessions.allPendingApprovals().filter((a) => principal?.channel === 'desktop' || !isTotalSession(board, a.session_id)),
     'mentions.options': () => mentionOptions(board, sessions),
     'schedules.list': () => listSchedules(board).map((s) => ({ ...s, when: describeSchedule({ ...s, hours: s.at_time }), previewHash: scheduleHash(s) })),
     // only this PC's window may loosen the permission level of a schedule (src/domain/schedules/schedules.mjs, clampAutonomy)

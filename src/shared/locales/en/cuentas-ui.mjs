@@ -34,7 +34,6 @@ export default {
   'acct.remembered': 'Account remembered.',
   'acct.noFound': 'Orb could not see which login the folder holds.',
   'usage.byAccount': 'By account',
-  'usage.account': 'Account',
   'msg.api.accountTag': 'The tag is 2 to 4 letters or numbers and the colour one of the six in the list.',
   'msg.ctx.accountMark': 'the tag or colour of account {id} is not valid'
 };

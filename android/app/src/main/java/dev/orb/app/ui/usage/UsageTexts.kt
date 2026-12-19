@@ -64,8 +64,6 @@ object UsageTexts {
     const val EMPTY_SPEND = "Sin uso en este periodo."
     const val SPEND_ERROR = "No se pudo cargar el uso"
 
-    const val AGENTS = "Agentes"
-    const val INSTALLED = "Instalado"
     const val NOT_INSTALLED = "Instalar en el PC"
     const val LOGGED_IN = "Sesión iniciada"
     const val NO_LOGIN = "Sin sesión"

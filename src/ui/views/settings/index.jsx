@@ -75,7 +75,6 @@ function resolveSection(open) {
   const [id, part = null] = String(open).split(':');
   return ALIASES[id] ? [ALIASES[id][0], part ?? ALIASES[id][1] ?? null] : [id, part];
 }
-const groupsOf = (section) => (typeof section.groups === 'function' ? section.groups() : section.groups ?? []);
 
 export function SettingsDialog() {
   const t = useT();

@@ -90,6 +90,10 @@ suspend fun readSavedSession(attempts: Int = 5, pauseMs: Long = 400, read: () ->
     return null
 }
 
+/** About 30 s of a busy Keystore before the saved link is taken as unreadable. */
+internal const val START_READ_ATTEMPTS = 40
+internal const val START_READ_PAUSE_MS = 750L
+
 class LinkRuntime(val client: LinkClient, val api: OrbApi, val sender: Job)
 
 /**
@@ -150,6 +154,7 @@ class AppContainer(private val app: Application) {
     private val keepAliveRunning = MutableStateFlow(false)
     private var notifier: Notifier? = null
     private var notifierJob: Job? = null
+    private var connectionWatchers: Job? = null
 
     /** Where a tapped notice leads; the navigation takes it once. */
     val openTarget = MutableStateFlow<NoticeTarget?>(null)
@@ -231,10 +236,6 @@ class AppContainer(private val app: Application) {
         }
     }
 
-    fun dropShare() {
-        pendingShare.getAndUpdate { null }?.deleteFiles()
-    }
-
     /** The share screen takes over the request (and the duty to delete its copies). */
     fun takeShare(): dev.orb.app.share.ShareRequest? = pendingShare.getAndUpdate { null }
 
@@ -268,7 +269,8 @@ class AppContainer(private val app: Application) {
 
     /** Reads the saved link off the main thread (the Keystore can be slow); true when the phone is linked. */
     val startup = scope.async(Dispatchers.IO) {
-        val session = readSavedSession { SecureStore.get(app, SESSION_KEY) }
+        // Patient: giving up would show the pairing page to a phone that is linked (a Keystore that is slow right after boot).
+        val session = readSavedSession(attempts = START_READ_ATTEMPTS, pauseMs = START_READ_PAUSE_MS) { SecureStore.get(app, SESSION_KEY) }
         if (session != null) startRuntime(session, 0)
         session != null
     }
@@ -352,8 +354,12 @@ class AppContainer(private val app: Application) {
             val repo = outbox() ?: return@launch
             OutboxSender(repo, api, client.connection, this).start().join()
         }
-        scope.launch { client.connection.map { it::class.simpleName ?: "?" }.distinctUntilChanged().collect { log.add("conexión $it") } }
-        scope.launch { lastContact.track(client.connection, System::currentTimeMillis) }
+        // One parent so a link that ends takes both collectors with it; a dead client must not keep writing «último contacto».
+        connectionWatchers?.cancel()
+        connectionWatchers = scope.launch {
+            launch { client.connection.map { it::class.simpleName ?: "?" }.distinctUntilChanged().collect { log.add("conexión $it") } }
+            launch { lastContact.track(client.connection, System::currentTimeMillis) }
+        }
         notifierJob?.cancel()
         linkIdentity = dev.orb.app.approve.LinkIdentity(session.id, session.pcPub)
         approveJob?.cancel()
@@ -374,6 +380,9 @@ class AppContainer(private val app: Application) {
     /** Forgets the PC: the link keys, the cache and the unsent messages. */
     suspend fun unlink() = withContext(Dispatchers.IO) {
         val current = synchronized(runtimeLock) { _runtime.value.also { _runtime.value = null; notes?.second?.close(); notes = null } }
+        // Before the client stops: a call still in flight ends as «offline» and would record a time after the clear below.
+        connectionWatchers?.cancel()
+        connectionWatchers = null
         current?.client?.stop()
         current?.sender?.cancel()
         approveJob?.cancel()

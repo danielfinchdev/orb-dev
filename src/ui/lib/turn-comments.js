@@ -65,7 +65,7 @@ function draftKeys(id) {
   try { for (let i = 0; i < s.length; i++) { const k = s.key(i); if (k?.startsWith(DRAFT_PREFIX(id))) out.push(k); } } catch { /* ignore */ }
   return out;
 }
-export function clearDrafts(id) { const s = store(); if (!s) return; for (const k of draftKeys(id)) { try { s.removeItem(k); } catch { /* ignore */ } } emit(); }
+function clearDrafts(id) { const s = store(); if (!s) return; for (const k of draftKeys(id)) { try { s.removeItem(k); } catch { /* ignore */ } } emit(); }
 // The lines of one file that have a draft waiting: [{ line, side }]
 export function draftLines(id, path) {
   const out = [];

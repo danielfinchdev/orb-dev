@@ -19,7 +19,7 @@ test('the box of the chat with Orbe has the «+» left of «Auto», with the sam
   assert.ok(group.indexOf('<AttachMenu') > 0 && group.indexOf('<AttachMenu') < group.indexOf('<AutonomySwitch'), 'before «Auto»');
   assert.match(chat, /<AttachMenu onAttach=\{async \(\) => addImages\(await bridge\.pickAttachments\(\)\)\} onCapture=\{fullPc\(\) && canCapture\(\) \? capture : null\} \/>/);
   // the window is only captured when the user picks that option, through the same call as in an agent's chat
-  assert.match(chat, /const dataUrl = await captureFrame\(\); if \(!dataUrl\) return;\n\s+const saved = await act\(call\('images\.mark', \{ dataUrl \}\)\)/);
+  assert.match(chat, /const dataUrl = await captureFrame\(\); if \(!dataUrl\) return;\r?\n\s+const saved = await act\(call\('images\.mark', \{ dataUrl \}\)\)/);
   assert.equal((chat.match(/captureFrame\(\)/g) ?? []).length, 1);
 });
 

@@ -135,9 +135,6 @@ data class TaskDiff(
      */
     fun isOfRun(taskRun: String?): Boolean = !available || !runKnown || (checkpointId != null && taskRun != null && checkpointId == taskRun)
 
-    /** Whether the PC gave a reason for having no diff that this app does not know: nothing is offered from it. */
-    val unknownReason get() = !available && reason != null && reason !in KNOWN_REASONS
-
     /** The task's work was joined by hand on the PC: the stored diff no longer describes the folder, the PC allows no undo. */
     val joinedByHand get() = !available && reason == JOINED_BY_HAND
 

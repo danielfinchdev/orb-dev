@@ -2,7 +2,6 @@
 // src/domain/extensions/extensions.mjs.
 export default {
   'ext.title': 'Skills and MCP servers',
-  'ext.desc': 'Only what is on gets used. Imported items start off.',
   'ext.import': 'Import',
   'ext.importTitle': 'Import a skill or an MCP server',
   'ext.importDesc': 'It is copied into core without running anything and stays off until you turn it on.',

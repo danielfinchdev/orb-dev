@@ -25,21 +25,24 @@ import { SHOT_NAME, SHOT_DIR, SHOT_TTL_MS, sweepShots } from '../host/screenshot
 import { principalOf, REMOTE_METHODS } from '../../domain/security/permissions.mjs';
 import { isLegacy } from '../../domain/data/legacy/migrate-38.mjs';
 import { ownPorts } from '../host/host.mjs';
-import { RENDERER, SESSION_DAYS, PAIR_MINUTES, UPLOAD_MAX, UPLOADS_TOTAL, UPLOADS_DAYS, STREAM_BACKLOG, STREAMS_PER_DEVICE, NETWORK_CHECK_MS, PING_MS, CALL_MS, now, PAIR_KINDS, PAIR_FAILS_MAX, PAIR_PASSWORD_TRIES } from './remote-common.mjs';
-import { guardCall, withDeadline, pushPreview, IMAGE_NAME, UPLOAD_TYPES, sniffUpload, sanitizeUploadName, withoutPaths, shapeResult } from './remote-calls.mjs';
+import { registerOwnImage } from '../host/attachments.mjs';
+import { RENDERER, SESSION_DAYS, PAIR_MINUTES, UPLOAD_MAX, UPLOADS_TOTAL, UPLOADS_DAYS, STREAM_BACKLOG, STREAMS_PER_DEVICE, NETWORK_CHECK_MS, PING_MS, callMs, now, PAIR_KINDS, PAIR_FAILS_MAX, PAIR_PASSWORD_TRIES } from './remote-common.mjs';
+import { guardCall, hiddenFromPhones, withDeadline, pushPreview, IMAGE_NAME, UPLOAD_TYPES, sniffUpload, sanitizeUploadName, withoutPaths, shapeResult } from './remote-calls.mjs';
 import { viaTailscale, privateSource, orbNameOf, ipOf, kindOf, kindForPairing, localName, plainHttpBrowser, parseMeta, metaVOf, APP_CORS, appOrigin, tailscaleExe, tailscaleAddress, tailscaleAdapterUp, lanAddresses } from './remote-net.mjs';
 import { TYPES, HEADERS, SERVICE_WORKER } from './remote-web.mjs';
 import { createJournal } from './remote-events.mjs';
 import { createLinkWatcher, createRepairGate } from './remote-watch.mjs';
 
 export { PAIR_KINDS, PAIR_PASSWORD_TRIES } from './remote-common.mjs';
-export { PREVIEWS, guardCall, phoneConfig, pushPreview, shapeResult, withoutPaths } from './remote-calls.mjs';
+export { PREVIEWS, guardCall, hiddenFromPhones, phoneConfig, pushPreview, shapeResult, withoutPaths } from './remote-calls.mjs';
 export { SERVICE_WORKER } from './remote-web.mjs';
 export { kindForPairing, lanAddresses, localName, orbNameOf, plainHttpBrowser, privateSource, startAttention, tailscaleAddress } from './remote-net.mjs';
 
 const EVENTS = new Set(['board:changed', 'chat:state', 'chat:new', 'notice', 'session:item', 'session:update', 'session:removed', 'config:changed', 'session:delta', 'session:queue', 'session:reset', 'approval:changed',
   // a chat list changed
-  'inbox:changed']);
+  'inbox:changed',
+  // per-chat live state the phone's chat view renders (side chats, /goal, /debug, the next-message suggestion, the account hold)
+  'session:side', 'session:goal', 'session:debug', 'session:suggest', 'session:account']);
 
 export function createRemote({ board, api, log, emit = () => {}, version = null }) {
   let servers = []; // http servers (one per address)
@@ -145,7 +148,8 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
 
   // A request is accepted once: recent and with a nonce not seen before. 'ok', 'replay', or 'clock' when its time is too
   // far from the PC's (the phone's clock is off: it gets the PC's time and stamps its requests with it).
-  function freshness(deviceId, nonce, t) {
+  const nonceTtl = (method) => Math.max(2 * CLOCK_SKEW_MS, callMs(method) + CLOCK_SKEW_MS);
+  function freshness(deviceId, nonce, t, ttl = 2 * CLOCK_SKEW_MS) {
     if (!Number.isFinite(t) || Math.abs(Date.now() - t) > CLOCK_SKEW_MS) return 'clock';
     let m = seen.get(deviceId); if (!m) seen.set(deviceId, (m = new Map()));
     const at = Date.now();
@@ -154,7 +158,7 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
     // a busy phone (thousands of requests in 10 min) is not mistaken for a replay and unpaired: the oldest nonces
     // make room (a Map keeps insertion order).
     while (m.size >= 5000) m.delete(m.keys().next().value);
-    m.set(nonce, at + 2 * CLOCK_SKEW_MS);
+    m.set(nonce, at + ttl);
     return 'ok';
   }
   // Opens a request sealed by this device: { body, nonce }, { clock: true } or null.
@@ -167,7 +171,9 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
       const kept = answers.get(device.id)?.get(box.n);
       if (kept && kept.exp > Date.now() && seen.get(device.id)?.has(box.n)) return { again: kept, nonce: box.n };
     }
-    const f = freshness(device.id, box.n, Number(msg.t));
+    // a long call (compacting) must keep its nonce for as long as it can run, or a resend would run it twice
+    const ttl = expected === 'call' ? nonceTtl(String(msg.b?.method ?? '')) : undefined;
+    const f = freshness(device.id, box.n, Number(msg.t), ttl);
     // Same device, same nonce, still inside its window, and a call already run or running: not a new request. It only
     // got through the device's own key and a fresh time stamp, and what it is given is sealed for that device alone.
     if (f === 'replay' && expected === 'call') {
@@ -324,7 +330,7 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
     for (const [n, a] of mine) if (a.exp < Date.now()) { if (a.held) mine.held--; mine.delete(n); }
     // Only answers already given are pushed out, and the nonce stays as an empty mark (a resend then gets 410).
     for (const a of mine.values()) { if (mine.held < ANSWERS_PER_DEVICE) break; if (a.held) { a.held = false; mine.held--; a.done = Promise.resolve(null); } }
-    let settle; const entry = { exp: Date.now() + 2 * CLOCK_SKEW_MS, held: false, done: new Promise((r) => { settle = r; }) };
+    let settle; const entry = { exp: Date.now() + nonceTtl(method), held: false, done: new Promise((r) => { settle = r; }) };
     mine.set(msg.nonce, entry);
     let answered = false;
     const answer = (dev, nonce, value) => {
@@ -342,11 +348,15 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
     if (Array.isArray(params.images)) params.images = params.images.map((f) => (typeof f === 'string' && IMAGE_NAME.test(f) ? path.join(uploads(), f) : f));
     const why = guardCall(board, method, params, { uploadsDir: uploads() });
     if (why) return deny(why);
+    // The guard has just checked that every picture is one this PC stored for a phone: only those become attachable,
+    // although their folder is inside Orb's own data (a missing one is refused by the call itself). No more than a
+    // message carries, so one call cannot fill the registry.
+    if (Array.isArray(params.images)) for (const f of params.images.slice(0, 10)) { try { registerOwnImage(f); } catch { /* gone */ } }
     try {
       // What this device may call (src/domain/security/permissions.mjs), and the settings without paths or secrets (phoneConfig).
       // A call that never ends is answered with a clear error (the work itself cannot be stopped from here). A retry of
       // the same nonce gets that error too, and does not start the work again.
-      const raw = await withDeadline(() => api.call(method, params, principal), CALL_MS, () => Object.assign(new Error(tr('msg.remote.callTimeout')), { reason: 'timeout', status: 504 }));
+      const raw = await withDeadline(() => api.call(method, params, principal), callMs(method), () => Object.assign(new Error(tr('msg.remote.callTimeout')), { reason: 'timeout', status: 504 }));
       const result = shapeResult(method, raw ?? null);
       return answer(device, msg.nonce, { ok: true, result });
     }
@@ -655,8 +665,8 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
     }
     return out;
   }
-  // One line of a chat, to every linked device (the preview and the mute of Ajustes); the apps open get it as a
-  // sealed «note» event (the Android app shows it while in the background), the others a Web Push.
+  // One line of a chat, to every linked device (the preview and the mute of Ajustes): a sealed «note» event to the open
+  // streams (the Android app shows it while in the background; also replayed after a reconnection) and a Web Push to the browsers without one.
   function deliverNote({ conversation = null, line }) {
     let chat; try { chat = chatOf(conversation); } catch { chat = null; }
     if (!chat) return false;
@@ -688,10 +698,15 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
     // The row is written before the delivery; if it cannot be written the notice goes out without `nid`.
     let n = note;
     try { n = { ...note, nid: recordNote(board, { key: n.key, kind: n.kind, title: n.title, body: n.body, hidden: n.hidden, route: n.route, line: n.line, target: targetOfNote(n) }, { conversation }) }; } catch (error) { log(`avisos: ${error.message}`); }
+    // Journaled like any numbered event: a phone whose stream was down when this went out gets it on its `Last-Event-ID` replay.
+    const value = { e: 'note', p: n };
+    const id = journal.add(value);
+    // A device counts as open only while a stream of it can still be written to.
     const openNow = new Set();
     for (const c of clients) {
+      if (c.res.writableEnded || c.res.destroyed) continue;
       openNow.add(c.device);
-      try { c.res.write(`data: ${sealText(c.key, { e: 'note', p: n }, AAD.event(c.device))}\n\n`); } catch { /* gone */ }
+      try { c.res.write(`id: ${id}\ndata: ${sealText(c.key, value, AAD.event(c.device))}\n\n`); } catch { /* gone */ }
     }
     for (const d of board.all('SELECT * FROM devices WHERE push IS NOT NULL')) {
       if (openNow.has(d.id) || !validDevice(d)) continue;
@@ -907,6 +922,8 @@ export function createRemote({ board, api, log, emit = () => {}, version = null 
     broadcast(event, payload) {
       if (event === 'chat:new') notify(payload);
       if (!EVENTS.has(event) || !(clients.size || state.running)) return;
+      // What a total-access conversation says or does is not for a phone: not streamed, and not kept for the replay either.
+      if (hiddenFromPhones(board, event, payload)) return;
       // The settings themselves never travel to a phone (the page just reloads what it is allowed to see).
       const value = { e: event, p: event === 'config:changed' ? null : withoutPaths(payload) };
       // Kept even with no phone connected: the one that comes back asks for what it missed.

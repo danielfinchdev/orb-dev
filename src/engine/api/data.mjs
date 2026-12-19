@@ -14,11 +14,11 @@ import { legacyData, deleteLegacyData } from '../../domain/data/legacy/migrate-3
 import { utcToZoned, localDay, ownerTz } from '../../shared/tz.mjs';
 import { refused } from './master.mjs';
 import { adoptStaged } from '../../domain/security/master.mjs';
+import { fail } from './common.mjs';
 
 // A backup made by an Orb older than 3.8, which kept keys without the master password (one without a version is not counted).
 export const before38 = (v) => { const m = /^(\d+)\.(\d+)/.exec(String(v ?? '')); return Boolean(m) && (Number(m[1]) < 3 || (Number(m[1]) === 3 && Number(m[2]) < 8)); };
 
-const fail = (message) => { const e = new Error(message); e.userFacing = true; throw e; };
 const DAILY_HOUR = 3;
 
 export function dataApi({ board, emit = () => {}, log = () => {}, version = null }) {

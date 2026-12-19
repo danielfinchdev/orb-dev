@@ -8,7 +8,7 @@
 // htmlPages.* 'pc'); the switch is read on every request, so reloading the frame applies the new policy.
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { tr } from '../../platform/context.mjs';
+import { tr, userError } from '../../platform/context.mjs';
 import { ownPorts } from './host.mjs';
 
 export const MAX_HTML = 512 * 1024;
@@ -40,7 +40,6 @@ export function cleanChoices(v) {
   if (out.length > MAX_CHOICES) throw userError('msg.html.badChoices', { n: MAX_CHOICES });
   return out;
 }
-const userError = (key, vars) => Object.assign(new Error(tr(key, vars)), { userFacing: true });
 
 // The policy of a page. `default-src 'none'` closes everything not listed. With internet on, only https: is added to
 // the fetch directives: never http:, 'self', '*' or 'unsafe-eval'; frames, objects, forms and <base> stay closed.

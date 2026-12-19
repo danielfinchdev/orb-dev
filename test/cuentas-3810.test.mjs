@@ -3,7 +3,6 @@
 // turn waits for its end, the account of a process is the one resolved for it, and an account with work going on is not
 // removed. Two Claude accounts, with the fake agents (ORB_FAKE_AGENTS): the fake logs the folder each process got.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';

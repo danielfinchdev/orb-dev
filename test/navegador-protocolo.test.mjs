@@ -6,10 +6,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
-import path from 'node:path';
 import http from 'node:http';
 import { browserKey } from '../src/engine/browser/browser-key.mjs';
-import { createActions, servePipe, KEYS, dialogsHook } from '../src/engine/browser/browser-protocol.mjs';
 import { createHostBrowser } from '../src/engine/browser/host-browser.mjs';
 import { translate } from '../src/shared/i18n.mjs';
 
@@ -25,7 +23,6 @@ const EXE = [
   '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/microsoft-edge'
 ].find((f) => f && fs.existsSync(f));
 const skip = EXE ? false : 'no hay Chromium ni Edge en este equipo';
-const T = (key, vars) => translate('es', key, vars);
 const SECRET = 'SuperSecreto123';
 
 // The test site: a sign-in form (the page copies the password into its own text, and can show it), a confirm(), a

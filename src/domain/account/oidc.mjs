@@ -14,7 +14,7 @@ const DEFAULT_TIMEOUT_MS = 10000;
 const DEFAULT_SCOPE = 'openid profile email offline_access';
 const enc = new TextEncoder();
 
-export function b64urlEncode(bytes) {
+function b64urlEncode(bytes) {
   let s = '';
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -193,7 +193,7 @@ export function endSessionUrl(meta, { clientId, idTokenHint, postLogoutRedirectU
 
 // Cached JWKS reader; `refresh=true` forces a refetch (key rotation).
 // Keys only ever come from the discovery `jwks_uri`, and a cached set is dropped after `maxAgeMs` (24 h by default).
-export const JWKS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const JWKS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export function createJwksGetter(meta, { fetch: fetchFn = globalThis.fetch, timeoutMs, now = Date.now, maxAgeMs = JWKS_MAX_AGE_MS } = {}) {
   let keys = null;
   let fetchedAt = 0;

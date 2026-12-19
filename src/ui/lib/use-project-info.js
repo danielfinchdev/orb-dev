@@ -79,7 +79,7 @@ function pumpRows() {
 }
 
 // The list's read of one project; returns a function that cancels it. A fresh answer in memory is given without asking.
-export function requestRowInfo(name, path, onInfo) {
+function requestRowInfo(name, path, onInfo) {
   const hit = rowCache.get(name);
   if (hit && hit.path === path && Date.now() - hit.at < ROW_TTL) { onInfo(hit.info); return () => {}; }
   let job = rowQueue.find((j) => j.name === name && j.path === path);

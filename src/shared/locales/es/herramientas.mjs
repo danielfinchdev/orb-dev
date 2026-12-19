@@ -23,7 +23,6 @@ export default {
   'prcard.titleComment': 'Un agente pide comentar en esta PR',
   'prcard.stats': '+{add} −{del} · {files} archivos',
   'prcard.checks': 'Checks:',
-  'prcard.acceptMerge': 'Fusionar',
   'prcard.acceptComment': 'Publicar comentario',
   'prcard.decline': 'Rechazar',
   'secrets.title': '{agent} pide la clave {name}',

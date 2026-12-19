@@ -2,6 +2,7 @@
 // for Codex; the family and version, for Claude) and never from a code name alone: which kind it is (light, balanced,
 // heavy), whether it is a main model or an older one, and how to search and type models in the selector. Pure, so the
 // engine (what Orb picks) and the windows (what the selector shows) say the same.
+import { fold } from './text.mjs';
 
 export const MAIN_MAX = 8; // main models shown per agent without «Más modelos»
 export const HEAVY_FAMILY = /opus|fable|(^|[-_.])pro($|[-_.])|ultra|max\b|xhigh|o3\b|o1\b/i;
@@ -13,7 +14,7 @@ const SAYS_LIGHT = /\b(affordable|cheap(?:est)?|lightweight|light-weight|low[- ]
 const SAYS_HEAVY = /\b(most (?:capable|powerful|advanced|intelligent)|flagship|highest[- ]quality|frontier)\b/i;
 const SAYS_OLDER = /\b(previous generation|legacy|older|deprecated|superseded|outdated)\b/i;
 
-export const declaredTier = (description) => {
+const declaredTier = (description) => {
   const d = String(description ?? '');
   return SAYS_HEAVY.test(d) ? 'heavy' : SAYS_LIGHT.test(d) ? 'light' : null;
 };
@@ -23,7 +24,7 @@ export function versionOf(m) {
   const x = String(m?.label ?? m?.id ?? '').match(/(\d+)(?:[.\-_](\d{1,2})(?!\d))?/) ?? String(m?.id ?? '').match(/(\d+)(?:[.\-_](\d{1,2})(?!\d))?/);
   return x ? Number(x[1]) * 1000 + Number(x[2] ?? 0) : 0;
 }
-export const familyOf = (m) => CLAUDE_FAMILIES.find((f) => `${m?.id ?? ''} ${m?.label ?? ''}`.toLowerCase().includes(f)) ?? null;
+const familyOf = (m) => CLAUDE_FAMILIES.find((f) => `${m?.id ?? ''} ${m?.label ?? ''}`.toLowerCase().includes(f)) ?? null;
 
 // list: [{ id, label, description?, upgrade?, default? }]. Returns each one with its tier and main (true: shown without
 // «Más modelos»). heavyModels: the ones the settings call heavy. An older model without words of its own takes the kind
@@ -57,13 +58,12 @@ export function classifyModels(agent, list, { heavyModels = [] } = {}) {
 // bajo / medio / alto: how fast a model uses the plan, from its kind.
 export const consumptionOf = (tier) => (tier === 'light' ? 'low' : tier === 'heavy' ? 'high' : 'mid');
 
-const plain = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 // the models whose name, id, description or keywords (what the caller adds: the agent's name, Orb's own line about the
 // model) contain every word typed, in any case and with or without accents.
 export function filterModels(list, text) {
-  const words = plain(text).split(/\s+/).filter(Boolean);
+  const words = fold(text).split(/\s+/).filter(Boolean);
   if (!words.length) return list;
-  return list.filter((m) => { const hay = plain(`${m.id} ${m.label ?? ''} ${m.description ?? ''} ${m.keywords ?? ''}`); return words.every((w) => hay.includes(w)); });
+  return list.filter((m) => { const hay = fold(`${m.id} ${m.label ?? ''} ${m.description ?? ''} ${m.keywords ?? ''}`); return words.every((w) => hay.includes(w)); });
 }
 
 // the same rule the engine applies to a model name it stores (catalog.rememberModels).

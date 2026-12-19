@@ -7,14 +7,28 @@ import { tr } from '../platform/context.mjs';
 import { readLog } from '../domain/journal/journal.mjs';
 
 const TOKEN = /@(tarea|conversacion|bitacora):([\w.-]{1,64})/g;
+const LOG_TOKEN = '@bitacora:';
 const MAX_EACH = 2500;
 
-function mentionTokens(text) { return [...String(text ?? '').matchAll(TOKEN)].map((m) => ({ kind: m[1], id: m[2], raw: m[0] })); }
+// A project's name may hold spaces and accented letters, which the token pattern does not: a log mention is matched
+// against the known names first (the longest that the text continues with), and the pattern is only the fallback.
+function mentionTokens(text, names = []) {
+  const src = String(text ?? ''); const found = [];
+  for (const m of src.matchAll(TOKEN)) {
+    if (m[1] === 'bitacora') {
+      const rest = src.slice(m.index + LOG_TOKEN.length).toLowerCase();
+      const name = [...names].sort((a, b) => b.length - a.length).find((n) => rest.startsWith(n.toLowerCase()) && !/[\p{L}\p{N}_]/u.test(rest.charAt(n.length)));
+      if (name && name.length >= m[2].length) { found.push({ kind: 'bitacora', id: name, raw: src.slice(m.index, m.index + LOG_TOKEN.length + name.length), at: m.index }); continue; }
+    }
+    found.push({ kind: m[1], id: m[2], raw: m[0], at: m.index });
+  }
+  return found;
+}
 
 // Context block for the agent ('' when there is nothing to attach).
 export function expandMentions(board, sessions, text) {
   const seen = new Set(); const parts = [];
-  for (const t of mentionTokens(text)) {
+  for (const t of mentionTokens(text, ['general', ...board.projects().map((p) => p.name)])) {
     if (seen.has(t.raw) || parts.length >= 5) continue; seen.add(t.raw);
     try {
       if (t.kind === 'tarea') {
@@ -29,7 +43,7 @@ export function expandMentions(board, sessions, text) {
         parts.push(`### Conversación «${s.title}» (${s.agent})\n${body}`);
       }
       if (t.kind === 'bitacora') {
-        const text = readLog(board, t.id === 'general' ? 'general' : t.id, { chars: MAX_EACH });
+        const text = readLog(board, t.id.toLowerCase() === 'general' ? 'general' : t.id, { chars: MAX_EACH });
         parts.push(`### Bitácora ${t.id}\n${text}`);
       }
     } catch { /* a mention that no longer exists is skipped */ }

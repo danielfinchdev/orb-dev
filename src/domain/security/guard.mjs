@@ -47,9 +47,10 @@ export const permissionOfAutonomy = (mode) => (mode === 'preguntar' ? 'editar' :
 // it only comes through the master password (src/engine/security/grants.mjs). 'leer' and 'probar' are internal.
 export const CHAT_MODES = Object.freeze(['auto', 'editar', 'preguntar', 'plan']);
 // What a tool does, whatever the agent calls it (Claude tool names, Codex items, ACP kinds).
-const READ = /^(read|glob|grep|ls|search|find|view|notebookread|webfetch|websearch|fetch|think|todowrite|todoread|task|agent|exitplanmode|skill|toolsearch|listmcpresources|readmcpresource|bashoutput|monitor)$/i;
+const READ = /^(read|glob|grep|ls|search|find|view|notebookread|webfetch|websearch|fetch|think|todowrite|todoread|task|agent|exitplanmode|skill|toolsearch|listmcpresources|readmcpresource|bashoutput)$/i;
 const EDIT = /^(edit|write|multiedit|notebookedit|filechange|applypatch|edit_file|write_file|replace|move|delete|create)$/i;
-const EXEC = /^(bash|shell|execute|commandexecution|command|run_shell_command|powershell|killshell|killbash|terminal)$/i;
+const EXEC = /^(bash|shell|execute|commandexecution|command|run_shell_command|powershell|killshell|killbash|monitor|terminal)$/i;
+const ACTS_OUTSIDE = /^(exitworktree|enterworktree|remotetrigger|workflow|croncreate|crondelete|artifact)$/i;
 export function toolClass(tool, kind) {
   const k = String(kind ?? '').toLowerCase();
   if (k === 'read' || k === 'search' || k === 'think' || k === 'fetch') return 'read';
@@ -153,7 +154,7 @@ function decideNow({ permission: given = 'editar', tool, kind, command = '', pat
   }
   if (cls === 'exec') {
     // a command that is only read-only searches (exemptions.mjs) cannot write: its words are not parts that run elsewhere
-    const away = search ? null : writesOutside(command, cwd, roots, asRedirected, permission === 'probar', /^bash$/i.test(String(tool ?? '')) ? 'bash' : null);
+    const away = search ? null : writesOutside(command, cwd, roots, asRedirected, permission === 'probar', /^(bash|monitor)$/i.test(String(tool ?? '')) ? 'bash' : null);
     // «away» also keeps folder deletes and git rewrites inside the project in «Auto», so only the question is gated.
     const askAway = isRailOn('fuera-del-proyecto') ? away : null;
     if (auto) {
@@ -185,6 +186,9 @@ function decideNow({ permission: given = 'editar', tool, kind, command = '', pat
     return { decision: 'allow', reason: T('normalCommand') };
   }
   if (cls === 'mcp') return { decision: 'allow', reason: T('connector') };
+  // Tools that are neither reads, edits nor commands but still act beyond the conversation (they remove a worktree and its
+  // branch, start a cloud agent or a workflow, leave a scheduled job behind): a review must not do that unasked.
+  if (permission === 'probar' && ACTS_OUTSIDE.test(String(tool ?? ''))) return { decision: 'ask', reason: T('otherTool') };
   return { decision: permission === 'preguntar' ? 'ask' : 'allow', reason: T('otherTool') };
 }
 // the permission level everyone gets unless a chat or a task says otherwise (Ajustes › Agentes, orb.json

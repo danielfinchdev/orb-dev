@@ -45,7 +45,7 @@ const deepEqual = (a, b) => {
 };
 // Same rule as config-file.mjs › merge: objects merge, arrays and scalars replace.
 const overlay = (base, over) => (isObj(base) && isObj(over) ? { ...base, ...Object.fromEntries(Object.entries(over).map(([k, v]) => [k, overlay(base[k], v)])) } : over);
-const pickPath = (obj, dotted) => dotted.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+export const pickPath = (obj, dotted) => dotted.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
 // Shared with the window, which asks the password before sending such a patch.
 // Whether a config.save patch would change the value of any rail key, comparing what the settings would hold after the merge with
 // what they hold now. A resent identical value (Ajustes sends whole objects) is no change.

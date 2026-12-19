@@ -234,7 +234,7 @@ test('M2/M3: la pantalla de error del móvil tiene salida y «Vincular con otro 
   const main = read('src/ui/main.jsx');
   assert.match(main, /data-testid="app-error-retry"/);
   assert.match(main, /data-testid="app-error-relink"/);
-  assert.match(main, /async function relinkPhone\(name\) \{\n\s*if \(!bridge\.unlink\) return false;\n\s*if \(!await confirm\(/);
+  assert.match(main, /async function relinkPhone\(name\) \{\r?\n\s*if \(!bridge\.unlink\) return false;\r?\n\s*if \(!await confirm\(/);
   assert.equal((main.match(/bridge\.unlink\(\)/g) ?? []).length, 1, 'solo relinkPhone desvincula');
 });
 

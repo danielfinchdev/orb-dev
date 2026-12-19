@@ -103,6 +103,13 @@ export function renameProject(board, { name, to }, actor) {
         for (const s of board.all('SELECT id, cwd FROM sessions WHERE project = ?', next)) if (moveIn(s.cwd) !== s.cwd) board.run('UPDATE sessions SET cwd = ? WHERE id = ?', moveIn(s.cwd), s.id);
       }
       if (board.setting('active_project') === project.name) board.setting('active_project', next);
+      // saved actions (keyed by the lowercased name) and the comparison groups name the project too
+      const [oldKey, newKey] = [`actions:${project.name.toLowerCase()}`, `actions:${next.toLowerCase()}`];
+      if (oldKey !== newKey && board.setting(oldKey) !== undefined) { board.run('INSERT INTO settings (key, value) SELECT ?, value FROM settings WHERE key = ? ON CONFLICT(key) DO UPDATE SET value = excluded.value', newKey, oldKey); board.run('DELETE FROM settings WHERE key = ?', oldKey); }
+      for (const row of board.all("SELECT key, value FROM settings WHERE key >= 'compare:' AND key < 'compare;' AND value <> ''")) {
+        let g = null; try { g = JSON.parse(row.value); } catch { /* left alone */ }
+        if (g && g.project === project.name) board.run('UPDATE settings SET value = ? WHERE key = ?', JSON.stringify({ ...g, project: next }), row.key);
+      }
       for (const kind of ['wb_seen', 'pr_review']) {
         const prefix = `${kind}:${project.name}:`;
         for (const r of board.all('SELECT key FROM settings WHERE substr(key, 1, ?) = ?', prefix.length, prefix)) board.run('UPDATE settings SET key = ? WHERE key = ?', `${kind}:${next}:${r.key.slice(prefix.length)}`, r.key);

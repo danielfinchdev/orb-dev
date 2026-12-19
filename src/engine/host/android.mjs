@@ -18,7 +18,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { spawn, execFile } from 'node:child_process';
-import { ctx, tr } from '../../platform/context.mjs';
+import { ctx, tr, userError } from '../../platform/context.mjs';
 import { sdkRoots } from '../../platform/dev-tools.mjs';
 import { isOrbData } from '../../domain/security/guard.mjs';
 
@@ -52,7 +52,7 @@ export function fingerprints(dir) {
 }
 // Where the installed copy came from ('pin' = the compiled-in fingerprint, 'manifest' = Google's manifest fallback) and the
 // compiled pin URL of the Orb that installed it. null when there is no readable record.
-export function installMeta(prints = adbPrints()) {
+function installMeta(prints = adbPrints()) {
   try { const m = JSON.parse(fs.readFileSync(prints, 'utf8')); return { source: m.source === 'manifest' ? 'manifest' : 'pin', pinUrl: typeof m.pinUrl === 'string' ? m.pinUrl : null }; } catch { return null; }
 }
 export function verifyAdb(dir = ctx.paths.adb, prints = adbPrints()) {
@@ -372,7 +372,6 @@ export const androidAllowed = (s) => Boolean(s && s.kind === 'chat' && (Number(s
 // adb shell by hand: only with «Acceso total».
 export const shellAllowed = (s) => androidAllowed(s) && s.permission === 'total';
 
-const userError = (key, vars) => Object.assign(new Error(tr(key, vars)), { userFacing: true });
 
 // The engine's phone. board: settings (the devices Orb paired, what each chat installed); exe(): adb's path (the tests: a
 // fake adb script); ensure(): the download.

@@ -90,7 +90,7 @@ async fn handle_inner(app: &AppHandle, req: BrowserRequest) -> Reply {
       let emit: Emit = std::sync::Arc::new(move |method: &str, params: Value| {
         engine.notify(&json!({ "type": "browserEvent", "page": id, "method": method, "params": params }));
       });
-      on_thread(Duration::from_secs(40), move |done| imp::open(id, dir, emit, done)).await?;
+      on_thread(Duration::from_secs(28), move |done| imp::open(id, dir, emit, done)).await?;
       Ok(json!({ "page": id }))
     }
     BrowserRequest::Close(id) => on_thread(Duration::from_secs(10), move |done| done(imp::close(id).map(|_| json!(true)))).await,
@@ -223,7 +223,7 @@ mod imp {
     ARGS.to_string()
   }
   /// A page that has not opened by then frees its place (the engine stops waiting at 30 s).
-  const OPEN_TIMEOUT: Duration = Duration::from_secs(35);
+  const OPEN_TIMEOUT: Duration = Duration::from_secs(25);
   /// Run on every document and frame before the page's own scripts: what a click of the agent (a real user gesture)
   /// could otherwise do on the owner's PC.
   const PAGE_SCRIPT: &str = r#"(() => {

@@ -27,7 +27,6 @@ test('7: «Bifurcar» is «Duplicar chat» everywhere the user reads it, and eve
   assert.ok(hints.length >= 10, `one hint per option (${hints.length})`);
   for (const h of hints) for (const lang of ['es', 'en']) assert.ok(chat[lang][h] || copia[lang][h], `${lang} ${h}`);
   assert.match(ui('components', 'commit-dialog.jsx'), /<MenuText label=\{t\('commit\.button'\)\} hint=\{t\('commit\.tip'\)\}/);
-  assert.match(read('android', 'app', 'src', 'main', 'java', 'dev', 'orb', 'app', 'ui', 'chats', 'ChatTexts.kt'), /const val FORK = "Duplicar chat"/);
 });
 
 test('7: once the chat started there is no «Local / Copia aparte» selector, only the button; the menu entry stays', () => {

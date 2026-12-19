@@ -2,9 +2,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { ctx } from '../../platform/context.mjs';
 import { groupOf } from '../../domain/projects/projects.mjs';
-import { localeOf } from '../../shared/i18n.mjs';
 import { assistantName } from '../../domain/tasks/board.mjs';
 import { git, gitAsync } from '../../platform/git.mjs';
 import { accountLabel } from '../../domain/usage/accounts.mjs';
@@ -24,7 +22,6 @@ export const contractNote = (cwd, task) => (!task.readonly && cwd && fs.existsSy
 
 // how often the leftovers still pending (their folder was busy) are looked at again.
 export const LEFTOVERS_RETRY_MS = Number(process.env.ORB_LEFTOVERS_RETRY_MS) || 15_000;
-export const hhmm = (ms) => new Date(ms).toLocaleTimeString(localeOf(ctx.config.language), { hour: '2-digit', minute: '2-digit' });
 export const STATUS_ES = { done: 'hecha', failed: 'fallida', blocked: 'bloqueada', cancelled: 'cancelada' };
 export const label = (agent) => { try { return adapter(agent).label; } catch { return agent; } };
 // who did a task in words the user knows: the account's own name when the agent has several (Codex Go, Codex Pro).
@@ -32,7 +29,8 @@ export const whoRan = (task) => { const acc = task.run_account; const name = acc
 export const remotesOf = (dir) => git(dir, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/remotes').stdout;
 export const mainStatus = (dir) => { const r = git(dir, 'status', '--porcelain', '-uall'); return r.status === 0 ? r.stdout : null; };
 // The same two questions without blocking the engine (closing a task).
-export const remotesOfAsync = async (dir) => (await gitAsync(dir, {}, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/remotes')).stdout;
+// null when git failed: that is not the same as «no remotes»
+export const remotesOfAsync = async (dir) => { const r = await gitAsync(dir, {}, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/remotes'); return r.status === 0 ? r.stdout : null; };
 export const mainStatusAsync = async (dir) => { const r = await gitAsync(dir, {}, 'status', '--porcelain', '-uall'); return r.status === 0 ? r.stdout : null; };
 
 // Adds the methods of a part's class to the Scheduler, as class methods (not enumerable), so the class reads as one.

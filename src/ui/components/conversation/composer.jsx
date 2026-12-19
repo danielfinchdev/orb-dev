@@ -134,7 +134,7 @@ export function Composer({ draft, onSend, onStop, busy, placeholder, suggestion,
   // Windows' voice typing in Orb for Windows, nothing on a phone (its keyboard dictates), the browser's speech
   // recognition in a computer's browser (lib/mic.js).
   const mic = micMode({ desktop: Boolean(bridge.desktop), windowsDictation: Boolean(bridge.dictateWindows), androidApp: window.__orbHost?.app === true, mobile: Boolean(bridge.mobile),
-    coarse: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, webSpeech: Boolean(WebSpeech) });
+    coarse: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, webSpeech: Boolean(WebSpeech), secure: window.isSecureContext !== false });
   const [hearing, setHearing] = useState(false);
   // Whisper: the microphone records until pressed again; then the engine transcribes (lib/recorder.js).
   const [phase, setPhase] = useState(null); // null | 'listening' | 'transcribing'
@@ -207,7 +207,7 @@ export function Composer({ draft, onSend, onStop, busy, placeholder, suggestion,
       return;
     }
     setHearing(true);
-    try { const said = await act(webDictate(getState().app?.config?.language ?? 'es')); if (said) onChange(value.trim() ? `${value.trimEnd()} ${said}` : said); }
+    try { const said = await act(webDictate(getState().app?.config?.language ?? 'es')); if (said) { const cur = ta.current?.value ?? value; onChange(cur.trim() ? `${cur.trimEnd()} ${said}` : said); } } // the box as it is now: typing while it listened stays
     finally { setHearing(false); }
   };
   return (

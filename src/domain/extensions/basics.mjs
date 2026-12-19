@@ -2,6 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { isDirSync as isDir, isFileSync as isFile, lexists as exists } from '../../platform/paths.mjs';
+export { isDir, isFile, exists };
 
 export const SKILL_FILE = 'SKILL.md';
 
@@ -64,11 +66,8 @@ export const secretName = (name, rel, isDirectory) => (isDirectory
   ? SECRET_DIR.test(name) || (SESSION_DIR.test(name) && !CODE_DIR.test(rel))
   : SECRET_FILE.test(name) || SECRET_FILE.test(name.replace(BACKUP, '')));
 
-export const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
-export const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
 
-export const exists = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
 
 export const isLink = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
 

@@ -34,6 +34,7 @@ import { AGENT } from '@/lib/labels.js';
 import { cn } from '@/lib/utils.js';
 import { completeChat } from '@/lib/chat-done.js';
 import { quiet } from '@/lib/quiet.js';
+import { removeMethod } from '@/lib/chat-remove.js';
 import { useT, useLocale } from '@/lib/i18n.js';
 import { needsApproval } from '@/lib/task-approval.js';
 import { TaskStatus } from '@/components/task-state.jsx';
@@ -204,7 +205,7 @@ function snoozeChat(item, t) {
 }
 export async function deleteChat(item, t) {
   if (!(await confirm(t('orbchats.deleteTitle', { title: item.title }), t('orbchats.deleteBody'), { ok: t('orbchats.delete'), danger: true }))) return false;
-  const ok = await act(call('conversations.remove', { id: item.id }), t('orbchats.deleted'));
+  const ok = await act(call(removeMethod('conversations', !fullPc()), { id: item.id }), t('orbchats.deleted'));
   if (!ok) return false;
   const r = getState().route;
   if (r.view === 'chat' && r.id === item.id) { closeOrbInfo(); go({ view: phoneLayout() ? 'chats' : 'chat' }); }
@@ -219,9 +220,9 @@ export async function deleteChat(item, t) {
 // «Eliminar…» of an agent's chat: the same confirmation and removal as the chat's own ⋯ (its worktree is only removed when no work is lost).
 export async function deleteSessionChat(item, t) {
   let kept = false;
-  try { kept = (await call('worktrees.status', { id: item.id })).has === true; } catch { kept = false; }
+  try { kept = fullPc() && (await call('worktrees.status', { id: item.id })).has === true; } catch { kept = false; }
   if (!(await confirm(t('session.deleteTitle'), t('session.deleteBody') + (kept ? ` ${t('session.wt.deleteKept')}` : ''), { ok: t('session.delete'), danger: true }))) return false;
-  const ok = await act(call('sessions.remove', { id: item.id }));
+  const ok = await act(call(removeMethod('sessions', !fullPc()), { id: item.id }));
   if (!ok) return false;
   const r = getState().route;
   if (r.view === 'session' && r.id === item.id) go({ view: phoneLayout() ? 'chats' : 'chat' });

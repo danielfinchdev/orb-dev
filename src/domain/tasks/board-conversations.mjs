@@ -24,8 +24,15 @@ export class BoardConversations {
   // are returned and marked as read. reader: whose read marks they are (a worker's are its task's, «claude#3», so two
   // tasks of one agent do not take each other's messages); mine(m), a message it sent itself (left out).
   inbox(agent, markRead = true, visible = () => true, { reader = agent, mine = (m) => m.from_agent === agent } = {}) {
-    const rows = this.all(`SELECT m.* FROM messages m WHERE (m.to_agent = ? OR m.to_agent = 'all')
-      AND NOT EXISTS (SELECT 1 FROM message_reads r WHERE r.message_id = m.id AND r.agent = ?) ORDER BY m.id LIMIT 1000`, agent, reader).filter((m) => !mine(m) && visible(m)).slice(0, 100);
+    // Paged by id: a cut before the visibility filter let 1000 old messages of other tasks hide the new ones for good.
+    const rows = [];
+    for (let after = 0; rows.length < 100;) {
+      const page = this.all(`SELECT m.* FROM messages m WHERE (m.to_agent = ? OR m.to_agent = 'all') AND m.id > ?
+        AND NOT EXISTS (SELECT 1 FROM message_reads r WHERE r.message_id = m.id AND r.agent = ?) ORDER BY m.id LIMIT 1000`, agent, after, reader);
+      for (const m of page) if (rows.length < 100 && !mine(m) && visible(m)) rows.push(m);
+      if (page.length < 1000) break;
+      after = page[page.length - 1].id;
+    }
     if (markRead) for (const m of rows) this.run('INSERT OR IGNORE INTO message_reads (message_id, agent) VALUES (?, ?)', m.id, reader);
     return rows;
   }

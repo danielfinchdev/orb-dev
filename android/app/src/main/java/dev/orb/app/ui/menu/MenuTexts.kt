@@ -38,7 +38,6 @@ object MenuTexts {
     fun tutNoResults(q: String) = "No hay resultados para «$q»."
 
     const val RETRY = "Reintentar"
-    const val LOG_LOADING = "Cargando…"
 
     fun unread(n: Int) = if (n == 1) "1 sin leer" else "$n sin leer"
 

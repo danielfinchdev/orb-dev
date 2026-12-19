@@ -9,10 +9,12 @@ import { notify, notifyError, notifyInfo, notifyOk, notifyProgress } from '@/lib
 import { Check, FolderOpen, KeyRound, PencilLine, Plus, Puzzle, Server, Trash2, Upload, X } from 'lucide-react';
 import { confirm, choose, form } from '@/components/dialogs.jsx';
 import { Button } from '@/components/ui/button.jsx';
-import { Badge, Field, Input } from '@/components/ui/basic.jsx';
+import { Badge, Field, Input, Spinner } from '@/components/ui/basic.jsx';
+import { splitArgs } from './text-args.js';
 import { Switch, BubbleTip, Select, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/overlay.jsx';
 import { useStore, call, act, bridge, getState } from '@/lib/store.js';
 import { t, useT } from '@/lib/i18n.js';
+import { quiet } from '@/lib/quiet.js';
 import { unlockCore } from '@/lib/core-access.js';
 import { connectorKeys } from './master.jsx';
 import { CATEGORIES } from '../../shared/layout.mjs';
@@ -27,11 +29,21 @@ const sourceLabel = (s) => t(SOURCE[s] ?? SOURCE.usuario);
 export function ExtensionsPanel() {
   const t = useT();
   const [data, setData] = useState(null);
-  const changed = useStore((s) => s.app?.config);
-  const load = () => call('extensions.list').then(setData).catch(() => setData(null));
+  const [failed, setFailed] = useState(false);
+  // The store replaces its config object on every refresh: read again only when what the list depends on changed.
+  const changed = useStore((s) => JSON.stringify([s.app?.config?.skills ?? [], s.app?.config?.mcpServers ?? []]));
+  // A failed read keeps what was on screen; only a panel that never loaded shows the error.
+  const load = () => call('extensions.list').then((d) => { setData(d); setFailed(false); }).catch(() => setFailed(true));
   useEffect(() => { load(); }, [changed]);
   const run = async (promise, ok) => { const r = await act(promise, ok); if (r?.skills) setData(r); else if (r?.list?.skills) setData(r.list); else load(); return r; };
-  if (!data) return null;
+  if (!data) {
+    return failed ? (
+      <div className="flex flex-col items-start gap-3" data-testid="extensions-failed">
+        <p role="alert" className="text-muted-foreground m-0 text-control">{t('app.loadFailed')}</p>
+        <Button size="sm" variant="outline" onClick={load} data-testid="extensions-retry">{t('app.retry')}</Button>
+      </div>
+    ) : <div className="grid place-items-center py-6" data-testid="extensions-loading"><Spinner /></div>;
+  }
   // A server that needs packages is turned on only after saying so (Orb downloads them without running their scripts).
   const toggle = async (kind, name, enabled, row = null) => {
     if (enabled && row?.needsInstall) {
@@ -259,8 +271,19 @@ async function adoptFlow(p, run) {
 }
 // A project that is an MCP server, used from where it is (its connector points to the project's folder).
 async function connectProject(p, run) {
-  const c = getState().app?.config;
-  run(call('config.save', { patch: { mcpServers: [...(c?.mcpServers ?? []), { name: p.name.replace(/[^a-z0-9_-]+/gi, '-').slice(0, 40), command: p.command, args: p.args, agents: [], enabled: true, source: 'usuario' }] } }), t('ext.added', { name: p.name }));
+  run(appendConnector({ name: p.name.replace(/[^a-z0-9_-]+/gi, '-').slice(0, 40), command: p.command, args: p.args, agents: [], enabled: true, source: 'usuario' }), t('ext.added', { name: p.name }));
+}
+// Adds one connector to the list. Additions go one after another, each on top of the list the engine has at that moment:
+// the store's copy of the config lags behind by a refresh, so two quick additions would otherwise lose the first.
+let lastAdd = Promise.resolve();
+function appendConnector(entry) {
+  const job = lastAdd.then(async () => {
+    let current = getState().app?.config?.mcpServers;
+    try { current = (await call('app.state'))?.config?.mcpServers ?? current; } catch { /* the store's copy is the fallback */ }
+    return call('config.save', { patch: { mcpServers: [...(current ?? []), entry] } });
+  });
+  lastAdd = job.catch(quiet); // the caller reports its own failure; the queue goes on
+  return job;
 }
 // A connector of the PC (a package run with npx, a program): the command and its arguments, as the mock-up draws it,
 // a form in the page itself.
@@ -277,9 +300,8 @@ function AddConnector({ run }) {
     try { await save(); } finally { setBusy(false); }
   };
   const save = async () => {
-    const c = getState().app?.config;
-    const entry = { name: v.name.trim(), command: v.command.trim(), args: v.args.trim() ? v.args.trim().split(/\s+/) : [], agents: v.agents.split(',').map((x) => x.trim()).filter(Boolean), enabled: true, source: 'usuario' };
-    if (!(await act(call('config.save', { patch: { mcpServers: [...(c?.mcpServers ?? []), entry] } }), t('settings.saved')))) return;
+    const entry = { name: v.name.trim(), command: v.command.trim(), args: splitArgs(v.args), agents: v.agents.split(',').map((x) => x.trim()).filter(Boolean), enabled: true, source: 'usuario' };
+    if (!(await act(appendConnector(entry), t('settings.saved')))) return;
     setV(empty);
     run(Promise.resolve(null));
   };
@@ -317,7 +339,7 @@ export function ExtensionRequestCard({ m }) {
       <div className="flex items-start gap-2">{m.meta.ext === 'skill' ? <Puzzle className="mt-0.5 size-4 shrink-0" /> : <Server className="mt-0.5 size-4 shrink-0" />}<div className="min-w-0 flex-1"><div>{m.body}</div>{m.meta.description ? <div className="text-muted-foreground mt-0.5">{m.meta.description}</div> : null}</div></div>
       {m.meta.files?.length ? <div className="text-muted-foreground mt-1.5 pl-6 font-mono text-micro break-all">{m.meta.files.join(' · ')}{more > 0 ? ` · ${t('ext.andMore', { n: more })}` : ''}</div> : null}
       <div className="chat-actions mt-2 flex flex-wrap items-center gap-2 pl-6">
-        {state !== 'pending' ? <Badge variant={state === 'approved' ? 'success' : 'outline'}>{t(state === 'approved' ? (asking ? 'ext.stateAllowed' : 'ext.stateApproved') : 'ext.stateRejected')}</Badge>
+        {state !== 'pending' ? <Badge variant={state === 'approved' ? 'success' : 'outline'}>{t(state === 'approved' ? (asking ? 'ext.stateAllowed' : 'ext.stateApproved') : state === 'gone' ? 'app.alreadyAnswered' : 'ext.stateRejected')}</Badge>
           : bridge.mobile ? <span className="text-muted-foreground">{t('ext.onPc')}</span> : (<>
             <Button size="xs" className="px-2.5" onClick={() => answer(true)} data-testid="ext-card-approve"><Check />{t(asking ? 'ext.allow' : 'ext.activate')}</Button>
             {asking ? null : <Button size="xs" className="px-2.5" variant="outline" onClick={openFolder} data-testid="ext-card-folder"><FolderOpen />{t('ext.openFolder')}</Button>}

@@ -14,12 +14,11 @@ import { spawn, execFile } from 'node:child_process';
 import { spokenText } from '../../shared/voice.mjs';
 import { kitDirs } from '../../shared/voice-kit.mjs';
 import { speechWav, MAX_SPEECH_BYTES } from '../../shared/wav.mjs';
+import { isFileSync as isFile, isDirSync as isDir } from '../../platform/paths.mjs';
 
-const isFile = (file) => { try { return fs.statSync(file).isFile(); } catch { return false; } };
-const isDir = (file) => { try { return fs.statSync(file).isDirectory(); } catch { return false; } };
 
 export const RUNNER = 'sherpa-onnx-offline-tts';
-export const VOICE_LANGS = ['es'];
+const VOICE_LANGS = ['es'];
 
 export { kitDirs };
 
@@ -159,7 +158,7 @@ export function speakEnv({ platform = process.platform, env = process.env, bin }
 
 // The ANSI code page of Windows, asked once. null when it cannot be told.
 let pageAsked = null;
-export function windowsCodePage() {
+function windowsCodePage() {
   if (process.platform !== 'win32') return Promise.resolve(null);
   pageAsked ??= new Promise((resolve) => {
     const reg = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe');

@@ -8,8 +8,6 @@ export default {
   'uninstall.needWord': 'Type DELETE to confirm.',
   'uninstall.noUninstaller': "Orb's uninstaller was not found. Nothing was deleted.",
   'uninstall.cut': 'A delete of Orb was cut short. {done} things were finished and {left} are left undeleted.',
-  'uninstall.stopped': 'A delete of Orb stopped. {done} things were deleted and {left} are left. Orb will not go on with it unless you confirm.',
-  'uninstall.untrusted': 'Orb found a half-done delete that it cannot check and did not go on with it.',
   'uninstall.stoppedTitle': 'A delete was left half done',
   'uninstall.stoppedBody': '{done} things were deleted and {left} are left. Shall I go on deleting?',
   'uninstall.stoppedKeep': 'Keep deleting',
@@ -107,7 +105,6 @@ export default {
   'uninstall.survey.open': 'Open on GitHub',
   'uninstall.survey.no': 'Do not send',
   // working and the end
-  'uninstall.running': 'Deleting…',
   'uninstall.resetDone': 'Orb has been reset.',
   'uninstall.removing': 'Removing Orb…',
   'uninstall.failedTitle': 'It could not be finished',

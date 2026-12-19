@@ -8,8 +8,8 @@ import { cn } from '@/lib/utils.js';
 
 // One colour per slot, from the theme's own tokens, so every theme and both modes keep it readable. The name is always
 // in the legend and the tooltip, never only the colour.
-export const SLOT = ['var(--primary-text)', 'var(--info)', 'var(--success)', 'color-mix(in oklab, var(--primary-text) 45%, var(--info))', 'var(--muted-foreground)'];
-export const slotColor = (slot) => SLOT[(slot - 1) % SLOT.length];
+const SLOT = ['var(--primary-text)', 'var(--info)', 'var(--success)', 'color-mix(in oklab, var(--primary-text) 45%, var(--info))', 'var(--muted-foreground)'];
+const slotColor = (slot) => SLOT[(slot - 1) % SLOT.length];
 const HEIGHT = 240;
 
 export function UsageChart({ days, lines, hidden, onToggle, fmt, fmtAxis, dayLabel, dayShort, sel, onSel, itemsByDay, labels, ariaLabel }) {

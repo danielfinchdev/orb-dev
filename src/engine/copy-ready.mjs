@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { ctx, tr } from '../platform/context.mjs';
+import { ctx, tr, userError } from '../platform/context.mjs';
 import { git } from '../platform/git.mjs';
 import { cleanEnv, killTree } from '../platform/proc.mjs';
 import { decide } from '../domain/security/guard.mjs';
@@ -20,19 +20,18 @@ import { ownPorts } from './host/host.mjs';
 // leaders of their own process group, which lets killTree stop the whole group and not just the shell.
 const IS_WIN = process.platform === 'win32';
 
-export const SETUP_MS = 10 * 60_000; // a setup that runs longer is stopped
-export const PREVIEW_WAIT_MS = 90_000;
+const SETUP_MS = 10 * 60_000; // a setup that runs longer is stopped
+const PREVIEW_WAIT_MS = 90_000;
 export const MAX_FILES = 40; // files copied per pattern list
 export const MAX_FILE_BYTES = 2 * 1024 * 1024; // a secrets file is small; anything bigger is data, not configuration
 const MAX_PATTERNS = 30; const MAX_SETUP = 10; const MAX_TEXT = 500; const MAX_APPROVALS = 100; const LOG_MAX = 200_000;
 
 const sha = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 const lower = (p) => path.resolve(String(p)).toLowerCase();
-const userError = (key, vars) => Object.assign(new Error(tr(key, vars)), { userFacing: true });
 const within = (root, file) => { const r = lower(root); const f = lower(file); return f === r || f.startsWith(r + path.sep); };
 const real = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
 
-export const settingsKey = (name) => `projcopy:${String(name).toLowerCase()}`;
+const settingsKey = (name) => `projcopy:${String(name).toLowerCase()}`;
 const approvalsKey = (name) => `projcopyok:${String(name).toLowerCase()}`;
 // A copy is known by its worktree's top folder, so a project in a subfolder of its repo has one key however it is named.
 // Asked to git once per folder (a call costs ~90 ms on Windows and the window asks often); forgetCopy drops it, so a folder
@@ -184,7 +183,7 @@ const setState = (board, copyPath, patch) => {
 };
 
 // Files recorded as copied into this copy, with the hash they had: a copy removed with them untouched loses nothing.
-export function copiedIn(board, copyPath) { return board.settingJson(readyKey(copyPath))?.copied ?? {}; }
+function copiedIn(board, copyPath) { return board.settingJson(readyKey(copyPath))?.copied ?? {}; }
 export const sameAsCopied = (board, copyPath, rel, file) => {
   const want = copiedIn(board, copyPath)[rel];
   if (!want) return false;
@@ -350,7 +349,7 @@ export function retrySetup({ board, project, copyPath, guard = decide, emit = nu
 
 const free = (port) => new Promise((resolve) => { const srv = net.createServer(); srv.on('error', () => resolve(false)); srv.listen(port, '127.0.0.1', () => srv.close(() => resolve(true))); });
 // A port the system just gave out and no preview or Orb server has.
-export async function freePort() {
+async function freePort() {
   for (let i = 0; i < 50; i++) {
     const port = await new Promise((resolve, reject) => { const srv = net.createServer(); srv.on('error', reject); srv.listen(0, '127.0.0.1', () => { const p = srv.address().port; srv.close(() => resolve(p)); }); });
     if (!reserved.has(port) && !ownPorts.has(port) && await free(port)) return port;
@@ -365,7 +364,7 @@ const answers = (port) => new Promise((resolve) => {
 
 // True when something answers on this PC's address in the local network (a dev server that ignored the request to listen on
 // 127.0.0.1 only): the copy, with its copied .env files, would be served to everyone on the network.
-export const lanAnswers = async (port) => {
+const lanAnswers = async (port) => {
   const addrs = Object.values(os.networkInterfaces()).flat().filter((i) => i && !i.internal && (i.family === 'IPv4' || (i.family === 'IPv6' && !/^fe80/i.test(i.address)))).map((i) => i.address);
   for (const host of addrs) if (await new Promise((resolve) => { const c = net.connect({ port, host, timeout: 800 }); c.on('connect', () => { c.destroy(); resolve(true); }); c.on('error', () => { c.destroy(); resolve(false); }); c.on('timeout', () => { c.destroy(); resolve(false); }); })) return true;
   return false;

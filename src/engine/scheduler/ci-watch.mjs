@@ -4,7 +4,7 @@
 // reads the PR and writes to the chat) and what the agent then does goes through the guard as in any chat: the message is
 // sent with `asked: []`, so a pushed fix in «Auto» still asks the user unless they said so themselves.
 // The state lives in the board (settings › ciwatch), so a restart keeps the watches; nothing runs while none is on.
-import { tr } from '../../platform/context.mjs';
+import { tr, userError } from '../../platform/context.mjs';
 import { randomBytes } from 'node:crypto';
 import { oneLine } from '../../shared/text.mjs';
 
@@ -15,7 +15,6 @@ export const MAX_ERRORS = 3; // gh failing this many checks in a row: stuck
 const MAX_WATCHES = 5;
 const KEY = 'ciwatch';
 const WRITERS = new Set(['editar', 'preguntar', 'auto', 'total']);
-const userError = (key, vars) => Object.assign(new Error(tr(key, vars)), { userFacing: true });
 
 function ciMessage({ pr, failed, logs, attempt }) {
   const names = failed.map((c) => `- ${c.workflow ? `${c.workflow} / ` : ''}${c.name}`).join('\n');

@@ -19,15 +19,21 @@ export function phoneConfig(c) {
   };
 }
 
+// Whether a conversation holds «Acceso total»: the PC alone reads and drives it, so a phone gets neither its calls nor its stream.
+export const isTotalSession = (board, id) => id != null && board.one('SELECT permission FROM sessions WHERE id = ?', String(id))?.permission === 'total';
+// The per-conversation events that carry what the conversation says or does (the rest only say that it exists or its state).
+const CONTENT_EVENTS = new Set(['session:item', 'session:delta', 'session:queue', 'session:reset', 'session:goal', 'session:debug', 'session:side', 'session:suggest', 'session:account']);
+export const hiddenFromPhones = (board, event, payload) => CONTENT_EVENTS.has(event) && isTotalSession(board, payload?.session_id ?? payload?.id);
 // The checks of a call coming from a phone or a browser: null when it may run, or why not. `uploadsDir`: the pictures
 // that may go with it.
 export function guardCall(board, method, params, { allowed = REMOTE_METHODS, uploadsDir = null } = {}) {
   if (!allowed.has(method)) return tr('msg.remote.pcOnly');
   if (params.permission === 'total') return tr('msg.remote.totalPcOnly');
-  // A conversation the PC gave total access to is driven from the PC only.
-  if (method.startsWith('sessions.') && method !== 'sessions.stop' && params.id !== undefined && board.one('SELECT permission FROM sessions WHERE id = ?', String(params.id))?.permission === 'total') return tr('msg.remote.totalConvPcOnly');
+  // A conversation the PC gave total access to is driven from the PC only; stopping it and taking the grant away only
+  // reduce access (revokeGrant cannot give anything), so the owner may do both from a phone.
+  if (method.startsWith('sessions.') && method !== 'sessions.stop' && method !== 'sessions.revokeGrant' && params.id !== undefined && isTotalSession(board, params.id)) return tr('msg.remote.totalConvPcOnly');
   // The HTML pages of such a conversation are not read from a phone either (the page names its chat in `session`).
-  if ((method === 'htmlPages.get' || method === 'htmlPages.choose') && params.session !== undefined && board.one('SELECT permission FROM sessions WHERE id = ?', String(params.session))?.permission === 'total') return tr('msg.remote.totalConvPcOnly');
+  if ((method === 'htmlPages.get' || method === 'htmlPages.choose') && params.session !== undefined && isTotalSession(board, params.session)) return tr('msg.remote.totalConvPcOnly');
   // Pictures from a phone are only the ones it uploaded itself (never other files of the PC).
   if (params.images !== undefined) {
     if (!uploadsDir) return tr('msg.remote.ownImages');

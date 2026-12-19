@@ -14,7 +14,7 @@ export const WIZARD_STEPS = ['datos', 'tema', 'carpetas', 'maestra', 'equipo'];
 const OPTIONAL = new Set(['carpetas']);
 const LABEL = { datos: 'setup.step.welcome', tema: 'setup.step.theme', carpetas: 'setup.step.folders', maestra: 'setup.step.master', equipo: 'setup.step.equipo' };
 
-export function WizardSteps({ current }) {
+function WizardSteps({ current }) {
   const t = useT();
   const at = WIZARD_STEPS.indexOf(current);
   return (

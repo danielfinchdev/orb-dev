@@ -70,7 +70,7 @@ test('paso 7C1: la caja del chat con Orbe en el PC lleva un solo chip de agente,
   assert.match(brain, /export function BrainChip/);
   const chip = brain.slice(brain.indexOf('export function BrainChip'), brain.indexOf('// four small bars'));
   for (const id of ['brain-picker', 'reasoning-picker', 'reasoning-level', 'reasoning-menu']) assert.ok(chip.includes(`data-testid="${id}"`), id);
-  assert.match(chip, /<ReasoningTail /);
+  assert.match(chip, /<GuideRow \/>/); // the reasoning is chosen in each model's own menu
   assert.match(chat, /fullPc\(\) \? <BrainChip catalog=\{catalog\} value=\{brain\}/);
   // the phone keeps the two buttons
   assert.match(chat, /<BrainPicker catalog=\{catalog\} value=\{brain\} onChange=\{pickBrain\}/);

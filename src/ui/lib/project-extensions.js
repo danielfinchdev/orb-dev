@@ -8,7 +8,7 @@ const scoped = (row) => row?.scoped === true;
 const reachesProject = (row, project) => !scoped(row) || scopeOf(row).includes(project);
 
 // Every installed skill and connector as one list, one entry per thing an agent can receive.
-export function extensionRows(data) {
+function extensionRows(data) {
   const skills = (data?.skills ?? []).map((r) => ({ ...r, kind: 'skill', usable: r.valid === true && !r.linked }));
   // a server of core with no connector yet, or that needs its packages, is turned on in Ajustes first (extensions.scope adds only an existing, ready entry)
   const mcp = (data?.mcp ?? []).map((r) => ({ ...r, kind: 'mcp', usable: !r.linked && !r.needsInstall && Boolean(r.connector), blocked: !r.linked && (r.needsInstall || !r.connector) && r.startable !== false && !r.enabled }));

@@ -100,14 +100,23 @@ export class SafetyPart {
     const run = lastLaunchId(this.board, task.id); // the run this photo is of, read before the awaits
     const at = Date.now(); // a file older than this that the snapshot missed was hidden from it (missedBy)
     const snap = await snapshotCommitAsync(cp.before.repo, { raw: Boolean(cp.before.raw), always: true, message: `orb: foto después de la tarea #${task.id}` });
-    if (!snap) return '';
+    if (!snap) {
+      // The end state is unknown, so the checks below cannot run: what was already found is not dropped, and the task is held.
+      reasons.push(tr('msg.workspace.noSnapshot'));
+      const why = reasons.join(tr('msg.scheduler.and'));
+      this.board.addChat('system', tr('msg.scheduler.safetyStopped', { id: task.id, title: oneLine(task.title), reasons: why, folder: this.board.projectPathNow(task) ?? task.project }), { task: task.id, ...(phoneNoticeAllowed(this.board, task) ? { quiet: true } : {}) });
+      return tr('msg.scheduler.needsReview', { reasons: why });
+    }
     await gitAsync(cp.before.repo, {}, 'update-ref', `${REF_PREFIX}/t${task.id}-despues`, snap.commit);
     // Read again after the awaits: only the photo this call started from is completed, never one a later round replaced.
     const key = `checkpoint:${task.id}`; const current = this.board.settingJson(key);
     if (current?.before?.commit === cp.before.commit) this.board.settingJson(key, { ...current, after: { kind: 'git', repo: cp.before.repo, commit: snap.commit, at, run } });
     const changed = await changedBetweenAsync(cp.before.repo, cp.before.commit, snap.commit);
     this.board.event(task.id, 'orb', 'files.changed', changed.length ? changed.slice(0, 60).map((c) => `${c.status} ${c.path}`).join(', ') + (changed.length > 60 ? ` … y ${changed.length - 60} más` : '') : 'ningún archivo');
-    if (cp.remotes != null && (await remotesOfAsync(cp.before.repo)) !== cp.remotes) reasons.push(tr('msg.scheduler.safetyRemote'));
+    // A failed git listing (null) must not read as «the remotes changed»; an empty one does when there were remotes
+    // (the agent removed them all). A fetch also counts as a change; that is accepted.
+    const nowRemotes = cp.remotes != null ? await remotesOfAsync(cp.before.repo) : null;
+    if (nowRemotes != null && nowRemotes !== cp.remotes) reasons.push(tr('msg.scheduler.safetyRemote'));
     const gone = changed.filter((c) => c.status === 'D').map((c) => c.path);
     const autonomy = task.readonly ? 'preguntar' : autonomyOf(task);
     const before = autonomy === 'auto' && gone.length ? (await gitAsync(cp.before.repo, {}, 'ls-tree', '-r', '--name-only', cp.before.commit)).stdout.split('\n').filter((p) => p && !GENERATED.test(p)).length : 0;
@@ -238,7 +247,7 @@ export class SafetyPart {
 
 // The fingerprint of what an undo would do: the two photos it goes between and each file with its final state. The preview
 // shows this plan and the undo that carries its hash recomputes it, so the two cannot disagree.
-export function undoPlanHash(cp, plan, fullCommit = null) {
+function undoPlanHash(cp, plan, fullCommit = null) {
   // The state each changing file has right now is part of it: a file edited after the preview is a different plan. Nothing
   // is read: git hands the blob ids of the full snapshot in one call (a copy checkpoint, size and time of the file).
   const changing = plan.filter((p) => ['restore', 'remove', 'recreate'].includes(p.action));
@@ -256,7 +265,7 @@ export function undoPlanHash(cp, plan, fullCommit = null) {
   const rows = [...plan].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)).map((p) => [p.action, p.path, changing.includes(p) ? (now.get(p.path) ?? 'absent') : ''].join('\t'));
   return crypto.createHash('sha256').update(JSON.stringify([cp.before?.commit ?? cp.before?.copy ?? '', cp.after?.commit ?? '', rows])).digest('hex').slice(0, 32);
 }
-export function countPlan(plan) {
+function countPlan(plan) {
   const n = {};
   for (const p of plan) n[p.action] = (n[p.action] ?? 0) + 1;
   return n;

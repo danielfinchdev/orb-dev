@@ -161,7 +161,7 @@ export const PopoverTrigger = PopoverPrimitive.Trigger;
 export function PopoverContent({ className, children, side = 'bottom', align = 'center', offset = 8, ...props }) {
   return (
     <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Content side={side} align={align} sideOffset={offset} collisionPadding={12} data-slot="popover" className={cn('orb-tip orb-pop z-50 outline-none', className)} {...props}>
+      <PopoverPrimitive.Content side={side} align={align} sideOffset={offset} collisionPadding={12} data-slot="popover" className={cn('orb-tip orb-pop z-50 max-h-(--radix-popover-content-available-height) overflow-y-auto outline-none', className)} {...props}>
         {children}
       </PopoverPrimitive.Content>
     </PopoverPrimitive.Portal>

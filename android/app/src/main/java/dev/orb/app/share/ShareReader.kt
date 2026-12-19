@@ -73,8 +73,12 @@ object ShareReader {
 
     fun isShare(intent: Intent?) = intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE
 
-    /** A copy of a share intent that later changes to the original (the caller marks it as read) cannot affect. */
-    fun detach(intent: Intent?): Intent? = if (isShare(intent)) Intent(intent) else null
+    /**
+     * A copy of a share intent that later changes to the original (the caller marks it as read) cannot affect.
+     * Reopening the app from the recents replays the intent that created its task: that is not a new share.
+     */
+    fun detach(intent: Intent?): Intent? =
+        if (isShare(intent) && intent!!.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Intent(intent) else null
 
     /**
      * Only `content://` items are copied, never `file://` and never this app's own provider or files: another app

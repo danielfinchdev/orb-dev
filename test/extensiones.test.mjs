@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
-import { tempHome, startEngine, ROOT, fake, until } from './helpers.mjs';
+import { tempHome, startEngine, fake, until } from './helpers.mjs';
 import * as X from '../src/domain/extensions/extensions.mjs';
 import { decide } from '../src/domain/security/guard.mjs';
 import { rebindMoved, bindingOf, rebindOrWait, settleRebinds } from '../src/domain/security/connector-secrets.mjs';

@@ -453,6 +453,13 @@ impl Engine {
           me.send(&reply);
         });
       }
+      Incoming::Broken { id, len } => {
+        self.log_line(&format!("línea del motor ilegible ({len} bytes, respuesta {id:?})"));
+        // Without this the window call would wait for its whole timeout.
+        if let Some(tx) = id.and_then(|id| self.pending.lock().unwrap().remove(&id)) {
+          let _ = tx.send(Err(self.t_name("sys.main.engineBadReply")));
+        }
+      }
       Incoming::Unknown => {}
     }
   }
@@ -550,6 +557,11 @@ impl Engine {
       Err(self.t("sys.main.notHome", &[]))
     }
   }
+
+  /// How long Orb waits for the engine to stop before killing it. The engine's own shutdown allows its scheduler 10 s to
+  /// finish writing state (plus `tailscale serve` and a short grace), so this must stay above that; a quicker exit
+  /// returns at once.
+  pub const STOP_WAIT: Duration = Duration::from_secs(12);
 
   /// Orb is closing: 'shutdown', and at most `wait` for the engine to finish its last writes; the Job Object ends what
   /// is left when Orb's process goes.

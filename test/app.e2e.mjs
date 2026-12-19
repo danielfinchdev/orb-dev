@@ -38,7 +38,6 @@ try {
   step = 'primer arranque';
   // 3.8: the welcome never sees the real C:\Orb (ORB_DEFAULT_BASE) nor this PC's backups (sandboxEnv).
   assert.ok(base.startsWith(os.tmpdir()), 'carpeta temporal');
-  const button = (name) => win.getByRole('button', { name, exact: true });
   const dialogButton = (name) => win.getByRole('dialog').getByRole('button', { name, exact: true });
   // 3.7: the 3.5.1 welcome again: the assistant's name, what to call you, where its folder goes (3.8: already chosen,
   // C:\Orb on a real PC: ORB_DEFAULT_BASE here); 3.8: then «Ordenar carpetas» (only with folders of an earlier Orb) and

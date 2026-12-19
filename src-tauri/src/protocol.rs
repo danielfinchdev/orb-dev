@@ -25,8 +25,63 @@ pub enum Incoming {
   Event { event: String, payload: Value },
   /// The engine asks the app for something only the app can do (host.*).
   Host { id: Value, method: String, params: Value },
+  /// A JSON object line that could not be parsed even after repairing lone surrogates; `id` is the reply it was meant to
+  /// be, when that can still be read, so the pending call fails at once instead of waiting for its timeout.
+  Broken { id: Option<u64>, len: usize },
   /// Not a message of the protocol: ignored.
   Unknown,
+}
+
+fn hex4(b: &[u8]) -> Option<u32> {
+  if b.len() < 4 {
+    return None;
+  }
+  u32::from_str_radix(std::str::from_utf8(&b[..4]).ok()?, 16).ok()
+}
+
+/// Replaces `\uD83C`-style escapes that have no partner (a string cut inside an emoji) with U+FFFD: serde_json refuses
+/// the whole line for them. `None` when the line has none.
+fn repair_surrogates(line: &str) -> Option<String> {
+  let b = line.as_bytes();
+  let mut out = Vec::with_capacity(b.len());
+  let (mut i, mut changed) = (0, false);
+  while i < b.len() {
+    if b[i] != b'\\' || i + 1 >= b.len() {
+      out.push(b[i]);
+      i += 1;
+      continue;
+    }
+    if b[i + 1] == b'u' {
+      if let Some(c) = hex4(&b[i + 2..]) {
+        let pair = b.get(i + 6) == Some(&b'\\') && b.get(i + 7) == Some(&b'u') && matches!(hex4(b.get(i + 8..).unwrap_or(&[])), Some(0xDC00..=0xDFFF));
+        match c {
+          0xD800..=0xDBFF if pair => {
+            out.extend_from_slice(&b[i..i + 12]);
+            i += 12;
+            continue;
+          }
+          0xD800..=0xDFFF => {
+            out.extend_from_slice(b"\\ufffd");
+            changed = true;
+            i += 6;
+            continue;
+          }
+          _ => {}
+        }
+      }
+    }
+    // Any other escape: copy both bytes so an escaped backslash is not read as the start of the next one.
+    out.extend_from_slice(&b[i..i + 2]);
+    i += 2;
+  }
+  if changed { String::from_utf8(out).ok() } else { None }
+}
+
+/// The id of a reply line that does not parse: the engine writes `"type":"reply","id":N` first.
+fn reply_id_of(line: &str) -> Option<u64> {
+  let rest = line.strip_prefix(r#"{"type":"reply","id":"#)?;
+  let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+  digits.parse().ok()
 }
 
 fn outcome(m: &Value) -> Result<Value, String> {
@@ -38,8 +93,14 @@ fn outcome(m: &Value) -> Result<Value, String> {
 }
 
 pub fn decode(line: &str) -> Incoming {
-  let m: Value = match serde_json::from_str(line.trim()) {
+  let line = line.trim();
+  let parsed = serde_json::from_str::<Value>(line).or_else(|e| match repair_surrogates(line) {
+    Some(fixed) => serde_json::from_str::<Value>(&fixed),
+    None => Err(e),
+  });
+  let m = match parsed {
     Ok(v @ Value::Object(_)) => v,
+    Err(_) if line.starts_with('{') => return Incoming::Broken { id: reply_id_of(line), len: line.len() },
     _ => return Incoming::Unknown,
   };
   match m.get("type").and_then(Value::as_str) {
@@ -63,11 +124,12 @@ pub fn decode(line: &str) -> Incoming {
   }
 }
 
-/// The window's engine methods: `^[a-z]+(\.[A-Za-z]+){1,3}$`.
+/// The window's engine methods: `^[a-z][A-Za-z]*(\.[A-Za-z]+){1,3}$`. Only the shape of the name is checked here; what a
+/// method may do is decided by the engine's permissions table.
 pub fn valid_method(method: &str) -> bool {
   let mut parts = method.split('.');
   let first = parts.next().unwrap_or("");
-  if first.is_empty() || !first.bytes().all(|b| b.is_ascii_lowercase()) {
+  if !first.as_bytes().first().is_some_and(u8::is_ascii_lowercase) || !first.bytes().all(|b| b.is_ascii_alphabetic()) {
     return false;
   }
   let rest: Vec<&str> = parts.collect();
@@ -77,7 +139,45 @@ pub fn valid_method(method: &str) -> bool {
 /// A text of the app (sys.main.*, sys.dialog.*, sent by the engine in the language of the settings) with its {vars}. A
 /// missing key shows as the key itself, as src/shared/i18n.mjs does.
 pub fn translate(texts: &HashMap<String, String>, key: &str, vars: &[(&str, String)]) -> String {
-  let mut text = texts.get(key).cloned().unwrap_or_else(|| key.to_string());
+  translate_in(texts, key, vars, system_is_spanish())
+}
+
+/// The language of Windows' interface, for the few texts needed before the engine has sent its own.
+fn system_is_spanish() -> bool {
+  static SPANISH: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+  *SPANISH.get_or_init(|| {
+    #[cfg(windows)]
+    {
+      // The primary language is the low 10 bits of the LANGID (0x0A = Spanish).
+      (unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF) == 0x0A
+    }
+    #[cfg(not(windows))]
+    {
+      std::env::var("LANG").map(|l| l.starts_with("es")).unwrap_or(false)
+    }
+  })
+}
+
+/// Errors that can happen before the engine has sent its texts (it did not start, or did not answer `locate`): the raw
+/// key would reach the start screen. The engine's own texts always win over these.
+fn builtin_text(key: &str, spanish: bool) -> Option<&'static str> {
+  Some(match (key, spanish) {
+    ("sys.main.engineStopped", true) => "{name} se ha detenido",
+    ("sys.main.engineStopped", false) => "{name} has stopped",
+    ("sys.main.engineStartStopped", true) => "{name} se detuvo al iniciarse",
+    ("sys.main.engineStartStopped", false) => "{name} stopped while starting",
+    ("sys.main.engineOff", true) => "{name} no está en ejecución",
+    ("sys.main.engineOff", false) => "{name} is not running",
+    ("sys.main.engineTimeout", true) => "{name} no respondió a tiempo",
+    ("sys.main.engineTimeout", false) => "{name} did not respond in time",
+    ("sys.main.engineBadReply", true) => "{name} envió una respuesta ilegible",
+    ("sys.main.engineBadReply", false) => "{name} sent an unreadable reply",
+    _ => return None,
+  })
+}
+
+fn translate_in(texts: &HashMap<String, String>, key: &str, vars: &[(&str, String)], spanish: bool) -> String {
+  let mut text = texts.get(key).cloned().unwrap_or_else(|| builtin_text(key, spanish).unwrap_or(key).to_string());
   for (name, value) in vars {
     text = text.replace(&format!("{{{name}}}"), value);
   }
@@ -351,17 +451,33 @@ mod tests {
       decode(r#"{"type":"host","id":7,"method":"host.openUrl","params":{"url":"https://x.y"}}"#),
       Incoming::Host { id: json!(7), method: "host.openUrl".into(), params: json!({"url": "https://x.y"}) }
     );
-    for line in ["", "hola", "[1,2]", "null", "{roto", r#"{"type":"reply"}"#, r#"{"type":"event"}"#, r#"{"type":"otro"}"#] {
+    for line in ["", "hola", "[1,2]", "null", r#"{"type":"reply"}"#, r#"{"type":"event"}"#, r#"{"type":"otro"}"#] {
       assert_eq!(decode(line), Incoming::Unknown, "{line}");
     }
   }
 
   #[test]
+  fn a_lone_surrogate_is_repaired_instead_of_dropping_the_line() {
+    let lone = r#"{"type":"reply","id":5,"ok":true,"result":{"t":"x\ud83c"}}"#;
+    assert_eq!(decode(lone), Incoming::Reply { id: 5, result: Ok(json!({"t": "x\u{fffd}"})) });
+    let pair = r#"{"type":"event","event":"e","payload":{"t":"\ud83c\udf89 \\ud83c"}}"#;
+    assert_eq!(decode(pair), Incoming::Event { event: "e".into(), payload: json!({"t": "\u{1f389} \\ud83c"}) });
+    let low = r#"{"type":"reply","id":6,"ok":true,"result":"\udf89"}"#;
+    assert_eq!(decode(low), Incoming::Reply { id: 6, result: Ok(json!("\u{fffd}")) });
+  }
+
+  #[test]
+  fn an_unparsable_reply_keeps_its_id_so_the_call_can_fail() {
+    assert_eq!(decode(r#"{"type":"reply","id":12,"ok":tru"#), Incoming::Broken { id: Some(12), len: 32 });
+    assert_eq!(decode("{roto"), Incoming::Broken { id: None, len: 5 });
+  }
+
+  #[test]
   fn window_methods() {
-    for ok in ["app.state", "projects.list", "chat.send", "a.b.c.d", "master.check"] {
+    for ok in ["app.state", "projects.list", "chat.send", "a.b.c.d", "master.check", "agentKeys.save", "mcpExt.createToken", "prConfirm.answer", "copyAsk.answer", "ciWatch.set", "htmlPages.get"] {
       assert!(valid_method(ok), "{ok}");
     }
-    for bad in ["app", "App.state", "app.", ".state", "app.st4te", "a.b.c.d.e", "app.state;x", "", "app..state", "host.openUrl x"] {
+    for bad in ["app", "App.state", "app.", ".state", "app.st4te", "a.b.c.d.e", "app.state;x", "", "app..state", "host.openUrl x", "AgentKeys.save", "agent_keys.save", "agent-keys.save", "agentKeys", "agent2Keys.save", "agentKeys.sa ve", "ágent.save", "1app.state"] {
       assert!(!valid_method(bad), "{bad}");
     }
   }
@@ -370,7 +486,12 @@ mod tests {
   fn texts_with_vars_and_missing_keys() {
     let texts = HashMap::from([("sys.dialog.closeMany".to_string(), "Hay {n} tareas en curso".to_string())]);
     assert_eq!(translate(&texts, "sys.dialog.closeMany", &[("n", "3".into())]), "Hay 3 tareas en curso");
-    assert_eq!(translate(&texts, "sys.main.engineOff", &[]), "sys.main.engineOff");
+    assert_eq!(translate(&texts, "sys.main.noSuchKey", &[]), "sys.main.noSuchKey");
+    let name = [("name", "Orb".to_string())];
+    assert_eq!(translate_in(&texts, "sys.main.engineOff", &name, true), "Orb no está en ejecución");
+    assert_eq!(translate_in(&texts, "sys.main.engineOff", &name, false), "Orb is not running");
+    let own = HashMap::from([("sys.main.engineOff".to_string(), "propio".to_string())]);
+    assert_eq!(translate_in(&own, "sys.main.engineOff", &name, true), "propio");
   }
 
   #[test]

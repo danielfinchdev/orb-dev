@@ -13,7 +13,7 @@ import { useT } from '@/lib/i18n.js';
 import { quiet } from '@/lib/quiet.js';
 import { cn } from '@/lib/utils.js';
 
-export const COPY_MOVE_EVENT = 'orb:copy-move';
+const COPY_MOVE_EVENT = 'orb:copy-move';
 // Opens the list of what moves for chat `id` (any component or the palette may ask).
 export const askMoveToCopy = (id, opts = {}) => window.dispatchEvent(new CustomEvent(COPY_MOVE_EVENT, { detail: { id: String(id), ...opts } }));
 
@@ -194,7 +194,8 @@ export function CopyAskCards({ sessionId }) {
     return () => { alive = false; offAsk(); offDone(); };
   }, [sessionId]);
   if (!list.length) return null;
-  const answer = (r, method) => act(call(method, { id: r.id, session: r.session })).then(() => setList((prev) => prev.filter((x) => x.id !== r.id)));
+  // act() never rejects: a failed answer leaves the card so the person can press again
+  const answer = async (r, method) => { if ((await act(call(method, { id: r.id, session: r.session }))) !== undefined) setList((prev) => prev.filter((x) => x.id !== r.id)); };
   return (
     <div className="mx-auto grid w-full max-w-3xl shrink-0 gap-2 px-5 pb-2">
       {list.map((r) => (

@@ -155,7 +155,7 @@ function ownedDir(acc) {
 // 'orb' = Orb can close it; 'tool' = only the agent's own command can; null = this agent has no session to close here.
 export const logoutKind = (acc) => (CREDENTIALS[acc?.agent] ? (ownedDir(acc) ? 'orb' : 'tool') : null);
 // The one file that «Cerrar sesión» would delete, or null (not Orb's folder, no login there, or not a plain file).
-export function logoutTarget(acc) {
+function logoutTarget(acc) {
   const dir = ownedDir(acc); const marker = CREDENTIALS[acc?.agent];
   if (!dir || !marker) return null;
   const file = path.join(dir, marker);

@@ -3,7 +3,7 @@
 import { AUTHOR } from './product.mjs';
 
 export const SURVEY_MAX = 280;
-export const SURVEY_TITLE = 'Uninstall feedback';
+const SURVEY_TITLE = 'Uninstall feedback';
 
 // One line, trimmed, at most SURVEY_MAX characters (counted in code points so an emoji is never cut in half).
 export function cleanSurvey(text) {

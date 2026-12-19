@@ -40,7 +40,7 @@ test('zone: a select of the zones the runtime knows, Orb zone by default, sent a
   assert.match(view, /Intl\.supportedValuesOf\('timeZone'\)/);
   assert.match(view, /data-testid="schedule-tz"/);
   assert.match(view, /tz: v\.tz \|\| null/);
-  assert.match(view, /import \{ nextLocalRun, isValidTz \} from '\.\.\/\.\.\/shared\/tz\.mjs';/, 'the next run comes from the engine rule, daylight-saving included');
+  assert.match(view, /import \{ nextLocalRun, isValidTz, systemTz \} from '\.\.\/\.\.\/shared\/tz\.mjs';/, 'the next run comes from the engine rule, daylight-saving included');
   assert.match(view, /zoneOf\(s\)/, 'a row shows the zone of its own time');
 });
 

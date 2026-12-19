@@ -4,10 +4,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { gitAsyncWith } from '../../platform/git.mjs';
+import { gitAsyncWith, missing as gone } from '../../platform/git.mjs';
 import { regenerable } from '../chat-worktrees.mjs';
 
-const gone = (error) => error?.code === 'ENOENT' || error?.code === 'ENOTDIR';
 // true, false, or null when the disk does not say (locked, no permission…).
 const exists = (file) => { try { fs.statSync(file); return true; } catch (error) { return gone(error) ? false : null; } };
 const TIMEOUT = 20_000; // per copy; whatever takes longer is kept

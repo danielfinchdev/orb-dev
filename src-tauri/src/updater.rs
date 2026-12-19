@@ -177,7 +177,7 @@ pub async fn check(app: &AppHandle) -> State {
     }
     // Installing ends Orb at once (the installer replaces it): the engine first, as when Orb closes.
     let handle = app.clone();
-    b = b.on_before_exit(move || crate::engine::get(&handle).shutdown(Duration::from_secs(5)));
+    b = b.on_before_exit(move || crate::engine::get(&handle).shutdown(crate::engine::Engine::STOP_WAIT));
     b.build().map_err(short)?.check().await.map_err(short)
   }
   .await;
@@ -426,10 +426,24 @@ fn run_installer(app: &AppHandle, restart: bool) -> Result<(), String> {
   result
 }
 
+/// Set when Orb leaves for something other than a plain quit (uninstalling, switching workspace): a pending update must
+/// not be installed then, because the installer would run during the uninstall, or end Orb without reopening it.
+static SKIP_INSTALL_ON_EXIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn skip_install_on_exit(skip: bool) {
+  SKIP_INSTALL_ON_EXIT.store(skip, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Orb is closing with a new version downloaded and not installed («Más tarde»): before the engine stops, the backup of
 /// that version is finished (the one under way since the download is waited for, at most EXIT_WAIT).
-pub fn before_exit(app: &AppHandle) {
-  if app.try_state::<Updates>().is_none() || !install_on_exit() {
+/// Read once per exit and handed to both steps below: the flag can still change while the engine stops, and an install
+/// must never follow a backup that was skipped.
+pub fn install_skipped() -> bool {
+  SKIP_INSTALL_ON_EXIT.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+pub fn before_exit(app: &AppHandle, skip: bool) {
+  if skip || app.try_state::<Updates>().is_none() || !install_on_exit() {
     return;
   }
   let st = get(app);
@@ -440,8 +454,8 @@ pub fn before_exit(app: &AppHandle) {
 
 /// After the engine stopped: it installs now, without opening Orb again (as Electron's autoInstallOnAppQuit), with its
 /// backup made or, after EXIT_WAIT, without it (logged).
-pub fn on_exit(app: &AppHandle) {
-  if app.try_state::<Updates>().is_none() || !install_on_exit() {
+pub fn on_exit(app: &AppHandle, skip: bool) {
+  if skip || app.try_state::<Updates>().is_none() || !install_on_exit() {
     return;
   }
   let st = get(app);

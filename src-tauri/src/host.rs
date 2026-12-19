@@ -144,7 +144,13 @@ fn spawn_detached(p: &Program) -> Result<(), String> {
   }
   let start = |flags: u32| {
     let mut c = std::process::Command::new(&p.cmd);
-    c.args(&p.args).current_dir(&p.cwd).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    c.args(&p.args).current_dir(&p.cwd);
+    // A console program takes the standard handles of the console Windows opens for it: with NUL handles it would
+    // read end-of-input and close at once. Left unset, Orb's own handles (none for a GUI app) are what Rust passes on,
+    // and no other handle of Orb is inherited. GUI programs (editors, wt, Warp) keep NUL so nothing is shared with Orb.
+    if !tools::is_console_program(&p.cmd) {
+      c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    }
     #[cfg(windows)]
     {
       use std::os::windows::process::CommandExt;

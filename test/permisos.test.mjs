@@ -10,7 +10,7 @@ import { tempHome, ROOT } from './helpers.mjs';
 import { Board } from '../src/domain/tasks/board.mjs';
 import { createProject } from '../src/domain/projects/projects.mjs';
 import { METHODS, REMOTE_METHODS, CHANNELS, PermissionError, principalOf, allowed, authorize, ownsTask } from '../src/domain/security/permissions.mjs';
-import { guardCall, shapeResult, withoutPaths } from '../src/engine/transport/remote.mjs';
+import { guardCall, hiddenFromPhones, shapeResult, withoutPaths } from '../src/engine/transport/remote.mjs';
 import { ctx } from '../src/platform/context.mjs';
 import crypto from 'node:crypto';
 import { Sessions, mcpServersFor } from '../src/engine/sessions.mjs';
@@ -570,6 +570,18 @@ test('móvil: sin acceso total y sin imágenes que no subió él', async () => {
   assert.ok(total.changes);
   assert.match(guardCall(board, 'sessions.send', { id: 'total-1', text: 'hola' }, { uploadsDir }), /acceso total/);
   assert.equal(guardCall(board, 'sessions.stop', { id: 'total-1' }, { uploadsDir }), null, 'pararla sí');
+  assert.equal(guardCall(board, 'sessions.revokeGrant', { id: 'total-1', grant: 'total' }, { uploadsDir }), null, 'quitarle el acceso total sí');
+  assert.match(guardCall(board, 'sessions.grantTotal', { id: 'total-1' }, { uploadsDir }) ?? '', /./, 'darlo nunca desde el móvil');
+  // what a total chat says or does is not streamed to a phone nor kept for its replay; the rest of the chats and the state events are
+  for (const e of ['session:item', 'session:delta', 'session:queue', 'session:reset']) {
+    assert.equal(hiddenFromPhones(board, e, { id: 'total-1', session_id: 'total-1' }), true, e);
+    assert.equal(hiddenFromPhones(board, e, { id: 'otra', session_id: 'otra' }), false, `${e} of another chat`);
+  }
+  assert.equal(hiddenFromPhones(board, 'session:update', { id: 'total-1' }), false, 'the phone still learns that the chat exists');
+  assert.equal(hiddenFromPhones(board, 'session:removed', { id: 'total-1' }), false);
+  board.run("UPDATE sessions SET permission = 'auto' WHERE id = 'total-1'");
+  assert.equal(hiddenFromPhones(board, 'session:item', { session_id: 'total-1' }), false, 'once the grant is gone it streams again');
+  board.run("UPDATE sessions SET permission = 'total' WHERE id = 'total-1'");
   assert.match(guardCall(board, 'chat.send', { text: 'x', images: [path.join(t.home, 'core', 'orb.json')] }, { uploadsDir }), /imágenes subidas/);
   assert.match(guardCall(board, 'chat.send', { text: 'x', images: [path.join(uploadsDir, '..', 'datos', 'orb.db')] }, { uploadsDir }), /imágenes subidas/);
   assert.match(guardCall(board, 'chat.send', { text: 'x', images: [path.join(uploadsDir, 'foto.png')] }), /imágenes subidas/, 'sin carpeta de subidas, ninguna');

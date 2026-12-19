@@ -8,6 +8,7 @@ import { Button } from './ui/button.jsx';
 import { Input, Textarea, Field } from './ui/basic.jsx';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuLabel, Switch } from './ui/overlay.jsx';
 import { form, confirm } from './dialogs.jsx';
+import { COMMANDS } from '../../shared/keybindings.mjs';
 import { useStore, call, act, bridge, openTerminal } from '@/lib/store.js';
 import { useT, t as tNow } from '@/lib/i18n.js';
 
@@ -106,11 +107,12 @@ function shortcutOf(e) {
   const key = /^F\d{1,2}$/.test(e.key) ? e.key : /^[a-z0-9]$/i.test(e.key) ? e.key.toUpperCase() : e.code?.startsWith('Digit') ? e.code.slice(5) : e.code?.startsWith('Key') ? e.code.slice(3) : null;
   if (!key) return null;
   const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Meta'].filter(Boolean);
-  if (!mods.length && !/^F\d/.test(key)) return null;
+  // Shift alone only types a capital letter: it must never be an action's key.
+  if (!/^F\d/.test(key) && !(e.ctrlKey || e.altKey || e.metaKey)) return null;
   return [...mods, key].join('+');
 }
 // Shortcuts the app already uses: not for an action.
-const RESERVED = new Set(['Ctrl+J', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+A', 'Ctrl+Z', 'Ctrl+Y', 'Ctrl+R', 'Ctrl+W', 'Ctrl+Q', 'Ctrl+F', 'F5', 'F11', 'F12']);
+export const RESERVED = new Set([...COMMANDS.map((c) => c.key).filter(Boolean), 'Ctrl+J', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+A', 'Ctrl+Z', 'Ctrl+Y', 'Ctrl+R', 'Ctrl+W', 'Ctrl+Q', 'Ctrl+F', 'F5', 'F11', 'F12']);
 
 function ShortcutInput({ value, onChange }) {
   const t = useT();
@@ -165,10 +167,11 @@ export function ActionsMenu({ project, labelClassName, onRun }) {
       <DropdownMenuContent align="end" className="w-72">
         {actions.length ? <DropdownMenuLabel>{t('tools.actionsOf', { name: project.name })}</DropdownMenuLabel> : null}
         {actions.map((a) => (
-          <DropdownMenuItem key={a.id} onSelect={() => (onRun ? onRun(a) : runProjectAction(project, a))} className="group/act" data-testid={`action-${a.id}`}>
+          <DropdownMenuItem key={a.id} onSelect={() => (onRun ? onRun(a) : runProjectAction(project, a))} className="group/act" data-testid={`action-${a.id}`}
+            onKeyDown={(e) => { if (e.key === 'F2') { e.preventDefault(); e.stopPropagation(); editAction(project, a); } else if (e.key === 'Delete') { e.preventDefault(); e.stopPropagation(); remove(a); } }}>
             <Play /><span className="min-w-0 flex-1 truncate">{a.name}</span>
-            {a.shortcut ? <kbd className="text-muted-foreground rounded border px-1 text-micro group-hover/act:hidden">{a.shortcut}</kbd> : null}
-            <span className="hidden items-center gap-0.5 group-hover/act:flex">
+            {a.shortcut ? <kbd className="text-muted-foreground rounded border px-1 text-micro group-hover/act:hidden group-data-[highlighted]/act:hidden">{a.shortcut}</kbd> : null}
+            <span className="hidden items-center gap-0.5 group-hover/act:flex group-data-[highlighted]/act:flex">
               {onRun ? <button type="button" className="hover:bg-accent grid size-6 place-items-center rounded" aria-label={t('tools.runInWindow')} title={t('tools.runInWindow')} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); runProjectAction(project, a); }} data-testid={`action-window-${a.id}`}><ExternalLink className="size-3.5" /></button> : null}
               <button type="button" className="hover:bg-accent grid size-6 place-items-center rounded" aria-label={t('tools.editAction')} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); editAction(project, a); }}><Pencil className="size-3.5" /></button>
               <button type="button" className="hover:bg-accent text-destructive grid size-6 place-items-center rounded" aria-label={t('tools.removeAction')} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); remove(a); }}><Trash2 className="size-3.5" /></button>
@@ -190,6 +193,10 @@ export function ActionShortcuts({ project }) {
     const onKey = (e) => {
       if (e.repeat || document.querySelector('[role=dialog]')) return;
       const s = shortcutOf(e); if (!s) return;
+      if (RESERVED.has(s)) return;
+      // AltGr arrives as Ctrl+Alt: while typing it makes characters, so it never runs an action
+      const el = e.target; const typing = el?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName ?? '');
+      if (typing && e.ctrlKey && e.altKey) return;
       const a = actions.find((x) => x.shortcut === s); if (!a) return;
       e.preventDefault();
       runProjectAction(project, a);

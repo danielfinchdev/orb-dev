@@ -3,8 +3,8 @@
 // current one (the phone is then told to reload everything instead).
 import crypto from 'node:crypto';
 
-export const JOURNAL_MAX = 500;
-export const JOURNAL_MS = 10 * 60_000;
+const JOURNAL_MAX = 500;
+const JOURNAL_MS = 10 * 60_000;
 
 export function createJournal({ max = JOURNAL_MAX, ttlMs = JOURNAL_MS, now = Date.now, boot = crypto.randomBytes(6).toString('hex') } = {}) {
   const items = []; // { n, at, value }

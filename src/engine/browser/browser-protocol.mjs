@@ -309,7 +309,7 @@ export function servePipe({ token, T, log = () => {}, pages, actions, before = (
   const sockets = new Set();
   const server = net.createServer((socket) => {
     sockets.add(socket); socket.on('close', () => sockets.delete(socket));
-    let key = null; let who = null; let buf = ''; let held = null; let pending = 0;
+    let key = null; let who = null; let buf = ''; let held = null; let pending = 0; let gone = false;
     socket.setEncoding('utf8');
     const helloTimer = setTimeout(() => { if (!who) socket.destroy(); }, 5000);
     const send = (m) => { try { socket.write(`${JSON.stringify(m)}\n`); } catch { /* gone */ } };
@@ -348,6 +348,8 @@ export function servePipe({ token, T, log = () => {}, pages, actions, before = (
               if (action !== 'open') throw new Error(why || T('sys.browser.noPage'));
               tab = await pages.create(key, who);
             }
+            // the connection closed while the page was being made: nobody will release it, so it must not be counted
+            if (gone) { if (tab.users <= 0) released(tab); throw new Error(T('sys.browser.noPage')); }
             grab(tab);
             await before(tab, action, args, who);
             send({ id: reqId, ok: true, result: await actions.run(tab, action, args) });
@@ -364,7 +366,7 @@ export function servePipe({ token, T, log = () => {}, pages, actions, before = (
     });
     socket.on('error', () => {});
     socket.on('close', () => {
-      clearTimeout(helloTimer);
+      clearTimeout(helloTimer); gone = true;
       const tab = held; if (!tab || --tab.users > 0) return;
       released(tab);
     });

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { ctx } from '../../platform/context.mjs';
 import { rotateIfBig } from '../../platform/log.mjs';
 import { redactSecrets } from '../../shared/secrets-scan.mjs';
+import { pickPath } from '../../shared/rails-registry.mjs';
 
 const USER_LOG_MAX = 10 * 1024 * 1024;
 export const userLogFile = () => path.join(ctx.paths.runs, 'usuario.log');
@@ -33,7 +34,6 @@ const redactedKeys = (value, prefix = '') => {
   if (value == null || typeof value !== 'object' || Array.isArray(value)) return { [prefix]: value };
   return Object.assign({}, ...Object.entries(value).map(([k, v]) => redactedKeys(v, prefix ? `${prefix}.${k}` : k)));
 };
-const pickPath = (obj, dotted) => dotted.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
 
 // before/after of only the keys a settings patch touches. `previous` is the config as it was before the save.
 export function settingsDiff(patch, previous) {

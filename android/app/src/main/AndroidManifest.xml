@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- A short timed wake lock so a chat or approval notice lights the screen for a few seconds (a setting, on by default). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- From Android 14 the platform ignores ACQUIRE_CAUSES_WAKEUP unless the app holds this one, so the screen would stay dark. -->
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
@@ -61,7 +63,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- «Compartir con Orb»: text, links, pictures and the files the PC reads. */* is not offered: the sheet would list Orb for everything. -->
+            <!-- «Compartir con Orb»: text, links and pictures (the PC takes no other files). */* is not offered: the sheet would list Orb for everything. -->
             <!-- The Orb account sign-in comes back here as a verified App Link; the path is exact on purpose. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
@@ -74,14 +76,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/*" />
                 <data android:mimeType="image/*" />
-                <data android:mimeType="application/pdf" />
-                <data android:mimeType="application/json" />
             </intent-filter>
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
-                <data android:mimeType="application/pdf" />
                 <data android:mimeType="text/*" />
             </intent-filter>
         </activity>

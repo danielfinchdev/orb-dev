@@ -14,19 +14,13 @@
   --r-full: 999px;
   --ctl: 32px;
   --ctl-sm: 24px;
-  --icon-sm: 14px;
-  --icon-md: 16px;
-  --icon-lg: 20px;
-  --icon-xl: 24px;
-  /* Ajustes › Apariencia (lib/store.js writes them on <html>): the text scale (--font-k = size / 14.5 px; --chat-font is the size itself),
+  /* Ajustes › Apariencia (lib/store.js writes them on <html>): the text scale (--font-k = size / 14.5 px),
      the chat column's width and the density of the chat's spacing. These defaults are the sizes Orb has always had. */
-  --chat-font: 14.5px;
   --font-k: 1;
   --chat-max-width: 45rem;
   --app-density: 1;
   --dur-fast: 120ms;
   --dur-base: 200ms;
-  --dur-slow: 320ms;
   --ease-pop: cubic-bezier(0.34, 1.4, 0.64, 1);
   /* The type of titles, the wordmark and the clock; each theme may restate it (themes/skins.css). */
   --title: "Outfit Variable", "Outfit", system-ui, sans-serif;

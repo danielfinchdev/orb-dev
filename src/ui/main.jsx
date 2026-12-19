@@ -12,11 +12,11 @@ import { createRoot } from 'react-dom/client';
 import { notify, notifyError, notifyOk, Toaster } from '@/lib/notify.js';
 import { Menu, Smartphone, ScanLine, Link2, RotateCw, RefreshCw, FolderOpen, Folder, Database, TriangleAlert, Download, KeyRound, ArrowLeft, WifiOff, Search, ClipboardCheck, FolderGit2, CalendarSync, Presentation } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
-import { BusyLabel, Field, Input, Textarea, Spinner } from '@/components/ui/basic.jsx';
+import { BusyLabel, Input, Textarea, Spinner } from '@/components/ui/basic.jsx';
 import { MobileTabs, MoreView } from '@/components/mobile-tabs.jsx';
 import { prefetchDigest } from '@/components/day-digest.jsx';
 import { TooltipProvider, Checkbox } from '@/components/ui/overlay.jsx';
-import { DialogHost, confirm, form } from '@/components/dialogs.jsx';
+import { DialogHost, confirm } from '@/components/dialogs.jsx';
 import { askNewSecret } from '@/components/new-secret.jsx';
 import { ImagePreviewHost } from '@/components/image-viewer.jsx';
 import { Sidebar } from '@/components/sidebar.jsx';
@@ -179,6 +179,7 @@ function MobileShell() {
 
 function Shell() {
   const t = useT();
+  const linkDown = useLinkDown(); // a computer's browser linked with an Orb loses the PC too
   const route = useStore((s) => s.route);
   const app = useStore((s) => s.app);
   const [drawer, setDrawer] = useState(false);
@@ -217,6 +218,7 @@ function Shell() {
           <Robot size={26} mood={mood} /><span className="min-w-0 flex-1 truncate text-card-title font-medium">{app.config.assistantName}</span>
           <WindowControlsSlot />
         </div>
+        {linkDown ? <div className="bg-warning text-warning-foreground flex shrink-0 items-center justify-center gap-2 px-4 py-1.5 text-caption font-medium" role="status" data-testid="link-down"><WifiOff className="size-3.5" />{t('app.offlineBar')}</div> : null}
         <ChatTabs route={route} render={(r) => { const V = VIEWS[r.view] ?? ChatView; return (
           <ErrorBoundary key={routeKey(r)} onHome={resetRoute}>
             <Suspense fallback={<Loading />}><V key={routeKey(r)} route={r} /></Suspense>

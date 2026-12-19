@@ -33,7 +33,8 @@ import { TaskStatus, WaitLabel, HeldCard, resumeQueue, setQueuePaused } from '@/
 import { Badge } from '@/components/ui/basic.jsx';
 import { Switch, BubbleTip } from '@/components/ui/overlay.jsx';
 import { bridge, useStore, call, act, setState, getState, go, newChat, openGames, fullPc, initTestOfTheDay, dismissTest, runTest, chatOf, refresh, refreshSoon, navTicket, stillHere, openOrbInfo, closeOrbInfo, loadOrbInboxSoon, phoneLayout, plainSkin, robotSkin, addPending, movePending, dropPending, pendingShown, usePending } from '@/lib/store.js';
-import { notify, notifyError } from '@/lib/notify.js';
+import { notify, notifyError, notifyWarn } from '@/lib/notify.js';
+import { attachPaths } from '@/lib/attach-paths.js';
 import { AttachMenu } from '@/components/conversation/attach-menu.jsx';
 import { AttachIcon, AttachedFiles } from '@/components/conversation/attach-chip.jsx';
 import { StoppedCard } from '@/components/conversation/stopped-card.jsx';
@@ -47,12 +48,13 @@ import { AccountActions } from '@/components/account-notice.jsx';
 import { BrainPicker, BrainChip, ReasoningMenu, UsageBubble, useCatalog, useUsageBubble, favoriteLabel, modelLabel, AUTO } from '@/components/brain-picker.jsx';
 import { favoriteBrains } from '@/lib/favorite-brains.js';
 import { stepFavorite } from '../../shared/favorite-brains.mjs';
+import { keyOfRoute } from '../../shared/tabs.mjs';
 import { useShortcut } from '@/lib/keys.js';
 import { useAddToChat, appendToBox } from '@/lib/add-to-chat.js';
 import { ContextSlot } from '@/components/context-slot.jsx';
 import { WorkspacePills } from '@/components/workspace-pills.jsx';
 import { baseName, cn } from '@/lib/utils.js';
-import { DECISION, AGENT, PERMISSION, options } from '@/lib/labels.js';
+import { DECISION, AGENT, PERMISSION } from '@/lib/labels.js';
 import { unlockCore } from '@/lib/core-access.js';
 import { useT, useLocale } from '@/lib/i18n.js';
 import { AutonomySwitch, globalMode } from '@/components/autonomy-switch.jsx';
@@ -438,12 +440,14 @@ export function ChatView({ route, onConversation, project: inProject }) {
       const saved = await act(call('images.mark', { dataUrl })); if (saved?.path) addImages([saved.path]);
     } catch { notifyError(t('session.captureFailed')); }
   };
-  const fromTransfer = (dt) => Promise.all([...(dt?.files ?? [])].filter((f) => !bridge.mobile || /^image\//.test(f.type)).map((f) => bridge.pathForFile(f))).then((p) => p.filter(Boolean));
+  // a picture pasted from the clipboard has no path: it is saved by the engine like a captured window
+  const fromTransfer = (dt) => attachPaths(dt, { mobile: Boolean(bridge.mobile), pathForFile: (f) => bridge.pathForFile(f), mark: (dataUrl) => act(call('images.mark', { dataUrl })) })
+    .then(({ paths, failed }) => { if (failed) notifyWarn(t('session.pasteFailed')); return paths; });
   // files attached in one conversation never travel to another one
   useEffect(() => { setImages([]); }, [id]);
   const idNow = useRef(id); idNow.current = id;
   // text sent here by the project search (Ctrl+P / Ctrl+Shift+F) or by «Añadir al chat»
-  useAddToChat((text) => box.set((prev) => appendToBox(prev, text)));
+  useAddToChat((text) => box.set((prev) => appendToBox(prev, text)), keyOfRoute(route));
   // the Android app: what was shared from another app («Compartir con Orb») is waiting in the text box to be sent.
   useEffect(() => {
     if (!bridge.takeShared) return undefined;
@@ -461,13 +465,31 @@ export function ChatView({ route, onConversation, project: inProject }) {
   const [draft, setDraft] = useState(null);
   const local = Boolean(bridge.mobile) && id == null;
   const defaults = { ...(app.assistant ?? {}), ...(local ? draft ?? {} : {}) };
-  useEffect(() => { setRows([]); setOlder([]); setMore(false); }, [id]);
+  // A long conversation shows its last 160 lines; the earlier ones, on request.
+  const [older, setOlder] = useState([]);
+  const [more, setMore] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const rowsRef = useRef(rows); rowsRef.current = rows;
+  const olderRef = useRef(older); olderRef.current = older;
+  useEffect(() => { setRows([]); setOlder([]); setMore(false); setLoadFailed(false); }, [id]);
   // The list: at once when the chat opens; a change elsewhere (`version` moves on every board change, several times a
   // second while agents work) fetches it again a moment later, once per burst. Only the newest answer is kept.
   const seq = useRef(0);
   const fetchList = useCallback(() => {
     const my = ++seq.current;
-    call('chat.list', { conversation: id }).then((r) => { if (my === seq.current && getState().route?.id === id) { setRows((prev) => keepSame(prev, r)); setMore(r.length >= 160); } }).catch(quiet);
+    // the answer belongs to this conversation (the ticket drops any other), whichever route the store holds: the
+    // God mode chat and the unfocused pane of the split view are not the store's route
+    call('chat.list', { conversation: id }).then((r) => {
+      if (my !== seq.current) return;
+      setLoadFailed(false);
+      if (olderRef.current.length) {
+        // the newest window moved on: what slid out of it joins the older lines, so none vanishes between the two
+        const first = r[0]?.id;
+        const slid = first == null ? [] : rowsRef.current.filter((x) => x.id < first);
+        if (slid.length) setOlder((o) => { const have = new Set(o.map((x) => x.id)); return [...o, ...slid.filter((x) => !have.has(x.id))]; });
+      } else setMore(r.length >= 160);
+      setRows((prev) => keepSame(prev, r));
+    }).catch((e) => { if (my === seq.current && !rowsRef.current.length) setLoadFailed(true); quiet(e); });
   }, [id]);
   useEffect(() => { seq.current++; if (id != null) fetchList(); }, [id, fetchList]);
   const firstVersion = useRef(version);
@@ -476,9 +498,6 @@ export function ChatView({ route, onConversation, project: inProject }) {
     const h = setTimeout(fetchList, 250);
     return () => clearTimeout(h);
   }, [id, version, fetchList]);
-  // A long conversation shows its last 160 lines; the earlier ones, on request.
-  const [older, setOlder] = useState([]);
-  const [more, setMore] = useState(false);
   const askChanges = useCallback((ids) => box.set(t('chat.changesFor', { ids: ids.map((x) => `#${x}`).join(', ') })), [t, box]);
   const [loading, setLoading] = useState(false);
   const loadOlder = async () => {
@@ -616,7 +635,6 @@ export function ChatView({ route, onConversation, project: inProject }) {
   const coordinator = ['claude', 'codex'].find((a) => catalog?.some((x) => x.id === a)) ?? null;
   const setGlobalMode = (p) => act(call('permissions.setMode', { chatMode: p }), t('mode.changed', { name: PERMISSION[p] })).then(() => refresh());
   const globalLevel = globalMode(app?.config);
-  const newProject = inProject ?? app?.activeProject?.name ?? null;
   // «Empezar los chats con acceso total» (this PC's window only): a new direct chat starts with it unless another level is picked.
   const startsTotal = !bridge.mobile && app?.config?.permissions?.startTotal === true;
   const fullHere = access.permission === 'total' || (!orchestrate && startsTotal && !access.permission);
@@ -757,6 +775,12 @@ export function ChatView({ route, onConversation, project: inProject }) {
       <div ref={trail.ref} onScroll={scroll.onScroll} className="chat-fade min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         {/* the column is as wide as the text box (its 20 px sides are the padding); the bar's room is taken from the right padding and from the max width, so the text, the bubbles and the box share their edges */}
         <div className="lazy-lines mx-auto flex min-h-full max-w-[calc(var(--chat-max-width)+2.5rem-var(--sb-w))] flex-col gap-5 py-6 pr-[calc(1.25rem-var(--sb-w))] pl-5" data-testid="chat-lines" data-paste-chat={String(id ?? 'new')}>
+          {loadFailed ? (
+            <div className="text-muted-foreground mx-auto flex items-center gap-2 text-sm" role="alert" data-testid="chat-load-failed">
+              {t('app.loadFailed')}
+              <Button variant="outline" size="sm" onClick={fetchList} data-testid="chat-load-retry">{t('app.retry')}</Button>
+            </div>
+          ) : null}
           {more ? <Button variant="ghost" size="sm" className="text-muted-foreground mx-auto" onClick={loadOlder} disabled={loading} data-testid="chat-older"><History />{t('chat.older')}</Button> : null}
           {home && !centred ? (
             <div className="flex min-h-full flex-1 flex-col items-center justify-center gap-3 py-6 text-center" data-testid="empty-chat">
@@ -819,7 +843,7 @@ export function ChatView({ route, onConversation, project: inProject }) {
           {context ? <span className="text-muted-foreground shrink-0 text-xs"><ContextMeter context={context} /></span> : null}
           <div role="group" aria-label={t('session.model')} className="flex min-w-0 shrink items-center gap-1.5" data-testid="composer-group-brain">
             {/* the PC: one chip for the agent, its model and its reasoning, as under an agent's chat; the phone keeps the two buttons. */}
-            {fullPc() ? <BrainChip catalog={catalog} value={brain} onChange={pickBrain} onReasoning={(reasoning) => settings({ reasoning })} /> : <>
+            {fullPc() ? <BrainChip catalog={catalog} value={brain} onChange={pickBrain} /> : <>
               <BrainPicker catalog={catalog} value={brain} onChange={pickBrain} className="min-w-0 shrink" />
               <ReasoningMenu catalog={catalog} value={brain} onChange={(reasoning) => settings({ reasoning })} />
             </>}

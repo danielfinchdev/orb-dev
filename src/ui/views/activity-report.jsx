@@ -12,6 +12,7 @@ import { fmtTime } from '@/lib/utils.js';
 import { useT } from '@/lib/i18n.js';
 import { quiet } from '@/lib/quiet.js';
 import { previewLines } from '@/lib/activity-filters.js';
+import { copyText } from './view-helpers.js';
 
 const COUNTS = [50, 200, 500];
 
@@ -20,15 +21,16 @@ export function ReportDialog({ open, onOpenChange, moment, summary }) {
   const t = useT();
   const [lines, setLines] = useState(200);
   const [text, setText] = useState(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!open) return undefined;
     let alive = true;
-    setText(null);
-    call('activity.report', { at: moment?.at ?? undefined, lines }).then((r) => { if (alive) setText(String(r?.text ?? '')); }).catch((e) => { quiet(e); if (alive) setText(''); });
+    setText(null); setFailed(false);
+    call('activity.report', { at: moment?.at ?? undefined, lines }).then((r) => { if (alive) setText(String(r?.text ?? '')); }).catch((e) => { quiet(e); if (alive) { setText(''); setFailed(true); } });
     return () => { alive = false; };
   }, [open, moment?.at, lines]);
   const view = previewLines(text);
-  const copy = () => navigator.clipboard.writeText(text ?? '').then(() => { notifyOk(t('logbooks.reportCopied')); onOpenChange(false); });
+  const copy = () => copyText(text ?? '', t).then((ok) => { if (ok) { notifyOk(t('logbooks.reportCopied')); onOpenChange(false); } });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[640px]" data-testid="activity-report">
@@ -45,7 +47,7 @@ export function ReportDialog({ open, onOpenChange, moment, summary }) {
         <div className="grid gap-1.5">
           <span className="text-muted-foreground text-micro uppercase">{t('logbooks.reportPreview')}</span>
           <pre className="bg-muted/50 max-h-48 overflow-auto rounded-lg border p-3 text-micro whitespace-pre-wrap break-words" data-testid="activity-report-preview">
-            {text == null ? <Spinner /> : <>{view.head.join('\n')}{view.more ? `\n${t('logbooks.reportMore', { n: view.more })}` : ''}</>}
+            {text == null ? <Spinner /> : failed ? <span role="alert">{t('app.loadFailed')}</span> : <>{view.head.join('\n')}{view.more ? `\n${t('logbooks.reportMore', { n: view.more })}` : ''}</>}
           </pre>
         </div>
         <p className="text-muted-foreground flex items-start gap-1.5 text-control"><ShieldCheck className="mt-0.5 size-4 shrink-0" />{t('logbooks.reportPrivacy')}</p>

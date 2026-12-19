@@ -1,7 +1,7 @@
 // «Compare agents»: the same request done by 2-3 agents, each in its own separate copy. One column per attempt (stacked on a
 // narrow window and on the phone), the comparing model's recommendation, «Elegir este» and «Descartar todos».
 // Engine: tasks.compareInfo / compareChoose / compareDiscard / compareApprove (src/engine/scheduler/compare.mjs).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Columns2, FileDiff, Star, ShieldAlert, Trash2, GitMerge, TriangleAlert } from 'lucide-react';
 import { PageHeader, PageBody } from '@/components/page.jsx';
 import { AgentIcon } from '@/components/agent-icon.jsx';
@@ -23,12 +23,14 @@ const STATE = { running: 'working', queued: 'waiting', awaiting_approval: 'appro
 const stateKey = (status) => `tasks.compare.state.${STATE[status] ?? 'waiting'}`;
 
 // The group as the engine describes it, read again (after a short pause) whenever the board changes.
-export function useCompare(id) {
+function useCompare(id) {
   const [info, setInfo] = useState(null);
   const [missing, setMissing] = useState(false);
-  const load = useCallback(() => call('tasks.compareInfo', { group: id }).then((r) => { setInfo(r); setMissing(false); }).catch((e) => { quiet(e); setMissing(true); }), [id]);
+  // A failed re-read keeps a comparison already loaded on screen: «missing» is only for one that never loaded.
+  const loaded = useRef(false);
+  const load = useCallback(() => call('tasks.compareInfo', { group: id }).then((r) => { loaded.current = true; setInfo(r); setMissing(false); }).catch((e) => { quiet(e); if (!loaded.current) setMissing(true); }), [id]);
   useEffect(() => {
-    setInfo(null); setMissing(false); load();
+    setInfo(null); setMissing(false); loaded.current = false; load();
     let timer = null;
     const off = bridge.on('board:changed', () => { clearTimeout(timer); timer = setTimeout(load, 500); });
     return () => { clearTimeout(timer); off?.(); };

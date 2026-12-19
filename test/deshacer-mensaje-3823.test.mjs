@@ -4,7 +4,6 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { Board } from '../src/domain/tasks/board.mjs';
 import { Sessions } from '../src/engine/sessions.mjs';
 import { Orchestrator } from '../src/engine/orchestrator.mjs';
@@ -12,9 +11,6 @@ import { Scheduler } from '../src/engine/scheduler/index.mjs';
 import { buildApi } from '../src/engine/api/index.mjs';
 import { DESKTOP, METHODS } from '../src/domain/security/permissions.mjs';
 import { git } from '../src/platform/git.mjs';
-import { snapshotCommit, snapshotCommitAsync, undoCheckpoint } from '../src/domain/tasks/checkpoints.mjs';
-import { snapshotBeforeTurn, snapshotAfterTurn } from '../src/domain/conversations/turns.mjs';
-import { rewindFiles, undoRewindFiles } from '../src/domain/conversations/rewind.mjs';
 import { pruneBefore } from '../src/domain/conversations/turns.mjs';
 
 let t; let board; let api; let sessions; let repo; let sent; let release;
@@ -50,7 +46,6 @@ after(() => { try { sessions.stopAll(); board.db.close(); } catch { /* closed */
 
 const items = (id) => board.all('SELECT * FROM session_items WHERE session_id = ? ORDER BY id', id);
 const userItems = (id) => items(id).filter((i) => i.role === 'user');
-const users = (id) => userItems(id).map((i) => i.body);
 const idle = (id) => until(() => sessions.get(id).status === 'idle' && !sessions.running.has(id), 'turno');
 const photos = (id) => g(sessions.get(id).cwd, 'for-each-ref', '--format=%(refname)', `refs/orb/turnos/${id}/`).split('\n').filter((r) => !r.includes('/antes/') && !r.includes('/pre/') && /\/\d+$/.test(r)).length;
 // a turn and its closing photo

@@ -36,10 +36,12 @@ const ownImages = new Map();
 const ownKey = (file) => path.resolve(String(file)).toLowerCase();
 export function registerOwnImage(file) {
   const real = fs.realpathSync(file); const st = fs.lstatSync(real, { bigint: true });
+  // registering the same file again takes no room, so a repeated call cannot push the PC's own captures out
+  const key = ownKey(file); ownImages.delete(key);
   while (ownImages.size >= OWN_MAX) ownImages.delete(ownImages.keys().next().value);
-  ownImages.set(ownKey(file), { real, dev: st.dev, ino: st.ino });
+  ownImages.set(key, { real, dev: st.dev, ino: st.ino });
 }
-const isImageBytes = (b) => (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) || (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) || (b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP');
+const isImageBytes = (b) => b.toString('latin1', 0, 6) === 'GIF87a' || b.toString('latin1', 0, 6) === 'GIF89a' || (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) || (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) || (b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP');
 const under = (file, dir) => { const rel = path.relative(dir.toLowerCase(), file.toLowerCase()); return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel); };
 // Reads a file through one descriptor that is checked (a plain file, not a link, a single name, an image by its bytes,
 // and `accept` of its real path), so it cannot be swapped between the check and the copy. → bytes, or null.

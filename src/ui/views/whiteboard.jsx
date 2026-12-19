@@ -56,14 +56,21 @@ function useBoard(project) {
   // Saving is retried on every change: its failure is told once, until a save works again.
   const [drawingFailure] = useState(() => failureOnce(notifyError));
   const [noteFailure] = useState(() => failureOnce(notifyError));
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  // Set while the drawing differs from what is on disk: only then does leaving the screen save.
+  const dirty = useRef(false);
   const latest = useRef(null); const savedFiles = useRef(new Set()); const timers = useRef({}); const lastPng = useRef(0);
   useEffect(() => {
     if (!project) return undefined;
     let alive = true;
+    setLoadFailed(false);
     call('whiteboard.load', { project }).then((d) => { if (!alive) return; savedFiles.current = new Set(Object.keys(d.files ?? {})); setAttachments(d.attachments ?? []); setNoteText(d.note ?? ''); setData(d); })
-      .catch((e) => { if (alive) { notifyError(e); setData({ elements: [], appState: {}, files: {}, attachments: [] }); } });
+      // A failed load must never hand the canvas an empty scene: it would be saved over the real drawing.
+      .catch((e) => { if (alive) { notifyError(e); setLoadFailed(true); } });
     return () => { alive = false; };
-  }, [project]);
+  }, [project, attempt]);
+  const retryLoad = useCallback(() => setAttempt((n) => n + 1), []);
 
   // Saved a moment after each change; its picture (for the assistant) at most every 8 s, and always when leaving.
   const save = useCallback(async ({ withPng = false } = {}) => {
@@ -79,7 +86,7 @@ function useBoard(project) {
       await call('whiteboard.save', { project, elements, appState: { viewBackgroundColor: appState.viewBackgroundColor, gridSize: appState.gridSize, gridModeEnabled: appState.gridModeEnabled }, files: fresh, png });
       for (const id of Object.keys(fresh)) savedFiles.current.add(id);
       drawingFailure.ok();
-      setSaving(latest.current?.version === cur.version ? 'saved' : 'pending');
+      if (latest.current?.version === cur.version) { dirty.current = false; setSaving('saved'); } else setSaving('pending');
     } catch (e) { setSaving('pending'); drawingFailure.fail(e); }
   }, [project, drawingFailure]);
   const onChange = useCallback((elements, appState, files) => {
@@ -90,10 +97,10 @@ function useBoard(project) {
     if (prev && prev.version === version && Object.keys(files ?? {}).length === Object.keys(prev.files ?? {}).length) { latest.current.version = version; return; }
     latest.current.version = version;
     if (!prev) return; // the first call is the loaded drawing itself
-    setSaving('pending');
+    dirty.current = true; setSaving('pending');
     clearTimeout(timers.current.save); timers.current.save = setTimeout(() => save(), 1200);
   }, [save]);
-  useEffect(() => () => { clearTimeout(timers.current.save); if (latest.current) save({ withPng: true }); }, [save]);
+  useEffect(() => () => { clearTimeout(timers.current.save); if (latest.current && dirty.current) save({ withPng: true }); }, [save]);
 
   // The general note of the canvas: saved a moment after the last key, and when leaving.
   const pendingNote = useRef(null);
@@ -113,7 +120,7 @@ function useBoard(project) {
     if (r) setAttachments(r);
   };
   const pick = async () => attach(await bridge.pickFiles?.(t('sys.dialog.pickFiles')));
-  const note = async (file, value) => { await act(call('whiteboard.note', { project, file, note: value })); setAttachments((a) => a.map((x) => (x.name === file ? { ...x, note: value } : x))); };
+  const note = async (file, value) => { if ((await act(call('whiteboard.note', { project, file, note: value }))) === undefined) return; setAttachments((a) => a.map((x) => (x.name === file ? { ...x, note: value } : x))); };
   const remove = async (file) => {
     if (!(await confirm(t('wb.removeTitle'), t('wb.removeBody', { name: file }), { ok: t('wb.remove'), danger: true }))) return;
     const r = await act(call('whiteboard.remove', { project, file })); if (r) setAttachments(r);
@@ -123,10 +130,24 @@ function useBoard(project) {
   // Files dropped on the panel (from the Explorer) are attached; on the canvas, Excalidraw places pictures itself.
   // Their real paths (a promise).
   const drop = (e) => { e.preventDefault(); setDropping(false); Promise.all([...(e.dataTransfer?.files ?? [])].map((f) => bridge.pathForFile?.(f))).then(attach); };
-  return { data, attachments, saving: saving === 'saved' && noteState === 'saved' ? 'saved' : saving === 'saved' ? noteState : saving, canvasNote, editNote, dropping, setDropping, onChange, attach, pick, note, remove, openFolder, drop };
+  return { data, loadFailed, retryLoad, attachments, saving: saving === 'saved' && noteState === 'saved' ? 'saved' : saving === 'saved' ? noteState : saving, canvasNote, editNote, dropping, setDropping, onChange, attach, pick, note, remove, openFolder, drop };
 }
 
 // The Pizarra of the project in use: changing project (here or anywhere) changes the Pizarra.
+// Shown instead of the canvas while it loads, or when the load failed (with a retry).
+function BoardWait({ failed, retry }) {
+  const t = useT();
+  if (!failed) return <div className="grid h-full place-items-center"><Spinner /></div>;
+  return (
+    <div className="grid h-full place-items-center" data-testid="whiteboard-load-failed">
+      <div className="flex flex-col items-center gap-3">
+        <p role="alert" className="text-muted-foreground text-control">{t('app.loadFailed')}</p>
+        <Button size="sm" variant="outline" onClick={retry} data-testid="whiteboard-retry">{t('app.retry')}</Button>
+      </div>
+    </div>
+  );
+}
+
 export function WhiteboardView() {
   const t = useT();
   const app = useStore((s) => s.app);
@@ -208,7 +229,7 @@ function WhiteboardPc({ project }) {
                 <Suspense fallback={<div className="grid h-full place-items-center"><Spinner /></div>}>
                   <Board initial={b.data} dark={dark} lang={lang} onChange={b.onChange} onTool={setTool} onApi={(a) => { api.current = a ?? null; }} />
                 </Suspense>
-              ) : <div className="grid h-full place-items-center"><Spinner /></div>}
+              ) : <BoardWait failed={b.loadFailed} retry={b.retryLoad} />}
               {b.data ? <WbToolbar api={api} tool={tool} /> : null}
               <div className="absolute right-3.5 bottom-3.5 z-10 flex items-center gap-1.5">
                 <span className="pointer-events-none" data-testid="whiteboard-status">
@@ -258,7 +279,7 @@ function Whiteboard({ project }) {
   const lang = useStore((s) => s.app.config.language);
   const assistant = useStore((s) => s.app.config.assistantName);
   const [panel, setPanel] = usePanel();
-  const { data, attachments, saving, dropping, setDropping, onChange, pick, note, remove, openFolder, drop } = useBoard(project);
+  const { data, loadFailed, retryLoad, attachments, saving, dropping, setDropping, onChange, pick, note, remove, openFolder, drop } = useBoard(project);
 
   return (
     <PageBody className="relative flex overflow-hidden p-0 [scrollbar-gutter:auto]" data-testid="whiteboard">
@@ -267,7 +288,7 @@ function Whiteboard({ project }) {
           <Suspense fallback={<div className="grid h-full place-items-center"><Spinner /></div>}>
             <Board initial={data} dark={dark} lang={lang} onChange={onChange} />
           </Suspense>
-        ) : <div className="grid h-full place-items-center"><Spinner /></div>}
+        ) : <BoardWait failed={loadFailed} retry={retryLoad} />}
         <div className="wb-status pointer-events-none absolute bottom-4 left-1/2 z-10 -translate-x-1/2 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-micro" data-testid="whiteboard-status">
           {saving === 'saved' ? <><Check className="size-3.5" />{t('wb.saved')}</> : <><CloudUpload className="size-3.5" />{t('wb.saving')}</>}
         </div>

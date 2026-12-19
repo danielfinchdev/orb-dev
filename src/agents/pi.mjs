@@ -18,7 +18,6 @@ export const kind = 'cli-stream';
 export const unverified = true;
 export const caps = { images: false, steer: false, fork: false, approvals: false, models: false, context: false };
 export const install = null;
-export const strengths = 'agente minimalista y extensible, con muchos proveedores de modelos';
 const rpcArgs = ['--mode', 'rpc'];
 
 export function detect(cfg = {}) {
@@ -86,7 +85,9 @@ export function createLive(o) {
     if (closed) throw new Error(tr('sys.agents.sessionClosed', { name: label }));
     if (turn && !turn.done) throw new Error(tr('sys.agents.busy'));
     turn = new Turn(); const current = turn; text = '';
-    if (!child) start();
+    if (!child) {
+      try { start(); } catch (error) { child = null; current.finish({ isError: true, final: tr('sys.agents.startFailed', { name: label, error: error.message }) }); return current.promise; }
+    }
     if (!send({ type: 'prompt', message })) current.finish({ isError: true, final: tr('sys.agents.sessionClosed', { name: label }) });
     return current.promise;
   };

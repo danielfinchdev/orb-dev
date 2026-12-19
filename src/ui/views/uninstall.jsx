@@ -23,7 +23,7 @@ const plural = (key, n) => tNow(`${key}.${n === 1 ? 'one' : 'other'}`, { n });
 // The minigames' records and sounds live in this window's own storage (the engine cannot see them): counted and cleared here.
 const GAMES_PREFIX = 'orb.juegos';
 const gameKeys = () => { try { return Object.keys(localStorage).filter((k) => k.startsWith(GAMES_PREFIX)); } catch { return []; } };
-export const gamesBytes = () => { try { return gameKeys().reduce((a, k) => a + (k.length + (localStorage.getItem(k) ?? '').length) * 2, 0); } catch { return 0; } };
+const gamesBytes = () => { try { return gameKeys().reduce((a, k) => a + (k.length + (localStorage.getItem(k) ?? '').length) * 2, 0); } catch { return 0; } };
 const clearGames = () => { for (const k of gameKeys()) { try { localStorage.removeItem(k); } catch { quiet(); } } };
 
 // ---- the boxes
@@ -33,7 +33,7 @@ const DEPS = { settings: 'uninstall.dep.settings', link: 'uninstall.dep.link' };
 
 function KeepBody({ mode, v, set, facts }) {
   const t = useT();
-  const { keep, forced } = normalizeKeep(v.keep, { mode, mcpKeys: facts?.mcpKeys === true, copyFirst: v.copyFirst });
+  const { keep, forced } = normalizeKeep(v.keep, { mode, mcpKeys: facts?.facts?.mcpKeys === true, copyFirst: v.copyFirst });
   const shown = BOXES.filter((b) => !(mode === 'reset' && b === 'projects'));
   // «Hacer una copia antes» is on by default, off in «Borrar todo»
   const pick = (names) => set({ keep: Object.fromEntries(BOXES.map((b) => [b, names.includes(b)])), copyFirst: names.length > 0 });
@@ -197,7 +197,7 @@ async function showFailure(report) {
 }
 
 // mode: 'uninstall' | 'reset'. The whole flow: unlock, what to keep, the list, (the typed word), the run, and the end.
-export async function runUninstall(mode) {
+async function runUninstall(mode) {
   const unlock = await unlockCore('uninstall');
   if (!unlock) return;
   let facts;

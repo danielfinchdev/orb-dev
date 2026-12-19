@@ -82,9 +82,22 @@ function BackupsCard() {
   const [st, setSt] = useState(null);
   const [list, setList] = useState([]);
   const [busy, setBusy] = useState(false);
-  const load = () => Promise.all([call('backup.status').then(setSt), call('backup.list').then(setList)]).catch(quiet);
+  const [loadFailed, setLoadFailed] = useState(false);
+  // Each call on its own: a failing list must not hide the status, and a failing status says so (with a retry).
+  const load = () => Promise.allSettled([call('backup.status').then((s) => { setSt(s); setLoadFailed(false); }), call('backup.list').then(setList)])
+    .then((r) => { for (const x of r) if (x.status === 'rejected') quiet(x.reason); if (r[0].status === 'rejected') setLoadFailed(true); });
   useEffect(() => { load(); return bridge.on('backup:done', () => load()); }, []);
-  if (!st) return null;
+  if (!st) {
+    return loadFailed ? (
+      <Block title={t('datos.backupsTitle')} data-testid="backups-failed">
+        <Panel>
+          <Setting label={<span role="alert">{t('app.loadFailed')}</span>}>
+            <Button size="sm" variant="outline" onClick={load} data-testid="backups-retry">{t('app.retry')}</Button>
+          </Setting>
+        </Panel>
+      </Block>
+    ) : null;
+  }
   const when = (iso) => (iso ? new Date(iso).toLocaleString(locale, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
   const now = async () => { setBusy(true); const r = await act(call('backup.now', {}), t('datos.made')); setBusy(false); if (r) load(); };
   const restore = async (b) => {

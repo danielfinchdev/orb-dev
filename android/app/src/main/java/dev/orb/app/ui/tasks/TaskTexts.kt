@@ -16,10 +16,6 @@ object TaskTexts {
     const val SECTION_DONE = "Completadas"
 
     // What the board shows, chosen in the «⋯» menu
-    const val VIEW_LABEL = "Mostrar"
-    const val VIEW_ACTIVE = "Activas"
-    const val VIEW_ALL = "Todas"
-    const val VIEW_DONE = "Completadas"
     const val MORE = "Más opciones"
 
     // The ☰ menu's entries for the board, and the row of section chips
@@ -63,7 +59,6 @@ object TaskTexts {
     fun pausedBanner(waiting: Int) = if (waiting == 0) PAUSED_TITLE else "$PAUSED_TITLE · ${waitingCount(waiting)}"
     const val RESUME = "Reanudar"
     const val PAUSE = "Pausar la cola"
-    const val RESUME_QUEUE = "Reanudar la cola"
     const val QUEUE_RESUMED = "Cola reanudada"
     const val QUEUE_PAUSED = "Cola en pausa"
 
@@ -166,7 +161,6 @@ object TaskTexts {
     const val WAIT_FOLDER_NOTE = "La cola la lanzará sola cuando la otra tarea termine."
     const val WAIT_BACK_AT = "Vuelve a las "
     const val WAIT_LAUNCHES = ". La cola la lanzará sola."
-    const val WAIT_LAUNCHES_ALONE = "La cola la lanzará sola."
     fun waitLimit(account: String, percent: Int?) = if (percent == null) "$account está al límite de su plan." else "$account va al $percent % de su límite."
     fun waitDeps(held: Boolean) = if (held) "La cola la lanzará sola cuando se resuelva." else "La cola la lanzará sola cuando termine."
     fun creator(raw: String): String = when (raw.lowercase()) {
@@ -197,9 +191,6 @@ object TaskTexts {
     const val NO_DEPENDENCY = "—"
     const val SCHEDULED = "Programada"
     const val NO = "No"
-    const val VERDICT_OK = "correcto"
-    const val VERDICT_BAD = "con fallos"
-    const val VERDICT_UNCLEAR = "sin veredicto claro"
     fun createdLine(status: String, ago: String, by: String?) = "$status · creada $ago" + (by?.let { " por $it" } ?: "")
     fun agoMinutes(n: Int) = "hace $n min"
     fun agoHours(n: Int) = "hace $n h"
@@ -233,7 +224,6 @@ object TaskTexts {
     const val SUBTASKS = "Subtareas"
     const val DEPENDS_ON = "Depende de"
     const val FOLDER = "Carpeta"
-    const val MODE = "Modo"
     const val FOLDER_SHARED = "En la carpeta del proyecto"
     const val FOLDER_ISOLATED = "Copia aislada"
     const val BRANCH = "Rama"
@@ -254,7 +244,6 @@ object TaskTexts {
     const val REJECT_ASK = "¿Rechazar esta tarea?"
     const val REJECT_BODY = "Rechazarla cancela la tarea."
     const val REJECT_CONFIRM = "Rechazar y cancelar"
-    const val SEE_ALL = "Ver todo"
     fun createdBy(who: String) = " por $who"
     const val NO_CONTENT_CHANGES = "Sin cambios de contenido en este archivo"
     const val LAUNCH_STARTED = "Se inicia ahora"
@@ -267,8 +256,6 @@ object TaskTexts {
     const val FOLLOWUP = "Seguir"
     const val RETRY_TASK = "Reintentar"
     const val RETRY_DONE = "Añadida de nuevo a la cola"
-    const val CANCEL_TASK = "Cancelar"
-    const val CANCEL_ASK = "¿Cancelar esta tarea?"
     const val CANCEL_RUNNING = "El agente se detendrá de inmediato."
     const val CANCEL_BACK = "Volver"
     const val CANCEL_CONFIRM = "Cancelar tarea"
@@ -292,14 +279,10 @@ object TaskTexts {
     fun heldLine(reasons: String, folder: String?) =
         if (folder.isNullOrBlank()) "Retenida para que la revises: $reasons." else "Retenida para que la revises: $reasons en $folder."
 
-    const val REASSIGN_TITLE = "Reasignar la tarea"
-    const val REASSIGN_AGENT = "Agente"
     const val REASSIGN_AUTO = "Automático"
     const val REASSIGN_REASONING = "Razonamiento"
     const val REASSIGN_OK = "Reasignar"
     const val REASSIGNED = "Tarea reasignada"
-    const val FOLLOWUP_TITLE = "Seguir con la tarea"
-    const val FOLLOWUP_HINT = "Qué más tiene que hacer"
     const val FOLLOWUP_SEND = "Enviar mensaje"
     const val FOLLOWUP_SENT = "Mensaje enviado a la tarea"
     const val DISMISS = "Cancelar"
@@ -323,7 +306,6 @@ object TaskTexts {
     const val BRANCH_ERROR = "No se pudo leer la rama desde el PC."
     const val ZOOM_IN = "Ampliar el diff"
     const val ZOOM_OUT = "Reducir el diff"
-    const val ZOOM_RESET = "Tamaño normal"
     fun zoomState(percent: Int) = "Ampliación $percent %"
     const val PINCH_HINT = "Pellizca para ampliar"
     const val SWIPE_PINCH_HINT = "Desliza a los lados para cambiar de archivo · pellizca para ampliar"
@@ -347,7 +329,6 @@ object TaskTexts {
     fun hiddenFiles(n: Int) =
         if (n == 1) "1 archivo no se enseña porque parece contener secretos." else "$n archivos no se enseñan porque parecen contener secretos."
     fun undoBodyFiles(files: Int) = "Se restauran los ${filesCount(files)} que cambió esta tarea. Los cambios posteriores se conservan."
-    const val ACCEPTED_SNACK = "Cambios aceptados"
     fun filesCount(n: Int) = if (n == 1) "1 archivo" else "$n archivos"
     fun changesSummary(files: Int, added: Int, removed: Int) = "${filesCount(files)} · +$added −$removed"
     fun moreFiles(n: Int) = "$n archivos más sin mostrar."
@@ -356,6 +337,5 @@ object TaskTexts {
     const val CHANGES_ERROR = "No se pudieron leer los cambios desde el PC."
     const val BINARY_FILE = "Archivo binario: no hay vista previa."
     const val TOO_BIG = "El cambio es demasiado grande para verlo aquí. Ábrelo en el PC."
-    const val SWIPE_HINT = "Desliza a los lados para cambiar de archivo"
     const val ALREADY_ACCEPTED = "Aceptada"
 }

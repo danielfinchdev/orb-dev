@@ -102,7 +102,7 @@ export function ChangesSummary({ data, onOpen, className }) {
 // «+120 −18» of a task for its row of the list: tasks.diff {stat:true} (line counts only), asked only once the row is on screen,
 // one read at a time, each with a time limit, kept by task state. A row that leaves the screen or the view drops its place in the queue.
 const statCache = new Map(); const statWaiting = new Map(); let statDraining = false;
-export const STAT_TIMEOUT_MS = 8000;
+const STAT_TIMEOUT_MS = 8000;
 const withLimit = (p, ms) => new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error('timeout')), ms); p.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); }); });
 async function drainStats() {
   if (statDraining) return;
@@ -152,7 +152,7 @@ let layout = { view: 'unified', side: 'after' };
 const layoutListeners = new Set();
 const setLayout = (patch) => { layout = { ...layout, ...patch }; layoutListeners.forEach((fn) => fn()); };
 const subscribeLayout = (fn) => { layoutListeners.add(fn); return () => layoutListeners.delete(fn); };
-export const useDiffLayout = () => [useSyncExternalStore(subscribeLayout, () => layout, () => layout), setLayout];
+const useDiffLayout = () => [useSyncExternalStore(subscribeLayout, () => layout, () => layout), setLayout];
 
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString(currentLocale(), { hour: '2-digit', minute: '2-digit' }) : '');
 // «6 archivos +120 −18 · revisada por Codex» with Unificado / Dividido on the right; under it Después / Antes and the time

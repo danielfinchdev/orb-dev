@@ -160,7 +160,7 @@ test('step 7C2: every tab but «Todas» carries its number, also 0, in the mock-
 });
 
 test('step 7C2: the row marked is the task the panel shows, and while it loads the panel waits instead of asking to select one', () => {
-  assert.match(pc, /const current = rows\.some\(\(x\) => x\.id === selected\) \? selected : panelOpen && rows\.length \? rows\[0\]\.id : selected;/);
+  assert.match(pc, /const current = asked \|\| rows\.some\(\(x\) => x\.id === selected\) \? selected : panelOpen && rows\.length \? rows\[0\]\.id : selected;/);
   assert.match(pc, /selected=\{panelOpen && current === x\.id\}/);
   assert.match(pc, /loadingSel \? <div aria-busy="true" data-testid="task-panel-loading" \/>/);
   assert.match(tasks, /function useTaskDetailState\(id\)/);

@@ -101,7 +101,6 @@ async function rig({ now = () => Date.now(), master = fakeMaster() } = {}) {
   const mk = (name, projects, days) => createToken(master, { name, projects, days, now: now() }).token;
   return { s, port, url, master, created, logs, mk, tasks, call: (token, method, params, extra = {}) => post(port, { token, body: rpc(method, params), ...extra }) };
 }
-const tool = (name, args) => rpc('tools/call', { name, arguments: args });
 
 test('the server binds to 127.0.0.1 and to nothing else', async () => {
   const r = await rig();

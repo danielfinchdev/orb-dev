@@ -109,7 +109,7 @@ test('step 5D: Cristal keeps the dialog scrim blur even when the system asks for
 });
 
 test('step 6C1: an agent chat is two full-height columns, so the panel strip carries the window buttons', () => {
-  const session = read('src/ui/views/session.jsx');
+  const session = read('src/ui/views/session.jsx').replaceAll('\r\n', '\n');
   const panel = read('src/ui/components/chat-panel.jsx');
   // the header lives inside the conversation's column, not over the whole window
   const open = session.indexOf('<div className="flex min-h-0 flex-1">\n      {/* two full-height columns');

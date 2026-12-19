@@ -6,7 +6,6 @@
  "testids": [
   "account-tag",
   "brain-favorite",
-  "brain-favorite-toggle",
   "brain-picker",
   "model-guide-open",
   "reasoning-level",
@@ -16,7 +15,10 @@
   "session-account-auto",
   "session-model",
   "usage-bubble",
-  "model-guide"
+  "model-guide",
+  "brain-model-favorite",
+  "brain-model-actions",
+  "brain-model-menu"
  ],
  "testidPrefixes": [
   "brain-group-",
@@ -41,7 +43,6 @@
   "brain.noUsage",
   "brain.none",
   "brain.reasoning",
-  "brain.recommended",
   "brain.title",
   "brain.titleText",
   "brain.unfavorite",
@@ -61,7 +62,10 @@
   "guide.title",
   "reasoning.title",
   "reasoning.titleText",
-  "session.model"
+  "session.model",
+  "brain.more",
+  "brain.modelActions",
+  "brain.favoriteMark"
  ],
  "keyPrefixes": [
   "brain.tier.",
@@ -76,7 +80,6 @@
  "tokens": [
   "useFavoriteBrains",
   "toggleFavoriteBrain",
-  "isFavorite",
   "hideModelHelp",
   "usableFirst",
   "limitedUntil",
@@ -101,6 +104,12 @@
   "acc.state !== 'ok'",
   "aria-expanded",
   "readPicks",
-  "models.guide"
+  "models.guide",
+  "modelFavorites",
+  "splitModels",
+  "levelsOfModel",
+  "onContextMenu",
+  "e.key === 'F10'",
+  "HOLD_MS"
  ]
 }

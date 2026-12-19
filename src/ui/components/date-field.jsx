@@ -24,7 +24,8 @@ function Calendar({ value, min, max, onPick, onClear }) {
   // keyboard focus follows the highlighted day, but only once the user has moved it (the first render keeps the popover's own focus)
   const moved = useRef(false);
   useEffect(() => { if (moved.current) grid.current?.querySelector('[tabindex="0"]')?.focus(); }, [focus]);
-  const go = (iso) => { moved.current = true; setFocus(iso); };
+  // a day outside min/max is disabled and cannot take the keyboard focus: the highlight stops at the limit instead
+  const go = (iso) => { const to = inRange(iso, min, max) ? iso : (min && iso < min ? min : max || iso); if (to === focus) return; moved.current = true; setFocus(to); };
   const month = (n) => { const d = fromIso(focus); d.setDate(1); d.setMonth(d.getMonth() + n); const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); const day = Math.min(fromIso(focus).getDate(), last); go(toIso(new Date(d.getFullYear(), d.getMonth(), day, 12))); };
   const key = (e) => {
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
